@@ -4,17 +4,18 @@
 - **Never scan or read**: `package-lock.json`, `dist/`, `coverage/`, `public/assets/`.
 - **Large-file rule (> 30 KB)**: Never whole-file read; use `rg`/`grep` + targeted line ranges (±60 lines):
   - `PLAN.md` (32.7 KB) — grep `^#` headings and read only the active milestone section (`M0`–`M4`).
-  - Keep `src/App.tsx` (22 KB) and upcoming `src/engine/physics.ts` modular; add any file crossing 30 KB here.
+  - Keep `src/App.tsx` and upcoming `src/engine/physics.ts` modular; add any file crossing 30 KB here.
 - **Surgical edits & concise output**: Touch only files in task scope; never reformat untouched files; summarize changes in <= 8 bullets without pasting long raw logs.
 - **Sandbox reuse**: Reuse the pre-started `http://127.0.0.1:5173/pinball/` dev server from `.agents/environment.json`; skip `npm ci` unless `package.json` changed.
 - **Media & QA hygiene**: Never inspect dozens of `.webp` sprites individually; delegate multi-viewport screenshots or Pillow contact-sheet reviews to a read-only subagent returning text-only findings.
 
 ## 2. Architecture Map & On-Demand Skills
 - `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css` — iOS 16.4+ Standalone PWA shell, state machine, safe-area layout, lazy modal routes.
-- `src/engine/` — Pure 480Hz deterministic physics, combat pipeline/events, pluggable mechanics, offscreen-cached Canvas 2D renderer, Web Audio (`audio.ts`).
+- `src/engine/` — Pure 480Hz deterministic physics, combat pipeline/events, pluggable mechanics, offscreen-cached Canvas 2D renderer (no browser globals).
+- `src/platform/` — Browser/iOS platform adapters (`audio.ts` Web Audio synthesizer & lifecycle unlock).
 - `src/game/` — Split PRNG, 3×5 map generator, async `storageAdapter.ts`, `saveMigrations.ts`, `PKP1.` codec, `swDelta.ts`, `updateManager.ts`, `debugProbe.ts` (`window.__PINBALL_DEBUG__`).
 - `src/data/` & `src/locales/zh-CN.ts` — Tunable balance tables (creatures, relics, biomes, camp upgrades) and Simplified Chinese UI copy.
-- `src/components/` & `src/components/lazy/` — `PinballCanvas`, views, `UpdateBanner.tsx`, and `React.lazy` modals (`< 15 KB` gzip each).
+- `src/components/`, `src/components/lazy/`, `src/hooks/` — `PinballCanvas`, views, `LandscapeGuard.tsx`, `UpdateBanner.tsx`, viewport hooks, and `React.lazy` modals (`< 15 KB` gzip each).
 - `public/sw.js`, `public/manifest.webmanifest`, `scripts/generate-version.mjs` — Isolated 3-tier delta SW & SHA-256 `version.json` builder.
 - `e2e/` & `playwright.config.ts` — Headless Chromium mobile viewport, debug-probe, and PWA contract E2E specs (auto-uses local system Chrome).
 - **Project skills (load only when needed)**:

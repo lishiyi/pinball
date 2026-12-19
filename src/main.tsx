@@ -2,8 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { App } from './App';
-import { audioEngine } from './engine/audio';
 import { updateManager } from './game/updateManager';
+import { audioEngine } from './platform/audio';
 
 audioEngine.bindLifecycleListeners();
 void updateManager.init();

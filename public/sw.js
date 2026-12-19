@@ -12,14 +12,11 @@ const CHUNKS_CACHE = 'pokopinball-chunks-v1';
 const MEDIA_CACHE = 'pokopinball-media-v1';
 const META_CACHE = 'pokopinball-meta-v1';
 
-const KNOWN_CACHES = new Set([
-  SHELL_CACHE,
-  CHUNKS_CACHE,
-  MEDIA_CACHE,
-  META_CACHE,
-]);
+const KNOWN_CACHES = new Set([SHELL_CACHE, CHUNKS_CACHE, MEDIA_CACHE, META_CACHE]);
 
 const META_VERSION_KEY = '__pokopinball_meta_version__';
+const SHELL_NETWORK_TIMEOUT_MS = 2500;
+const SHELL_BOOTSTRAP_PATHS = ['', 'index.html', 'manifest.webmanifest'];
 
 /** @type {Map<string, string>} */
 const clientBuildIds = new Map();
@@ -47,25 +44,47 @@ function isHashedChunk(url) {
 
 function isMediaAsset(url) {
   if (!isWithinScope(url)) return false;
-  return /\.(webp|png|jpg|jpeg|svg|avif|ogg|m4a|mp3|woff2|webmanifest)$/.test(url.pathname);
+  return /\.(webp|png|jpg|jpeg|svg|avif|ogg|m4a|mp3|woff2)$/.test(url.pathname);
+}
+
+function isManifestRequest(url) {
+  if (!isWithinScope(url)) return false;
+  const scopePathname = new URL(self.registration.scope).pathname;
+  return url.pathname === `${scopePathname}manifest.webmanifest`;
 }
 
 function isShellRequest(request, url) {
   if (request.mode === 'navigate') return true;
   if (!isWithinScope(url)) return false;
   const scopePathname = new URL(self.registration.scope).pathname;
-  return url.pathname === scopePathname || url.pathname === `${scopePathname}index.html`;
+  return (
+    url.pathname === scopePathname ||
+    url.pathname === `${scopePathname}index.html` ||
+    url.pathname === `${scopePathname}manifest.webmanifest`
+  );
 }
 
-async function readStoredMeta() {
-  const cache = await caches.open(META_CACHE);
-  const res = await cache.match(resolveScoped(META_VERSION_KEY));
-  if (!res) return null;
+async function fetchWithTimeout(request, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await res.json();
-  } catch {
-    return null;
+    return await fetch(request, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function matchShellFallback(cache, request, url) {
+  if (isManifestRequest(url)) {
+    return (
+      (await cache.match(request)) || (await cache.match(resolveScoped('manifest.webmanifest')))
+    );
+  }
+  return (
+    (await cache.match(request)) ||
+    (await cache.match(resolveScoped('index.html'))) ||
+    (await cache.match(resolveScoped('')))
+  );
 }
 
 async function writeStoredMeta(version) {
@@ -74,6 +93,27 @@ async function writeStoredMeta(version) {
     headers: { 'Content-Type': 'application/json' },
   });
   await cache.put(resolveScoped(META_VERSION_KEY), res);
+}
+
+async function prewarmMissingChunks(chunksCache, chunks) {
+  let downloadedChunks = 0;
+  let skippedChunks = 0;
+  await Promise.all(
+    chunks.map(async (chunkPath) => {
+      const url = resolveScoped(chunkPath);
+      const existing = await chunksCache.match(url);
+      if (existing) {
+        skippedChunks += 1;
+        return;
+      }
+      const res = await fetch(url, { cache: 'reload' });
+      if (res.ok) {
+        await chunksCache.put(url, res);
+        downloadedChunks += 1;
+      }
+    }),
+  );
+  return { downloadedChunks, skippedChunks };
 }
 
 async function broadcastMessage(payload) {
@@ -87,9 +127,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const shellCache = await caches.open(SHELL_CACHE);
-      const bootstrapPaths = ['', 'index.html', 'manifest.webmanifest'];
       await Promise.allSettled(
-        bootstrapPaths.map(async (rel) => {
+        SHELL_BOOTSTRAP_PATHS.map(async (rel) => {
           const url = resolveScoped(rel);
           const response = await fetch(url, { cache: 'reload' });
           if (response.ok) {
@@ -97,6 +136,21 @@ self.addEventListener('install', (event) => {
           }
         }),
       );
+
+      // Pre-warm active chunks from version.json so immediate offline launch works after first install.
+      try {
+        const versionRes = await fetch(resolveScoped('version.json'), { cache: 'no-store' });
+        if (versionRes.ok) {
+          const version = await versionRes.json();
+          if (version && Array.isArray(version.chunks)) {
+            const chunksCache = await caches.open(CHUNKS_CACHE);
+            await prewarmMissingChunks(chunksCache, version.chunks);
+            await writeStoredMeta(version);
+          }
+        }
+      } catch {
+        // Ignore when version.json is unavailable (e.g. local dev server).
+      }
     })(),
   );
 });
@@ -128,22 +182,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Tier 1: Shell Cache — Network-First with cache fallback.
+  // Tier 1: Shell & Manifest Cache — Network-First with timeout + cache fallback.
   if (isShellRequest(request, url)) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
+        const cached = await matchShellFallback(cache, request, url);
         try {
-          const networkResponse = await fetch(request);
+          const networkResponse = cached
+            ? await fetchWithTimeout(request, SHELL_NETWORK_TIMEOUT_MS)
+            : await fetch(request);
           if (networkResponse.ok) {
             await cache.put(request, networkResponse.clone());
           }
           return networkResponse;
         } catch {
-          const cached =
-            (await cache.match(request)) ||
-            (await cache.match(resolveScoped('index.html'))) ||
-            (await cache.match(resolveScoped('')));
           if (cached) return cached;
           throw new Error('Offline and no cached shell available');
         }
@@ -189,8 +242,6 @@ self.addEventListener('fetch', (event) => {
 async function handleSyncDelta(version) {
   if (!version || typeof version.buildId !== 'string') return;
 
-  const prevMeta = await readStoredMeta();
-  const prevHashes = (prevMeta && prevMeta.assetHashes) || {};
   const nextHashes = version.assetHashes || {};
   const chunks = Array.isArray(version.chunks) ? version.chunks : [];
 
@@ -198,9 +249,9 @@ async function handleSyncDelta(version) {
   const chunksCache = await caches.open(CHUNKS_CACHE);
   const mediaCache = await caches.open(MEDIA_CACHE);
 
-  // Refresh shell HTML (Network reload) without touching old chunks.
+  // Refresh shell HTML and webmanifest without touching old chunks.
   await Promise.allSettled(
-    ['', 'index.html'].map(async (rel) => {
+    SHELL_BOOTSTRAP_PATHS.map(async (rel) => {
       const url = resolveScoped(rel);
       const res = await fetch(url, { cache: 'reload' });
       if (res.ok) {
@@ -210,37 +261,16 @@ async function handleSyncDelta(version) {
   );
 
   // Pre-warm only missing chunks; never delete old chunks during SYNC_DELTA.
-  let downloadedChunks = 0;
-  let skippedChunks = 0;
-  await Promise.all(
-    chunks.map(async (chunkPath) => {
-      const url = resolveScoped(chunkPath);
-      const existing = await chunksCache.match(url);
-      if (existing) {
-        skippedChunks += 1;
-        return;
-      }
-      const res = await fetch(url, { cache: 'reload' });
-      if (res.ok) {
-        await chunksCache.put(url, res);
-        downloadedChunks += 1;
-      }
-    }),
-  );
+  const { downloadedChunks, skippedChunks } = await prewarmMissingChunks(chunksCache, chunks);
 
-  // Pre-warm only added/changed media with ?v=<hash>; keep old versions until PRUNE_CACHE.
+  // Pre-warm only missing ?v=<hash> media; keep old versions until PRUNE_CACHE.
   let downloadedMedia = 0;
   let skippedMedia = 0;
   await Promise.all(
     Object.entries(nextHashes).map(async ([relPath, hash]) => {
       const clean = normalizeRel(relPath);
       const versionedUrl = resolveScoped(`${clean}?v=${encodeURIComponent(hash)}`);
-      const unchanged = prevHashes[clean] === hash;
       const existing = await mediaCache.match(versionedUrl);
-      if (unchanged && existing) {
-        skippedMedia += 1;
-        return;
-      }
       if (existing) {
         skippedMedia += 1;
         return;

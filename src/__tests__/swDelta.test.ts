@@ -164,4 +164,13 @@ describe('public/sw.js isolation invariants', () => {
     expect(swSource).toContain("data.type === 'SKIP_WAITING'");
     expect(swSource).toContain("data.type === 'PRUNE_CACHE'");
   });
+
+  it('routes webmanifest via Tier-1 timeout shell cache, pre-warms chunks on install, and has no redundant delta check', () => {
+    const swSource = readFileSync(join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    expect(swSource).not.toMatch(/function isMediaAsset\(url\)\s*\{[^}]*webmanifest/);
+    expect(swSource).toContain('SHELL_NETWORK_TIMEOUT_MS');
+    expect(swSource).toContain('AbortController');
+    expect(swSource).toContain('prewarmMissingChunks');
+    expect(swSource).not.toContain('unchanged && existing');
+  });
 });

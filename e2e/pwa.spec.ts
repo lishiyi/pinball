@@ -4,6 +4,8 @@ const REQUIRED_ICONS = [
   'assets/icons/apple-touch-icon-180.png',
   'assets/icons/icon-192.png',
   'assets/icons/icon-512.png',
+  'assets/icons/icon-192-maskable.png',
+  'assets/icons/icon-512-maskable.png',
 ] as const;
 
 test.describe('Incremental 3-Tier PWA Manifest & Service Worker Contract', () => {
@@ -42,10 +44,14 @@ test.describe('Incremental 3-Tier PWA Manifest & Service Worker Contract', () =>
       start_url?: string;
       scope?: string;
       display?: string;
+      icons?: Array<{ src: string; sizes: string; purpose?: string }>;
     };
     expect(webManifest.start_url).toBe('/pinball/');
     expect(webManifest.scope).toBe('/pinball/');
     expect(webManifest.display).toBe('standalone');
+    expect(webManifest.icons?.some((icon) => icon.purpose === 'any')).toBe(true);
+    expect(webManifest.icons?.some((icon) => icon.purpose === 'maskable')).toBe(true);
+    expect(webManifest.icons?.every((icon) => icon.purpose !== 'any maskable')).toBe(true);
 
     const swRes = await page.request.get('./sw.js');
     expect(swRes.ok()).toBe(true);
