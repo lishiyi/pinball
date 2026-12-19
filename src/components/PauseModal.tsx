@@ -203,7 +203,7 @@ export function PauseModal({
             onClick={handleVersionTap}
             className="mt-0.5 text-[10px] font-bold text-[#462c49]/55"
           >
-            M2.5a · {perfSummary.buildId ? perfSummary.buildId.slice(0, 7) : 'dev'}（连点 5
+            M2.5b · {perfSummary.buildId ? perfSummary.buildId.slice(0, 7) : 'dev'}（连点 5
             次切浮层）
           </button>
         </div>

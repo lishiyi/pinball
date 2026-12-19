@@ -136,15 +136,17 @@ export function selectCaptureTarget<T extends CapturableEnemyLike>(
 export interface CaptureRateOptions {
   readonly relicBonus?: number;
   readonly campBonus?: number;
+  readonly tableNumber?: number;
+  readonly stage?: number;
   readonly floor?: number;
   readonly roomsClearedThisRun?: number;
   readonly squadSize?: number;
 }
 
 /**
- * Computes capture probability per PLAN.md §4:
+ * Computes capture probability per M2.5-spec §3.4:
  * clamp(BaseRate + (1 - hpRatio) * 0.35 + (isBroken ? 0.20 : 0) + RelicBonus + CampBonus, 0.25, 0.95)
- * Floor 1 first 2 battles guarantee >= 0.85 while squad has < 3 creatures.
+ * Newbie guarantee: when tableNumber === 1 && stage <= 2 && squadSize < 3, clamp floor to 0.85.
  */
 export function computeCaptureRate(
   enemy: CapturableEnemyLike,
@@ -160,10 +162,12 @@ export function computeCaptureRate(
 
   let rate = clamp(raw, CAPTURE_MIN_RATE, CAPTURE_MAX_RATE);
 
-  const isNewbieGuarantee =
-    (options.floor ?? 1) === 1 &&
-    (options.roomsClearedThisRun ?? 0) < 2 &&
-    (options.squadSize ?? 1) < 3;
+  const tableNum = options.tableNumber ?? options.floor ?? 1;
+  const stageNum =
+    options.stage ??
+    (options.roomsClearedThisRun !== undefined ? options.roomsClearedThisRun + 1 : 1);
+
+  const isNewbieGuarantee = tableNum === 1 && stageNum <= 2 && (options.squadSize ?? 1) < 3;
 
   if (isNewbieGuarantee) {
     rate = Math.max(rate, CAPTURE_NEWBIE_FLOOR_RATE);

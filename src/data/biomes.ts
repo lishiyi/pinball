@@ -1,4 +1,6 @@
 export type MapNodeType = 'normal' | 'elite' | 'treasure' | 'bonfire' | 'boss';
+export type TableNumber = 1 | 2 | 3;
+export type TableStageNumber = 1 | 2 | 3;
 
 export interface RoomEnemySpawn {
   readonly creatureId: string;
@@ -12,6 +14,43 @@ export interface RoomEnemySpawn {
   readonly isBoss?: boolean;
   readonly isChest?: boolean;
   readonly customName?: string;
+}
+
+export interface StageEnemySpawn {
+  readonly creatureId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly deck: 'upper' | 'lower';
+  readonly radius: number;
+  readonly maxHp: number;
+  readonly attackDamage: number;
+  readonly chargeDuration: number;
+  readonly capturable: boolean;
+  readonly isElite?: boolean;
+  readonly isBoss?: boolean;
+  readonly isChest?: boolean;
+  readonly customName?: string;
+}
+
+export interface TableExpeditionConfig {
+  readonly tableNumber: TableNumber;
+  readonly id: string;
+  readonly name: string;
+  readonly subtitle: string;
+  readonly icon: string;
+  readonly playableInM25: boolean;
+  readonly lockLabel?: string;
+  readonly upperSummary: string;
+  readonly lowerSummary: string;
+  readonly bossName: string;
+  readonly bossId: string;
+  readonly bossBabyId: string;
+  readonly bossBabyName: string;
+  readonly bossBabyIcon: string;
+  readonly summonId: string;
+  readonly summonHp: number;
+  readonly stageCoins: Readonly<Record<TableStageNumber, number>>;
+  readonly accentColor: string;
 }
 
 export interface BiomeConfig {
@@ -51,7 +90,7 @@ export const FLOOR1_BIOME: BiomeConfig = {
   floor: 1,
   id: 'mushroom_grotto',
   name: '荧光蘑菇林窟',
-  subtitle: '第 1 层 · 弹跳蘑菇与温暖孢子',
+  subtitle: '第 1 台 · 弹跳蘑菇与温暖孢子',
   bossId: 'boss_shroom_king',
   bossBabyId: 'shroom_baby',
   summonId: 'summon_sporeling',
@@ -67,28 +106,258 @@ export const FLOOR1_BIOME: BiomeConfig = {
     boss: 10,
   },
   postBattleHeal: {
-    normal: 8,
+    normal: 10,
     elite: 10,
-    treasure: 8,
-    bossPercent: 0.25,
+    treasure: 10,
+    bossPercent: 0.4,
   },
   coinReward: {
-    normal: 14,
-    elite: 27,
+    normal: 20,
+    elite: 35,
     treasure: 20,
-    boss: 40,
+    boss: 45,
   },
 };
+
+export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
+  {
+    tableNumber: 1,
+    id: 'mushroom_grotto',
+    name: '荧光蘑菇林窟',
+    subtitle: '第 1 台 · 3 阶段双层大台（6–8 分钟）',
+    icon: '🍄',
+    playableInM25: true,
+    upperSummary: '顶部 3 ★ 通道 · 蘑菇巢 · 唯一粉色捕获环 · 大菇王祭坛',
+    lowerSummary: '左右绿色上行轨 · 3 联靶牌 · 🔥 暖心营地洞 · 外道救球柱',
+    bossName: '呆萌大菇王',
+    bossId: 'boss_shroom_king',
+    bossBabyId: 'shroom_baby',
+    bossBabyName: '小菇宝',
+    bossBabyIcon: '🌿',
+    summonId: 'summon_sporeling',
+    summonHp: 450,
+    stageCoins: { 1: 20, 2: 35, 3: 45 },
+    accentColor: '#5bd1a4',
+  },
+  {
+    tableNumber: 2,
+    id: 'candy_crystal_mine',
+    name: '糖果水晶矿洞',
+    subtitle: '第 2 台 · 棱镜折射与单向加速矿道',
+    icon: '💎',
+    playableInM25: false,
+    lockLabel: 'M3 即将开放',
+    upperSummary: '顶部 3 棱镜通道 · 水晶折射环轨 · 折射弹板阵列',
+    lowerSummary: '单向水晶加速上行道 · 护盾靶牌 · 🔥 营地洞 · 双落道',
+    bossName: '宝石甲壳龟',
+    bossId: 'boss_gem_tortoise',
+    bossBabyId: 'gem_turtle_baby',
+    bossBabyName: '晶晶龟',
+    bossBabyIcon: '💧',
+    summonId: 'summon_crystal_mite',
+    summonHp: 610,
+    stageCoins: { 1: 20, 2: 40, 3: 65 },
+    accentColor: '#6ec8ff',
+  },
+  {
+    tableNumber: 3,
+    id: 'starlight_ruins',
+    name: '星光古堡遗迹',
+    subtitle: '第 3 台 · 旋转星轮与传送涡流终局',
+    icon: '✨',
+    playableInM25: false,
+    lockLabel: 'M3 即将开放',
+    upperSummary: '顶部 3 符文通道 · 旋转星轮分流器 · 双符文开关门',
+    lowerSummary: '星光传送涡流 · 双侧星轨上行道 · 星徽靶牌 · 🔥 营地洞',
+    bossName: '瞌睡星月龙',
+    bossId: 'boss_star_dragon',
+    bossBabyId: 'sleepy_dragon_baby',
+    bossBabyName: '眠眠龙',
+    bossBabyIcon: '✨',
+    summonId: 'summon_star_wisp',
+    summonHp: 790,
+    stageCoins: { 1: 20, 2: 45, 3: 95 },
+    accentColor: '#b58cff',
+  },
+];
+
+export function getExpeditionTable(tableNumber: TableNumber): TableExpeditionConfig {
+  return EXPEDITION_TABLES.find((t) => t.tableNumber === tableNumber) ?? EXPEDITION_TABLES[0]!;
+}
 
 export const DRAIN_DAMAGE_HP = 8;
 export const BASE_MAX_HP = 100;
 export const STARTER_BONUS_COINS = 50;
 export const DUPLICATE_CAPTURE_CANDIES = 3;
 export const BONFIRE_DUPLICATE_EGG_CANDIES = 4;
-export const BONFIRE_HEAL_PERCENT = 0.4;
+export const BONFIRE_HEAL_PERCENT = 0.35;
+export const STAGE_BASE_HEAL = 10;
+export const STAGE_REST_HEAL_PERCENT = 0.35;
+export const CROSS_TABLE_HEAL_PERCENT = 0.4;
+export const CAMP_HOLE_HEAL_HP = 12;
+export const CAMP_HOLE_FIRST_ENERGY = 20;
+export const CAMP_HOLE_REPEAT_ENERGY = 5;
+export const CHEST_BONUS_COINS = 15;
+export const CHEST_BONUS_ENERGY = 30;
+export const CHEST_SHIELD_SECONDS = 8;
 
 /**
- * Deterministic Floor 1 encounter presets for each room type and step.
+ * Deterministic Table 1 (荧光蘑菇林窟) 3-stage twin-deck encounter presets.
+ * Coordinates strictly respect zero overlap with capture ring (166,210), bumpers, walls, and flippers.
+ */
+export function buildTable1StageEncounter(
+  stage: TableStageNumber,
+  variantIndex: number,
+): StageEnemySpawn[] {
+  const v = Math.abs(variantIndex);
+  if (stage === 1) {
+    const upperPairs: readonly [string, string][] = [
+      ['slime_drop', 'shroom_calf'],
+      ['coal_dragon', 'slime_drop'],
+      ['shroom_calf', 'coal_dragon'],
+    ];
+    const lowerPairs: readonly [string, string][] = [
+      ['shroom_calf', 'coal_dragon'],
+      ['slime_drop', 'shroom_calf'],
+      ['coal_dragon', 'slime_drop'],
+    ];
+    const [uLeft, uRight] = upperPairs[v % upperPairs.length]!;
+    const [lLeft, lRight] = lowerPairs[v % lowerPairs.length]!;
+
+    return [
+      {
+        creatureId: uLeft,
+        x: 82,
+        y: 404,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 720,
+        attackDamage: 5,
+        chargeDuration: 9.2,
+        capturable: true,
+      },
+      {
+        creatureId: uRight,
+        x: 250,
+        y: 404,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 720,
+        attackDamage: 5,
+        chargeDuration: 9.6,
+        capturable: true,
+      },
+      {
+        creatureId: lLeft,
+        x: 106,
+        y: 902,
+        deck: 'lower',
+        radius: 18,
+        maxHp: 600,
+        attackDamage: 5,
+        chargeDuration: 9.4,
+        capturable: false,
+      },
+      {
+        creatureId: lRight,
+        x: 212,
+        y: 902,
+        deck: 'lower',
+        radius: 18,
+        maxHp: 600,
+        attackDamage: 5,
+        chargeDuration: 9.8,
+        capturable: false,
+      },
+    ];
+  }
+
+  if (stage === 2) {
+    const eliteId = v % 2 === 0 ? 'clover_cat' : 'stardust_hamster';
+    const guardLeft = v % 2 === 0 ? 'shroom_calf' : 'coal_dragon';
+    const guardRight = v % 2 === 0 ? 'slime_drop' : 'shroom_calf';
+
+    return [
+      {
+        creatureId: eliteId,
+        x: 166,
+        y: 146,
+        deck: 'upper',
+        radius: 22,
+        maxHp: 1450,
+        attackDamage: 8,
+        chargeDuration: 8.4,
+        capturable: true,
+        isElite: true,
+      },
+      {
+        creatureId: guardLeft,
+        x: 82,
+        y: 404,
+        deck: 'upper',
+        radius: 18,
+        maxHp: 760,
+        attackDamage: 5,
+        chargeDuration: 9.2,
+        capturable: true,
+      },
+      {
+        creatureId: guardRight,
+        x: 250,
+        y: 404,
+        deck: 'upper',
+        radius: 18,
+        maxHp: 760,
+        attackDamage: 5,
+        chargeDuration: 9.6,
+        capturable: true,
+      },
+      {
+        creatureId: 'stardust_hamster',
+        x: 166,
+        y: 444,
+        deck: 'upper',
+        radius: 20,
+        maxHp: 900,
+        attackDamage: 5,
+        chargeDuration: 10.2,
+        capturable: false,
+        isChest: true,
+        customName: '星尘宝箱怪',
+      },
+    ];
+  }
+
+  // Stage 3: Upper-deck Floor 1 Boss (defeating Boss immediately clears table & remaining summons)
+  return [
+    {
+      creatureId: 'boss_shroom_king',
+      x: 166,
+      y: 144,
+      deck: 'upper',
+      radius: 26,
+      maxHp: 3400,
+      attackDamage: 10,
+      chargeDuration: 9.4,
+      capturable: false,
+      isBoss: true,
+    },
+    {
+      creatureId: 'summon_sporeling',
+      x: 82,
+      y: 404,
+      deck: 'upper',
+      radius: 17,
+      maxHp: 450,
+      attackDamage: 5,
+      chargeDuration: 9.2,
+      capturable: false,
+    },
+  ];
+}
+
+/**
+ * Legacy M2 deterministic Floor 1 encounter presets (preserved for compatibility tests).
  */
 export function buildFloor1Encounter(
   roomType: Exclude<MapNodeType, 'bonfire'>,

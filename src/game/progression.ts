@@ -1,21 +1,25 @@
 import {
   BASE_MAX_HP,
   BONFIRE_DUPLICATE_EGG_CANDIES,
-  BONFIRE_HEAL_PERCENT,
   DUPLICATE_CAPTURE_CANDIES,
-  FLOOR1_BIOME,
+  getExpeditionTable,
+  STAGE_BASE_HEAL,
+  STAGE_REST_HEAL_PERCENT,
   STARTER_BONUS_COINS,
+  type TableNumber,
+  type TableStageNumber,
 } from '../data/biomes';
 import { FLOOR1_EGG_POOL, MAX_SKILL_LEVEL, type StarterId } from '../data/creatures';
 import { M2_RELICS } from '../data/relics';
 import { CombatPipeline } from '../engine/combatPipeline';
-import { type FloorMapNode, generateFloorMap } from './mapGenerator';
-import { createSeededRng, deriveSeed } from './prng';
+import { deriveStageSeed, getNextPlayableTable } from './expeditionPlan';
+import { createSeededRng } from './prng';
 import {
   type ActiveRunState,
   CURRENT_SAVE_VERSION,
-  type PendingRewardState,
+  type PendingStageRestState,
   type SaveData,
+  ZERO_CAMP_LEVELS,
 } from './saveMigrations';
 
 export function createInitialSaveWithStarter(starterId: StarterId): SaveData {
@@ -31,6 +35,9 @@ export function createInitialSaveWithStarter(starterId: StarterId): SaveData {
       firstClearFloors: [],
       bestFloor: 0,
       totalRuns: 0,
+      tutorialSeen: false,
+      campLevels: { ...ZERO_CAMP_LEVELS },
+      creatureStars: {},
       settings: {
         controlMode: 'dual',
         autoSkill: false,
@@ -40,9 +47,19 @@ export function createInitialSaveWithStarter(starterId: StarterId): SaveData {
   };
 }
 
+export function markTutorialSeen(save: SaveData): SaveData {
+  if (save.meta.tutorialSeen) return save;
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      tutorialSeen: true,
+    },
+  };
+}
+
 export function startNewRun(save: SaveData, runSeed: number): SaveData {
-  const floor = 1;
-  const map = generateFloorMap(runSeed, floor);
   const squad =
     save.meta.squad.length > 0
       ? [...save.meta.squad.slice(0, 3)]
@@ -52,23 +69,25 @@ export function startNewRun(save: SaveData, runSeed: number): SaveData {
     skillLevels[id] = 1;
   }
 
+  const maxHp = BASE_MAX_HP + save.meta.campLevels.tent * 10;
+
   const activeRun: ActiveRunState = {
     runSeed: runSeed >>> 0,
-    floor,
-    map,
-    lastClearedNodeId: null,
-    activeNodeId: null,
-    clearedNodeIds: [],
-    hp: BASE_MAX_HP,
-    maxHp: BASE_MAX_HP,
+    tableNumber: 1,
+    stage: 1,
+    clearedTables: [],
+    hp: maxHp,
+    maxHp,
     squad,
     skillLevels,
     relicIds: [],
     coinsEarned: 0,
     capturedInRun: [],
-    roomsCleared: 0,
-    pendingReward: null,
-    pendingBonfireNodeId: null,
+    stagesCleared: 0,
+    rankLevel: 1,
+    rankEnergy: 0,
+    tableBondStacks: 0,
+    pendingStageRest: null,
   };
 
   return {
@@ -101,44 +120,15 @@ export function updateMetaSquad(save: SaveData, nextSquad: readonly string[]): S
   };
 }
 
-export function selectMapNode(save: SaveData, nodeId: string): SaveData {
-  const run = save.activeRun;
-  if (!run) return save;
-  const node = run.map.nodesById[nodeId];
-  if (!node) return save;
-
-  if (node.type === 'bonfire') {
-    return {
-      ...save,
-      updatedAt: Date.now(),
-      activeRun: {
-        ...run,
-        activeNodeId: nodeId,
-        pendingBonfireNodeId: nodeId,
-      },
-    };
-  }
-
-  return {
-    ...save,
-    updatedAt: Date.now(),
-    activeRun: {
-      ...run,
-      activeNodeId: nodeId,
-      pendingBonfireNodeId: null,
-    },
-  };
-}
-
-function rollRelicChoices(
+function rollStageRelicChoices(
   runSeed: number,
-  floor: number,
-  nodeId: string,
+  tableNumber: TableNumber,
+  stage: TableStageNumber,
   ownedRelics: readonly string[],
 ): string[] {
   const owned = new Set(ownedRelics);
   const pool = M2_RELICS.map((r) => r.id).filter((id) => !owned.has(id));
-  const rng = createSeededRng(deriveSeed(runSeed, floor, nodeId, 'relic-loot'));
+  const rng = createSeededRng(deriveStageSeed(runSeed, tableNumber, stage, 'loot'));
   const shuffled = [...pool];
   for (let i = shuffled.length - 1; i > 0; i -= 1) {
     const j = rng.int(0, i);
@@ -149,18 +139,27 @@ function rollRelicChoices(
   return shuffled.slice(0, 3);
 }
 
+export interface StageClearInput {
+  readonly endingHp: number;
+  readonly capturedIds: readonly string[];
+  readonly chestBonusCoins?: number;
+}
+
 /**
- * Resolves a victorious battle room: applies captures (auto-joins squad if < 3, else candies),
- * post-battle healing, star coins, Boss first-clear baby creature, and 3-choice relic roll.
+ * Resolves clearing Stage 1, 2, or 3 (Boss) of the active table:
+ * - Orthogonal meta Pokedex unlock / duplicate candies (+3) and in-run squad auto-join (< 3, no duplicate ID)
+ * - Stage star coins + optional Stage 2 chest bonus coins
+ * - Stage base heal (+10 HP + star_clover)
+ * - 3-choice relic roll for Stages 1 & 2, or Boss first-clear baby / repeat candies for Stage 3
+ * Checkpoints immediately to activeRun.pendingStageRest.
  */
-export function resolveBattleVictory(
-  save: SaveData,
-  node: FloorMapNode,
-  endingHp: number,
-  capturedIds: readonly string[],
-): SaveData {
+export function resolveStageCleared(save: SaveData, input: StageClearInput): SaveData {
   const run = save.activeRun;
-  if (!run || node.type === 'bonfire') return save;
+  if (!run) return save;
+
+  const tableCfg = getExpeditionTable(run.tableNumber);
+  const clearedStage = run.stage;
+  const isTableBoss = clearedStage === 3;
 
   const unlocked = new Set(save.meta.unlockedCreatures);
   const candies: Record<string, number> = { ...save.meta.candies };
@@ -169,29 +168,31 @@ export function resolveBattleVictory(
   const newUnlocks: string[] = [];
   const candiesEarned: Record<string, number> = {};
 
-  for (const creatureId of capturedIds) {
+  for (const creatureId of input.capturedIds) {
+    // 1. Out-of-run Pokedex & candies
     if (!unlocked.has(creatureId)) {
       unlocked.add(creatureId);
       newUnlocks.push(creatureId);
-      if (squad.length < 3 && !squad.includes(creatureId)) {
-        squad.push(creatureId);
-        skillLevels[creatureId] = 1;
-      }
     } else {
       candies[creatureId] = (candies[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
       candiesEarned[creatureId] = (candiesEarned[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
     }
+
+    // 2. In-run squad auto-join (< 3 & unique ID)
+    if (squad.length < 3 && !squad.includes(creatureId)) {
+      squad.push(creatureId);
+      skillLevels[creatureId] = 1;
+    }
   }
 
-  const isFloorBoss = node.type === 'boss';
   let bossFirstClearBabyId: string | null = null;
   let bossRepeatCandyId: string | null = null;
   const firstClearFloors = new Set(save.meta.firstClearFloors);
 
-  if (isFloorBoss) {
-    const babyId = FLOOR1_BIOME.bossBabyId;
-    if (!firstClearFloors.has(run.floor)) {
-      firstClearFloors.add(run.floor);
+  if (isTableBoss) {
+    const babyId = tableCfg.bossBabyId;
+    if (!firstClearFloors.has(run.tableNumber)) {
+      firstClearFloors.add(run.tableNumber);
       bossFirstClearBabyId = babyId;
       if (!unlocked.has(babyId)) {
         unlocked.add(babyId);
@@ -205,52 +206,46 @@ export function resolveBattleVictory(
   }
 
   const pipeline = new CombatPipeline(run.relicIds);
-  const baseHeal =
-    node.type === 'boss'
-      ? Math.round(run.maxHp * FLOOR1_BIOME.postBattleHeal.bossPercent)
-      : node.type === 'elite'
-        ? FLOOR1_BIOME.postBattleHeal.elite
-        : node.type === 'treasure'
-          ? FLOOR1_BIOME.postBattleHeal.treasure
-          : FLOOR1_BIOME.postBattleHeal.normal;
-  const totalHeal = baseHeal + pipeline.relicSummary.extraPostBattleHeal;
-  const healedHp = Math.min(run.maxHp, Math.max(1, endingHp) + totalHeal);
-  const actualHealed = Math.max(0, healedHp - Math.max(1, endingHp));
+  const baseHeal = STAGE_BASE_HEAL + pipeline.relicSummary.extraPostBattleHeal;
+  const safeEndingHp = Math.max(1, Math.min(run.maxHp, Math.round(input.endingHp)));
+  const healedHp = Math.min(run.maxHp, safeEndingHp + baseHeal);
+  const actualHealed = Math.max(0, healedHp - safeEndingHp);
 
-  const coinsEarned =
-    node.type === 'boss'
-      ? FLOOR1_BIOME.coinReward.boss
-      : node.type === 'elite'
-        ? FLOOR1_BIOME.coinReward.elite
-        : node.type === 'treasure'
-          ? FLOOR1_BIOME.coinReward.treasure
-          : FLOOR1_BIOME.coinReward.normal;
+  const chestBonusCoins = Math.max(0, Math.floor(input.chestBonusCoins ?? 0));
+  const stageBaseCoins = tableCfg.stageCoins[clearedStage] ?? 20;
+  const coinsEarned = stageBaseCoins + chestBonusCoins;
 
-  const relicChoices = isFloorBoss
+  const relicChoices = isTableBoss
     ? []
-    : rollRelicChoices(run.runSeed, run.floor, node.id, run.relicIds);
+    : rollStageRelicChoices(run.runSeed, run.tableNumber, clearedStage, run.relicIds);
 
-  const pendingReward: PendingRewardState = {
-    nodeId: node.id,
-    nodeType: node.type,
+  const pendingStageRest: PendingStageRestState = {
+    tableNumber: run.tableNumber,
+    clearedStage,
     coinsEarned,
+    chestBonusCoins,
     hpHealed: actualHealed,
-    capturedIds: [...capturedIds],
+    capturedIds: [...input.capturedIds],
     newUnlocks,
     candiesEarned,
     relicChoices,
     bossFirstClearBabyId,
     bossRepeatCandyId,
-    isFloorBoss,
+    isTableBoss,
   };
 
-  // Sync newly auto-joined squad members to meta squad too if meta squad had < 3
+  // Sync newly joined squad members to meta squad if meta squad has room
   const metaSquad = [...save.meta.squad];
   for (const id of squad) {
     if (metaSquad.length < 3 && !metaSquad.includes(id)) {
       metaSquad.push(id);
     }
   }
+
+  const clearedTables =
+    isTableBoss && !run.clearedTables.includes(run.tableNumber)
+      ? [...run.clearedTables, run.tableNumber]
+      : run.clearedTables;
 
   return {
     ...save,
@@ -262,121 +257,144 @@ export function resolveBattleVictory(
       candies,
       squad: metaSquad,
       firstClearFloors: Array.from(firstClearFloors).sort((a, b) => a - b),
-      bestFloor: isFloorBoss ? Math.max(save.meta.bestFloor, run.floor) : save.meta.bestFloor,
+      bestFloor: isTableBoss ? Math.max(save.meta.bestFloor, run.tableNumber) : save.meta.bestFloor,
     },
     activeRun: {
       ...run,
+      clearedTables,
       hp: healedHp,
       squad,
       skillLevels,
       coinsEarned: run.coinsEarned + coinsEarned,
-      capturedInRun: [...run.capturedInRun, ...capturedIds],
-      roomsCleared: run.roomsCleared + 1,
-      lastClearedNodeId: node.id,
-      activeNodeId: null,
-      clearedNodeIds: run.clearedNodeIds.includes(node.id)
-        ? run.clearedNodeIds
-        : [...run.clearedNodeIds, node.id],
-      pendingReward,
+      capturedInRun: [...run.capturedInRun, ...input.capturedIds],
+      stagesCleared: run.stagesCleared + 1,
+      pendingStageRest,
     },
   };
 }
 
-/**
- * Completes the reward screen (choosing 1 relic or skipping).
- * If this was the Floor 1 Boss in M2, returns `runCompleted = true` so App transitions to RunResult.
- */
-export function claimRewardAndAdvance(
-  save: SaveData,
-  chosenRelicId: string | null,
-): { save: SaveData; runCompleted: boolean } {
-  const run = save.activeRun;
-  if (!run?.pendingReward) {
-    return { save, runCompleted: false };
-  }
-
-  const nextRelics =
-    chosenRelicId &&
-    run.pendingReward.relicChoices.includes(chosenRelicId) &&
-    !run.relicIds.includes(chosenRelicId)
-      ? [...run.relicIds, chosenRelicId]
-      : run.relicIds;
-
-  const isRunComplete = run.pendingReward.isFloorBoss;
-
-  return {
-    save: {
-      ...save,
-      updatedAt: Date.now(),
-      activeRun: isRunComplete
-        ? null
-        : {
-            ...run,
-            relicIds: nextRelics,
-            pendingReward: null,
-          },
-    },
-    runCompleted: isRunComplete,
-  };
-}
-
-export type BonfireAction =
+export type CampSupplyAction =
   | { readonly kind: 'heal' }
   | { readonly kind: 'egg' }
   | { readonly kind: 'upgrade_skill'; readonly creatureId: string };
 
-export interface BonfireOutcome {
+export interface StageRestResolutionInput {
+  readonly chosenRelicId: string | null;
+  readonly campAction: CampSupplyAction | null;
+}
+
+export interface StageRestResolutionResult {
   readonly save: SaveData;
-  readonly summary: string;
+  readonly runCompleted: boolean;
+  readonly campSummary: string;
+  readonly hatchedCreatureId: string | null;
 }
 
 /**
- * Applies one of the 3 Bonfire Rest Room actions and checkpoints progress on the map.
+ * Completes the unified inter-stage rest modal (Relic 3-choice + Camp Supply 3-choice)
+ * in a single pause, then checkpoints cleanly at the start of the next stage (or finishes the run on Table 1 Boss).
  */
-export function applyBonfireAction(save: SaveData, action: BonfireAction): BonfireOutcome {
+export function completeStageRestAndAdvance(
+  save: SaveData,
+  input: StageRestResolutionInput,
+): StageRestResolutionResult {
   const run = save.activeRun;
-  if (!run?.pendingBonfireNodeId) {
-    return { save, summary: '' };
+  const pending = run?.pendingStageRest;
+  if (!run || !pending) {
+    return { save, runCompleted: false, campSummary: '', hatchedCreatureId: null };
   }
 
-  const nodeId = run.pendingBonfireNodeId;
+  // Boss clear finishes the table (and finishes run when no next playable table is unlocked in M2.5b)
+  if (pending.isTableBoss) {
+    const nextTable = getNextPlayableTable(run.tableNumber);
+    if (!nextTable) {
+      return {
+        save: {
+          ...save,
+          updatedAt: Date.now(),
+          activeRun: null,
+        },
+        runCompleted: true,
+        campSummary: '',
+        hatchedCreatureId: null,
+      };
+    }
+
+    const crossTableHeal = Math.round(run.maxHp * 0.4);
+    return {
+      save: {
+        ...save,
+        updatedAt: Date.now(),
+        activeRun: {
+          ...run,
+          tableNumber: nextTable,
+          stage: 1,
+          hp: Math.min(run.maxHp, run.hp + crossTableHeal),
+          rankLevel: 1,
+          rankEnergy: 0,
+          tableBondStacks: 0,
+          pendingStageRest: null,
+        },
+      },
+      runCompleted: false,
+      campSummary: `跨台休整 +${crossTableHeal} HP`,
+      hatchedCreatureId: null,
+    };
+  }
+
+  // 1. Apply chosen relic (or skip)
+  const nextRelics =
+    input.chosenRelicId &&
+    pending.relicChoices.includes(input.chosenRelicId) &&
+    !run.relicIds.includes(input.chosenRelicId)
+      ? [...run.relicIds, input.chosenRelicId]
+      : run.relicIds;
+
+  // 2. Apply chosen Camp Supply action (35% HP heal / hatch egg / skill +1 Lv)
   let hp = run.hp;
   const squad = [...run.squad];
   const skillLevels: Record<string, number> = { ...run.skillLevels };
   const unlocked = new Set(save.meta.unlockedCreatures);
   const candies: Record<string, number> = { ...save.meta.candies };
   const metaSquad = [...save.meta.squad];
-  let summary = '';
+  let campSummary = '';
+  let hatchedCreatureId: string | null = null;
 
-  if (action.kind === 'heal') {
-    const healAmt = Math.round(run.maxHp * BONFIRE_HEAL_PERCENT);
+  const action = input.campAction;
+  if (action?.kind === 'heal') {
+    const healAmt = Math.round(run.maxHp * STAGE_REST_HEAL_PERCENT);
     const before = hp;
     hp = Math.min(run.maxHp, hp + healAmt);
-    summary = `恢复了 +${hp - before} HP`;
-  } else if (action.kind === 'egg') {
-    const rng = createSeededRng(deriveSeed(run.runSeed, run.floor, nodeId, 'bonfire-egg'));
+    campSummary = `烤棉花糖恢复 +${hp - before} HP`;
+  } else if (action?.kind === 'egg') {
+    const rng = createSeededRng(
+      deriveStageSeed(run.runSeed, run.tableNumber, pending.clearedStage, 'rest-egg'),
+    );
     const hatchedId = FLOOR1_EGG_POOL[rng.int(0, FLOOR1_EGG_POOL.length - 1)]!;
+    hatchedCreatureId = hatchedId;
     if (!unlocked.has(hatchedId)) {
       unlocked.add(hatchedId);
-      if (squad.length < 3 && !squad.includes(hatchedId)) {
-        squad.push(hatchedId);
-        skillLevels[hatchedId] = 1;
-      }
-      if (metaSquad.length < 3 && !metaSquad.includes(hatchedId)) {
-        metaSquad.push(hatchedId);
-      }
-      summary = `孵化新萌宠 ${hatchedId}`;
+      campSummary = `孵化新萌宠 ${hatchedId}`;
     } else {
       candies[hatchedId] = (candies[hatchedId] ?? 0) + BONFIRE_DUPLICATE_EGG_CANDIES;
-      summary = `孵化重复萌宠，转化为 +${BONFIRE_DUPLICATE_EGG_CANDIES} 糖果`;
+      campSummary = `孵化重复萌宠，转化为 +${BONFIRE_DUPLICATE_EGG_CANDIES} 糖果`;
     }
-  } else {
+    if (squad.length < 3 && !squad.includes(hatchedId)) {
+      squad.push(hatchedId);
+      skillLevels[hatchedId] = 1;
+    }
+    if (metaSquad.length < 3 && !metaSquad.includes(hatchedId)) {
+      metaSquad.push(hatchedId);
+    }
+  } else if (action?.kind === 'upgrade_skill') {
     const targetId = squad.includes(action.creatureId) ? action.creatureId : squad[0]!;
     const currentLv = skillLevels[targetId] ?? 1;
     const nextLv = Math.min(MAX_SKILL_LEVEL, currentLv + 1);
     skillLevels[targetId] = nextLv;
-    summary = `技能提升至 Lv.${nextLv}`;
+    campSummary = `技能提升至 Lv.${nextLv}`;
   }
+
+  const nextStage = Math.min(3, pending.clearedStage + 1) as TableStageNumber;
 
   const nextSave: SaveData = {
     ...save,
@@ -389,19 +407,21 @@ export function applyBonfireAction(save: SaveData, action: BonfireAction): Bonfi
     },
     activeRun: {
       ...run,
+      stage: nextStage,
       hp,
       squad,
       skillLevels,
-      lastClearedNodeId: nodeId,
-      activeNodeId: null,
-      pendingBonfireNodeId: null,
-      clearedNodeIds: run.clearedNodeIds.includes(nodeId)
-        ? run.clearedNodeIds
-        : [...run.clearedNodeIds, nodeId],
+      relicIds: nextRelics,
+      pendingStageRest: null,
     },
   };
 
-  return { save: nextSave, summary };
+  return {
+    save: nextSave,
+    runCompleted: false,
+    campSummary,
+    hatchedCreatureId,
+  };
 }
 
 export function finishRunAsDefeatOrAbandon(save: SaveData): SaveData {

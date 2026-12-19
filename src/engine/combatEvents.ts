@@ -4,16 +4,20 @@ export type CombatEventKind =
   | 'bumper-hit'
   | 'slingshot-hit'
   | 'rollover-lit'
+  | 'rollover-all-lit'
+  | 'rail-arc'
   | 'enemy-hit'
   | 'enemy-break'
   | 'mercy-break'
   | 'enemy-attack'
   | 'enemy-defeated'
+  | 'chest-opened'
   | 'capture-throw'
   | 'capture-success'
   | 'capture-fail'
   | 'boss-summon'
   | 'wave-cleared'
+  | 'stage-cleared'
   | 'room-cleared'
   | 'room-failed'
   | 'ball-launched'
@@ -25,8 +29,10 @@ export type CombatEventKind =
   | 'target-hit'
   | 'target-bank-cleared'
   | 'camp-hole-enter'
+  | 'camp-hole-repeat'
   | 'camp-hole-eject'
-  | 'skill-shot';
+  | 'skill-shot'
+  | 'deck-drop-safe';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

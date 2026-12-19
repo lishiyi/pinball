@@ -5,9 +5,9 @@ const VIEWPORTS = [
   { name: 'iPhone 15', width: 390, height: 844 },
 ] as const;
 
-test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Boss -> Checkpoint)', () => {
+test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> Unified Rest -> Checkpoint)', () => {
   for (const vp of VIEWPORTS) {
-    test(`completes Floor 1 loop with capture, relic pick, bonfire, boss clear, and reload checkpoint on ${vp.name}`, async ({
+    test(`completes Table 1 3-stage loop with guide, capture, unified rest, reload checkpoint, and Boss baby on ${vp.name}`, async ({
       page,
     }) => {
       const pageErrors: string[] = [];
@@ -35,15 +35,31 @@ test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Bos
       await expect(page.getByTestId('home-view')).toContainText('50 星币');
       await page.getByTestId('home-new-run-btn').click();
 
-      // 3. Floor 1 Branching Map -> Enter Step 1 Normal Room
-      await expect(page.getByTestId('dungeon-map-view')).toBeVisible();
-      const step1Selectable = page.locator('[data-selectable="true"]').first();
-      await expect(step1Selectable).toBeVisible();
-      await step1Selectable.click();
+      // 3. 3-Table Expedition View: Table 1 active, Tables 2 & 3 locked for M3
+      await expect(page.getByTestId('expedition-view')).toBeVisible();
+      await expect(page.getByTestId('table-2-locked-badge')).toContainText('M3');
+      await expect(page.getByTestId('table-3-locked-badge')).toContainText('M3');
+      await page.getByTestId('enter-table-1-btn').click();
 
-      // 4. Active Battle (360x640 aspect-fit canvas, squad skill footer visible)
+      // 4. First-battle Tier 1 BattleGuideModal auto-opens and pauses physics until dismissed
+      await expect(page.getByTestId('battle-guide-modal')).toBeVisible();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused))
+        .toBe(true);
+      await page.getByTestId('battle-guide-close-btn').click();
+      await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
+
+      // Verify zero-collision battle top bar (🛡️ HP, 🎯 Stage 1/3 objective, ? guide button)
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-hp-badge')).toContainText('🛡️');
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段1/3');
       await expect(page.getByTestId('squad-skill-slot-0')).toBeVisible();
+
+      // Verify Tier 3 ? guide button re-opens guide and pauses physics
+      await page.getByTestId('battle-guide-btn').click();
+      await expect(page.getByTestId('battle-guide-modal')).toBeVisible();
+      await page.getByTestId('battle-guide-close-btn').click();
+      await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
 
       const battleMeta = await page.evaluate(() => ({
         snap: window.__PINBALL_DEBUG__?.getSnapshot() ?? null,
@@ -55,10 +71,10 @@ test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Bos
       expect(battleMeta.snap?.stage.tableWidth).toBe(360);
       expect(battleMeta.snap?.stage.tableHeight).toBe(640);
       expect(battleMeta.snap?.physics?.worldHeight).toBe(1280);
-      expect(battleMeta.snap?.physics?.viewportHeight).toBe(640);
+      expect(battleMeta.snap?.physics?.stage).toBe(1);
       expect(battleMeta.scrollWidth).toBeLessThanOrEqual(battleMeta.innerWidth);
 
-      // Run auto-flipper bot briefly to confirm live physics, then resolve room with a captured creature
+      // Run auto-flipper bot briefly to confirm live physics, then clear Stage 1 with capture
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.setAutoFlipperBot?.(true);
       });
@@ -72,58 +88,54 @@ test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Bos
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.(['slime_drop']);
       });
 
-      // 5. Reward Modal -> Pick 1 of 3 Relics
+      // 5. Stage 1 Unified Rest Modal (Relic 3-choice + Camp Supply 3-choice in ONE pause)
       await expect(page.getByTestId('reward-modal')).toBeVisible();
       await expect(page.getByTestId('reward-modal')).toContainText('水滴史莱姆');
       await page.locator('[data-testid^="relic-choice-"]').first().click();
+      await page.getByTestId('rest-camp-skill').click();
+      await page.getByTestId('reward-continue-btn').click();
 
-      // 6. Reload page -> verify room-level checkpoint recovery!
-      await expect(page.getByTestId('dungeon-map-view')).toBeVisible();
+      // Immediately advances into Stage 2 without bouncing back to map!
+      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
+
+      // 6. Reload page -> verify Stage 2 checkpoint recovery (and BattleGuideModal does NOT re-open!)
       await page.reload();
       await expect(page.getByTestId('home-view')).toBeVisible();
       await expect(page.getByTestId('home-continue-btn')).toBeVisible();
-      await expect(page.getByTestId('home-continue-btn')).toContainText('已通 1 房');
+      await expect(page.getByTestId('home-continue-btn')).toContainText('阶段 2/3');
       await page.getByTestId('home-continue-btn').click();
-      await expect(page.getByTestId('dungeon-map-view')).toBeVisible();
+      await expect(page.getByTestId('expedition-view')).toBeVisible();
+      await page.getByTestId('enter-table-1-btn').click();
+      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
 
-      // 7. Complete remaining steps (Steps 2, 3, 4 Bonfire, 5 Boss)
-      for (let stepIdx = 2; stepIdx <= 5; stepIdx += 1) {
-        const bonfireOption = page.locator('[data-selectable="true"][data-node-type="bonfire"]');
-        const hasBonfire = (await bonfireOption.count()) > 0;
-        if (hasBonfire) {
-          await bonfireOption.first().click();
-          await expect(page.getByTestId('bonfire-view')).toBeVisible();
-          await page.getByTestId('bonfire-heal-btn').click();
-          await expect(page.getByTestId('dungeon-map-view')).toBeVisible();
-          continue;
-        }
+      // 7. Clear Stage 2 -> Unified Rest Modal -> Advance directly to Stage 3 Boss
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+      });
+      await expect(page.getByTestId('reward-modal')).toBeVisible();
+      await page.getByTestId('rest-camp-heal').click();
+      await page.getByTestId('reward-continue-btn').click();
 
-        const nextNode = page.locator('[data-selectable="true"]').first();
-        await expect(nextNode).toBeVisible();
-        await nextNode.click();
-        await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段3/3');
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('👑');
 
-        await page.evaluate(() => {
-          window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
-        });
-        await expect(page.getByTestId('reward-modal')).toBeVisible();
+      // 8. Clear Stage 3 Boss -> Boss First Clear Baby 小菇宝 -> Run Result -> Home
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+      });
+      await expect(page.getByTestId('reward-modal')).toBeVisible();
+      await expect(page.getByTestId('reward-modal')).toContainText('小菇宝');
+      await page.getByTestId('reward-continue-btn').click();
 
-        if (stepIdx < 5) {
-          await page.getByTestId('reward-continue-btn').click();
-          await expect(page.getByTestId('dungeon-map-view')).toBeVisible();
-        } else {
-          // Boss first clear awards Boss baby 小菇宝!
-          await expect(page.getByTestId('reward-modal')).toContainText('小菇宝');
-          await page.getByTestId('reward-continue-btn').click();
-        }
-      }
-
-      // 8. Run Result Victory -> Return Home showing First Clear Badge
       await expect(page.getByTestId('run-result-view')).toBeVisible();
-      await expect(page.getByTestId('run-result-view')).toContainText('第 1 层探险胜利');
+      await expect(page.getByTestId('run-result-view')).toContainText('第 1 台探险胜利');
       await page.getByTestId('result-return-home-btn').click();
       await expect(page.getByTestId('home-view')).toBeVisible();
-      await expect(page.getByTestId('home-view')).toContainText('已首通第 1 层');
+      await expect(page.getByTestId('home-view')).toContainText('已首通第 1 台');
 
       expect(pageErrors).toEqual([]);
       expect(consoleErrors).toEqual([]);

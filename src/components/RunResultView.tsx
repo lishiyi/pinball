@@ -4,8 +4,8 @@ import { CreatureBadge } from './CreatureBadge';
 
 export interface RunSummaryInfo {
   readonly victory: boolean;
-  readonly floor: number;
-  readonly roomsCleared: number;
+  readonly tableNumber: number;
+  readonly stagesCleared: number;
   readonly coinsEarned: number;
   readonly capturedIds: readonly string[];
   readonly bossBabyUnlocked: string | null;
@@ -30,8 +30,8 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
 
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold">
           <div className="rounded-xl bg-[#f7ebd4] p-2 text-[#462c49]">
-            <div className="text-[10px] opacity-70">通过房间</div>
-            <div className="mt-0.5 text-base">{summary.roomsCleared} 房</div>
+            <div className="text-[10px] opacity-70">完成阶段</div>
+            <div className="mt-0.5 text-base">{summary.stagesCleared} 阶段</div>
           </div>
           <div className="rounded-xl bg-[#f7ebd4] p-2 text-[#462c49]">
             <div className="text-[10px] opacity-70">获得星星币</div>

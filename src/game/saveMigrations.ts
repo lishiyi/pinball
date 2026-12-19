@@ -1,13 +1,29 @@
-import type { MapNodeType } from '../data/biomes';
+import type { TableNumber, TableStageNumber } from '../data/biomes';
 import type { ControlMode } from '../engine/roomSimulation';
-import type { FloorMap } from './mapGenerator';
 
-export const CURRENT_SAVE_VERSION = 1;
+export const CURRENT_SAVE_VERSION = 2;
 
-export interface PendingRewardState {
-  readonly nodeId: string;
-  readonly nodeType: Exclude<MapNodeType, 'bonfire'>;
+export interface CampLevels {
+  readonly tent: number;
+  readonly wax: number;
+  readonly cookie: number;
+  readonly pocket: number;
+  readonly nest: number;
+}
+
+export const ZERO_CAMP_LEVELS: CampLevels = {
+  tent: 0,
+  wax: 0,
+  cookie: 0,
+  pocket: 0,
+  nest: 0,
+};
+
+export interface PendingStageRestState {
+  readonly tableNumber: TableNumber;
+  readonly clearedStage: TableStageNumber;
   readonly coinsEarned: number;
+  readonly chestBonusCoins: number;
   readonly hpHealed: number;
   readonly capturedIds: readonly string[];
   readonly newUnlocks: readonly string[];
@@ -15,16 +31,14 @@ export interface PendingRewardState {
   readonly relicChoices: readonly string[];
   readonly bossFirstClearBabyId: string | null;
   readonly bossRepeatCandyId: string | null;
-  readonly isFloorBoss: boolean;
+  readonly isTableBoss: boolean;
 }
 
 export interface ActiveRunState {
   readonly runSeed: number;
-  readonly floor: number;
-  readonly map: FloorMap;
-  readonly lastClearedNodeId: string | null;
-  readonly activeNodeId: string | null;
-  readonly clearedNodeIds: readonly string[];
+  readonly tableNumber: TableNumber;
+  readonly stage: TableStageNumber;
+  readonly clearedTables: readonly number[];
   readonly hp: number;
   readonly maxHp: number;
   readonly squad: readonly string[];
@@ -32,9 +46,13 @@ export interface ActiveRunState {
   readonly relicIds: readonly string[];
   readonly coinsEarned: number;
   readonly capturedInRun: readonly string[];
-  readonly roomsCleared: number;
-  readonly pendingReward: PendingRewardState | null;
-  readonly pendingBonfireNodeId: string | null;
+  readonly stagesCleared: number;
+  /** Reserved for M2.5c in-table Rank 1->5 progression. */
+  readonly rankLevel: number;
+  readonly rankEnergy: number;
+  /** Reserved for M2.5c full-squad / duplicate-ID in-table bond stacks (+8%/stack, max 3). */
+  readonly tableBondStacks: number;
+  readonly pendingStageRest: PendingStageRestState | null;
 }
 
 export interface SaveMetaState {
@@ -46,6 +64,9 @@ export interface SaveMetaState {
   readonly firstClearFloors: readonly number[];
   readonly bestFloor: number;
   readonly totalRuns: number;
+  readonly tutorialSeen: boolean;
+  readonly campLevels: CampLevels;
+  readonly creatureStars: Readonly<Record<string, number>>;
   readonly settings: {
     readonly controlMode: ControlMode;
     readonly autoSkill: boolean;
@@ -63,9 +84,72 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function parseNonNegInt(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.floor(value))
+    : fallback;
+}
+
+function parseCampLevels(raw: unknown): CampLevels {
+  if (!isObject(raw)) return { ...ZERO_CAMP_LEVELS };
+  return {
+    tent: Math.min(5, parseNonNegInt(raw.tent, 0)),
+    wax: Math.min(5, parseNonNegInt(raw.wax, 0)),
+    cookie: Math.min(5, parseNonNegInt(raw.cookie, 0)),
+    pocket: Math.min(5, parseNonNegInt(raw.pocket, 0)),
+    nest: Math.min(5, parseNonNegInt(raw.nest, 0)),
+  };
+}
+
+function parseTableNumber(value: unknown): TableNumber | null {
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
+function parseStageNumber(value: unknown): TableStageNumber | null {
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
+function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
+  if (!isObject(raw)) return null;
+  const tableNumber = parseTableNumber(raw.tableNumber);
+  const clearedStage = parseStageNumber(raw.clearedStage);
+  if (!tableNumber || !clearedStage) return null;
+
+  const candiesEarned: Record<string, number> = {};
+  if (isObject(raw.candiesEarned)) {
+    for (const [k, v] of Object.entries(raw.candiesEarned)) {
+      const n = parseNonNegInt(v, 0);
+      if (n > 0) candiesEarned[k] = n;
+    }
+  }
+
+  return {
+    tableNumber,
+    clearedStage,
+    coinsEarned: parseNonNegInt(raw.coinsEarned, 0),
+    chestBonusCoins: parseNonNegInt(raw.chestBonusCoins, 0),
+    hpHealed: parseNonNegInt(raw.hpHealed, 0),
+    capturedIds: Array.isArray(raw.capturedIds)
+      ? raw.capturedIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    newUnlocks: Array.isArray(raw.newUnlocks)
+      ? raw.newUnlocks.filter((id): id is string => typeof id === 'string')
+      : [],
+    candiesEarned,
+    relicChoices: Array.isArray(raw.relicChoices)
+      ? raw.relicChoices.filter((id): id is string => typeof id === 'string')
+      : [],
+    bossFirstClearBabyId:
+      typeof raw.bossFirstClearBabyId === 'string' ? raw.bossFirstClearBabyId : null,
+    bossRepeatCandyId: typeof raw.bossRepeatCandyId === 'string' ? raw.bossRepeatCandyId : null,
+    isTableBoss: Boolean(raw.isTableBoss),
+  };
+}
+
 /**
  * Validates and migrates raw parsed save payloads across schema versions.
- * Returns null if the payload is corrupted or unrecognized.
+ * v1 -> v2 drops legacy branching-map activeRun while preserving 100% of meta
+ * and pre-initializing tutorialSeen, campLevels, and creatureStars.
  */
 export function migrateSave(raw: unknown): SaveData | null {
   if (!isObject(raw)) return null;
@@ -91,6 +175,15 @@ export function migrateSave(raw: unknown): SaveData | null {
     }
   }
 
+  const creatureStars: Record<string, number> = {};
+  if (isObject(metaRaw.creatureStars)) {
+    for (const [k, v] of Object.entries(metaRaw.creatureStars)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+        creatureStars[k] = Math.min(5, Math.floor(v));
+      }
+    }
+  }
+
   const firstClearFloors = Array.isArray(metaRaw.firstClearFloors)
     ? metaRaw.firstClearFloors.filter((n): n is number => typeof n === 'number' && n >= 1)
     : [];
@@ -101,39 +194,75 @@ export function migrateSave(raw: unknown): SaveData | null {
 
   const meta: SaveMetaState = {
     starterPicked: Boolean(metaRaw.starterPicked) && unlockedCreatures.length > 0,
-    starCoins:
-      typeof metaRaw.starCoins === 'number' && Number.isFinite(metaRaw.starCoins)
-        ? Math.max(0, Math.floor(metaRaw.starCoins))
-        : 0,
+    starCoins: parseNonNegInt(metaRaw.starCoins, 0),
     unlockedCreatures,
     candies,
     squad: squad.length > 0 ? squad : unlockedCreatures.slice(0, 1),
     firstClearFloors,
-    bestFloor:
-      typeof metaRaw.bestFloor === 'number' && Number.isFinite(metaRaw.bestFloor)
-        ? Math.max(0, Math.floor(metaRaw.bestFloor))
-        : 0,
-    totalRuns:
-      typeof metaRaw.totalRuns === 'number' && Number.isFinite(metaRaw.totalRuns)
-        ? Math.max(0, Math.floor(metaRaw.totalRuns))
-        : 0,
+    bestFloor: parseNonNegInt(metaRaw.bestFloor, 0),
+    totalRuns: parseNonNegInt(metaRaw.totalRuns, 0),
+    tutorialSeen: version >= 2 ? Boolean(metaRaw.tutorialSeen) : false,
+    campLevels: version >= 2 ? parseCampLevels(metaRaw.campLevels) : { ...ZERO_CAMP_LEVELS },
+    creatureStars: version >= 2 ? creatureStars : {},
     settings: {
       controlMode,
       autoSkill,
     },
   };
 
+  // v1 -> v2 strictly discards old room-map activeRun
   let activeRun: ActiveRunState | null = null;
-  if (isObject(raw.activeRun) && isObject(raw.activeRun.map)) {
+  if (version >= 2 && isObject(raw.activeRun)) {
     const run = raw.activeRun;
+    const tableNumber = parseTableNumber(run.tableNumber);
+    const stage = parseStageNumber(run.stage);
     if (
+      tableNumber &&
+      stage &&
       typeof run.runSeed === 'number' &&
-      typeof run.floor === 'number' &&
       typeof run.hp === 'number' &&
       typeof run.maxHp === 'number' &&
       Array.isArray(run.squad)
     ) {
-      activeRun = run as unknown as ActiveRunState;
+      const runSquad = run.squad.filter((id): id is string => typeof id === 'string').slice(0, 3);
+      const skillLevels: Record<string, number> = {};
+      if (isObject(run.skillLevels)) {
+        for (const [k, v] of Object.entries(run.skillLevels)) {
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            skillLevels[k] = Math.max(1, Math.min(4, Math.floor(v)));
+          }
+        }
+      }
+      for (const id of runSquad) {
+        if (!skillLevels[id]) skillLevels[id] = 1;
+      }
+
+      if (runSquad.length > 0) {
+        activeRun = {
+          runSeed: run.runSeed >>> 0,
+          tableNumber,
+          stage,
+          clearedTables: Array.isArray(run.clearedTables)
+            ? run.clearedTables.filter((n): n is number => n === 1 || n === 2 || n === 3)
+            : [],
+          hp: Math.max(1, Math.floor(run.hp)),
+          maxHp: Math.max(1, Math.floor(run.maxHp)),
+          squad: runSquad,
+          skillLevels,
+          relicIds: Array.isArray(run.relicIds)
+            ? run.relicIds.filter((id): id is string => typeof id === 'string')
+            : [],
+          coinsEarned: parseNonNegInt(run.coinsEarned, 0),
+          capturedInRun: Array.isArray(run.capturedInRun)
+            ? run.capturedInRun.filter((id): id is string => typeof id === 'string')
+            : [],
+          stagesCleared: parseNonNegInt(run.stagesCleared, 0),
+          rankLevel: Math.max(1, Math.min(5, parseNonNegInt(run.rankLevel, 1))),
+          rankEnergy: parseNonNegInt(run.rankEnergy, 0),
+          tableBondStacks: Math.min(3, parseNonNegInt(run.tableBondStacks, 0)),
+          pendingStageRest: parsePendingStageRest(run.pendingStageRest),
+        };
+      }
     }
   }
 

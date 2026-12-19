@@ -77,6 +77,18 @@ function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): 
   ctx.roundRect(barX, barY, barW, barH, 4);
   ctx.stroke();
 
+  // Active charging enemy indicator dot on the mini deck bar
+  const activeEnemy = sim.enemies[sim.activeEnemyIndex];
+  if (activeEnemy?.alive && !activeEnemy.broken && activeEnemy.chargeProgress > 0.05) {
+    const enemyDotY = barY + Math.max(0.03, Math.min(0.97, activeEnemy.y / worldH)) * barH;
+    const isDanger = activeEnemy.chargeProgress >= 0.7;
+    const pulseR = isDanger ? 2.8 + Math.sin(sim.elapsedSeconds * 16) * 0.8 : 2.1;
+    ctx.beginPath();
+    ctx.arc(barX + barW * 0.5, enemyDotY, pulseR, 0, Math.PI * 2);
+    ctx.fillStyle = isDanger ? '#ff5454' : '#ffbe55';
+    ctx.fill();
+  }
+
   // Live ball dot(s)
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
@@ -96,43 +108,100 @@ function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): 
 }
 
 /**
- * Renders directional edge indicator arrows in Plan B continuous mode (or when upper targets are offscreen).
+ * Renders cross-deck blindspot charge warning banners (Stage 1/2/3 required)
+ * and Plan B directional hints when targets are outside the active camera viewport.
  */
-function renderEdgeDirectionHints(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
-  const { camera, enemies } = sim;
-  if (camera.mode !== 'continuous') return;
-
+function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+  const { camera, enemies, elapsedSeconds } = sim;
   const vpTop = camera.cameraY;
   const vpBottom = camera.cameraY + camera.viewportHeight;
-  let hasAliveAbove = false;
-  let hasAliveBelow = false;
-  for (let i = 0; i < enemies.length; i += 1) {
-    const e = enemies[i]!;
-    if (!e.alive) continue;
-    if (e.y + e.radius < vpTop + 12) hasAliveAbove = true;
-    if (e.y - e.radius > vpBottom - 12) hasAliveBelow = true;
-  }
+
+  const activeEnemy = enemies[sim.activeEnemyIndex];
+  const isCharging = Boolean(activeEnemy?.alive && !activeEnemy.broken);
+  const enemyAbove = Boolean(
+    isCharging && activeEnemy && activeEnemy.y + activeEnemy.radius < vpTop + 6,
+  );
+  const enemyBelow = Boolean(
+    isCharging && activeEnemy && activeEnemy.y - activeEnemy.radius > vpBottom - 6,
+  );
 
   ctx.save();
-  ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  if (hasAliveAbove) {
-    ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
+  if ((enemyAbove || enemyBelow) && activeEnemy) {
+    const isDanger = activeEnemy.chargeProgress >= 0.7;
+    const pulse = isDanger ? 0.82 + Math.sin(elapsedSeconds * 16) * 0.18 : 0.9;
+    const bannerW = isDanger ? 266 : 168;
+    const bannerH = 22;
+    const bannerX = (sim.layout.width - bannerW) / 2;
+    const bannerY = enemyAbove ? 8 : camera.viewportHeight - 30;
+
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = isDanger ? 'rgba(186, 36, 48, 0.92)' : 'rgba(35, 21, 42, 0.86)';
     ctx.beginPath();
-    ctx.roundRect(128, 8, 104, 18, 9);
+    ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 11);
     ctx.fill();
-    ctx.fillStyle = '#5bd1a4';
-    ctx.fillText('▲ 上层目标', 180, 17);
+
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = isDanger ? '#ffbe55' : 'rgba(255, 190, 85, 0.7)';
+    ctx.stroke();
+
+    // Mini charge fill strip along bottom edge of badge
+    const barPad = 10;
+    const barW = bannerW - barPad * 2;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(bannerX + barPad, bannerY + bannerH - 4, barW, 2.5);
+    ctx.fillStyle = isDanger ? '#ffbe55' : '#ff7b6b';
+    ctx.fillRect(
+      bannerX + barPad,
+      bannerY + bannerH - 4,
+      barW * Math.min(1, activeEnemy.chargeProgress),
+      2.5,
+    );
+
+    ctx.fillStyle = '#fff8ec';
+    ctx.font = 'bold 10px sans-serif';
+    const label = enemyAbove
+      ? isDanger
+        ? '⬆️ 上层蓄力危险！射轨道电弧/放技能打断'
+        : `⬆️ 上层蓄力中 ${Math.round(activeEnemy.chargeProgress * 100)}%`
+      : isDanger
+        ? '⬇️ 下层蓄力危险！落回下层/放技能打断'
+        : `⬇️ 下层蓄力中 ${Math.round(activeEnemy.chargeProgress * 100)}%`;
+    ctx.fillText(label, sim.layout.width / 2, bannerY + 9.5);
+    ctx.restore();
+    return;
   }
-  if (hasAliveBelow) {
-    ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
-    ctx.beginPath();
-    ctx.roundRect(128, camera.viewportHeight - 26, 104, 18, 9);
-    ctx.fill();
-    ctx.fillStyle = '#ffbe55';
-    ctx.fillText('▼ 下层目标', 180, camera.viewportHeight - 17);
+
+  // Fallback Plan B directional hints when no offscreen enemy is actively charging
+  if (camera.mode === 'continuous') {
+    let hasAliveAbove = false;
+    let hasAliveBelow = false;
+    for (let i = 0; i < enemies.length; i += 1) {
+      const e = enemies[i]!;
+      if (!e.alive) continue;
+      if (e.y + e.radius < vpTop + 12) hasAliveAbove = true;
+      if (e.y - e.radius > vpBottom - 12) hasAliveBelow = true;
+    }
+
+    ctx.font = 'bold 10px sans-serif';
+    if (hasAliveAbove) {
+      ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(128, 8, 104, 18, 9);
+      ctx.fill();
+      ctx.fillStyle = '#5bd1a4';
+      ctx.fillText('▲ 上层目标', 180, 17);
+    }
+    if (hasAliveBelow) {
+      ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(128, camera.viewportHeight - 26, 104, 18, 9);
+      ctx.fill();
+      ctx.fillStyle = '#ffbe55';
+      ctx.fillText('▼ 下层目标', 180, camera.viewportHeight - 17);
+    }
   }
 
   ctx.restore();
@@ -358,6 +427,7 @@ export function renderPinballFrame(
       layout.campHole.y,
       layout.campHole.radius,
       world.balls.some((b) => b.campHoldTimer > 0),
+      sim.campHoleHealedThisStage,
       sim.elapsedSeconds,
       glowCache,
     );
@@ -406,8 +476,9 @@ export function renderPinballFrame(
   // --- SCREEN-SPACE OVERLAY PASS ---
   if (layout.isTwinDeck) {
     renderMiniDeckBar(ctx, sim);
-    renderEdgeDirectionHints(ctx, sim);
+    renderCrossDeckWarnings(ctx, sim);
   }
+  effects.renderScreenOverlay(ctx, sim);
 
   ctx.restore();
 }

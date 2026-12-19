@@ -55,7 +55,7 @@ export function HomeView({
           <div>
             <h2 className="text-base font-extrabold text-[#462c49]">🏕️ 萌弹探险营地</h2>
             <p className="text-[11px] font-semibold text-[#5a385e]/85">
-              荧光蘑菇林窟 · 360×640 竖屏弹珠地牢
+              荧光蘑菇林窟 · 360×1280 双层弹珠大台
             </p>
           </div>
           <div className="flex flex-col items-end gap-1">
@@ -85,8 +85,9 @@ export function HomeView({
               <div>
                 <div className="text-sm font-extrabold">▶ {zhCN.m2.homeContinue}</div>
                 <div className="text-[10px] font-bold opacity-85">
-                  第 {activeRun.floor} 层 · ♥ {activeRun.hp}/{activeRun.maxHp} · 已通{' '}
-                  {activeRun.roomsCleared} 房 · 遗物 {activeRun.relicIds.length}
+                  第 {activeRun.tableNumber} 台 · 阶段 {activeRun.stage}/3 · 🛡️ {activeRun.hp}/
+                  {activeRun.maxHp} · 已通 {activeRun.stagesCleared} 阶段 · 遗物{' '}
+                  {activeRun.relicIds.length}
                 </div>
               </div>
               <span className="text-base font-extrabold">→</span>

@@ -2,21 +2,23 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_MAX_HP,
   BONFIRE_DUPLICATE_EGG_CANDIES,
+  CHEST_BONUS_COINS,
   DUPLICATE_CAPTURE_CANDIES,
-  FLOOR1_BIOME,
+  getExpeditionTable,
+  STAGE_REST_HEAL_PERCENT,
   STARTER_BONUS_COINS,
 } from '../data/biomes';
 import { MAX_SKILL_LEVEL } from '../data/creatures';
+import { buildExpeditionItinerary, deriveStageSeed } from '../game/expeditionPlan';
 import {
-  applyBonfireAction,
-  claimRewardAndAdvance,
+  completeStageRestAndAdvance,
   createInitialSaveWithStarter,
-  resolveBattleVictory,
-  selectMapNode,
+  markTutorialSeen,
+  resolveStageCleared,
   startNewRun,
 } from '../game/progression';
 import { SaveManager } from '../game/saveManager';
-import { CURRENT_SAVE_VERSION, migrateSave } from '../game/saveMigrations';
+import { CURRENT_SAVE_VERSION, migrateSave, ZERO_CAMP_LEVELS } from '../game/saveMigrations';
 import type { StorageAdapter } from '../game/storageAdapter';
 
 class MemoryStorageAdapter implements StorageAdapter {
@@ -35,64 +37,152 @@ class MemoryStorageAdapter implements StorageAdapter {
   }
 }
 
-describe('M2 progression, bonfire, Boss first-clear, and async save persistence', () => {
-  it('adopts starter with +50 coins, auto-joins new captures up to 3, and converts duplicates to +3 candies', () => {
+describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoints', () => {
+  it('migrates v1 saves cleanly to v2 by preserving 100% of meta, dropping old activeRun, and initializing v2 fields', () => {
+    const legacyV1 = {
+      saveVersion: 1,
+      updatedAt: 1700000000000,
+      meta: {
+        starterPicked: true,
+        starCoins: 245,
+        unlockedCreatures: ['ember_fox', 'slime_drop', 'shroom_baby'],
+        candies: { slime_drop: 6 },
+        squad: ['ember_fox', 'slime_drop'],
+        firstClearFloors: [1],
+        bestFloor: 1,
+        totalRuns: 4,
+        settings: { controlMode: 'one-hand', autoSkill: true },
+      },
+      activeRun: {
+        runSeed: 999,
+        floor: 1,
+        map: { steps: [] },
+        hp: 80,
+        maxHp: 100,
+        squad: ['ember_fox'],
+      },
+    };
+
+    const migrated = migrateSave(legacyV1);
+    expect(migrated).not.toBeNull();
+    expect(migrated?.saveVersion).toBe(CURRENT_SAVE_VERSION);
+    expect(migrated?.activeRun).toBeNull(); // Legacy room-map activeRun discarded
+    expect(migrated?.meta.starCoins).toBe(245);
+    expect(migrated?.meta.unlockedCreatures).toEqual(['ember_fox', 'slime_drop', 'shroom_baby']);
+    expect(migrated?.meta.candies).toEqual({ slime_drop: 6 });
+    expect(migrated?.meta.squad).toEqual(['ember_fox', 'slime_drop']);
+    expect(migrated?.meta.firstClearFloors).toEqual([1]);
+    expect(migrated?.meta.tutorialSeen).toBe(false);
+    expect(migrated?.meta.campLevels).toEqual(ZERO_CAMP_LEVELS);
+    expect(migrated?.meta.creatureStars).toEqual({});
+    expect(migrated?.meta.settings).toEqual({ controlMode: 'one-hand', autoSkill: true });
+  });
+
+  it('runs Table 1 Stage 1 -> Rest -> Stage 2 (with chest) -> Rest -> Stage 3 Boss with first-clear baby & repeat candy', () => {
     let save = createInitialSaveWithStarter('ember_fox');
+    expect(save.saveVersion).toBe(2);
     expect(save.meta.starCoins).toBe(STARTER_BONUS_COINS);
-    expect(save.meta.squad).toEqual(['ember_fox']);
+    expect(save.meta.tutorialSeen).toBe(false);
+
+    save = markTutorialSeen(save);
+    expect(save.meta.tutorialSeen).toBe(true);
 
     save = startNewRun(save, 2026);
+    expect(save.activeRun?.tableNumber).toBe(1);
+    expect(save.activeRun?.stage).toBe(1);
     expect(save.activeRun?.hp).toBe(BASE_MAX_HP);
+    expect(save.activeRun?.rankLevel).toBe(1);
+    expect(save.activeRun?.rankEnergy).toBe(0);
+    expect(save.activeRun?.tableBondStacks).toBe(0);
 
-    const step1Node = save.activeRun!.map.steps[0]![0]!;
-    save = selectMapNode(save, step1Node.id);
-
-    // Capture 1 new wild creature (slime_drop) + 1 duplicate (slime_drop again)
-    save = resolveBattleVictory(save, step1Node, 82, ['slime_drop', 'slime_drop']);
+    // Stage 1 cleared: capture 1 new + 1 duplicate
+    save = resolveStageCleared(save, {
+      endingHp: 74,
+      capturedIds: ['slime_drop', 'slime_drop'],
+    });
     expect(save.meta.unlockedCreatures).toContain('slime_drop');
     expect(save.activeRun!.squad).toEqual(['ember_fox', 'slime_drop']);
     expect(save.meta.candies.slime_drop).toBe(DUPLICATE_CAPTURE_CANDIES);
-    expect(save.activeRun!.hp).toBeGreaterThan(82); // Post-battle heal applied
-    expect(save.activeRun!.pendingReward!.relicChoices.length).toBeGreaterThan(0);
+    expect(save.activeRun!.hp).toBeGreaterThan(74); // +10 stage base heal
+    expect(save.activeRun!.pendingStageRest!.relicChoices.length).toBeGreaterThan(0);
 
-    // Claim first relic choice
-    const chosenRelic = save.activeRun!.pendingReward!.relicChoices[0]!;
-    const claimed = claimRewardAndAdvance(save, chosenRelic);
-    expect(claimed.runCompleted).toBe(false);
-    expect(claimed.save.activeRun!.relicIds).toContain(chosenRelic);
+    // Unified Stage 1 Rest: choose first relic + skill upgrade
+    const chosenRelic = save.activeRun!.pendingStageRest!.relicChoices[0]!;
+    const afterStage1 = completeStageRestAndAdvance(save, {
+      chosenRelicId: chosenRelic,
+      campAction: { kind: 'upgrade_skill', creatureId: 'ember_fox' },
+    });
+    expect(afterStage1.runCompleted).toBe(false);
+    save = afterStage1.save;
+    expect(save.activeRun!.stage).toBe(2);
+    expect(save.activeRun!.relicIds).toContain(chosenRelic);
+    expect(save.activeRun!.skillLevels.ember_fox).toBe(2);
+
+    // Stage 2 cleared with Chest Bonus Coins (+15)
+    const table1 = getExpeditionTable(1);
+    save = resolveStageCleared(save, {
+      endingHp: 50,
+      capturedIds: ['clover_cat'],
+      chestBonusCoins: CHEST_BONUS_COINS,
+    });
+    expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(
+      table1.stageCoins[2] + CHEST_BONUS_COINS,
+    );
+    expect(save.activeRun!.squad).toEqual(['ember_fox', 'slime_drop', 'clover_cat']);
+
+    // Unified Stage 2 Rest: heal +35%
+    const hpBeforeRest = save.activeRun!.hp;
+    const afterStage2 = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: { kind: 'heal' },
+    });
+    save = afterStage2.save;
+    expect(save.activeRun!.stage).toBe(3);
+    expect(save.activeRun!.hp).toBe(
+      Math.min(BASE_MAX_HP, hpBeforeRest + Math.round(BASE_MAX_HP * STAGE_REST_HEAL_PERCENT)),
+    );
+
+    // Stage 3 Boss first clear -> unlocks Boss baby 小菇宝 and completes run (Tables 2 & 3 locked in M2.5b)
+    save = resolveStageCleared(save, { endingHp: 68, capturedIds: [] });
+    expect(save.activeRun!.pendingStageRest!.isTableBoss).toBe(true);
+    expect(save.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBe(table1.bossBabyId);
+    expect(save.meta.unlockedCreatures).toContain(table1.bossBabyId);
+    expect(save.meta.firstClearFloors).toContain(1);
+
+    const bossFinished = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: null,
+    });
+    expect(bossFinished.runCompleted).toBe(true);
+    expect(bossFinished.save.activeRun).toBeNull();
+
+    // Repeat Table 1 Boss clear -> +3 boss baby candies
+    let repeat = startNewRun(bossFinished.save, 3030);
+    repeat = { ...repeat, activeRun: { ...repeat.activeRun!, stage: 3 } };
+    repeat = resolveStageCleared(repeat, { endingHp: 75, capturedIds: [] });
+    expect(repeat.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBeNull();
+    expect(repeat.activeRun!.pendingStageRest!.bossRepeatCandyId).toBe(table1.bossBabyId);
+    expect(repeat.meta.candies[table1.bossBabyId]).toBe(DUPLICATE_CAPTURE_CANDIES);
   });
 
-  it('handles bonfire heal (+40%), egg hatch, and skill upgrade capped at Lv.4', () => {
-    let save = createInitialSaveWithStarter('bubble_otter');
-    save = startNewRun(save, 9988);
-    const bonfireNode = save.activeRun!.map.steps[3]!.find((n) => n.type === 'bonfire')!;
+  it('caps skill upgrades at MAX_SKILL_LEVEL and awards +4 candies on duplicate rest egg', () => {
+    let save = startNewRun(createInitialSaveWithStarter('bubble_otter'), 7777);
 
-    // Test heal +40%
-    const damagedSave = {
-      ...save,
-      activeRun: { ...save.activeRun!, hp: 40, pendingBonfireNodeId: bonfireNode.id },
-    };
-    const healed = applyBonfireAction(damagedSave, { kind: 'heal' });
-    expect(healed.save.activeRun!.hp).toBe(80);
-
-    // Test skill upgrade up to MAX_SKILL_LEVEL
-    let leveled: typeof save = {
-      ...save,
-      activeRun: { ...save.activeRun!, pendingBonfireNodeId: bonfireNode.id },
-    };
+    // Level up skill repeatedly beyond cap
     for (let i = 0; i < 6; i += 1) {
-      leveled = applyBonfireAction(
-        {
-          ...leveled,
-          activeRun: { ...leveled.activeRun!, pendingBonfireNodeId: bonfireNode.id },
-        },
-        { kind: 'upgrade_skill', creatureId: 'bubble_otter' },
-      ).save;
+      save = resolveStageCleared(
+        { ...save, activeRun: { ...save.activeRun!, stage: 1 } },
+        { endingHp: 90, capturedIds: [] },
+      );
+      save = completeStageRestAndAdvance(save, {
+        chosenRelicId: null,
+        campAction: { kind: 'upgrade_skill', creatureId: 'bubble_otter' },
+      }).save;
     }
-    expect(leveled.activeRun!.skillLevels.bubble_otter).toBe(MAX_SKILL_LEVEL);
+    expect(save.activeRun!.skillLevels.bubble_otter).toBe(MAX_SKILL_LEVEL);
 
-    // Test duplicate egg -> +4 candies
-    const allUnlocked = {
+    // Duplicate egg hatch when all Floor 1 egg pool creatures are unlocked -> +4 candies
+    save = {
       ...save,
       meta: {
         ...save.meta,
@@ -105,49 +195,38 @@ describe('M2 progression, bonfire, Boss first-clear, and async save persistence'
           'clover_cat',
         ],
       },
-      activeRun: { ...save.activeRun!, pendingBonfireNodeId: bonfireNode.id },
+      activeRun: { ...save.activeRun!, stage: 1 },
     };
-    const hatched = applyBonfireAction(allUnlocked, { kind: 'egg' });
-    const totalCandies = Object.values(hatched.save.meta.candies).reduce((a, b) => a + b, 0);
+    save = resolveStageCleared(save, { endingHp: 85, capturedIds: [] });
+    const eggRes = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: { kind: 'egg' },
+    });
+    const totalCandies = Object.values(eggRes.save.meta.candies).reduce((a, b) => a + b, 0);
     expect(totalCandies).toBe(BONFIRE_DUPLICATE_EGG_CANDIES);
   });
 
-  it('awards Boss baby on first Floor 1 clear and +3 candies on repeat clear', () => {
-    let save = createInitialSaveWithStarter('leaf_hedgehog');
-    save = startNewRun(save, 555);
-    const bossNode = save.activeRun!.map.steps[4]![0]!;
+  it('builds 3-table expedition itinerary (Table 1 active, Tables 2 & 3 locked for M3) and persists v2 checkpoints', async () => {
+    const itinerary = buildExpeditionItinerary(1, 2, []);
+    expect(itinerary).toHaveLength(3);
+    expect(itinerary[0]!.state).toBe('active');
+    expect(itinerary[0]!.currentStage).toBe(2);
+    expect(itinerary[1]!.state).toBe('locked');
+    expect(itinerary[2]!.state).toBe('locked');
 
-    // First clear
-    save = resolveBattleVictory(save, bossNode, 70, []);
-    expect(save.activeRun!.pendingReward!.bossFirstClearBabyId).toBe(FLOOR1_BIOME.bossBabyId);
-    expect(save.meta.unlockedCreatures).toContain(FLOOR1_BIOME.bossBabyId);
-    expect(save.meta.firstClearFloors).toContain(1);
-    const firstFinish = claimRewardAndAdvance(save, null);
-    expect(firstFinish.runCompleted).toBe(true);
-    expect(firstFinish.save.activeRun).toBeNull();
+    expect(deriveStageSeed(1234, 1, 1, 'combat')).not.toBe(deriveStageSeed(1234, 1, 2, 'combat'));
 
-    // Repeat clear -> +3 boss baby candies
-    let repeatSave = startNewRun(firstFinish.save, 556);
-    const repeatBoss = repeatSave.activeRun!.map.steps[4]![0]!;
-    repeatSave = resolveBattleVictory(repeatSave, repeatBoss, 75, []);
-    expect(repeatSave.activeRun!.pendingReward!.bossFirstClearBabyId).toBeNull();
-    expect(repeatSave.activeRun!.pendingReward!.bossRepeatCandyId).toBe(FLOOR1_BIOME.bossBabyId);
-    expect(repeatSave.meta.candies[FLOOR1_BIOME.bossBabyId]).toBe(DUPLICATE_CAPTURE_CANDIES);
-  });
-
-  it('persists and restores checkpointed runs via async SaveManager and rejects malformed saves', async () => {
     const adapter = new MemoryStorageAdapter();
     const mgr = new SaveManager(adapter);
-
-    const save = startNewRun(createInitialSaveWithStarter('ember_fox'), 12345);
+    let save = startNewRun(createInitialSaveWithStarter('leaf_hedgehog'), 12345);
+    save = resolveStageCleared(save, { endingHp: 80, capturedIds: ['slime_drop'] });
     await mgr.save(save);
 
     const loaded = await mgr.load();
     expect(loaded).not.toBeNull();
     expect(loaded?.saveVersion).toBe(CURRENT_SAVE_VERSION);
     expect(loaded?.activeRun?.runSeed).toBe(12345);
-    expect(loaded?.meta.starCoins).toBe(STARTER_BONUS_COINS);
-
+    expect(loaded?.activeRun?.pendingStageRest?.clearedStage).toBe(1);
     expect(migrateSave(null)).toBeNull();
     expect(migrateSave({ saveVersion: 999, meta: {} })).toBeNull();
   });

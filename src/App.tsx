@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BonfireView } from './components/BonfireView';
+import { BattleGuideModal } from './components/BattleGuideModal';
 import { CreatureBadge } from './components/CreatureBadge';
-import { DungeonMapView } from './components/DungeonMapView';
+import { ExpeditionView } from './components/ExpeditionView';
 import { HomeView } from './components/HomeView';
 import { LandscapeGuard } from './components/LandscapeGuard';
 import { M0ChecklistView } from './components/M0ChecklistView';
@@ -19,8 +19,8 @@ import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, resolveViewportHeight } from './engine/cameraController';
-import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/roomSimulation';
 import { WORLD_HEIGHT } from './engine/tableBuilder';
+import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/tableSimulation';
 import {
   installPinballDebugProbe,
   isDebugQueryEnabled,
@@ -28,15 +28,14 @@ import {
   type PinballPhase,
   type TableHeightOption,
 } from './game/debugProbe';
-import type { FloorMapNode } from './game/mapGenerator';
+import { deriveStageSeed } from './game/expeditionPlan';
 import {
-  applyBonfireAction,
-  type BonfireAction,
-  claimRewardAndAdvance,
+  type CampSupplyAction,
+  completeStageRestAndAdvance,
   createInitialSaveWithStarter,
   finishRunAsDefeatOrAbandon,
-  resolveBattleVictory,
-  selectMapNode,
+  markTutorialSeen,
+  resolveStageCleared,
   startNewRun,
   updateMetaSquad,
 } from './game/progression';
@@ -75,9 +74,24 @@ const INITIAL_HUD: RoomHudSnapshot = {
   maxCombo: 0,
   energy: 0,
   wave: 1,
+  tableNumber: 1,
+  stage: 1,
+  stageTargetTotal: 4,
+  stageTargetsRemaining: 4,
+  bossHpRatio: null,
+  bossName: null,
+  chestBonusCoins: 0,
+  campHoleHealedThisStage: false,
+  chargingEnemyDeck: null,
+  chargingEnemyProgress: 0,
+  chargingEnemyDanger: false,
+  chargingEnemyOffscreen: false,
+  chargingEnemyName: null,
+  teamDamageFlashSeq: 0,
+  lastDamageAmount: 0,
   totalHits: 0,
-  enemiesRemaining: 3,
-  activeEnemyHp: 120,
+  enemiesRemaining: 4,
+  activeEnemyHp: 720,
   inLaunchLane: true,
   atPlungerRest: true,
   plungerCharge: 0,
@@ -110,8 +124,12 @@ export function App() {
   const [save, setSave] = useState<SaveData | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummaryInfo | null>(null);
   const [manualPause, setManualPause] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideFirstVisit, setGuideFirstVisit] = useState(false);
+  const [hpShaking, setHpShaking] = useState(false);
+  const lastDamageSeqRef = useRef(0);
 
-  // M2.5a twin-deck camera mode & Standalone read-only perf overlay
+  // Twin-deck camera mode & Standalone read-only perf overlay
   const [cameraMode, setCameraMode] = useState<CameraMode>(() => loadSavedCameraMode());
   const [showPerfOverlay, setShowPerfOverlay] = useState<boolean>(() => loadSavedPerfOverlay());
   const [debugHeightOverride, setDebugHeightOverride] = useState<TableHeightOption | null>(null);
@@ -150,7 +168,7 @@ export function App() {
     void saveManager.save(next);
   }, []);
 
-  // Boot: asynchronously load save and resolve initial screen
+  // Boot: asynchronously load v2 save and resolve initial screen
   useEffect(() => {
     let active = true;
     void saveManager.load().then((loaded) => {
@@ -161,10 +179,8 @@ export function App() {
         return;
       }
       setSave(loaded);
-      if (loaded.activeRun?.pendingReward) {
+      if (loaded.activeRun?.pendingStageRest) {
         setPhase('reward');
-      } else if (loaded.activeRun?.pendingBonfireNodeId) {
-        setPhase('bonfire');
       } else {
         setPhase('home');
       }
@@ -188,45 +204,56 @@ export function App() {
     };
   }, []);
 
-  const activeNode: FloorMapNode | null = useMemo(() => {
-    const run = save?.activeRun;
-    if (!run?.activeNodeId) return null;
-    return run.map.nodesById[run.activeNodeId] ?? null;
-  }, [save]);
+  // Trigger top-bar HP shake when team takes damage
+  useEffect(() => {
+    if (hud.teamDamageFlashSeq > lastDamageSeqRef.current) {
+      lastDamageSeqRef.current = hud.teamDamageFlashSeq;
+      setHpShaking(true);
+      const timer = window.setTimeout(() => setHpShaking(false), 320);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [hud.teamDamageFlashSeq]);
 
   const battleConfig: RoomBattleConfig | undefined = useMemo(() => {
-    if (quickSandboxBattle || !save?.activeRun || !activeNode || activeNode.type === 'bonfire') {
+    if (quickSandboxBattle || !save?.activeRun) {
       return undefined;
     }
     const run = save.activeRun;
     return {
       mode: 'dungeon',
-      roomType: activeNode.type,
-      floor: run.floor,
-      step: activeNode.step,
-      variantIndex: activeNode.variantIndex,
+      tableNumber: run.tableNumber,
+      stage: run.stage,
+      variantIndex: run.runSeed + run.stage * 31,
       squadIds: run.squad,
       skillLevels: run.skillLevels,
       relicIds: run.relicIds,
       unlockedCreatureIds: save.meta.unlockedCreatures,
       hp: run.hp,
       maxHp: run.maxHp,
-      roomsClearedThisRun: run.roomsCleared,
+      waxMultiplier: 1 + save.meta.campLevels.wax * 0.05,
+      campCaptureBonus: save.meta.campLevels.cookie * 0.04,
     };
-  }, [activeNode, quickSandboxBattle, save]);
+  }, [quickSandboxBattle, save]);
 
   const roomKey = useMemo(() => {
     if (quickSandboxBattle) return `sandbox-${seed}`;
-    if (!save?.activeRun || !activeNode) return 'idle';
-    return `${save.activeRun.runSeed}-${activeNode.id}`;
-  }, [activeNode, quickSandboxBattle, save, seed]);
+    if (!save?.activeRun) return 'idle';
+    return `${save.activeRun.runSeed}-t${save.activeRun.tableNumber}-s${save.activeRun.stage}`;
+  }, [quickSandboxBattle, save, seed]);
 
   const roomSeed = useMemo(() => {
-    if (quickSandboxBattle || !save?.activeRun || !activeNode) return seed;
-    return (save.activeRun.runSeed + activeNode.step * 7919 + activeNode.col * 101) >>> 0 || 1;
-  }, [activeNode, quickSandboxBattle, save, seed]);
+    if (quickSandboxBattle || !save?.activeRun) return seed;
+    return deriveStageSeed(
+      save.activeRun.runSeed,
+      save.activeRun.tableNumber,
+      save.activeRun.stage,
+      'encounter',
+    );
+  }, [quickSandboxBattle, save, seed]);
 
-  const isPaused = isLandscapeBlocked || documentHidden || manualPause || phase !== 'battle';
+  const isPaused =
+    isLandscapeBlocked || documentHidden || manualPause || guideOpen || phase !== 'battle';
   const { scale, fittedW, fittedH } = computeAspectFit(stageBox, tableHeight);
 
   // Handlers
@@ -252,10 +279,8 @@ export function App() {
   const handleContinueRun = useCallback(() => {
     if (!save?.activeRun) return;
     setQuickSandboxBattle(false);
-    if (save.activeRun.pendingReward) {
+    if (save.activeRun.pendingStageRest) {
       setPhase('reward');
-    } else if (save.activeRun.pendingBonfireNodeId) {
-      setPhase('bonfire');
     } else {
       setPhase('map');
     }
@@ -269,41 +294,43 @@ export function App() {
     [commitSave, save],
   );
 
-  const handleSelectMapNode = useCallback(
-    (node: FloorMapNode) => {
-      if (!save) return;
-      const next = selectMapNode(save, node.id);
-      setQuickSandboxBattle(false);
-      setManualPause(false);
-      commitSave(next);
-      setPhase(node.type === 'bonfire' ? 'bonfire' : 'battle');
-    },
-    [commitSave, save],
-  );
+  const handleEnterActiveTable = useCallback(() => {
+    if (!save?.activeRun) return;
+    setQuickSandboxBattle(false);
+    setManualPause(false);
+    lastDamageSeqRef.current = 0;
+    if (!save.meta.tutorialSeen) {
+      setGuideFirstVisit(true);
+      setGuideOpen(true);
+    }
+    setPhase('battle');
+  }, [save]);
 
-  const handleBonfireChoice = useCallback(
-    (action: BonfireAction) => {
-      if (!save) return;
-      const { save: next } = applyBonfireAction(save, action);
-      commitSave(next);
-      setPhase('map');
-    },
-    [commitSave, save],
-  );
+  const handleCloseGuide = useCallback(() => {
+    setGuideOpen(false);
+    setGuideFirstVisit(false);
+    if (save && !save.meta.tutorialSeen) {
+      commitSave(markTutorialSeen(save));
+    }
+  }, [commitSave, save]);
 
   const handleRoomFinished = useCallback(
     (outcome: RoomFinishedOutcome) => {
-      if (!save?.activeRun || !activeNode) return;
+      if (!save?.activeRun) return;
       const run = save.activeRun;
       if (outcome.status === 'victory') {
-        const next = resolveBattleVictory(save, activeNode, outcome.hp, outcome.capturedIds);
+        const next = resolveStageCleared(save, {
+          endingHp: outcome.hp,
+          capturedIds: outcome.capturedIds,
+          chestBonusCoins: outcome.chestBonusCoins,
+        });
         commitSave(next);
         setPhase('reward');
       } else {
         setRunSummary({
           victory: false,
-          floor: run.floor,
-          roomsCleared: run.roomsCleared,
+          tableNumber: run.tableNumber,
+          stagesCleared: run.stagesCleared,
           coinsEarned: run.coinsEarned,
           capturedIds: run.capturedInRun,
           bossBabyUnlocked: null,
@@ -312,29 +339,35 @@ export function App() {
         setPhase('result');
       }
     },
-    [activeNode, commitSave, save],
+    [commitSave, save],
   );
 
-  const handleClaimReward = useCallback(
-    (chosenRelicId: string | null) => {
+  const handleClaimStageRest = useCallback(
+    (chosenRelicId: string | null, campAction: CampSupplyAction | null) => {
       const run = save?.activeRun;
-      const pending = run?.pendingReward;
+      const pending = run?.pendingStageRest;
       if (!save || !run || !pending) return;
-      const { save: next, runCompleted } = claimRewardAndAdvance(save, chosenRelicId);
+
+      const { save: next, runCompleted } = completeStageRestAndAdvance(save, {
+        chosenRelicId,
+        campAction,
+      });
       commitSave(next);
 
       if (runCompleted) {
         setRunSummary({
           victory: true,
-          floor: run.floor,
-          roomsCleared: run.roomsCleared,
+          tableNumber: run.tableNumber,
+          stagesCleared: run.stagesCleared,
           coinsEarned: run.coinsEarned,
           capturedIds: run.capturedInRun,
           bossBabyUnlocked: pending.bossFirstClearBabyId,
         });
         setPhase('result');
       } else {
-        setPhase('map');
+        // Low-interruption flow: immediately advance into Stage 2 / Stage 3 on the same table!
+        setManualPause(false);
+        setPhase('battle');
       }
     },
     [commitSave, save],
@@ -365,6 +398,7 @@ export function App() {
 
   const handleAbandonRun = useCallback(() => {
     setManualPause(false);
+    setGuideOpen(false);
     if (quickSandboxBattle || !save?.activeRun) {
       setQuickSandboxBattle(false);
       setPhase(save?.meta.starterPicked ? 'home' : 'starter');
@@ -373,8 +407,8 @@ export function App() {
     const run = save.activeRun;
     setRunSummary({
       victory: false,
-      floor: run.floor,
-      roomsCleared: run.roomsCleared,
+      tableNumber: run.tableNumber,
+      stagesCleared: run.stagesCleared,
       coinsEarned: run.coinsEarned,
       capturedIds: run.capturedInRun,
       bossBabyUnlocked: null,
@@ -489,6 +523,7 @@ export function App() {
       startQuickBattle: () => {
         setQuickSandboxBattle(true);
         setManualPause(false);
+        setGuideOpen(false);
         setPhase('battle');
       },
       completeRoomForDebug: (capturedIds) => {
@@ -515,6 +550,31 @@ export function App() {
   const iconUrl = updateManager.resolveMediaUrl('assets/icons/icon-192.png');
   const displayHp = phase === 'battle' ? hud.hp : (save?.activeRun?.hp ?? 100);
   const displayMaxHp = phase === 'battle' ? hud.maxHp : (save?.activeRun?.maxHp ?? 100);
+  const hpPercent = Math.max(
+    0,
+    Math.min(100, Math.round((displayHp / Math.max(1, displayMaxHp)) * 100)),
+  );
+  const lowHp = hpPercent <= 35;
+
+  const objectiveLabel = useMemo(() => {
+    if (quickSandboxBattle) {
+      return `W${hud.wave} · 🎯 ${hud.enemiesRemaining}`;
+    }
+    if (hud.stage === 3 && hud.bossHpRatio !== null) {
+      const pct = Math.ceil(hud.bossHpRatio * 100);
+      return `阶段3/3 · 👑 ${hud.bossName ?? '大菇王'} ${pct}%`;
+    }
+    return `阶段${hud.stage}/3 · 🎯 剩余 ${hud.stageTargetsRemaining}/${hud.stageTargetTotal}`;
+  }, [
+    hud.bossHpRatio,
+    hud.bossName,
+    hud.enemiesRemaining,
+    hud.stage,
+    hud.stageTargetTotal,
+    hud.stageTargetsRemaining,
+    hud.wave,
+    quickSandboxBattle,
+  ]);
 
   return (
     <div className="app-shell">
@@ -525,55 +585,97 @@ export function App() {
       />
       <div ref={safeProbeRef} className="safe-area-probe" aria-hidden="true" />
 
-      {/* Solid Opaque Sticky Top Bar (Suppresses iOS 26/27 standalone top blur) */}
+      {/* Solid Opaque Sticky Top Bar */}
       <header className="top-bar-solid shrink-0 border-b border-white/10">
-        <div className="flex h-[40px] items-center justify-between gap-2 px-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <img
-              src={iconUrl}
-              alt={zhCN.app.name}
-              className="h-6 w-6 shrink-0 rounded-lg border border-[#ffbe55]/70 object-cover"
-            />
-            <div className="flex min-w-0 items-center gap-1.5">
-              <h1 className="truncate text-sm font-extrabold tracking-wide text-[#fff8ec]">
-                {zhCN.app.name}
-              </h1>
-              {phase === 'battle' ? (
-                <div className="flex shrink-0 items-center gap-1 text-[11px] font-extrabold">
-                  <span className="rounded-full bg-[#ff7b6b]/25 px-2 py-0.5 text-[#ffb4aa]">
-                    ♥ {displayHp}/{displayMaxHp}
-                  </span>
-                  <span className="rounded-full bg-[#ffbe55]/20 px-2 py-0.5 text-[#ffbe55]">
-                    {hud.combo}x
-                  </span>
-                </div>
-              ) : phase === 'map' || phase === 'bonfire' || phase === 'reward' ? (
-                <div className="flex shrink-0 items-center gap-1 text-[11px] font-extrabold">
-                  <span className="rounded-full bg-[#ff7b6b]/25 px-2 py-0.5 text-[#ffb4aa]">
-                    ♥ {displayHp}/{displayMaxHp}
-                  </span>
-                  <span className="rounded-full bg-[#ffbe55]/20 px-2 py-0.5 text-[#ffbe55]">
-                    ⭐ {save?.meta.starCoins ?? 0}
-                  </span>
-                </div>
-              ) : (
-                <span className="shrink-0 rounded-full bg-[#ffbe55]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#ffbe55]">
-                  {zhCN.app.milestoneBadge}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            {phase === 'battle' ? (
-              <button
-                type="button"
-                data-testid="battle-pause-btn"
-                onClick={() => setManualPause(true)}
-                className="sticker-btn bg-[#3b2747] px-2.5 py-1 text-[11px] font-extrabold text-[#fff8ec]"
+        <div className="flex h-[42px] items-center justify-between gap-1.5 px-2.5">
+          {phase === 'battle' ? (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              {/* Zero-collision 🛡️/🩸 HP pill + mini bar + damage shake */}
+              <div
+                data-testid="battle-hp-badge"
+                className={`flex shrink-0 flex-col justify-center rounded-xl border px-2 py-0.5 ${
+                  hpShaking
+                    ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
+                    : lowHp
+                      ? 'border-[#ff7b6b]/70 bg-[#ff7b6b]/20'
+                      : 'border-[#5bd1a4]/45 bg-[#3b2747]'
+                }`}
               >
-                ⏸
-              </button>
+                <div className="text-[10px] leading-tight font-extrabold text-[#fff8ec]">
+                  {lowHp ? '🩸' : '🛡️'} {displayHp}/{displayMaxHp}
+                </div>
+                <div className="mt-0.5 h-1 w-14 overflow-hidden rounded-full bg-black/45">
+                  <div
+                    className="h-full rounded-full transition-all duration-150"
+                    style={{
+                      width: `${hpPercent}%`,
+                      backgroundColor: lowHp ? '#ff7b6b' : '#5bd1a4',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Stage Objective Pill (🎯 / 👑) */}
+              <span
+                data-testid="battle-objective-pill"
+                className="min-w-0 truncate rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-2 py-0.5 text-[10px] font-extrabold text-[#ffbe55]"
+              >
+                {objectiveLabel}
+              </span>
+            </div>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2">
+              <img
+                src={iconUrl}
+                alt={zhCN.app.name}
+                className="h-6 w-6 shrink-0 rounded-lg border border-[#ffbe55]/70 object-cover"
+              />
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h1 className="truncate text-sm font-extrabold tracking-wide text-[#fff8ec]">
+                  {zhCN.app.name}
+                </h1>
+                {phase === 'map' || phase === 'reward' ? (
+                  <div className="flex shrink-0 items-center gap-1 text-[11px] font-extrabold">
+                    <span className="rounded-full bg-[#5bd1a4]/20 px-2 py-0.5 text-[#a7f3d0]">
+                      🛡️ {displayHp}/{displayMaxHp}
+                    </span>
+                    <span className="rounded-full bg-[#ffbe55]/20 px-2 py-0.5 text-[#ffbe55]">
+                      ⭐ {save?.meta.starCoins ?? 0}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-[#ffbe55]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#ffbe55]">
+                    {zhCN.app.milestoneBadge}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex shrink-0 items-center gap-1">
+            {phase === 'battle' ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="battle-guide-btn"
+                  aria-label="战斗规则图例"
+                  onClick={() => {
+                    setGuideFirstVisit(false);
+                    setGuideOpen(true);
+                  }}
+                  className="sticker-btn bg-[#ffbe55] px-2 py-1 text-[11px] font-extrabold text-[#23152a]"
+                >
+                  ?
+                </button>
+                <button
+                  type="button"
+                  data-testid="battle-pause-btn"
+                  onClick={() => setManualPause(true)}
+                  className="sticker-btn bg-[#3b2747] px-2 py-1 text-[11px] font-extrabold text-[#fff8ec]"
+                >
+                  ⏸
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -627,19 +729,19 @@ export function App() {
         )}
 
         {phase === 'map' && save?.activeRun && (
-          <DungeonMapView
+          <ExpeditionView
             run={save.activeRun}
-            onSelectNode={handleSelectMapNode}
+            onEnterActiveTable={handleEnterActiveTable}
             onReturnHome={() => setPhase('home')}
           />
         )}
 
-        {phase === 'bonfire' && save?.activeRun && (
-          <BonfireView run={save.activeRun} onChoose={handleBonfireChoice} />
-        )}
-
-        {phase === 'reward' && save?.activeRun?.pendingReward && (
-          <RewardModal reward={save.activeRun.pendingReward} onClaim={handleClaimReward} />
+        {phase === 'reward' && save?.activeRun?.pendingStageRest && (
+          <RewardModal
+            reward={save.activeRun.pendingStageRest}
+            run={save.activeRun}
+            onClaim={handleClaimStageRest}
+          />
         )}
 
         {phase === 'result' && runSummary && (
@@ -658,10 +760,13 @@ export function App() {
             tableHeight={tableHeight}
             cameraMode={cameraMode}
             showPerfOverlay={showPerfOverlay}
+            enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
             seed={roomSeed}
             roomKey={roomKey}
             roomLabel={
-              activeNode ? `1-${activeNode.step} ${zhCN.m2.nodeLabels[activeNode.type]}` : undefined
+              !quickSandboxBattle && save?.activeRun
+                ? `台${save.activeRun.tableNumber}·阶段${save.activeRun.stage}`
+                : undefined
             }
             battleConfig={battleConfig}
             controlMode={controlMode}
@@ -764,8 +869,14 @@ export function App() {
         </footer>
       )}
 
+      <BattleGuideModal
+        visible={guideOpen && phase === 'battle'}
+        isFirstVisit={guideFirstVisit}
+        onClose={handleCloseGuide}
+      />
+
       <PauseModal
-        visible={manualPause && phase === 'battle'}
+        visible={manualPause && !guideOpen && phase === 'battle'}
         muted={audioStatus.muted}
         controlMode={controlMode}
         autoSkill={autoSkill}

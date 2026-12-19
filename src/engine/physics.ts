@@ -66,6 +66,7 @@ export interface PhysicsContactCallback {
     ball: BallState,
   ) => void;
   onFlipperHit?: (side: 'left' | 'right', shotZone: ShotZone, exitSpeed: number) => void;
+  onCampHoleTrigger?: (ball: BallState, isFirstHealMode: boolean) => void;
 }
 
 export interface PhysicsWorldOptions {
@@ -90,6 +91,7 @@ export interface PhysicsWorld {
   plunger: PlungerState;
   dynamicColliders: PhysicsCollider[];
   disableBreezeNudge: boolean;
+  campHoleInstantEject: boolean;
   accumulator: number;
   tickIndex: number;
   elapsedTime: number;
@@ -168,6 +170,7 @@ export function createPhysicsWorld(
     },
     dynamicColliders: [...dynamicColliders],
     disableBreezeNudge: options?.disableBreezeNudge ?? false,
+    campHoleInstantEject: false,
     accumulator: 0,
     tickIndex: 0,
     elapsedTime: 0,
@@ -817,13 +820,24 @@ export function stepPhysics(
       const dx = ball.x - campHole.x;
       const dy = ball.y - campHole.y;
       if (dx * dx + dy * dy <= campHole.radius * campHole.radius) {
+        const isFirstHealMode = !world.campHoleInstantEject;
         ball.x = campHole.x;
         ball.y = campHole.y;
-        ball.vx = 0;
-        ball.vy = 0;
-        ball.campHoldTimer = campHole.holdSeconds;
         ball.stuckTimer = 0;
-        eventBus?.push('camp-hole-enter', campHole.x, campHole.y, 1, 0, campHole.id);
+        if (isFirstHealMode) {
+          ball.vx = 0;
+          ball.vy = 0;
+          ball.campHoldTimer = campHole.holdSeconds;
+          eventBus?.push('camp-hole-enter', campHole.x, campHole.y, 12, 20, campHole.id);
+        } else {
+          ball.vx = campHole.ejectVx + world.rng.range(-22, 22);
+          ball.vy = campHole.ejectVy + world.rng.range(-25, 25);
+          clampBallSpeed(ball);
+          ball.campHoldTimer = 0;
+          ball.campHoleCooldown = campHole.cooldownSeconds;
+          eventBus?.push('camp-hole-repeat', campHole.x, campHole.y, 5, 0, campHole.id);
+        }
+        callback?.onCampHoleTrigger?.(ball, isFirstHealMode);
         continue;
       }
     }

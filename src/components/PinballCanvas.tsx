@@ -31,6 +31,7 @@ export interface RoomFinishedOutcome {
   readonly status: 'victory' | 'defeat';
   readonly hp: number;
   readonly capturedIds: readonly string[];
+  readonly chestBonusCoins: number;
   readonly damageTaken: number;
 }
 
@@ -53,6 +54,7 @@ interface PinballCanvasProps {
   tableHeight: TableHeightOption;
   cameraMode: CameraMode;
   showPerfOverlay: boolean;
+  enableBeginnerToasts?: boolean;
   seed: number;
   roomKey: string;
   roomLabel?: string;
@@ -84,12 +86,15 @@ function createHtmlOffscreenCanvas(width: number, height: number) {
 
 const SKILL_SHOT_LABELS = ['左★', '中★', '右★'] as const;
 
+type BeginnerToastKey = 'launch' | 'safe-drop' | 'mechanic' | 'capture' | 'skill';
+
 export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>(
   function PinballCanvas(
     {
       tableHeight,
       cameraMode,
       showPerfOverlay,
+      enableBeginnerToasts = false,
       seed,
       roomKey,
       roomLabel,
@@ -120,6 +125,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const glowCacheRef = useRef<OffscreenGlowCache | null>(null);
     const perfTrackerRef = useRef<FramePerfTracker>(new FramePerfTracker(180));
     const finishedNotifiedRef = useRef<boolean>(false);
+    const shownToastsRef = useRef<Set<BeginnerToastKey>>(new Set());
+    const toastTimerRef = useRef<number | null>(null);
 
     const leftPointersRef = useRef<Set<number>>(new Set());
     const rightPointersRef = useRef<Set<number>>(new Set());
@@ -134,11 +141,27 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const autoSkillRef = useRef<boolean>(autoSkill);
     const autoFlipperBotRef = useRef<boolean>(autoFlipperBot);
     const wireframeRef = useRef<boolean>(wireframe);
+    const enableToastsRef = useRef<boolean>(enableBeginnerToasts);
     const onHudUpdateRef = useRef(onHudUpdate);
     const onPerfUpdateRef = useRef(onPerfUpdate);
     const onRoomFinishedRef = useRef(onRoomFinished);
     const battleConfigRef = useRef(battleConfig);
     const pausedRef = useRef(paused);
+
+    const [activeToast, setActiveToast] = useState<string | null>(null);
+
+    const showToastOnce = useRef((key: BeginnerToastKey, text: string) => {
+      if (!enableToastsRef.current || shownToastsRef.current.has(key)) return;
+      shownToastsRef.current.add(key);
+      setActiveToast(text);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setActiveToast(null);
+        toastTimerRef.current = null;
+      }, 3200);
+    });
 
     const [localHud, setLocalHud] = useState<RoomHudSnapshot>(() => {
       const initial = createRoomSimulation(tableHeight, seed, {
@@ -162,6 +185,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     autoSkillRef.current = autoSkill;
     autoFlipperBotRef.current = autoFlipperBot;
     wireframeRef.current = wireframe;
+    enableToastsRef.current = enableBeginnerToasts;
     onHudUpdateRef.current = onHudUpdate;
     onPerfUpdateRef.current = onPerfUpdate;
     onRoomFinishedRef.current = onRoomFinished;
@@ -204,18 +228,29 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'rollover-lit':
           case 'capture-throw':
           case 'skill-shot':
-          case 'target-bank-cleared':
-          case 'camp-hole-enter':
+          case 'camp-hole-repeat':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
             audioEngine.playEnemyHit(event.secondaryValue > 0);
+            break;
+          case 'rollover-all-lit':
+          case 'rail-arc':
+          case 'chest-opened':
+          case 'target-bank-cleared':
+          case 'camp-hole-enter':
+            audioEngine.playCoinChime();
+            showToastOnce.current('mechanic', zhCN.m25b.toastMechanic);
+            break;
+          case 'deck-drop-safe':
+            showToastOnce.current('safe-drop', zhCN.m25b.toastSafeDrop);
             break;
           case 'mercy-break':
           case 'enemy-break':
           case 'enemy-defeated':
           case 'capture-success':
           case 'wave-cleared':
+          case 'stage-cleared':
           case 'room-cleared':
           case 'skill-pulse':
             audioEngine.playCaptureHeart();
@@ -237,9 +272,16 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       const initialHud = getRoomHudSnapshot(sim);
       setLocalHud(initialHud);
       onHudUpdateRef.current(initialHud);
+      if (initialHud.stage === 1 && initialHud.atPlungerRest) {
+        showToastOnce.current('launch', zhCN.m25b.toastLaunch);
+      }
 
       return () => {
         unsubEvents();
+        if (toastTimerRef.current !== null) {
+          window.clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = null;
+        }
       };
     }, [seed, roomKey]);
 
@@ -417,6 +459,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               status: sim.status,
               hp: sim.hp,
               capturedIds: [...sim.capturedCreatureIds],
+              chestBonusCoins: sim.chestBonusCoins,
               damageTaken: sim.damageTaken,
             });
           }
@@ -447,6 +490,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             frameWorkP95Ms: perfTrackerRef.current.getWorkP95Ms(),
             frameDeltaP95Ms: perfTrackerRef.current.getDeltaP95Ms(),
           };
+          if (snapshot.captureRingActive) {
+            showToastOnce.current('capture', zhCN.m25b.toastCapture);
+          } else if (snapshot.squad.some((m) => m.ready)) {
+            showToastOnce.current('skill', zhCN.m25b.toastSkill);
+          }
           setLocalHud(snapshot);
           setLocalPerf(perfSnap);
           onHudUpdate(snapshot);
@@ -524,6 +572,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             wave: hud.wave,
             lastShotSpeed: hud.lastShotSpeed,
             lastShotZone: hud.lastShotZone,
+            tableNumber: hud.tableNumber,
+            stage: hud.stage,
+            stageTargetsRemaining: hud.stageTargetsRemaining,
+            chestBonusCoins: hud.chestBonusCoins,
+            chargingEnemyOffscreen: hud.chargingEnemyOffscreen,
+            chargingEnemyDanger: hud.chargingEnemyDanger,
             captureRingActive: hud.captureRingActive,
             capturedCount: hud.capturedCreatureIds.length,
             status: hud.status,
@@ -595,6 +649,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             status: 'victory',
             hp: sim.hp,
             capturedIds: [...sim.capturedCreatureIds],
+            chestBonusCoins: sim.chestBonusCoins,
             damageTaken: sim.damageTaken,
           });
         },
@@ -788,14 +843,26 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             {localHud.captureRingActive && !localHud.inLaunchLane && !showPerfOverlay && (
               <div className="pointer-events-none absolute top-2 right-2 flex justify-end">
                 <span className="rounded-full border border-[#ff99c8]/80 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8]">
-                  💖 {zhCN.m2.captureHint}
+                  {zhCN.m2.captureHint}
+                </span>
+              </div>
+            )}
+
+            {/* Tier 2 First-Battle Non-Blocking Contextual Toast (3.2s auto-fade, never pauses ball) */}
+            {activeToast && !paused && (
+              <div
+                data-testid="battle-tip-toast"
+                className="pointer-events-none absolute right-2 bottom-28 left-2 z-10 flex justify-center"
+              >
+                <span className="rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-1 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
+                  {activeToast}
                 </span>
               </div>
             )}
 
             {/* Non-blocking launch lane instruction pill (hides immediately once ball launches upward) */}
             {localHud.atPlungerRest && !autoFlipperBot && (
-              <div className="pointer-events-none absolute right-2 bottom-16 left-2 flex flex-col items-center gap-1">
+              <div className="pointer-events-none absolute right-2 bottom-14 left-2 flex flex-col items-center gap-1">
                 <span className="rounded-full border border-[#5bd1a4]/60 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#5bd1a4]">
                   Skill Shot 目标：{skillShotLabel}（升空可左右换灯）
                 </span>

@@ -72,13 +72,12 @@ describe('M2.5a 360x1280 twin-deck geometry & zero-overlap invariants', () => {
       expect(dist).toBeGreaterThan(bumper.radius + layout.captureRing.radius + 8);
     }
 
-    // Check every dungeon room type & sandbox enemy spawns against capture ring and bumpers
+    // Check every M2.5b Table 1 stage (1, 2, 3) & sandbox enemy spawns against capture ring, bumpers, and camp hole
     const roomConfigs = [
       { mode: 'sandbox' as const },
-      { mode: 'dungeon' as const, roomType: 'normal' as const, step: 1 },
-      { mode: 'dungeon' as const, roomType: 'elite' as const, step: 2 },
-      { mode: 'dungeon' as const, roomType: 'treasure' as const, step: 3 },
-      { mode: 'dungeon' as const, roomType: 'boss' as const, step: 5 },
+      { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 1 as const },
+      { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 2 as const },
+      { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 3 as const },
     ];
 
     for (const cfg of roomConfigs) {
@@ -90,6 +89,11 @@ describe('M2.5a 360x1280 twin-deck geometry & zero-overlap invariants', () => {
         for (const bumper of layout.bumpers) {
           const bDist = Math.hypot(enemy.x - bumper.x, enemy.y - bumper.y);
           expect(bDist).toBeGreaterThan(enemy.radius + bumper.radius + BALL_RADIUS * 2);
+        }
+
+        if (layout.campHole) {
+          const campDist = Math.hypot(enemy.x - layout.campHole.x, enemy.y - layout.campHole.y);
+          expect(campDist).toBeGreaterThan(enemy.radius + layout.campHole.radius + BALL_RADIUS * 2);
         }
       }
     }

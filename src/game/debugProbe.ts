@@ -46,6 +46,12 @@ export interface PinballPhysicsDebugSnapshot {
   wave?: number;
   lastShotSpeed?: number;
   lastShotZone?: 'root' | 'mid' | 'tip' | null;
+  tableNumber?: number;
+  stage?: number;
+  stageTargetsRemaining?: number;
+  chestBonusCoins?: number;
+  chargingEnemyOffscreen?: boolean;
+  chargingEnemyDanger?: boolean;
   captureRingActive?: boolean;
   capturedCount?: number;
   status?: 'playing' | 'victory' | 'defeat';

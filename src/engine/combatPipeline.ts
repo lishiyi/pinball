@@ -2,12 +2,14 @@ import { computeSquadWeightedAtk, type ElementType, getElementMultiplier } from 
 import { getRelic, type RelicConfig } from '../data/relics';
 import { clamp } from './vector';
 
-export const BASE_COMBO_CAP = 30;
-export const COMBO_STEP_BONUS = 0.03;
-export const BASE_BREAK_MULTIPLIER = 1.5;
+export const BASE_COMBO_CAP = 25;
+export const COMBO_STEP_BONUS = 0.018;
+export const BASE_BREAK_MULTIPLIER = 1.3;
 export const SPEED_FACTOR_DIVISOR = 700;
-export const SPEED_FACTOR_MIN = 0.7;
-export const SPEED_FACTOR_MAX = 1.85;
+export const SPEED_FACTOR_MIN = 0.75;
+export const SPEED_FACTOR_MAX = 1.5;
+export const BALL_MULT_HARD_CAP = 5.0;
+export const SKILL_MULT_HARD_CAP = 3.5;
 
 export interface DamageContext {
   readonly baseAtk: number;
@@ -18,6 +20,7 @@ export interface DamageContext {
   readonly isBroken: boolean;
   readonly isSkill?: boolean;
   readonly skillPowerMult?: number;
+  readonly rankDmgMult?: number;
 }
 
 export interface CombatModifier {
@@ -29,6 +32,7 @@ export interface CombatModifier {
 
 export interface RelicSummary {
   readonly startShieldSeconds: number;
+  readonly freeDrainSavesPerStage: number;
   readonly freeDrainSavesPerRoom: number;
   readonly captureRateBonus: number;
   readonly captureCooldownDelta: number;
@@ -45,12 +49,13 @@ export interface DamageBreakdown {
   readonly elementMult: number;
   readonly comboMult: number;
   readonly breakMult: number;
+  readonly rankDmgMult: number;
   readonly modifierMult: number;
 }
 
 /**
- * Pure, synchronous, priority-sorted combat pipeline implementing PLAN.md damage formula
- * and pluggable relic modifiers.
+ * Pure, synchronous, priority-sorted combat pipeline implementing M2.5-spec §3.1
+ * capped damage formula and pluggable relic modifiers.
  */
 export class CombatPipeline {
   private readonly modifiers: CombatModifier[] = [];
@@ -58,7 +63,7 @@ export class CombatPipeline {
 
   constructor(relicIds: readonly string[] = []) {
     let startShieldSeconds = 0;
-    let freeDrainSavesPerRoom = 0;
+    let freeDrainSavesPerStage = 0;
     let captureRateBonus = 0;
     let captureCooldownDelta = 0;
     let extraEnergyOnCombo = 0;
@@ -77,7 +82,7 @@ export class CombatPipeline {
     for (const relic of loadedRelics) {
       const fx = relic.effects;
       startShieldSeconds += fx.startShieldSeconds ?? 0;
-      freeDrainSavesPerRoom += fx.freeDrainSavesPerRoom ?? 0;
+      freeDrainSavesPerStage += fx.freeDrainSavesPerStage ?? fx.freeDrainSavesPerRoom ?? 0;
       captureRateBonus += fx.captureRateBonus ?? 0;
       captureCooldownDelta += fx.captureCooldownDelta ?? 0;
       extraEnergyOnCombo += fx.extraEnergyOnCombo ?? 0;
@@ -108,7 +113,8 @@ export class CombatPipeline {
 
     this.relicSummary = {
       startShieldSeconds,
-      freeDrainSavesPerRoom,
+      freeDrainSavesPerStage,
+      freeDrainSavesPerRoom: freeDrainSavesPerStage,
       captureRateBonus,
       captureCooldownDelta,
       extraEnergyOnCombo,
@@ -136,6 +142,7 @@ export class CombatPipeline {
     const comboCap = BASE_COMBO_CAP + this.relicSummary.extraComboCap;
     const comboMult = 1 + Math.min(Math.max(0, ctx.combo), comboCap) * COMBO_STEP_BONUS;
     const breakMult = ctx.isBroken ? BASE_BREAK_MULTIPLIER + this.relicSummary.breakBonusMult : 1;
+    const rankDmgMult = ctx.rankDmgMult ?? 1;
 
     let modifierMult = 1;
     for (let i = 0; i < this.modifiers.length; i += 1) {
@@ -145,7 +152,18 @@ export class CombatPipeline {
       }
     }
 
-    const raw = ctx.baseAtk * speedFactor * elementMult * comboMult * breakMult * modifierMult;
+    const raw = ctx.isSkill
+      ? ctx.baseAtk *
+        speedFactor *
+        Math.min(
+          SKILL_MULT_HARD_CAP,
+          elementMult * comboMult * breakMult * rankDmgMult * modifierMult,
+        )
+      : ctx.baseAtk *
+        Math.min(
+          BALL_MULT_HARD_CAP,
+          speedFactor * elementMult * comboMult * breakMult * rankDmgMult * modifierMult,
+        );
     const damage = Math.max(1, Math.round(raw));
 
     return {
@@ -154,6 +172,7 @@ export class CombatPipeline {
       elementMult,
       comboMult,
       breakMult,
+      rankDmgMult,
       modifierMult,
     };
   }

@@ -1,0 +1,193 @@
+import { getCreature } from '../data/creatures';
+import { getRelic } from '../data/relics';
+import { buildExpeditionItinerary, TABLE1_STAGES } from '../game/expeditionPlan';
+import type { ActiveRunState } from '../game/saveMigrations';
+import { zhCN } from '../locales/zh-CN';
+import { audioEngine } from '../platform/audio';
+import { CreatureBadge } from './CreatureBadge';
+
+interface ExpeditionViewProps {
+  run: ActiveRunState;
+  onEnterActiveTable: () => void;
+  onReturnHome: () => void;
+}
+
+export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: ExpeditionViewProps) {
+  const itinerary = buildExpeditionItinerary(run.tableNumber, run.stage, run.clearedTables);
+
+  return (
+    <div
+      data-testid="expedition-view"
+      className="touch-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-2.5"
+    >
+      {/* Header Banner */}
+      <div className="flex items-center justify-between rounded-2xl border border-white/15 bg-[#3b2747] px-3 py-2">
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-extrabold text-[#fff8ec]">
+            🗺️ {zhCN.m25b.expeditionTitle}
+          </h2>
+          <p className="text-[10px] font-semibold text-[#f7ebd4]/75">
+            {zhCN.m25b.expeditionSubtitle}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onReturnHome}
+          className="sticker-btn shrink-0 bg-[#fff8ec] px-2.5 py-1 text-[11px] font-extrabold text-[#462c49]"
+        >
+          回营地
+        </button>
+      </div>
+
+      {/* Squad & Relics Strip */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#24182c] px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {run.squad.map((id) => (
+            <div
+              key={id}
+              className="flex items-center gap-1 rounded-full bg-[#3b2747] py-0.5 pr-2 pl-1"
+            >
+              <CreatureBadge creatureId={id} size={22} />
+              <span className="text-[10px] font-bold text-[#fff8ec]">
+                {getCreature(id).name}
+                <span className="ml-0.5 text-[#ffbe55]">Lv{run.skillLevels[id] ?? 1}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="flex shrink-0 items-center gap-1 text-xs">
+          {run.relicIds.length === 0 ? (
+            <span className="text-[10px] text-[#f7ebd4]/55">{zhCN.m2.mapRelicsEmpty}</span>
+          ) : (
+            run.relicIds.map((rid) => {
+              const r = getRelic(rid);
+              return (
+                <span
+                  key={rid}
+                  title={r?.name}
+                  className="rounded-md bg-[#3b2747] px-1.5 py-0.5 text-xs"
+                >
+                  {r?.icon ?? '✨'}
+                </span>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* 3-Table Grand Expedition Cards */}
+      <div className="flex flex-col gap-2.5 pb-2">
+        {itinerary.map(({ config, state, currentStage }) => {
+          const isActive = state === 'active';
+          const isCleared = state === 'cleared';
+          const isLocked = state === 'locked';
+
+          return (
+            <section
+              key={config.id}
+              data-testid={`expedition-table-${config.tableNumber}`}
+              data-state={state}
+              className={`rounded-2xl border-2 p-3 transition-all ${
+                isActive
+                  ? 'border-[#ffbe55] bg-[#fff8ec] text-[#462c49] shadow-[0_4px_0_#462c49]'
+                  : isCleared
+                    ? 'border-[#5bd1a4] bg-[#eefaf3] text-[#215942]'
+                    : 'border-white/15 bg-[#2a1c36]/90 text-[#f7ebd4]/80'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-lg leading-none">{config.icon}</span>
+                    <h3 className="truncate text-sm font-extrabold">
+                      第 {config.tableNumber} 台 · {config.name}
+                    </h3>
+                  </div>
+                  <p className="mt-0.5 text-[10px] font-semibold opacity-80">{config.subtitle}</p>
+                </div>
+
+                {isActive && (
+                  <span className="shrink-0 rounded-full bg-[#ffbe55] px-2 py-0.5 text-[10px] font-extrabold text-[#23152a]">
+                    阶段 {currentStage}/3
+                  </span>
+                )}
+                {isCleared && (
+                  <span className="shrink-0 rounded-full bg-[#5bd1a4] px-2 py-0.5 text-[10px] font-extrabold text-[#1d3a2f]">
+                    ✅ 已通关
+                  </span>
+                )}
+                {isLocked && (
+                  <span
+                    data-testid={`table-${config.tableNumber}-locked-badge`}
+                    className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-[#ffbe55]"
+                  >
+                    🔒 {config.lockLabel ?? '未解锁'}
+                  </span>
+                )}
+              </div>
+
+              {/* Upper / Lower deck feature highlights */}
+              <div
+                className={`mt-2 flex flex-col gap-1 rounded-xl px-2.5 py-1.5 text-[10px] font-semibold ${
+                  isLocked ? 'bg-black/25 text-[#f7ebd4]/75' : 'bg-[#f7ebd4] text-[#462c49]/90'
+                }`}
+              >
+                <div>⬆️ 上层：{config.upperSummary}</div>
+                <div>⬇️ 下层：{config.lowerSummary}</div>
+                <div>
+                  👑 终局 Boss：{config.bossName}（首通赠 {config.bossBabyIcon}{' '}
+                  {config.bossBabyName}）
+                </div>
+              </div>
+
+              {/* Stage 1->2->3 progress pills on active Table 1 */}
+              {isActive && currentStage && (
+                <>
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                    {TABLE1_STAGES.map((st) => {
+                      const done = st.stage < currentStage;
+                      const now = st.stage === currentStage;
+                      return (
+                        <div
+                          key={st.stage}
+                          className={`rounded-lg border px-1.5 py-1 text-center text-[10px] font-extrabold ${
+                            done
+                              ? 'border-[#5bd1a4] bg-[#5bd1a4]/25 text-[#1d543e]'
+                              : now
+                                ? 'border-[#ff7b6b] bg-[#ffbe55]/35 text-[#462c49]'
+                                : 'border-[#462c49]/15 bg-white/60 text-[#462c49]/55'
+                          }`}
+                        >
+                          <div>
+                            {done ? '✅' : st.icon} 阶段{st.stage}
+                          </div>
+                          <div className="mt-0.5 truncate text-[9px] font-bold">{st.shortGoal}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="enter-table-1-btn"
+                    onClick={() => {
+                      void audioEngine.unlock();
+                      audioEngine.playCaptureHeart();
+                      onEnterActiveTable();
+                    }}
+                    className="sticker-btn mt-2.5 w-full bg-[#5bd1a4] py-2.5 text-sm font-extrabold text-[#1d3a2f]"
+                  >
+                    ▶{' '}
+                    {currentStage === 1
+                      ? '进入荧光蘑菇林窟（阶段 1）'
+                      : `继续攻略 · 阶段 ${currentStage}/3`}
+                  </button>
+                </>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

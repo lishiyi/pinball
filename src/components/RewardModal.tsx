@@ -1,70 +1,106 @@
-import { getCreature } from '../data/creatures';
+import { useState } from 'react';
+import { STAGE_REST_HEAL_PERCENT } from '../data/biomes';
+import { getCreature, MAX_SKILL_LEVEL } from '../data/creatures';
 import { getRelic } from '../data/relics';
-import type { PendingRewardState } from '../game/saveMigrations';
+import type { CampSupplyAction } from '../game/progression';
+import type { ActiveRunState, PendingStageRestState } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { CreatureBadge } from './CreatureBadge';
 
 interface RewardModalProps {
-  reward: PendingRewardState;
-  onClaim: (chosenRelicId: string | null) => void;
+  reward: PendingStageRestState;
+  run: ActiveRunState;
+  onClaim: (chosenRelicId: string | null, campAction: CampSupplyAction | null) => void;
 }
 
-export function RewardModal({ reward, onClaim }: RewardModalProps) {
+export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
+  const [selectedRelicId, setSelectedRelicId] = useState<string | null>(
+    reward.relicChoices[0] ?? null,
+  );
+  const [campKind, setCampKind] = useState<'heal' | 'egg' | 'upgrade_skill'>('heal');
+  const [selectedSkillCreatureId, setSelectedSkillCreatureId] = useState<string>(
+    run.squad[0] ?? 'ember_fox',
+  );
+
   const candyEntries = Object.entries(reward.candiesEarned);
+  const healPreview = Math.round(run.maxHp * STAGE_REST_HEAL_PERCENT);
+  const nextStage = Math.min(3, reward.clearedStage + 1);
+
+  const handleConfirm = () => {
+    void audioEngine.unlock();
+    audioEngine.playCoinChime();
+    if (reward.isTableBoss) {
+      onClaim(null, null);
+      return;
+    }
+    const campAction: CampSupplyAction =
+      campKind === 'upgrade_skill'
+        ? { kind: 'upgrade_skill', creatureId: selectedSkillCreatureId }
+        : { kind: campKind };
+    onClaim(selectedRelicId, campAction);
+  };
 
   return (
     <div
       data-testid="reward-modal"
-      className="touch-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3"
+      className="touch-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-2.5"
     >
-      <div className="sticker-card p-3.5 text-center">
-        <div className="text-2xl">{reward.isFloorBoss ? '👑' : '🎉'}</div>
+      {/* Stage Clear / Boss Victory Summary Card */}
+      <div className="sticker-card p-3 text-center">
+        <div className="text-2xl">{reward.isTableBoss ? '👑' : '🎉'}</div>
         <h2 className="mt-1 text-base font-extrabold text-[#462c49]">
-          {reward.isFloorBoss ? zhCN.m2.rewardBossTitle : zhCN.m2.rewardTitle}
+          {reward.isTableBoss
+            ? zhCN.m25b.bossClearTitle
+            : `阶段 ${reward.clearedStage}/3 完成 · 营地整合休整`}
         </h2>
 
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-xs font-extrabold">
-          <span className="rounded-full bg-[#ffbe55]/35 px-2.5 py-1 text-[#462c49]">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-xs font-extrabold">
+          <span className="rounded-full bg-[#ffbe55]/35 px-2.5 py-0.5 text-[#462c49]">
             ⭐ +{reward.coinsEarned} 星币
+            {reward.chestBonusCoins > 0 ? `（含宝箱 +${reward.chestBonusCoins}）` : ''}
           </span>
-          <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-1 text-[#215942]">
-            ♥ 战后回血 +{reward.hpHealed} HP
-          </span>
+          {!reward.isTableBoss && (
+            <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
+              🛡️ 阶段回血 +{reward.hpHealed} HP
+            </span>
+          )}
         </div>
 
-        {/* Captured Creatures & Candies */}
-        {(reward.newUnlocks.length > 0 || candyEntries.length > 0) && (
-          <div className="mt-3 rounded-xl bg-[#f7ebd4] p-2.5 text-left">
+        {(reward.newUnlocks.length > 0 ||
+          candyEntries.length > 0 ||
+          reward.bossFirstClearBabyId ||
+          reward.bossRepeatCandyId) && (
+          <div className="mt-2.5 rounded-xl bg-[#f7ebd4] p-2 text-left">
             {reward.bossFirstClearBabyId && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg bg-[#ffbe55]/35 px-2 py-1.5 text-xs font-extrabold text-[#462c49]">
-                <CreatureBadge creatureId={reward.bossFirstClearBabyId} size={30} />
+              <div className="mb-1.5 flex items-center gap-2 rounded-lg bg-[#ffbe55]/35 px-2 py-1.5 text-xs font-extrabold text-[#462c49]">
+                <CreatureBadge creatureId={reward.bossFirstClearBabyId} size={28} />
                 <span>
                   {zhCN.m2.rewardBossBabyGift}「{getCreature(reward.bossFirstClearBabyId).name}」！
                 </span>
               </div>
             )}
             {reward.bossRepeatCandyId && (
-              <div className="mb-1.5 text-xs font-extrabold text-[#5a385e]">
+              <div className="mb-1 text-xs font-extrabold text-[#5a385e]">
                 🍬 {zhCN.m2.rewardBossRepeatCandy}
               </div>
             )}
             {reward.newUnlocks.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-extrabold text-[#ff7b6b]">新收录萌宠：</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-extrabold text-[#ff7b6b]">💖 新收录萌宠：</span>
                 {reward.newUnlocks.map((id) => (
                   <span
                     key={id}
                     className="inline-flex items-center gap-1 rounded-full bg-[#fff8ec] px-2 py-0.5 text-[11px] font-extrabold text-[#462c49]"
                   >
-                    <CreatureBadge creatureId={id} size={20} />
+                    <CreatureBadge creatureId={id} size={18} />
                     {getCreature(id).name}
                   </span>
                 ))}
               </div>
             )}
             {candyEntries.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#5a385e]">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#5a385e]">
                 <span>🍬 糖果：</span>
                 {candyEntries.map(([id, count]) => (
                   <span key={id} className="rounded-full bg-[#fff8ec] px-2 py-0.5">
@@ -77,15 +113,29 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
         )}
       </div>
 
-      {/* 3-Choice Relic Picker (non-Boss rooms) */}
-      {reward.relicChoices.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-center text-xs font-extrabold text-[#ffbe55]">
-            ✨ {zhCN.m2.rewardRelicPick}
-          </h3>
+      {/* Part 1: 3-Choice Relic Picker (Stage 1 & 2) */}
+      {!reward.isTableBoss && reward.relicChoices.length > 0 && (
+        <section className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-xs font-extrabold text-[#ffbe55]">
+              ① ✨ {zhCN.m2.rewardRelicPick}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setSelectedRelicId(null)}
+              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                selectedRelicId === null
+                  ? 'bg-[#ffbe55] text-[#23152a]'
+                  : 'bg-white/15 text-[#f7ebd4]'
+              }`}
+            >
+              不选遗物
+            </button>
+          </div>
           {reward.relicChoices.map((relicId) => {
             const relic = getRelic(relicId);
             if (!relic) return null;
+            const selected = selectedRelicId === relicId;
             return (
               <button
                 key={relicId}
@@ -93,17 +143,19 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
                 data-testid={`relic-choice-${relicId}`}
                 onClick={() => {
                   void audioEngine.unlock();
-                  audioEngine.playCoinChime();
-                  onClaim(relicId);
+                  audioEngine.playFlipperClick();
+                  setSelectedRelicId(relicId);
                 }}
-                className="sticker-card flex items-center gap-3 p-3 text-left"
+                className={`sticker-card flex items-center gap-2.5 p-2.5 text-left transition-all ${
+                  selected ? 'ring-3 ring-[#ffbe55] bg-[#fff4d4]' : 'opacity-90'
+                }`}
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#ffbe55]/30 text-2xl">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffbe55]/30 text-xl">
                   {relic.icon}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-extrabold text-[#462c49]">{relic.name}</span>
+                    <span className="text-xs font-extrabold text-[#462c49]">{relic.name}</span>
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
                         relic.rarity === 'rare'
@@ -113,8 +165,13 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
                     >
                       {relic.rarity === 'rare' ? '稀有' : '普通'}
                     </span>
+                    {selected && (
+                      <span className="ml-auto text-[10px] font-extrabold text-[#215942]">
+                        ✓ 已选
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-[11px] font-semibold text-[#5a385e]/90">
+                  <p className="mt-0.5 text-[10px] font-semibold text-[#5a385e]/90">
                     {relic.description}
                   </p>
                 </div>
@@ -124,22 +181,100 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
         </section>
       )}
 
-      <div className="mt-auto pb-2">
+      {/* Part 2: Unified Camp Supply 3-Choice (replaces standalone Bonfire modal) */}
+      {!reward.isTableBoss && (
+        <section className="flex flex-col gap-1.5">
+          <h3 className="px-1 text-xs font-extrabold text-[#5bd1a4]">
+            ② 🔥 营地补给三选一（当前 🛡️ {run.hp}/{run.maxHp}）
+          </h3>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              data-testid="rest-camp-heal"
+              onClick={() => setCampKind('heal')}
+              className={`rounded-xl border-2 p-2 text-center transition-all ${
+                campKind === 'heal'
+                  ? 'border-[#462c49] bg-[#5bd1a4] text-[#1d3a2f] ring-2 ring-[#fff8ec]'
+                  : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
+              }`}
+            >
+              <div className="text-lg">🍖</div>
+              <div className="mt-0.5 text-[11px] font-extrabold">回血 35%</div>
+              <div className="text-[9px] font-bold opacity-85">+{healPreview} HP</div>
+            </button>
+
+            <button
+              type="button"
+              data-testid="rest-camp-egg"
+              onClick={() => setCampKind('egg')}
+              className={`rounded-xl border-2 p-2 text-center transition-all ${
+                campKind === 'egg'
+                  ? 'border-[#462c49] bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
+                  : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
+              }`}
+            >
+              <div className="text-lg">🥚</div>
+              <div className="mt-0.5 text-[11px] font-extrabold">当场孵蛋</div>
+              <div className="text-[9px] font-bold opacity-85">新宠/糖果+4</div>
+            </button>
+
+            <button
+              type="button"
+              data-testid="rest-camp-skill"
+              onClick={() => setCampKind('upgrade_skill')}
+              className={`rounded-xl border-2 p-2 text-center transition-all ${
+                campKind === 'upgrade_skill'
+                  ? 'border-[#462c49] bg-[#6ec8ff] text-[#182e46] ring-2 ring-[#fff8ec]'
+                  : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
+              }`}
+            >
+              <div className="text-lg">⚡</div>
+              <div className="mt-0.5 text-[11px] font-extrabold">技能 +1 级</div>
+              <div className="text-[9px] font-bold opacity-85">威力+20%</div>
+            </button>
+          </div>
+
+          {campKind === 'upgrade_skill' && (
+            <div className="flex flex-wrap justify-center gap-1.5 rounded-xl bg-[#24182c] p-2">
+              {run.squad.map((id) => {
+                const lv = run.skillLevels[id] ?? 1;
+                const maxed = lv >= MAX_SKILL_LEVEL;
+                const active = selectedSkillCreatureId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={maxed}
+                    onClick={() => setSelectedSkillCreatureId(id)}
+                    className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-extrabold ${
+                      active
+                        ? 'border-[#ffbe55] bg-[#ffbe55] text-[#23152a]'
+                        : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
+                    } ${maxed ? 'opacity-45' : ''}`}
+                  >
+                    <CreatureBadge creatureId={id} size={18} />
+                    <span>{getCreature(id).name}</span>
+                    <span>{maxed ? 'MAX' : `Lv.${lv}→${lv + 1}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Primary Action CTA */}
+      <div className="mt-auto pt-1 pb-2">
         <button
           type="button"
           data-testid="reward-continue-btn"
-          onClick={() => {
-            void audioEngine.unlock();
-            audioEngine.playFlipperClick();
-            onClaim(null);
-          }}
-          className="sticker-btn w-full bg-[#3b2747] py-2.5 text-xs font-extrabold text-[#fff8ec]"
+          onClick={handleConfirm}
+          className="sticker-btn w-full bg-[#5bd1a4] py-2.5 text-sm font-extrabold text-[#1d3a2f]"
         >
-          {reward.isFloorBoss
-            ? zhCN.m2.rewardFinishRun
-            : reward.relicChoices.length > 0
-              ? zhCN.m2.rewardSkipRelic
-              : zhCN.m2.rewardContinueMap}
+          {reward.isTableBoss
+            ? `🏆 ${zhCN.m2.rewardFinishRun}`
+            : `▶ 确认整备 · 进入阶段 ${nextStage}/3`}
         </button>
       </div>
     </div>

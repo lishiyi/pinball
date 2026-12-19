@@ -144,10 +144,10 @@ export function renderCaptureProjectile(
   ctx.strokeStyle = '#fff8ec';
   ctx.stroke();
   ctx.fillStyle = '#fff8ec';
-  ctx.font = 'bold 9px sans-serif';
+  ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('♥', 0, 0.5);
+  ctx.fillText('💖', 0, 0.5);
   ctx.restore();
 }
 
@@ -271,12 +271,20 @@ export function renderEnemy(
   ctx.translate(enemy.x + wobbleX, enemy.y);
 
   // Active shared-queue charge ring around currently charging monster
+  const inDangerWindow = isActiveQueue && !enemy.broken && enemy.chargeProgress >= 0.7;
   if (isActiveQueue && !enemy.broken) {
+    const pulseBoost = inDangerWindow ? Math.sin(elapsedSeconds * 18) * 1.4 : 0;
     ctx.beginPath();
-    ctx.arc(0, 0, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * enemy.chargeProgress);
-    ctx.lineWidth = 3;
+    ctx.arc(
+      0,
+      0,
+      r + 6 + pulseBoost * 0.5,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * enemy.chargeProgress,
+    );
+    ctx.lineWidth = inDangerWindow ? 4 : 3;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = enemy.chargeProgress > 0.72 ? '#ff6464' : '#ffbe55';
+    ctx.strokeStyle = inDangerWindow ? '#ff4d57' : '#ffbe55';
     ctx.stroke();
   }
 
@@ -411,18 +419,30 @@ export function renderEnemy(
 
   ctx.restore();
 
-  // Capture-eligible bouncing pink heart or Break stun stars above head
+  // Capture-eligible bouncing pink 💖, danger interrupt badge, or Break stun stars above head
   const eligible =
     enemy.capturable &&
     enemy.captureCooldown <= 0 &&
     (enemy.hp / enemy.maxHp <= 0.35 || enemy.broken);
+  if (inDangerWindow) {
+    ctx.save();
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = '#23152a';
+    const labelY = enemy.y - r - (eligible ? 22 : 11);
+    ctx.strokeText('撞击打断!', enemy.x, labelY);
+    ctx.fillStyle = '#ff6464';
+    ctx.fillText('撞击打断!', enemy.x, labelY);
+    ctx.restore();
+  }
   if (eligible) {
     const heartBounce = Math.abs(Math.sin(elapsedSeconds * 6)) * 4;
     ctx.save();
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff7eb6';
-    ctx.fillText('♥', enemy.x, enemy.y - r - 8 - heartBounce);
+    ctx.fillText('💖', enemy.x, enemy.y - r - 8 - heartBounce);
     ctx.restore();
   } else if (enemy.broken) {
     ctx.save();
@@ -433,7 +453,7 @@ export function renderEnemy(
     ctx.restore();
   }
 
-  // Compact HP bar + element dot below monster
+  // Compact HP bar + element dot below monster (+ mini charge countdown bar if charging)
   const barW = Math.max(36, r * 1.9);
   const barH = 5;
   const barX = enemy.x - barW / 2;
@@ -444,6 +464,14 @@ export function renderEnemy(
   ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
   ctx.fillStyle = hpRatio > 0.35 ? '#5bd1a4' : '#ff7b6b';
   ctx.fillRect(barX, barY, barW * hpRatio, barH);
+
+  if (isActiveQueue && !enemy.broken) {
+    const chargeY = barY + barH + 2;
+    ctx.fillStyle = 'rgba(20, 10, 28, 0.78)';
+    ctx.fillRect(barX, chargeY, barW, 3);
+    ctx.fillStyle = inDangerWindow ? '#ff4d57' : '#ffbe55';
+    ctx.fillRect(barX, chargeY, barW * Math.min(1, enemy.chargeProgress), 3);
+  }
 
   // Small element pip at left of HP bar
   ctx.beginPath();
@@ -659,11 +687,14 @@ export function renderCampHole(
   y: number,
   radius: number,
   holdingBall: boolean,
+  dimmed: boolean,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
 ): void {
-  const pulse = 0.45 + Math.sin(elapsedSeconds * 5) * 0.12 + (holdingBall ? 0.35 : 0);
-  drawGlow(ctx, glowCache, x, y, '#ff9f43', radius * 2.1, pulse);
+  const pulse = dimmed
+    ? 0.14
+    : 0.45 + Math.sin(elapsedSeconds * 5) * 0.12 + (holdingBall ? 0.35 : 0);
+  drawGlow(ctx, glowCache, x, y, '#ff9f43', radius * (dimmed ? 1.5 : 2.1), pulse);
 
   ctx.save();
   ctx.translate(x, y);
@@ -671,10 +702,11 @@ export function renderCampHole(
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.fillStyle = '#1b0f24';
   ctx.fill();
-  ctx.lineWidth = 2.8;
-  ctx.strokeStyle = holdingBall ? '#fff8ec' : '#ff9f43';
+  ctx.lineWidth = dimmed ? 2 : 2.8;
+  ctx.strokeStyle = holdingBall ? '#fff8ec' : dimmed ? 'rgba(255, 159, 67, 0.38)' : '#ff9f43';
   ctx.stroke();
 
+  ctx.globalAlpha = dimmed ? 0.42 : 1;
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

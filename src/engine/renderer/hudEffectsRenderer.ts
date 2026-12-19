@@ -26,14 +26,18 @@ interface FloatingTextSlot {
 }
 
 /**
- * Pooled particles, floating combat numbers, hit-ring flashes, and ?debug=1 wireframe overlay.
+ * Pooled particles, floating combat numbers, hit-ring flashes, screen-space alerts,
+ * and ?debug=1 wireframe overlay (zero shadowBlur / zero ctx.filter).
  */
 export class HudEffectsRenderer {
   private readonly particles: ParticleSlot[];
   private readonly texts: FloatingTextSlot[];
+  private readonly screenTexts: FloatingTextSlot[];
   private skillFlash = 0;
+  private damageEdgeFlash = 0;
+  private drainBottomFlash = 0;
 
-  constructor(particleCapacity = 64, textCapacity = 24) {
+  constructor(particleCapacity = 64, textCapacity = 24, screenTextCapacity = 8) {
     this.particles = Array.from({ length: particleCapacity }, () => ({
       active: false,
       x: 0,
@@ -45,17 +49,20 @@ export class HudEffectsRenderer {
       radius: 3,
       color: '#ffbe55',
     }));
-    this.texts = Array.from({ length: textCapacity }, () => ({
-      active: false,
-      x: 0,
-      y: 0,
-      vy: -42,
-      life: 0,
-      maxLife: 0.65,
-      text: '',
-      color: '#fff8ec',
-      scale: 1,
-    }));
+    const makeTextPool = (n: number) =>
+      Array.from({ length: n }, () => ({
+        active: false,
+        x: 0,
+        y: 0,
+        vy: -42,
+        life: 0,
+        maxLife: 0.65,
+        text: '',
+        color: '#fff8ec',
+        scale: 1,
+      }));
+    this.texts = makeTextPool(textCapacity);
+    this.screenTexts = makeTextPool(screenTextCapacity);
   }
 
   private spawnParticle(
@@ -84,16 +91,48 @@ export class HudEffectsRenderer {
     }
   }
 
-  private spawnText(x: number, y: number, text: string, color: string, scale = 1): void {
+  private spawnText(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    scale = 1,
+    duration = 0.72,
+  ): void {
     for (let i = 0; i < this.texts.length; i += 1) {
       const slot = this.texts[i]!;
       if (!slot.active) {
         slot.active = true;
+        slot.x = Math.max(46, Math.min(314, x));
+        slot.y = y;
+        slot.vy = -42;
+        slot.life = duration;
+        slot.maxLife = duration;
+        slot.text = text;
+        slot.color = color;
+        slot.scale = scale;
+        return;
+      }
+    }
+  }
+
+  private spawnScreenText(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    scale = 1.08,
+    vy = -18,
+  ): void {
+    for (let i = 0; i < this.screenTexts.length; i += 1) {
+      const slot = this.screenTexts[i]!;
+      if (!slot.active) {
+        slot.active = true;
         slot.x = x;
         slot.y = y;
-        slot.vy = -46;
-        slot.life = 0.65;
-        slot.maxLife = 0.65;
+        slot.vy = vy;
+        slot.life = 1.15;
+        slot.maxLife = 1.15;
         slot.text = text;
         slot.color = color;
         slot.scale = scale;
@@ -113,9 +152,33 @@ export class HudEffectsRenderer {
     switch (event.kind) {
       case 'bumper-hit':
         this.spawnBurst(event.x, event.y, 7, '#ffbe55', 145);
+        if (event.secondaryValue % 2 === 1) {
+          this.spawnText(event.x, event.y - 16, '+能量', '#ffbe55', 0.88, 0.52);
+        }
         break;
       case 'slingshot-hit':
         this.spawnBurst(event.x, event.y, 6, '#5bd1a4', 150);
+        break;
+      case 'rollover-lit':
+        this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
+        if (event.value >= 1 && event.value < 3) {
+          this.spawnText(event.x, event.y + 16, `★ ${Math.round(event.value)}/3`, '#ffbe55', 0.96);
+        }
+        break;
+      case 'rollover-all-lit':
+        this.spawnBurst(event.x, event.y, 14, '#ffbe55', 195);
+        this.spawnText(event.x, event.y + 8, '✨ 3道全亮！充能+破防', '#ffbe55', 1.06, 1.05);
+        break;
+      case 'rail-arc':
+        this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 185);
+        this.spawnText(
+          166,
+          Math.max(120, event.y - 10),
+          event.secondaryValue > 0 ? '🌀 轨道电弧！打断破防' : '🌀 轨道连击！破防电弧',
+          '#6ec8ff',
+          1.05,
+          1.0,
+        );
         break;
       case 'enemy-hit':
         this.spawnBurst(event.x, event.y, event.secondaryValue > 0 ? 10 : 6, '#ff7b6b', 160);
@@ -124,44 +187,88 @@ export class HudEffectsRenderer {
           event.y - 16,
           `-${Math.round(event.value)}`,
           event.secondaryValue > 0 ? '#ffbe55' : '#fff8ec',
-          event.secondaryValue > 0 ? 1.25 : 1,
+          event.secondaryValue > 0 ? 1.22 : 1,
         );
         break;
       case 'enemy-defeated':
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
-        this.spawnText(event.x, event.y - 18, 'KO!', '#5bd1a4', 1.3);
+        this.spawnText(event.x, event.y - 18, 'KO!', '#5bd1a4', 1.28);
+        break;
+      case 'chest-opened':
+        this.spawnBurst(event.x, event.y, 18, '#ffbe55', 220);
+        this.spawnText(
+          166,
+          event.y - 14,
+          `🎁 宝箱破开！+${Math.round(event.value)}星币 +${Math.round(event.secondaryValue)}s护盾`,
+          '#ffbe55',
+          1.0,
+          1.2,
+        );
         break;
       case 'mercy-break':
         this.spawnBurst(event.x, event.y, 10, '#ff7eb6', 165);
-        this.spawnText(event.x, event.y - 24, '防误杀破防 ♥', '#ff7eb6', 1.15);
+        this.spawnText(event.x, event.y - 24, '防误杀破防 💖', '#ff7eb6', 1.12);
         break;
       case 'enemy-break':
         this.spawnBurst(event.x, event.y, 9, '#6ec8ff', 155);
-        this.spawnText(event.x, event.y - 22, '破防眩晕!', '#6ec8ff', 1.12);
-        break;
-      case 'enemy-attack':
-        this.spawnBurst(event.x, event.y, 8, '#ff6464', 140);
         this.spawnText(
           event.x,
-          event.y + 18,
-          `小队 -${Math.round(event.value)}HP`,
-          '#ff7b6b',
-          1.05,
+          event.y - 22,
+          event.secondaryValue > 0 ? '⚡ 打断破防!' : '破防眩晕!',
+          '#6ec8ff',
+          1.12,
         );
+        break;
+      case 'enemy-attack':
+        this.damageEdgeFlash = 1;
+        this.spawnBurst(event.x, event.y, 8, '#ff6464', 140);
+        if (event.secondaryValue === 1) {
+          this.spawnScreenText(
+            180,
+            62,
+            `⬆️ 上层攻击 -${Math.round(event.value)} HP`,
+            '#ff7b6b',
+            1.1,
+            10,
+          );
+        } else if (event.secondaryValue === 2) {
+          this.spawnScreenText(
+            180,
+            560,
+            `⬇️ 下层攻击 -${Math.round(event.value)} HP`,
+            '#ff7b6b',
+            1.1,
+            -14,
+          );
+        } else {
+          this.spawnText(
+            event.x,
+            event.y + 18,
+            `被攻击 -${Math.round(event.value)} HP`,
+            '#ff7b6b',
+            1.06,
+            0.95,
+          );
+        }
+        break;
+      case 'ball-drained':
+        this.drainBottomFlash = 1;
+        this.damageEdgeFlash = Math.max(this.damageEdgeFlash, 0.75);
+        this.spawnScreenText(180, 560, '掉球 -8 HP', '#ff7b6b', 1.12, -22);
         break;
       case 'capture-throw':
         this.spawnBurst(event.x, event.y, 8, '#ff7eb6', 130);
         this.spawnText(
           event.x,
           event.y - 22,
-          `♥ 捕获 ${Math.round(event.value)}%`,
+          `💖 捕获 ${Math.round(event.value)}%`,
           '#ff99c8',
           1.05,
         );
         break;
       case 'capture-success':
         this.spawnBurst(event.x, event.y, 16, '#ff7eb6', 210);
-        this.spawnText(event.x, event.y - 20, '♥ 收服成功!', '#ffbe55', 1.32);
+        this.spawnText(event.x, event.y - 20, '💖 收服成功!', '#ffbe55', 1.3);
         break;
       case 'capture-fail':
         this.spawnBurst(event.x, event.y, 7, '#f7ebd4', 120);
@@ -183,19 +290,26 @@ export class HudEffectsRenderer {
         break;
       case 'bubble-saved':
         this.spawnBurst(event.x, event.y, 8, '#6ec8ff', 140);
-        this.spawnText(event.x, event.y - 18, '泡泡救球!', '#6ec8ff', 1.1);
+        this.spawnText(event.x, event.y - 18, '🫧 护盾救球!', '#6ec8ff', 1.1);
         break;
       case 'skill-pulse':
         this.skillFlash = 1;
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 220);
-        this.spawnText(event.x, event.y - 12, '萌宠必杀!', '#ffbe55', 1.3);
+        this.spawnText(event.x, event.y - 12, '⚡ 萌宠必杀!', '#ffbe55', 1.28);
         break;
       case 'wave-cleared':
-        this.spawnText(event.x, event.y, '波次清空 +8HP', '#5bd1a4', 1.2);
+        this.spawnText(event.x, event.y, '波次清空 +8HP', '#5bd1a4', 1.15);
         break;
-      case 'room-cleared':
+      case 'stage-cleared':
         this.spawnBurst(event.x, event.y, 18, '#ffbe55', 230);
-        this.spawnText(event.x, event.y, '房间通关!', '#5bd1a4', 1.35);
+        this.spawnScreenText(
+          180,
+          240,
+          event.value === 3 ? '👑 大菇王击败！' : `🎯 阶段 ${Math.round(event.value)} 完成！`,
+          '#5bd1a4',
+          1.25,
+          -16,
+        );
         break;
       case 'kickback-save':
         this.spawnBurst(event.x, event.y, 10, '#6ec8ff', 175);
@@ -206,15 +320,19 @@ export class HudEffectsRenderer {
         break;
       case 'target-bank-cleared':
         this.spawnBurst(event.x, event.y, 12, '#5bd1a4', 180);
-        this.spawnText(event.x + 48, event.y - 12, '🎯 靶牌全破! 救球点亮', '#5bd1a4', 1.05);
+        this.spawnText(152, event.y - 12, '🎯 靶牌全破！救球柱点亮', '#5bd1a4', 1.0, 1.0);
         break;
       case 'camp-hole-enter':
         this.spawnBurst(event.x, event.y, 10, '#ff9f43', 150);
-        this.spawnText(event.x - 12, event.y - 18, '🔥 营地补给 +12HP', '#ffbe55', 1.08);
+        this.spawnText(214, event.y - 18, '🔥 营地补给 +12HP +能量', '#ffbe55', 0.96, 1.05);
+        break;
+      case 'camp-hole-repeat':
+        this.spawnBurst(event.x, event.y, 6, '#ffbe55', 120);
+        this.spawnText(224, event.y - 16, '🔥 营地余温 +5能量', '#f7ebd4', 0.9, 0.8);
         break;
       case 'skill-shot':
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
-        this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.18);
+        this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.16);
         break;
       default:
         break;
@@ -224,6 +342,12 @@ export class HudEffectsRenderer {
   update(dt: number): void {
     if (this.skillFlash > 0) {
       this.skillFlash = Math.max(0, this.skillFlash - dt * 6);
+    }
+    if (this.damageEdgeFlash > 0) {
+      this.damageEdgeFlash = Math.max(0, this.damageEdgeFlash - dt * 3.4);
+    }
+    if (this.drainBottomFlash > 0) {
+      this.drainBottomFlash = Math.max(0, this.drainBottomFlash - dt * 3.2);
     }
     for (let i = 0; i < this.particles.length; i += 1) {
       const p = this.particles[i]!;
@@ -238,15 +362,17 @@ export class HudEffectsRenderer {
       p.vx *= 0.95;
       p.vy *= 0.95;
     }
-    for (let i = 0; i < this.texts.length; i += 1) {
-      const t = this.texts[i]!;
-      if (!t.active) continue;
-      t.life -= dt;
-      if (t.life <= 0) {
-        t.active = false;
-        continue;
+    for (const pool of [this.texts, this.screenTexts]) {
+      for (let i = 0; i < pool.length; i += 1) {
+        const t = pool[i]!;
+        if (!t.active) continue;
+        t.life -= dt;
+        if (t.life <= 0) {
+          t.active = false;
+          continue;
+        }
+        t.y += t.vy * dt;
       }
-      t.y += t.vy * dt;
     }
   }
 
@@ -273,7 +399,7 @@ export class HudEffectsRenderer {
       ctx.restore();
     }
 
-    // Floating numbers & callouts
+    // World-space floating numbers & callouts
     for (let i = 0; i < this.texts.length; i += 1) {
       const t = this.texts[i]!;
       if (!t.active) continue;
@@ -294,6 +420,54 @@ export class HudEffectsRenderer {
     // Optional ?debug=1 physics wireframe overlay
     if (sim.wireframe) {
       this.renderWireframe(ctx, sim);
+    }
+  }
+
+  /**
+   * Renders viewport-anchored red damage flashes and offscreen attack/drain callouts
+   * in screen space (after world camera translation is restored).
+   */
+  renderScreenOverlay(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+    const w = sim.layout.width;
+    const h = sim.camera.viewportHeight;
+
+    // Screen-edge red danger pulse on enemy attack or drain
+    if (this.damageEdgeFlash > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 86, 86, ${(this.damageEdgeFlash * 0.72).toFixed(3)})`;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.restore();
+    }
+
+    // Extra bottom red gradient flash on drain
+    if (this.drainBottomFlash > 0) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, h - 80, 0, h);
+      grad.addColorStop(0, 'rgba(255, 76, 76, 0)');
+      grad.addColorStop(1, `rgba(255, 76, 76, ${(this.drainBottomFlash * 0.45).toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, h - 80, w, 80);
+      ctx.restore();
+    }
+
+    // Viewport-anchored screen-space floating texts (clamped to current viewport height)
+    for (let i = 0; i < this.screenTexts.length; i += 1) {
+      const t = this.screenTexts[i]!;
+      if (!t.active) continue;
+      const alpha = Math.max(0, Math.min(1, (t.life / t.maxLife) * 1.4));
+      const clampedY = Math.max(36, Math.min(h - 32, t.y));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${Math.round(13 * t.scale)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#23152a';
+      ctx.strokeText(t.text, t.x, clampedY);
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.text, t.x, clampedY);
+      ctx.restore();
     }
   }
 
