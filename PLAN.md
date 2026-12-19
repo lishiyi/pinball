@@ -39,7 +39,7 @@ flowchart LR
 | 里程碑 | 交付内容 | 验收闸门 |
 | :--- | :--- | :--- |
 | **M0** | Vite + React + TS + Tailwind 脚手架、GitHub Actions CI（typecheck → test → build → deploy）、iPhone Standalone PWA 骨架（安全区、横屏遮罩、3 层 SW 双路径、`version.json`）、Web Audio 音频解锁测试页 | 推送 `main` 后可在 iPhone 主屏幕全屏打开，安全区/横屏提示/首次触摸发声正常 |
-| **M1** | 可配置高度（`540 / 600 / 620`）弹珠台、真实 `dt` 480Hz 累加器物理（`MAX_BALL_SPEED = 1650`）、旋转挡板托球与尖端抽射调参、发射槽/右挡板切换、Canvas 矢量占位怪与蘑菇、`?debug=1`（线框/FPS/高度切换/种子/自动挡板机器人） | 30/60/120fps 轨迹一致单测通过；iPhone 主屏幕真机实测手感并锁定最终台面高度 |
+| **M1** | **先写 `physics.test.ts`（TDD 先行：30/60/120fps 一致性 + `1650 u/s` 防穿模）再实现引擎**；可配置高度（`540 / 600 / 620`）弹珠台、真实 `dt` 480Hz 累加器物理（`MAX_BALL_SPEED = 1650`）、旋转挡板托球与尖端抽射调参、发射槽/右挡板切换、Canvas 矢量占位怪与蘑菇、`?debug=1`（线框/FPS/高度切换/种子/自动挡板机器人） | 30/60/120fps 轨迹一致与 `1650 u/s` 防穿模单测先红后绿；iPhone 主屏幕真机实测手感并锁定最终台面高度 |
 | **M2** | 新手「初始三选一」、3 只初始萌宠技能（Canvas 矢量可爱占位）、6 种遗物、第 1 层 5 步分支地图（含篝火房/宝箱房/大菇王 Boss）、统一爱心捕获环（含未解锁防误杀）、断点续玩与 100 局无头平衡模拟脚本 | 能从开局完整打通第 1 层并捕获萌宠；无头平衡脚本确认普通/高手单房掉血达标 |
 | **M3** | 生成并切割 27 张绘本 WebP 精灵（24 张 3×3 网格 + 3 张单图高清 Boss）、补齐 21 只萌宠与进化升星、18 种遗物、3 大地牢群落与 3 位 Boss、营地 5 项星币升级与迁移单测 | 全 3 层可通关，浏览器自动化校验 27 张 WebP 零裂图，增量更新仅拉变更文件 |
 | **M4** | 离屏光晕缓存与果冻动效、3 套地牢程序化 BGM、完整懒加载弹窗（图鉴/编队/营地/设置）、`PKP1.` deflate+CRC32 存档码、全量单测与多视口浏览器验收 | CI 全绿、iPhone SE (375×667) 与 iPhone 15/16 Pro 视口零裁切零报错 |
@@ -286,11 +286,12 @@ src/
 │   │   └── builtInMechanics.ts         # [NEW] 蘑菇、棱镜、加速道、星轮、符文开关、涡流、捕获环
 │   ├── tableBuilder.ts                 # [NEW] 支持可配置台面高度 (540/600/620) 的房间装配器
 │   ├── roomSimulation.ts               # [NEW] 共享敌人行动队列、自动挡板调试机器人、10Hz HUD 快照
-│   ├── renderer/
-│   │   ├── offscreenCache.ts           # [NEW] 离屏光晕/蘑菇发光精灵预渲染缓存 (零每帧 shadowBlur)
-│   │   ├── entityRenderer.ts           # [NEW] M1-M2 矢量占位萌宠 / M3 WebP 精灵 (?v=hash)、果冻形变与拖尾
-│   │   ├── hudEffectsRenderer.ts       # [NEW] 伤害跳字、粒子、破防顿帧与捕获晃动演出
-│   │   └── canvasRenderer.ts           # [NEW] 渲染总编排 (DPR <= 2, 等比内接缩放)
+│   └── renderer/
+│       ├── offscreenCache.ts           # [NEW] 离屏光晕/蘑菇发光精灵预渲染缓存 (零每帧 shadowBlur)
+│       ├── entityRenderer.ts           # [NEW] M1-M2 矢量占位萌宠 / M3 WebP 精灵 (?v=hash)、果冻形变与拖尾
+│       ├── hudEffectsRenderer.ts       # [NEW] 伤害跳字、粒子、破防顿帧与捕获晃动演出
+│       └── canvasRenderer.ts           # [NEW] 渲染总编排 (DPR <= 2, 等比内接缩放)
+├── platform/
 │   └── audio.ts                        # [NEW] Web Audio 合成音效、3套BGM、interrupted恢复与 ambient 会话
 ├── game/
 │   ├── prng.ts                         # [NEW] Mulberry32 与 deriveSeed 分流
@@ -317,7 +318,7 @@ src/
 │       ├── CampModal.tsx               # [NEW] [Lazy] 营地 5 项星币强化
 │       └── SettingsModal.tsx           # [NEW] [Lazy] 单双手切换、自动放技、音效开关、PKP1 存档码导入导出
 └── __tests__/
-    ├── physics.test.ts                 # [NEW] 30/60/120fps 同子步输入/无输入轨迹一致、1650限速防穿模、旋转挡板冲量
+    ├── physics.test.ts                 # [NEW] [M1 TDD先行] 30/60/120fps 同子步输入/无输入轨迹一致、1650限速防穿模、旋转挡板冲量
     ├── mapGenerator.test.ts            # [NEW] 5步连通性、节点分布硬规则断言、分流 PRNG 互不干扰
     ├── combatPipeline.test.ts          # [NEW] 伤害公式、共享行动队列、修饰器优先级、未解锁防误杀 1HP 破防
     ├── progression.test.ts             # [NEW] 捕获/冷却、进化与1-5★升星、营地升级、saveVersion迁移、PKP1 CRC32校验
@@ -329,8 +330,8 @@ src/
 ## 验证计划
 
 ### 自动化测试与 CI 门禁
-每次提交均运行 `npm run typecheck && npm run test && npm run build`：
-1. **物理与帧率无关性（`physics.test.ts`）**：
+每次提交均运行 `npm run verify`（`tsc --noEmit` + Biome + `vitest run` + `vite build` + `generate-version.mjs`）：
+1. **物理与帧率无关性（`physics.test.ts`，M1 开工时 TDD 先行，先写测试再写 `physics.ts`）**：
    - 无输入及子步边界对齐输入下，分别以 `30fps`、`60fps`、`120fps` 模拟 3 秒，最终坐标与速度偏差 `< 0.01`。
    - `1650 u/s` 最高速弹珠撞击边界与高速旋转挡板尖端，零穿模且根部与尖端出射速度具备明显梯度。
 2. **核心系统与增量 SW 单测**：
