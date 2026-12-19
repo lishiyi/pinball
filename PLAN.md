@@ -12,13 +12,13 @@
 2. **宏观玩法（一层 = 一张长关大台）**：取消多步小房间分支地图，依次攻略 **3 张大型主题弹珠台**（台 1 荧光蘑菇林窟 → 台 2 糖果水晶矿洞 → 台 3 星光古堡遗迹），单台 **6–8 分钟**（3 台全通 **18–24 分钟**）；原地图页升级为 **3 台探险巡礼图（`ExpeditionView`）**。
 3. **FC 式双层主舞台（先验风险，带回退预案）**：优先验证 `360×1280` 物理连通双层舞台（上/下层各一对挡板同侧联动、切屏相机 + 迷你楼层条、上层漏球安全跌回下层不扣血）。**在 M2.5a 设硬闸门与 Plan B（连续跟随镜头）/ Plan C（单屏自适应长台）回退预案**，避免沉没成本。
 4. **太空军校生式单台成长（去重叠、低打断）**：
-   - 每台按 **3 阶段主线任务链**推进（探索清怪 → 精英捕获+宝箱双球 → 上层 Boss 决战；顶部 3 道 `★` 全亮为高价值奖励不卡关）。
+   - 每台按 **3 阶段主线任务链**推进（探索清怪 → 精英与宝箱 4 目标攻略 → 上层 Boss 决战；顶部 3 道 `★` 全亮为高价值奖励不卡关）。
    - **低打断休整**：篝火三选一并入阶段 1/2 达成时的**整合休整弹窗**（单台仅暂停 2 次）；下层侧翼设 **🔥 暖心营地即时弹射洞**（零暂停即时回 `+12 HP` + `+20` 能量）。
-   - **`Rank Lv.1→5` 与 `ComboMult` 严格分工**：`ComboMult`（上限 `1.45×`，掉球清零）管短期技巧连击；`Rank 1→5`（掉球不清零，跨台重置为 1）主打**可见台面机制进化**（尾迹、黄金超级机关、双外道救球柱、满阶 `+15%` 攻与 `+5%/级` 星币加成）。
-   - **捕获/孵蛋当场入队**：小队未满 3 只且未重名时，捕获与休整孵蛋均直接进底栏出战亮技能；满编或队内重名则转糖果（`+3 / +4`）+ **本台** `+8%` 羁绊增伤（上限 `+24%`）；唯一捕获环固定位于**上层中上区**，可捕获怪集中于上层，并保留未解锁防误杀保底（Mercy Break）。
+   - **`Rank Lv.1→5` 与 `ComboMult` 严格分工**：`ComboMult`（上限 `1.45×`，仅最后 1 球漏底清零）管短期技巧连击；`Rank 1→5`（掉球不清零，跨台重置为 1）主打**可见台面机制进化**（尾迹、黄金超级机关、双外道救球柱、满阶 `+15%` 攻与星辉双球、以及 `+5%/级` 星币加成）。
+   - **图鉴解锁与局内入队/羁绊正交结算**：① **局外**：首次获得必解锁 `meta.unlockedCreatures` 图鉴，已解锁重复获得才转糖果（捕获 `+3` / 孵蛋 `+4`）；② **局内**：小队 `< 3` 只且队内无同 ID 时直接进底栏出战亮技能，已满编或队内已有同 ID 则叠 `+1` 层**本台** `+8%` 羁绊增伤（上限 `+24%`）；唯一捕获环固定位于**上层中上区**，可捕获怪集中于上层，保留未解锁防误杀保底（Mercy Break）。
    - **跨台继承**：小队、遗物、技能等级与 HP（跨台 `+40%`）跨台保留；台面 Rank、机关升阶与本台满编羁绊在新大台重置。
 5. **萌宠与美术规模**：**21 只可收集萌宠**（7 条 2 段进化线 = 14 + 4 稀有单形态 + 3 Boss 幼体）+ 3 Boss 成体 + 3 召唤怪 = **27 张绘本贴纸风 WebP 精灵**（总计 < 450 KB）。
-6. **存档与热更新**：`saveVersion: 2`（升级时直接丢弃未发布前的旧 `activeRun`，100% 无损保留 `meta` 图鉴/糖果/星币并补齐 `tutorialSeen` 与默认零值 `campLevels` 以免 M3 再升 v3）；双路径增量 PWA SW 热更新 + 延迟 `PRUNE`。
+6. **存档与热更新**：`saveVersion: 2`（升级时丢弃未发布前的旧 `activeRun`，100% 无损保留 `meta` 图鉴/糖果/星币并一次性预置 `tutorialSeen`、零值 `campLevels` 与 `creatureStars: {}` 以免 M3 升 v3；`activeRun` 采用**阶段级断点落盘**并预留 `rankLevel / rankEnergy / tableBondStacks`）；双路径增量 PWA SW 热更新 + 延迟 `PRUNE`。
 
 ---
 
@@ -32,8 +32,8 @@ flowchart LR
     M25A["M2.5a 双层与镜头\n[硬闸门+回退预案]"]
     M25B["M2.5b 阶段链+引导+HUD\n[客观盲测闸门]"]
     M25C["M2.5c Rank+双球+入队\n[成长与平衡闸门]"]
-    M3["M3 美术与全3台内容\n(27张WebP/21宠/18遗物/台2&3)"]
-    M4["M4 视听打磨与发布\n(BGM/全弹窗/PKP1/验收)"]
+    M3["M3 美术+3台+养成弹窗\n(27张WebP/21宠/台2&3/图鉴编队营地)"]
+    M4["M4 视听打磨与发布\n(BGM/动效/设置+PKP1/终验)"]
 
     M0 --> M1 --> M2 --> M25A --> M25B --> M25C --> M3 --> M4
 ```
@@ -41,11 +41,11 @@ flowchart LR
 | 里程碑 | 核心交付 | 客观验收闸门 |
 | :--- | :--- | :--- |
 | **M0–M2** | PWA 骨架、CI/Pages、480Hz 物理引擎、3 选 1 初始宠、捕获基础闭环、无头模拟脚本 | ✅ 已交付并真机验证 `360×640` 视口基础手感 |
-| **M2.5a** | `360×1280` 占位双层台（含发射槽中段助推）、上下双对挡板、切屏相机与迷你楼层条、矮屏零盲区视口方案、无脱困模糊防卡球测试、性能埋点（`frameWorkP95Ms` / `frameDeltaP95Ms` / 子步 / 脱困数） | 模糊测试 `0` 卡死；iPhone 实测切屏不晕、单球 `frameWorkP95Ms ≤ 8ms` 且 `frameDeltaP95Ms ≤ 18ms`；不达标立即按 `docs/M2.5-spec.md` §1 切 Plan B/C |
-| **M2.5b** | 第 1 台 3 阶段任务链、整合休整弹窗 + 🔥 零暂停营地洞、M2 遗物每阶段化适配、三层新手引导、HUD/图标彻底分流、`ExpeditionView` 3 台巡礼、`saveVersion: 2` 迁移 | 2–3 名零口头提示新手盲测，试玩后能独立答出目标/扣血/捕获/机关 4 题；CI & E2E 全绿 |
-| **M2.5c** | `Rank 1→5` 机制进化、宝箱双球 `Multiball`（宝箱口直出、剩 1 球结束）、捕获/孵蛋当场入队、`sim:balance` 100 局第 1 台复验 | 双球 `frameWorkP95Ms ≤ 11ms` 且 `frameDeltaP95Ms ≤ 22ms`；100 局脱困均值 `< 0.2 次/台`、中位时长 `6–8 min`、真机验爽 |
-| **M3** | 生成并切割 27 张绘本 WebP（24 张 3×3 网格 + 3 张高清 Boss）、补齐 21 宠进化/1–5★ 升星、18 遗物、**第 2 台（水晶矿洞）与第 3 台（星光古堡）专属双层大台**、营地 5 项星币升级 | 3 大台全通（18–24 分钟），27 张 WebP 带 `?v=` 零裂图，新台均过无脱困模糊测试 |
-| **M4** | 离屏光晕与果冻动效、3 套地牢程序化 BGM、4 个 `React.lazy` 弹窗（图鉴/编队/营地/设置，各 `< 15 KB` gzip）、`PKP1.` 存档码导入导出、多视口验收 | 首屏入口 `< 45 KB` gzip、SE/iPhone 15 零裁切零报错、CI 全绿 |
+| **M2.5a** | `360×1280` 占位双层台（含发射槽助推与升空换灯触控解绑）、双对挡板、单向防抖切屏相机与迷你楼层条、矮屏零盲区视口、无脱困模糊防卡球测试、性能埋点与 `PauseModal` Standalone 只读性能/镜头切换浮层 | 模糊测试 `0` 卡死；iPhone 主屏幕 Standalone 实测切屏不晕、单球 `frameWorkP95Ms ≤ 8ms` 且 `frameDeltaP95Ms ≤ 18ms`；不达标按 `docs/M2.5-spec.md` §1 切 Plan B/C |
+| **M2.5b** | 第 1 台 3 阶段任务链、整合休整弹窗 + 🔥 零暂停营地洞、M2 遗物每阶段化、三层新手引导、HUD 分流与跨层蓄力边缘预警、`ExpeditionView` 3 台巡礼（台 2/3 显示 M3 锁定预览）、`saveVersion: 2` 与阶段级断点 | 2–3 名零口头提示新手盲测，试玩后能独立答出目标/扣血/捕获/机关 4 题；CI & E2E 全绿 |
+| **M2.5c** | `Rank 1→5` 机制进化、宝箱/星辉双球 `Multiball`（硬上限 `2` 球、副球漏底不重生/不耗免伤/不清 `Combo`）、图鉴与入队/羁绊正交结算、`sim:balance` 100 局第 1 台复验 | 双球 `frameWorkP95Ms ≤ 11ms` 且 `frameDeltaP95Ms ≤ 22ms`；100 局脱困均值 `< 0.2 次/台`、中位时长 `6–8 min`、真机验爽 |
+| **M3** | 生成并切割 27 张绘本 WebP（24 张 3×3 + 3 张高清 Boss）、补齐 21 宠进化/1–5★ 升星、18 遗物、**第 2 台（水晶矿洞）与第 3 台（星光古堡）双层大台**、营地 5 项星币升级、**3 个养成 `React.lazy` 弹窗（图鉴/编队/营地，各 `< 15 KB` gzip）** | 3 大台全通（18–24 分钟），可完整体验换阵/升星/营地升级，27 张 WebP 带 `?v=` 零裂图，新台均过无脱困模糊测试 |
+| **M4** | 离屏光晕与果冻动效、3 套地牢程序化 BGM、`SettingsModal`（`React.lazy` `< 15 KB` gzip）与 `PKP1.` 存档码导入导出、多视口终验 | 首屏入口 `< 45 KB` gzip、SE/iPhone 15 零裁切零报错、CI 全绿 |
 
 ---
 
@@ -89,7 +89,7 @@ flowchart LR
 1. **纯确定性 480Hz 物理引擎（`src/engine/physics.ts`）**：
    - 严禁访问 `window` / `localStorage` / 非种子 `Math.random()`；真实 `dt` + `EPSILON = 1e-9` 累加器，`MAX_FRAME_DT = 1/20`，`MAX_SUBSTEPS = 24` 防死亡螺旋；`MAX_BALL_SPEED = 1650 u/s` 防穿模；支持 `360×1280` 双层、发射槽中段单向助推/低重力导轨、双对扫掠挡板与 Multiball 多球碰撞。
 2. **修饰器管线 + 无 GC 事件总线 + 可插拔机关**：
-   - `combatPipeline.ts` 同步按优先级串行执行数值修饰器；`combatEvents.ts` 在 480Hz 子步内只写入预分配缓冲，每帧（60Hz）统一派发；`TableMechanic` 实现 `getColliders` / `update` / `onBallInteract` / `onRankChange`。
+   - `combatPipeline.ts` 同步按优先级串行执行数值修饰器；`combatEvents.ts` 在 480Hz 子步内只写入预分配缓冲，每帧（60Hz）统一派发；`TableMechanic` 实现 `getColliders` / `update` / `onBallInteract` / `getVisualState` 及可选 `onRankChange?`。
 3. **分流 PRNG + 纯异步存储 + 存档迁移**：
    - `deriveSeed(runSeed, tableNumber, stageId, streamKey)`（`tableNumber: 1 | 2 | 3`）按 `stage1 / stage2 / boss / loot / capture` 分流；`StorageAdapter` 纯异步 `Promise<T>`；`PKP1.` 使用原生 `CompressionStream('deflate-raw')` + CRC32 + `base64url`。
 4. **iPhone Standalone PWA（iOS 16.4+）与 60fps 渲染红线**：
@@ -126,7 +126,7 @@ src/
 ├── platform/audio.ts            # Web Audio 合成音效、3 套 BGM 与 iOS 音频恢复
 ├── game/                        # prng.ts, expeditionPlan.ts, storageAdapter.ts, saveMigrations.ts, [M4] saveCodec.ts, saveManager.ts, progression.ts, swDelta.ts, updateManager.ts, debugProbe.ts
 ├── components/                  # PinballCanvas, BattleGuideModal, ExpeditionView, StarterPickerView, HomeView, RewardModal, RunResultView, PauseModal, LandscapeGuard, UpdateBanner
-├── components/lazy/             # [Lazy/M4] PokedexModal, SquadModal, CampModal, SettingsModal
+├── components/lazy/             # [React.lazy <15KB gzip] [M3] PokedexModal, SquadModal, CampModal; [M4] SettingsModal
 └── __tests__/                   # physics, tableBuilder(含无脱困模糊测试), expeditionPlan, combatPipeline, progression, swDelta
 ```
 
