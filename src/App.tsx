@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { UpdateBanner } from './components/UpdateBanner';
 import { type AudioStatus, audioEngine } from './engine/audio';
+import {
+  installPinballDebugProbe,
+  isDebugQueryEnabled,
+  type PinballDebugSnapshot,
+  type TableHeightOption,
+} from './game/debugProbe';
 import { type UpdateState, updateManager } from './game/updateManager';
 import { zhCN } from './locales/zh-CN';
 
 type M0Tab = 'checklist' | 'stage';
-type TableHeightOption = 540 | 600 | 620;
 
 interface ViewportMetrics {
   width: number;
@@ -121,6 +126,58 @@ export function App() {
   const scale = Math.min(stageBox.width / TABLE_WIDTH, stageBox.height / tableHeight);
   const fittedW = Math.floor(TABLE_WIDTH * scale);
   const fittedH = Math.floor(tableHeight * scale);
+
+  const debugSnapshotRef = useRef<PinballDebugSnapshot | null>(null);
+  debugSnapshotRef.current = {
+    milestone: 'M0',
+    phase: activeTab === 'stage' ? 'm0-stage' : 'm0-checklist',
+    debugEnabled: isDebugQueryEnabled(),
+    viewport: {
+      width: metrics.width,
+      height: metrics.height,
+      dpr: metrics.dpr,
+      standalone: metrics.standalone,
+      isLandscapeBlocked,
+      safeTop: metrics.safeTop,
+      safeBottom: metrics.safeBottom,
+      safeLeft: metrics.safeLeft,
+      safeRight: metrics.safeRight,
+    },
+    stage: {
+      tableWidth: TABLE_WIDTH,
+      tableHeight,
+      availWidth: stageBox.width,
+      availHeight: stageBox.height,
+      scale,
+      fittedW,
+      fittedH,
+      leftPressed,
+      rightPressed,
+    },
+    audio: {
+      state: audioStatus.state,
+      unlocked: audioStatus.unlocked,
+      bgmPlaying: audioStatus.bgmPlaying,
+      audioSessionType: audioStatus.audioSessionType,
+    },
+    pwa: {
+      currentBuildId: updateState.currentBuildId,
+      remoteBuildId: updateState.remoteBuildId,
+      updatePath: updateState.updatePath,
+      bannerVisible: updateState.bannerVisible,
+    },
+    physics: null,
+  };
+
+  useEffect(() => {
+    return installPinballDebugProbe(() => debugSnapshotRef.current!, {
+      setTableHeight: (height) => setTableHeight(height),
+      setPhase: (phase) => {
+        if (phase === 'm0-stage') setActiveTab('stage');
+        else if (phase === 'm0-checklist') setActiveTab('checklist');
+      },
+    });
+  }, []);
 
   const iconUrl = updateManager.resolveMediaUrl('assets/icons/icon-192.png');
 
@@ -479,6 +536,7 @@ export function App() {
 
       {/* Landscape Guard Overlay (CSS media query + JS state mirror) */}
       <div
+        data-testid="landscape-guard"
         role="dialog"
         aria-modal="true"
         aria-hidden={!isLandscapeBlocked}

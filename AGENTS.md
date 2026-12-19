@@ -12,10 +12,11 @@
 ## 2. Architecture Map & On-Demand Skills
 - `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css` — iOS 16.4+ Standalone PWA shell, state machine, safe-area layout, lazy modal routes.
 - `src/engine/` — Pure 480Hz deterministic physics, combat pipeline/events, pluggable mechanics, offscreen-cached Canvas 2D renderer, Web Audio (`audio.ts`).
-- `src/game/` — Split PRNG, 3×5 map generator, async `storageAdapter.ts`, `saveMigrations.ts`, `PKP1.` codec, `swDelta.ts`, `updateManager.ts`.
+- `src/game/` — Split PRNG, 3×5 map generator, async `storageAdapter.ts`, `saveMigrations.ts`, `PKP1.` codec, `swDelta.ts`, `updateManager.ts`, `debugProbe.ts` (`window.__PINBALL_DEBUG__`).
 - `src/data/` & `src/locales/zh-CN.ts` — Tunable balance tables (creatures, relics, biomes, camp upgrades) and Simplified Chinese UI copy.
 - `src/components/` & `src/components/lazy/` — `PinballCanvas`, views, `UpdateBanner.tsx`, and `React.lazy` modals (`< 15 KB` gzip each).
 - `public/sw.js`, `public/manifest.webmanifest`, `scripts/generate-version.mjs` — Isolated 3-tier delta SW & SHA-256 `version.json` builder.
+- `e2e/` & `playwright.config.ts` — Headless Chromium mobile viewport, debug-probe, and PWA contract E2E specs (auto-uses local system Chrome).
 - **Project skills (load only when needed)**:
   - `.agents/skills/iphone-pinball-qa/SKILL.md` — Multi-viewport iPhone/standalone visual & debug-probe QA.
   - `.agents/skills/pinball-art-direction/SKILL.md` — M3 27-sprite storybook sticker WebP pipeline.
@@ -23,15 +24,16 @@
 ## 3. Critical Invariants & Test Hygiene (Mandatory)
 - **Pure deterministic engine**: `src/engine/` must never access `window`, `localStorage`, or unseeded `Math.random()`. Use `deriveSeed` streams or mock RNG/clocks in tests.
 - **60fps iOS Canvas rules**: Never use per-frame `shadowBlur` or `ctx.filter` (use offscreen glow cache); cap DPR at `2`; keep physics/render in `useRef` and throttle HUD sync to 10Hz.
-- **iPhone PWA & touch**: Apply `touch-action: none` ONLY on the pinball Canvas/playfield layer (`pan-y` on maps/modals); aspect-fit scaling must not clip on iPhone SE (`375×667`); preserve landscape pause overlay (`max-height: 520px`).
+- **iPhone PWA & touch**: Apply `touch-action: none` ONLY on the pinball Canvas/playfield layer (`pan-y` on maps/modals); aspect-fit scaling must not clip on iPhone SE (`375×667`); preserve landscape pause overlay (`max-height: 520px`, `data-testid="landscape-guard"`).
 - **Dual-path incremental SW**: Preserve `pokopinball-` cache prefix, `self.registration.scope`, `version.json` `no-store`, `resolveMediaUrl(?v=hash)`, and deferred post-boot `PRUNE_CACHE`.
+- **Debug probe contract**: Keep `window.__PINBALL_DEBUG__.getSnapshot()` read-only and gate `actions` behind `?debug=1`; populate `physics` from M1 onward so E2E/QA assert structured state instead of pixel guessing.
 - **Structural guardrails vs balance tuning**: Never hardcode tunable numbers in tests (import from `src/data/*`). Keep `npm run test` focused on structural/physics invariants (30/60/120fps parity, anti-tunneling, map rules, anti-NaN); run headless balance simulations (`sim:balance`) separately without failing CI on tuning targets.
 - **Language**: Write code, identifiers, comments, and commit messages in English; keep user-facing Simplified Chinese copy in `src/locales/zh-CN.ts`.
 
 ## 4. Verification & Auto-Delivery Ladder
 1. **Sync**: Run `git pull --rebase origin main` before starting edits and again before pushing.
-2. **Local gate**: Run `npm run verify` (`tsc --noEmit` + `biome check src scripts` + `vitest run --reporter=dot` + quiet `vite build` + `generate-version.mjs`). Always run the full unit suite before committing.
-3. **UI / Canvas changes**: Run `.agents/skills/iphone-pinball-qa/SKILL.md` (and matching E2E specs once `e2e/` exists).
+2. **Local gate**: Run `npm run verify` (`tsc --noEmit` + Biome lint + `vitest run --reporter=dot` + quiet `vite build` + `generate-version.mjs`). Always run the full unit suite before committing.
+3. **UI / Canvas / E2E changes**: Run `npx playwright test` (or `npm run test:e2e`) and follow `.agents/skills/iphone-pinball-qa/SKILL.md`; keep `e2e/` selectors synced with UI changes.
 4. **Auto-commit, push & CI watch**: Commit and push verified changes to `origin/main` by default unless asked not to; monitor CI (`gh run list -L 3` / `gh run watch <run-id> --exit-status`). On failure, inspect `--log-failed`, fix, re-verify, and re-push.
 5. **Live Pages confirmation**: Verify `https://lishiyi.github.io/pinball/version.json?t=$(date +%s)` returns HTTP 200 and `buildId` starts with the pushed 7-char commit SHA.
 
