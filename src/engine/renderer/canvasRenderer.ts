@@ -1,3 +1,4 @@
+import { getExpeditionTable } from '../../data/biomes';
 import { DECK_SPLIT_Y } from '../cameraController';
 import { getRankProgressFraction } from '../rankSystem';
 import type { RoomSimulation } from '../roomSimulation';
@@ -216,6 +217,8 @@ function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulat
  * Renders one frame of the 360x1280 twin-deck pinball playfield through the active camera viewport
  * with zero per-frame shadowBlur or ctx.filter.
  */
+export type CreatureSpriteLookup = (creatureId: string) => CanvasImageSource | null;
+
 export function renderPinballFrame(
   ctx: CanvasRenderingContext2D,
   sim: RoomSimulation,
@@ -224,8 +227,11 @@ export function renderPinballFrame(
   cssWidth: number,
   cssHeight: number,
   dpr: number,
+  spriteLookup?: CreatureSpriteLookup,
 ): void {
   const { layout, world, camera } = sim;
+  const tableCfg = getExpeditionTable(sim.tableNumber);
+  const palette = tableCfg.palette;
   const clampedDpr = Math.min(2, Math.max(1, dpr));
   const viewportH = camera.viewportHeight;
   const scaleX = (cssWidth * clampedDpr) / layout.width;
@@ -238,12 +244,12 @@ export function renderPinballFrame(
   ctx.save();
   ctx.translate(0, -camera.cameraY);
 
-  // 1. Twin-deck warm dungeon stone backdrop (upper grotto -> lower sanctuary)
+  // 1. Twin-deck themed dungeon stone backdrop (Table 1 Mushroom / Table 2 Crystal / Table 3 Starlight)
   const bgGrad = ctx.createLinearGradient(0, 0, 0, layout.worldHeight);
-  bgGrad.addColorStop(0, '#3e294c');
-  bgGrad.addColorStop(0.42, '#342446');
-  bgGrad.addColorStop(0.52, '#2d1e3c');
-  bgGrad.addColorStop(1, '#22142d');
+  bgGrad.addColorStop(0, palette.bgTop);
+  bgGrad.addColorStop(0.42, palette.bgUpperMid);
+  bgGrad.addColorStop(0.52, palette.bgLowerMid);
+  bgGrad.addColorStop(1, palette.bgBottom);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, layout.width, layout.worldHeight);
 
@@ -282,11 +288,11 @@ export function renderPinballFrame(
     ctx.restore();
 
     // Left & right upward return rail shading + upward chevron hints
-    ctx.fillStyle = 'rgba(91, 209, 164, 0.08)';
+    ctx.fillStyle = palette.railTint;
     ctx.fillRect(layout.bounds.left, 510, 31, 326);
     ctx.fillRect(287, 510, 31, 326);
 
-    ctx.fillStyle = 'rgba(91, 209, 164, 0.42)';
+    ctx.fillStyle = palette.railChevron;
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     for (const cy of [580, 660, 740, 810]) {
@@ -343,7 +349,7 @@ export function renderPinballFrame(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ctx.strokeStyle = '#ffbe55';
+  ctx.strokeStyle = palette.wallStroke;
   ctx.lineWidth = 4;
   for (const wall of layout.walls) {
     if (wall.id.includes('drain-guard')) continue;
@@ -458,6 +464,7 @@ export function renderPinballFrame(
       enemy.id === sim.lockedCaptureTargetId,
       sim.elapsedSeconds,
       glowCache,
+      spriteLookup?.(enemy.creatureId),
     );
   }
 

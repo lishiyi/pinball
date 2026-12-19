@@ -1,6 +1,6 @@
 import {
   buildFloor1Encounter,
-  buildTable1StageEncounter,
+  buildTableStageEncounter,
   CAMP_HOLE_FIRST_ENERGY,
   CAMP_HOLE_HEAL_HP,
   CAMP_HOLE_REPEAT_ENERGY,
@@ -20,6 +20,7 @@ import {
   type CreatureVectorShape,
   type ElementType,
   getCreature,
+  getCreatureStarLevel,
   getScaledSkillEnergyCost,
   getScaledSkillPowerMult,
   hasStarElementBonus,
@@ -195,6 +196,7 @@ export interface RoomBattleConfig {
   readonly maxHp?: number;
   readonly roomsClearedThisRun?: number;
   readonly waxMultiplier?: number;
+  readonly creatureStars?: Readonly<Record<string, number>>;
   readonly campCaptureBonus?: number;
   readonly rankLevel?: number;
   readonly rankEnergy?: number;
@@ -303,6 +305,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly unlockedSet: Set<string>;
   readonly capturedCreatureIds: string[];
   readonly waxMultiplier: number;
+  readonly creatureStars: Readonly<Record<string, number>>;
   baseAtk: number;
   readonly leaderElement: ElementType;
   readonly leaderColor: string;
@@ -516,7 +519,7 @@ export function createRoomSimulation(
   const roomType = options?.roomType ?? (stage === 3 ? 'boss' : stage === 2 ? 'elite' : 'normal');
   const floor = options?.floor ?? tableNumber;
   const step = options?.step ?? stage;
-  const layout = buildTwinDeckTableLayout();
+  const layout = buildTwinDeckTableLayout(tableNumber);
   const registry = createBuiltInMechanicRegistry();
 
   const mechanics: TableMechanic[] = [];
@@ -558,8 +561,8 @@ export function createRoomSimulation(
   const enemies =
     mode === 'dungeon'
       ? options?.stage !== undefined
-        ? buildTable1StageEncounter(stage, options?.variantIndex ?? seed).map((spawn, idx) =>
-            buildEnemyFromStageSpawn(spawn, idx),
+        ? buildTableStageEncounter(tableNumber, stage, options?.variantIndex ?? seed).map(
+            (spawn, idx) => buildEnemyFromStageSpawn(spawn, idx),
           )
         : buildFloor1Encounter(roomType, step, options?.variantIndex ?? seed).map((spawn, idx) =>
             buildEnemyFromLegacySpawn(spawn, idx, layout),
@@ -681,9 +684,11 @@ export function createRoomSimulation(
     unlockedSet: new Set(options?.unlockedCreatureIds ?? squadIds),
     capturedCreatureIds: [],
     waxMultiplier,
+    creatureStars: options?.creatureStars ?? {},
     baseAtk: getSquadBaseAttack(
       squadIds,
       waxMultiplier * getTableBondMultiplier(initialBondStacks),
+      options?.creatureStars,
     ),
     leaderElement: leaderCfg.element,
     leaderColor: leaderCfg.color,
@@ -749,6 +754,7 @@ function recomputeSquadStats(sim: RoomSimulation): void {
   sim.baseAtk = getSquadBaseAttack(
     ids,
     sim.waxMultiplier * getTableBondMultiplier(sim.tableBondStacks),
+    sim.creatureStars,
   );
   sim.starChargeMult = hasStarElementBonus(ids) ? STAR_ELEMENT_ENERGY_BONUS : 1;
 }
@@ -1075,7 +1081,8 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
 
   const cfg = getCreature(member.creatureId);
   const skill = cfg.skill;
-  const scaledMult = getScaledSkillPowerMult(skill.damageMult, member.skillLevel);
+  const starLevel = getCreatureStarLevel(sim.creatureStars, member.creatureId);
+  const scaledMult = getScaledSkillPowerMult(skill.damageMult, member.skillLevel, starLevel);
   const scaleFactor = 1 + (member.skillLevel - 1) * 0.2;
 
   if (skill.bonusCombo > 0) {
@@ -1117,6 +1124,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
       combo: sim.combo,
       isBroken: enemy.broken,
       isSkill: true,
+      isBossOrElite: enemy.isBoss || enemy.isElite,
       skillPowerMult: scaledMult,
       rankDmgMult,
     });
@@ -1491,6 +1499,10 @@ export function stepRoomFrame(
 
           if (sim.myceliumRing.consumeFullCharge()) {
             addTableRankEnergy(sim, RANK_ENERGY_REWARDS.myceliumBurst);
+            if (sim.tableNumber === 3 && !hitBall.inLaunchLane && hitBall.respawnTimer <= 0) {
+              hitBall.vy = Math.min(hitBall.vy, -840);
+              hitBall.vx *= 0.65;
+            }
             const active = sim.enemies[sim.activeEnemyIndex];
             const upperAlive = sim.enemies.filter((e) => e.alive && e.deck === 'upper');
             const target =
@@ -1596,6 +1608,7 @@ export function stepRoomFrame(
             defenderElement: enemy.element,
             combo: sim.combo,
             isBroken: enemy.broken,
+            isBossOrElite: enemy.isBoss || enemy.isElite,
             rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
           });
 

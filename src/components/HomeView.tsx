@@ -1,4 +1,10 @@
-import { ELEMENT_META, getCreature } from '../data/creatures';
+import {
+  COLLECTIBLE_CREATURE_IDS,
+  ELEMENT_META,
+  getCreature,
+  getCreatureStarLevel,
+  isFinalFormCreature,
+} from '../data/creatures';
 import type { SaveData } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
@@ -10,6 +16,9 @@ interface HomeViewProps {
   onContinueRun: () => void;
   onStartNewRun: () => void;
   onUpdateSquad: (nextSquad: string[]) => void;
+  onOpenPokedex: () => void;
+  onOpenSquad: () => void;
+  onOpenCamp: () => void;
 }
 
 export function HomeView({
@@ -18,9 +27,21 @@ export function HomeView({
   onContinueRun,
   onStartNewRun,
   onUpdateSquad,
+  onOpenPokedex,
+  onOpenSquad,
+  onOpenCamp,
 }: HomeViewProps) {
   const { meta, activeRun } = save;
   const squad = meta.squad;
+  const totalCampLv =
+    meta.campLevels.tent +
+    meta.campLevels.wax +
+    meta.campLevels.cookie +
+    meta.campLevels.pocket +
+    meta.campLevels.nest;
+  const unlockedCollectibleCount = COLLECTIBLE_CREATURE_IDS.filter((id) =>
+    meta.unlockedCreatures.includes(id),
+  ).length;
 
   const toggleInSquad = (creatureId: string) => {
     void audioEngine.unlock();
@@ -55,16 +76,16 @@ export function HomeView({
           <div>
             <h2 className="text-base font-extrabold text-[#462c49]">🏕️ 萌弹探险营地</h2>
             <p className="text-[11px] font-semibold text-[#5a385e]/85">
-              荧光蘑菇林窟 · 360×1280 双层弹珠大台
+              三大主题双层大台 · 21 只原创萌宠收集养成
             </p>
           </div>
           <div className="flex flex-col items-end gap-1">
             <span className="rounded-full bg-[#ffbe55]/35 px-2.5 py-0.5 text-xs font-extrabold text-[#462c49]">
               ⭐ {meta.starCoins} 星币
             </span>
-            {meta.firstClearFloors.includes(1) && (
+            {meta.firstClearFloors.length > 0 && (
               <span className="rounded-full bg-[#5bd1a4]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#225c44]">
-                🏆 {zhCN.m2.homeClearedBadge}
+                🏆 已首通 {meta.firstClearFloors.length}/3 台
               </span>
             )}
           </div>
@@ -107,6 +128,56 @@ export function HomeView({
             ⚔️ {zhCN.m2.homeNewRun}
           </button>
         </div>
+
+        {/* 3 Lazy Meta Progression Modal Triggers (Pokedex / Squad / Camp) */}
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            data-testid="home-open-pokedex-btn"
+            onClick={() => {
+              void audioEngine.unlock();
+              audioEngine.playFlipperClick();
+              onOpenPokedex();
+            }}
+            className="sticker-btn flex flex-col items-center bg-[#f7ebd4] py-2 text-center text-[#462c49]"
+          >
+            <span className="text-base leading-none">📖</span>
+            <span className="mt-1 text-[11px] font-extrabold">萌宠图鉴</span>
+            <span className="text-[9px] font-bold opacity-75">
+              {unlockedCollectibleCount}/{COLLECTIBLE_CREATURE_IDS.length} 进化升星
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="home-open-squad-btn"
+            onClick={() => {
+              void audioEngine.unlock();
+              audioEngine.playFlipperClick();
+              onOpenSquad();
+            }}
+            className="sticker-btn flex flex-col items-center bg-[#f7ebd4] py-2 text-center text-[#462c49]"
+          >
+            <span className="text-base leading-none">🛡️</span>
+            <span className="mt-1 text-[11px] font-extrabold">编队换阵</span>
+            <span className="text-[9px] font-bold opacity-75">出战 {squad.length}/3 只</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="home-open-camp-btn"
+            onClick={() => {
+              void audioEngine.unlock();
+              audioEngine.playFlipperClick();
+              onOpenCamp();
+            }}
+            className="sticker-btn flex flex-col items-center bg-[#f7ebd4] py-2 text-center text-[#462c49]"
+          >
+            <span className="text-base leading-none">🏕️</span>
+            <span className="mt-1 text-[11px] font-extrabold">营地升级</span>
+            <span className="text-[9px] font-bold opacity-75">总等级 {totalCampLv}/25</span>
+          </button>
+        </div>
       </section>
 
       {/* Active Squad (1-3 slots) */}
@@ -135,6 +206,7 @@ export function HomeView({
             }
             const c = getCreature(id);
             const elem = ELEMENT_META[c.element];
+            const stars = getCreatureStarLevel(meta.creatureStars, id);
             return (
               <button
                 key={id}
@@ -146,20 +218,26 @@ export function HomeView({
                   {slotIdx === 0 ? '★ 队长' : `队员 ${slotIdx + 1}`}
                 </span>
                 <CreatureBadge creatureId={id} size={40} />
-                <span className="mt-1 truncate text-[11px] font-extrabold text-[#462c49]">
+                <span className="mt-1 w-full truncate text-[11px] font-extrabold text-[#462c49]">
                   {elem.icon} {c.name}
                 </span>
+                {isFinalFormCreature(id) && (
+                  <span className="text-[9px] font-extrabold text-[#b36b00]">
+                    {'★'.repeat(stars)}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Unlocked Pokedex & Candies */}
+      {/* Unlocked Pokedex & Candies Quick Switch */}
       <section className="sticker-card p-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-extrabold text-[#462c49]">
-            📖 {zhCN.m2.homeCollectionTitle}（{meta.unlockedCreatures.length}）
+            📖 {zhCN.m2.homeCollectionTitle}（{unlockedCollectibleCount}/
+            {COLLECTIBLE_CREATURE_IDS.length}）
           </h3>
           <span className="text-[10px] font-bold text-[#5a385e]">点击切换上阵</span>
         </div>
@@ -179,7 +257,7 @@ export function HomeView({
                 }`}
               >
                 <CreatureBadge creatureId={id} size={32} />
-                <span className="mt-0.5 truncate text-[10px] font-extrabold text-[#462c49]">
+                <span className="mt-0.5 w-full truncate text-[10px] font-extrabold text-[#462c49]">
                   {c.name}
                 </span>
                 <span className="text-[9px] font-bold text-[#5a385e]/80">

@@ -1,6 +1,7 @@
 import {
   BASE_MAX_HP,
   BONFIRE_DUPLICATE_EGG_CANDIES,
+  CROSS_TABLE_HEAL_PERCENT,
   DUPLICATE_CAPTURE_CANDIES,
   getExpeditionTable,
   STAGE_BASE_HEAL,
@@ -9,8 +10,28 @@ import {
   type TableNumber,
   type TableStageNumber,
 } from '../data/biomes';
-import { FLOOR1_EGG_POOL, MAX_SKILL_LEVEL, type StarterId } from '../data/creatures';
-import { M2_RELICS } from '../data/relics';
+import {
+  type CampUpgradeId,
+  getCampEggRareBonus,
+  getCampMaxHpBonus,
+  getCampRelicRareWeightBonus,
+  getCampRelicRerolls,
+  getCampStartingRelicMode,
+  getCampUpgradeCost,
+} from '../data/campUpgrades';
+import {
+  EGG_COMMON_POOL,
+  EGG_RARE_POOL,
+  EVOLVE_CANDY_COST,
+  getCreature,
+  getCreatureStarLevel,
+  getLineCandyCount,
+  getStarUpCandyCost,
+  isFinalFormCreature,
+  MAX_SKILL_LEVEL,
+  type StarterId,
+} from '../data/creatures';
+import { ALL_RELICS, type RelicConfig } from '../data/relics';
 import { CombatPipeline } from '../engine/combatPipeline';
 import {
   computeRankLevelFromEnergy,
@@ -22,6 +43,7 @@ import { deriveStageSeed, getNextPlayableTable } from './expeditionPlan';
 import { createSeededRng } from './prng';
 import {
   type ActiveRunState,
+  type CampLevels,
   CURRENT_SAVE_VERSION,
   type PendingStageRestState,
   type SaveData,
@@ -65,6 +87,16 @@ export function markTutorialSeen(save: SaveData): SaveData {
   };
 }
 
+function pickStartingRelics(runSeed: number, campLevels: CampLevels): string[] {
+  const mode = getCampStartingRelicMode(campLevels);
+  if (mode === 'none') return [];
+  const pool = mode === 'common' ? ALL_RELICS.filter((r) => r.rarity === 'common') : ALL_RELICS;
+  if (pool.length === 0) return [];
+  const rng = createSeededRng(deriveStageSeed(runSeed, 1, 1, 'loot') ^ 0x51a7c0de);
+  const picked = pool[rng.int(0, pool.length - 1)]!;
+  return [picked.id];
+}
+
 export function startNewRun(save: SaveData, runSeed: number): SaveData {
   const squad =
     save.meta.squad.length > 0
@@ -75,10 +107,13 @@ export function startNewRun(save: SaveData, runSeed: number): SaveData {
     skillLevels[id] = 1;
   }
 
-  const maxHp = BASE_MAX_HP + save.meta.campLevels.tent * 10;
+  const maxHp = BASE_MAX_HP + getCampMaxHpBonus(save.meta.campLevels);
+  const normalizedSeed = runSeed >>> 0;
+  const startingRelics = pickStartingRelics(normalizedSeed, save.meta.campLevels);
+  const relicRerollsLeft = getCampRelicRerolls(save.meta.campLevels);
 
   const activeRun: ActiveRunState = {
-    runSeed: runSeed >>> 0,
+    runSeed: normalizedSeed,
     tableNumber: 1,
     stage: 1,
     clearedTables: [],
@@ -86,13 +121,14 @@ export function startNewRun(save: SaveData, runSeed: number): SaveData {
     maxHp,
     squad,
     skillLevels,
-    relicIds: [],
+    relicIds: startingRelics,
     coinsEarned: 0,
     capturedInRun: [],
     stagesCleared: 0,
     rankLevel: 1,
     rankEnergy: 0,
     tableBondStacks: 0,
+    relicRerollsLeft,
     pendingStageRest: null,
   };
 
@@ -126,23 +162,192 @@ export function updateMetaSquad(save: SaveData, nextSquad: readonly string[]): S
   };
 }
 
+function consumeLineCandies(
+  candies: Readonly<Record<string, number>>,
+  creatureId: string,
+  cost: number,
+): Record<string, number> | null {
+  if (getLineCandyCount(candies, creatureId) < cost) return null;
+  const next: Record<string, number> = { ...candies };
+  const c = getCreature(creatureId);
+  let remaining = cost;
+
+  const own = next[creatureId] ?? 0;
+  const takeOwn = Math.min(own, remaining);
+  if (takeOwn > 0) {
+    next[creatureId] = own - takeOwn;
+    remaining -= takeOwn;
+  }
+
+  if (remaining > 0 && c.evolvedFrom) {
+    const pre = next[c.evolvedFrom] ?? 0;
+    const takePre = Math.min(pre, remaining);
+    next[c.evolvedFrom] = pre - takePre;
+    remaining -= takePre;
+  }
+
+  return remaining === 0 ? next : null;
+}
+
+/**
+ * Evolves a base-stage creature (costs 5 candies, +25% baseAtk in evolved config).
+ * Unlocks the evolved form in Pokedex and auto-upgrades its slot in meta.squad if present.
+ */
+export function evolveCreature(save: SaveData, creatureId: string): SaveData {
+  const creature = getCreature(creatureId);
+  const targetId = creature.evolvesTo;
+  if (!targetId || !save.meta.unlockedCreatures.includes(creatureId)) return save;
+  if (save.meta.unlockedCreatures.includes(targetId)) return save;
+
+  const nextCandies = consumeLineCandies(save.meta.candies, creatureId, EVOLVE_CANDY_COST);
+  if (!nextCandies) return save;
+
+  const nextUnlocked = [...save.meta.unlockedCreatures, targetId];
+  const nextSquad = save.meta.squad.map((id) => (id === creatureId ? targetId : id));
+  const nextStars = {
+    ...save.meta.creatureStars,
+    [targetId]: save.meta.creatureStars[targetId] ?? 1,
+  };
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      unlockedCreatures: nextUnlocked,
+      candies: nextCandies,
+      squad: nextSquad,
+      creatureStars: nextStars,
+    },
+  };
+}
+
+/**
+ * Upgrades a final-stage creature from 1★ → 5★ (costs 5 / 8 / 12 / 16 candies; +8% atk & +6% skill per star).
+ */
+export function starUpCreature(save: SaveData, creatureId: string): SaveData {
+  if (!save.meta.unlockedCreatures.includes(creatureId)) return save;
+  if (!isFinalFormCreature(creatureId)) return save;
+
+  const currentStars = getCreatureStarLevel(save.meta.creatureStars, creatureId);
+  const cost = getStarUpCandyCost(currentStars);
+  if (cost === null) return save;
+
+  const nextCandies = consumeLineCandies(save.meta.candies, creatureId, cost);
+  if (!nextCandies) return save;
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      candies: nextCandies,
+      creatureStars: {
+        ...save.meta.creatureStars,
+        [creatureId]: currentStars + 1,
+      },
+    },
+  };
+}
+
+/**
+ * Purchases the next level (Lv.1→5) of one of the 5 permanent camp facilities using Star Coins.
+ */
+export function upgradeCampFacility(save: SaveData, facilityId: CampUpgradeId): SaveData {
+  const currentLevel = save.meta.campLevels[facilityId];
+  const cost = getCampUpgradeCost(facilityId, currentLevel);
+  if (cost === null || save.meta.starCoins < cost) return save;
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      starCoins: save.meta.starCoins - cost,
+      campLevels: {
+        ...save.meta.campLevels,
+        [facilityId]: currentLevel + 1,
+      },
+    },
+  };
+}
+
 function rollStageRelicChoices(
   runSeed: number,
   tableNumber: TableNumber,
   stage: TableStageNumber,
   ownedRelics: readonly string[],
+  campLevels: CampLevels,
+  rerollAttempt = 0,
+  excludeIds: readonly string[] = [],
 ): string[] {
   const owned = new Set(ownedRelics);
-  const pool = M2_RELICS.map((r) => r.id).filter((id) => !owned.has(id));
-  const rng = createSeededRng(deriveStageSeed(runSeed, tableNumber, stage, 'loot'));
-  const shuffled = [...pool];
-  for (let i = shuffled.length - 1; i > 0; i -= 1) {
-    const j = rng.int(0, i);
-    const tmp = shuffled[i]!;
-    shuffled[i] = shuffled[j]!;
-    shuffled[j] = tmp;
+  const excluded = new Set(excludeIds);
+  let candidates: RelicConfig[] = ALL_RELICS.filter((r) => !owned.has(r.id) && !excluded.has(r.id));
+  if (candidates.length < 3) {
+    candidates = ALL_RELICS.filter((r) => !owned.has(r.id));
   }
-  return shuffled.slice(0, 3);
+
+  const baseSeed = deriveStageSeed(runSeed, tableNumber, stage, 'loot');
+  const rng = createSeededRng((baseSeed ^ Math.imul(rerollAttempt + 1, 0x9e3779b1)) >>> 0);
+  const rareWeight = 1 + getCampRelicRareWeightBonus(campLevels);
+
+  const remaining = [...candidates];
+  const picked: string[] = [];
+
+  while (picked.length < 3 && remaining.length > 0) {
+    let totalWeight = 0;
+    for (const r of remaining) {
+      totalWeight += r.rarity === 'rare' ? rareWeight : 1;
+    }
+    let roll = rng.next() * totalWeight;
+    let chosenIdx = remaining.length - 1;
+    for (let i = 0; i < remaining.length; i += 1) {
+      const w = remaining[i]!.rarity === 'rare' ? rareWeight : 1;
+      roll -= w;
+      if (roll <= 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+    picked.push(remaining[chosenIdx]!.id);
+    remaining.splice(chosenIdx, 1);
+  }
+
+  return picked;
+}
+
+export function rerollStageRelics(save: SaveData): SaveData {
+  const run = save.activeRun;
+  const pending = run?.pendingStageRest;
+  if (!run || !pending || pending.isTableBoss) return save;
+  const rerollsLeft = run.relicRerollsLeft ?? 0;
+  if (rerollsLeft <= 0) return save;
+
+  const nextRerollCount = (pending.relicRerollCount ?? 0) + 1;
+  const nextChoices = rollStageRelicChoices(
+    run.runSeed,
+    run.tableNumber,
+    pending.clearedStage,
+    run.relicIds,
+    save.meta.campLevels,
+    nextRerollCount,
+    pending.relicChoices,
+  );
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    activeRun: {
+      ...run,
+      relicRerollsLeft: rerollsLeft - 1,
+      pendingStageRest: {
+        ...pending,
+        relicChoices: nextChoices,
+        relicRerollCount: nextRerollCount,
+      },
+    },
+  };
 }
 
 export interface StageClearInput {
@@ -158,8 +363,8 @@ export interface StageClearInput {
  * Resolves clearing Stage 1, 2, or 3 (Boss) of the active table:
  * - Orthogonal meta Pokedex unlock / duplicate candies (+3)
  * - Orthogonal in-run squad auto-join (< 3, no duplicate ID) OR in-table +8% bond stack (max 3)
- * - Stage star coins + optional Stage 2 chest bonus coins × Rank coin multiplier (+5%/Rank)
- * - Stage base heal (+10 HP + star_clover)
+ * - Stage star coins + optional Stage 2 chest bonus coins × Rank coin multiplier (+5%/Rank) × relic coin mult
+ * - Stage base heal (+10 HP + relic extraPostBattleHeal)
  * - Preserves Rank Lv.1-5, tableBondStacks, and active 2-ball Multiball across stages of the same table
  */
 export function resolveStageCleared(save: SaveData, input: StageClearInput): SaveData {
@@ -238,12 +443,19 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const stageBaseCoins = tableCfg.stageCoins[clearedStage] ?? 20;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
-  const coinsEarned = Math.round(rawCoins * rankCoinMult);
+  const coinMult = rankCoinMult * pipeline.relicSummary.coinRewardMult;
+  const coinsEarned = Math.round(rawCoins * coinMult);
   const rankBonusCoins = Math.max(0, coinsEarned - rawCoins);
 
   const relicChoices = isTableBoss
     ? []
-    : rollStageRelicChoices(run.runSeed, run.tableNumber, clearedStage, run.relicIds);
+    : rollStageRelicChoices(
+        run.runSeed,
+        run.tableNumber,
+        clearedStage,
+        run.relicIds,
+        save.meta.campLevels,
+      );
 
   const pendingStageRest: PendingStageRestState = {
     tableNumber: run.tableNumber,
@@ -261,6 +473,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     bossFirstClearBabyId,
     bossRepeatCandyId,
     isTableBoss,
+    relicRerollCount: 0,
   };
 
   // Sync newly joined squad members to meta squad if meta squad has room
@@ -325,7 +538,7 @@ export interface StageRestResolutionResult {
 
 /**
  * Completes the unified inter-stage rest modal (Relic 3-choice + Camp Supply 3-choice)
- * in a single pause, then checkpoints cleanly at the start of the next stage (or finishes the run on Table 1 Boss).
+ * in a single pause, then checkpoints cleanly at the start of the next stage or next table.
  */
 export function completeStageRestAndAdvance(
   save: SaveData,
@@ -337,7 +550,7 @@ export function completeStageRestAndAdvance(
     return { save, runCompleted: false, campSummary: '', hatchedCreatureId: null };
   }
 
-  // Boss clear finishes the table (and finishes run when no next playable table is unlocked in M2.5)
+  // Boss clear finishes the table and advances Table 1 -> Table 2 -> Table 3 -> Victory
   if (pending.isTableBoss) {
     const nextTable = getNextPlayableTable(run.tableNumber);
     if (!nextTable) {
@@ -353,7 +566,7 @@ export function completeStageRestAndAdvance(
       };
     }
 
-    const crossTableHeal = Math.round(run.maxHp * 0.4);
+    const crossTableHeal = Math.round(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
     return {
       save: {
         ...save,
@@ -405,14 +618,18 @@ export function completeStageRestAndAdvance(
     const rng = createSeededRng(
       deriveStageSeed(run.runSeed, run.tableNumber, pending.clearedStage, 'rest-egg'),
     );
-    const hatchedId = FLOOR1_EGG_POOL[rng.int(0, FLOOR1_EGG_POOL.length - 1)]!;
+    const rareChance = Math.min(0.75, 0.25 + getCampEggRareBonus(save.meta.campLevels));
+    const isRare = rng.next() < rareChance;
+    const pool = isRare ? EGG_RARE_POOL : EGG_COMMON_POOL;
+    const hatchedId = pool[rng.int(0, pool.length - 1)]!;
     hatchedCreatureId = hatchedId;
+    const hatchedName = getCreature(hatchedId).name;
     if (!unlocked.has(hatchedId)) {
       unlocked.add(hatchedId);
-      campSummary = `孵化新萌宠 ${hatchedId}`;
+      campSummary = `孵化新萌宠 ${hatchedName}`;
     } else {
       candies[hatchedId] = (candies[hatchedId] ?? 0) + BONFIRE_DUPLICATE_EGG_CANDIES;
-      campSummary = `孵化重复萌宠，转化为 +${BONFIRE_DUPLICATE_EGG_CANDIES} 糖果`;
+      campSummary = `孵化重复 ${hatchedName}，转化为 +${BONFIRE_DUPLICATE_EGG_CANDIES} 糖果`;
     }
     if (squad.length < 3 && !squad.includes(hatchedId)) {
       squad.push(hatchedId);
@@ -429,7 +646,7 @@ export function completeStageRestAndAdvance(
     const currentLv = skillLevels[targetId] ?? 1;
     const nextLv = Math.min(MAX_SKILL_LEVEL, currentLv + 1);
     skillLevels[targetId] = nextLv;
-    campSummary = `技能提升至 Lv.${nextLv}`;
+    campSummary = `${getCreature(targetId).name}技能提升至 Lv.${nextLv}`;
   }
 
   const nextStage = Math.min(3, pending.clearedStage + 1) as TableStageNumber;

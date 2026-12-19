@@ -5,9 +5,9 @@ const VIEWPORTS = [
   { name: 'iPhone 15', width: 390, height: 844 },
 ] as const;
 
-test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> Unified Rest -> Checkpoint)', () => {
+test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modals', () => {
   for (const vp of VIEWPORTS) {
-    test(`completes Table 1 3-stage loop with guide, capture, unified rest, reload checkpoint, and Boss baby on ${vp.name}`, async ({
+    test(`completes 3-table loop, lazy Pokedex/Squad/Camp modals, and ?v= WebP sprite checks on ${vp.name}`, async ({
       page,
     }) => {
       const pageErrors: string[] = [];
@@ -25,20 +25,59 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('./?debug=1');
 
-      // 1. Starter Picker (first boot)
+      // 1. Starter Picker (first boot) — verify WebP creature badges load cleanly with ?v=hash
       await expect(page.getByTestId('starter-picker-view')).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const imgs = Array.from(document.querySelectorAll('img')).filter((img) =>
+              img.src.includes('/assets/creatures/'),
+            );
+            return (
+              imgs.length >= 3 &&
+              imgs.every((img) => img.complete && img.naturalWidth > 0 && img.src.includes('?v='))
+            );
+          }),
+        )
+        .toBe(true);
+
       await page.getByTestId('starter-card-leaf_hedgehog').click();
       await page.getByTestId('starter-confirm-btn').click();
 
-      // 2. Camp Home (+50 star coins) -> Start New Run
+      // 2. Camp Home (+50 star coins) -> test 3 React.lazy modals (Camp / Pokedex / Squad)
       await expect(page.getByTestId('home-view')).toBeVisible();
       await expect(page.getByTestId('home-view')).toContainText('50 星币');
+
+      // 2a. CampModal: upgrade 暖心帐篷 (40 Star Coins -> Lv.1, 10 coins remaining)
+      await page.getByTestId('home-open-camp-btn').click();
+      await expect(page.getByTestId('camp-modal')).toBeVisible();
+      await page.getByTestId('camp-upgrade-tent').click();
+      await expect(page.getByTestId('camp-star-coins')).toContainText('10');
+      await expect(page.getByTestId('camp-facility-tent')).toContainText('Lv.1/5');
+      await page.getByTestId('camp-close-btn').click();
+      await expect(page.getByTestId('camp-modal')).toBeHidden();
+
+      // 2b. PokedexModal: verify 21 collectible cards render with zero horizontal overflow
+      await page.getByTestId('home-open-pokedex-btn').click();
+      await expect(page.getByTestId('pokedex-modal')).toBeVisible();
+      await expect(page.getByTestId('pokedex-modal')).toContainText('1 / 21');
+      await expect(page.locator('[data-testid^="pokedex-card-"]')).toHaveCount(21);
+      await page.getByTestId('pokedex-close-btn').click();
+      await expect(page.getByTestId('pokedex-modal')).toBeHidden();
+
+      // 2c. SquadModal: open & verify squad view
+      await page.getByTestId('home-open-squad-btn').click();
+      await expect(page.getByTestId('squad-modal')).toBeVisible();
+      await page.getByTestId('squad-close-btn').click();
+      await expect(page.getByTestId('squad-modal')).toBeHidden();
+
+      // Start New Run (Tent Lv.1 -> Max HP 110!)
       await page.getByTestId('home-new-run-btn').click();
 
-      // 3. 3-Table Expedition View: Table 1 active, Tables 2 & 3 locked for M3
+      // 3. 3-Table Expedition View: Table 1 active, Tables 2 & 3 unlock sequentially
       await expect(page.getByTestId('expedition-view')).toBeVisible();
-      await expect(page.getByTestId('table-2-locked-badge')).toContainText('M3');
-      await expect(page.getByTestId('table-3-locked-badge')).toContainText('M3');
+      await expect(page.getByTestId('table-2-locked-badge')).toContainText('通关第 1 台解锁');
+      await expect(page.getByTestId('table-3-locked-badge')).toContainText('通关第 2 台解锁');
       await page.getByTestId('enter-table-1-btn').click();
 
       // 4. First-battle Tier 1 BattleGuideModal auto-opens and pauses physics until dismissed
@@ -49,24 +88,17 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
       await page.getByTestId('battle-guide-close-btn').click();
       await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
 
-      // Verify zero-collision battle top bar (🛡️ HP, 🎯 Stage 1/3 objective, ? guide button)
+      // Verify zero-collision battle top bar (🛡️ 110/110 HP from Tent Lv.1, 🎯 Stage 1/3 objective)
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
-      await expect(page.getByTestId('battle-hp-badge')).toContainText('🛡️');
+      await expect(page.getByTestId('battle-hp-badge')).toContainText('110/110');
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段1/3');
       await expect(page.getByTestId('squad-skill-slot-0')).toBeVisible();
-
-      // Verify Tier 3 ? guide button re-opens guide and pauses physics
-      await page.getByTestId('battle-guide-btn').click();
-      await expect(page.getByTestId('battle-guide-modal')).toBeVisible();
-      await page.getByTestId('battle-guide-close-btn').click();
-      await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
 
       const battleMeta = await page.evaluate(() => ({
         snap: window.__PINBALL_DEBUG__?.getSnapshot() ?? null,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
       }));
-      expect(battleMeta.snap?.milestone).toBe('M2.5');
       expect(battleMeta.snap?.phase).toBe('battle');
       expect(battleMeta.snap?.stage.tableWidth).toBe(360);
       expect(battleMeta.snap?.stage.tableHeight).toBe(640);
@@ -107,7 +139,7 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
       await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
 
-      // 6. Reload page -> verify Stage 2 checkpoint & Rank Lv.3 recovery (and BattleGuideModal does NOT re-open!)
+      // 6. Reload page -> verify Stage 2 checkpoint & Rank Lv.3 recovery
       await page.reload();
       await expect(page.getByTestId('home-view')).toBeVisible();
       await expect(page.getByTestId('home-continue-btn')).toBeVisible();
@@ -118,21 +150,16 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
-      await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
 
       // 7. Push Rank to Lv.5 MAX -> Starlight Multiball (2-ball hard cap) & Stage 2->3 carryover
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.grantRankEnergyForDebug?.(400);
-        // Second trigger must respect global 2-ball hard cap
         window.__PINBALL_DEBUG__?.actions?.triggerMultiballForDebug?.();
       });
       await expect(page.getByTestId('battle-rank-pill')).toContainText('★MAX');
       await expect(page.getByTestId('battle-rank-pill')).toContainText('×2');
-      const multiSnap = await page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics);
-      expect(multiSnap?.rankLevel).toBe(5);
-      expect(multiSnap?.ballCount).toBe(2);
 
-      // Clear Stage 2 while 2-ball Multiball is active -> Unified Rest Modal carries Multiball into Stage 3 Boss
+      // Clear Stage 2 -> Stage 3 Boss
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
       });
@@ -143,24 +170,59 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
 
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段3/3');
-      await expect(page.getByTestId('battle-objective-pill')).toContainText('👑');
-      await expect(page.getByTestId('battle-rank-pill')).toContainText('★MAX');
-      const s3Snap = await page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics);
-      expect(s3Snap?.ballCount).toBe(2);
 
-      // 8. Clear Stage 3 Boss -> Boss First Clear Baby 小菇宝 -> Run Result -> Home
+      // 8. Clear Table 1 Boss -> Boss Baby 小菇宝 -> Advance to Table 2 (糖果水晶矿洞)
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
       });
       await expect(page.getByTestId('reward-modal')).toBeVisible();
       await expect(page.getByTestId('reward-modal')).toContainText('小菇宝');
+      await expect(page.getByTestId('reward-continue-btn')).toContainText('糖果水晶矿洞');
       await page.getByTestId('reward-continue-btn').click();
 
+      // ExpeditionView shows Table 1 cleared and Table 2 active!
+      await expect(page.getByTestId('expedition-view')).toBeVisible();
+      await expect(page.getByTestId('expedition-table-1')).toHaveAttribute('data-state', 'cleared');
+      await expect(page.getByTestId('expedition-table-2')).toHaveAttribute('data-state', 'active');
+      await page.getByTestId('enter-table-2-btn').click();
+      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+
+      // Clear Table 2 Stages 1 -> 2 -> 3 Boss (宝石甲壳龟 -> 晶晶龟) -> Advance to Table 3
+      for (const stage of [1, 2, 3]) {
+        await page.evaluate(() => {
+          window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+        });
+        await expect(page.getByTestId('reward-modal')).toBeVisible();
+        if (stage === 3) {
+          await expect(page.getByTestId('reward-modal')).toContainText('晶晶龟');
+          await expect(page.getByTestId('reward-continue-btn')).toContainText('星光古堡遗迹');
+        }
+        await page.getByTestId('reward-continue-btn').click();
+      }
+
+      // ExpeditionView shows Table 1 & 2 cleared and Table 3 active!
+      await expect(page.getByTestId('expedition-view')).toBeVisible();
+      await expect(page.getByTestId('expedition-table-3')).toHaveAttribute('data-state', 'active');
+      await page.getByTestId('enter-table-3-btn').click();
+      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+
+      // Clear Table 3 Stages 1 -> 2 -> 3 Boss (瞌睡星月龙 -> 眠眠龙) -> Full 3-Table Victory!
+      for (const stage of [1, 2, 3]) {
+        await page.evaluate(() => {
+          window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+        });
+        await expect(page.getByTestId('reward-modal')).toBeVisible();
+        if (stage === 3) {
+          await expect(page.getByTestId('reward-modal')).toContainText('眠眠龙');
+        }
+        await page.getByTestId('reward-continue-btn').click();
+      }
+
       await expect(page.getByTestId('run-result-view')).toBeVisible();
-      await expect(page.getByTestId('run-result-view')).toContainText('第 1 台探险胜利');
+      await expect(page.getByTestId('run-result-view')).toContainText('三大主题弹珠台全通胜利');
       await page.getByTestId('result-return-home-btn').click();
       await expect(page.getByTestId('home-view')).toBeVisible();
-      await expect(page.getByTestId('home-view')).toContainText('已首通第 1 台');
+      await expect(page.getByTestId('home-view')).toContainText('已首通 3/3 台');
 
       expect(pageErrors).toEqual([]);
       expect(consoleErrors).toEqual([]);

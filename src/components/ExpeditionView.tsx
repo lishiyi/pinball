@@ -1,6 +1,6 @@
 import { getCreature } from '../data/creatures';
 import { getRelic } from '../data/relics';
-import { buildExpeditionItinerary, TABLE1_STAGES } from '../game/expeditionPlan';
+import { buildExpeditionItinerary, getTableStages } from '../game/expeditionPlan';
 import type { ActiveRunState } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
@@ -81,6 +81,7 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
           const isActive = state === 'active';
           const isCleared = state === 'cleared';
           const isLocked = state === 'locked';
+          const tableStages = getTableStages(config.tableNumber);
 
           return (
             <section
@@ -121,7 +122,7 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                     data-testid={`table-${config.tableNumber}-locked-badge`}
                     className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-[#ffbe55]"
                   >
-                    🔒 {config.lockLabel ?? '未解锁'}
+                    🔒 通关第 {config.tableNumber - 1} 台解锁
                   </span>
                 )}
               </div>
@@ -140,11 +141,11 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                 </div>
               </div>
 
-              {/* Stage 1->2->3 progress pills on active Table 1 */}
+              {/* Stage 1->2->3 progress pills on active table */}
               {isActive && currentStage && (
                 <>
                   <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-                    {TABLE1_STAGES.map((st) => {
+                    {tableStages.map((st) => {
                       const done = st.stage < currentStage;
                       const now = st.stage === currentStage;
                       return (
@@ -169,7 +170,11 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
 
                   <button
                     type="button"
-                    data-testid="enter-table-1-btn"
+                    data-testid={
+                      config.tableNumber === 1
+                        ? 'enter-table-1-btn'
+                        : `enter-table-${config.tableNumber}-btn`
+                    }
                     onClick={() => {
                       void audioEngine.unlock();
                       audioEngine.playCaptureHeart();
@@ -179,7 +184,7 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                   >
                     ▶{' '}
                     {currentStage === 1
-                      ? '进入荧光蘑菇林窟（阶段 1）'
+                      ? `进入${config.name}（阶段 1）`
                       : `继续攻略 · 阶段 ${currentStage}/3`}
                   </button>
                 </>

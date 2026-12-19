@@ -9,6 +9,8 @@ export interface RelicConfig {
   readonly priority: number;
   readonly effects: {
     readonly damageMult?: number;
+    readonly skillDamageMult?: number;
+    readonly bossDamageMult?: number;
     readonly highComboDamageMult?: number;
     readonly highComboThreshold?: number;
     readonly breakBonusMult?: number;
@@ -21,10 +23,12 @@ export interface RelicConfig {
     readonly extraEnergyOnCombo?: number;
     readonly extraComboCap?: number;
     readonly extraPostBattleHeal?: number;
+    readonly coinRewardMult?: number;
   };
 }
 
-export const M2_RELICS: readonly RelicConfig[] = [
+export const ALL_RELICS: readonly RelicConfig[] = [
+  // --- 6 Core M2 Relics (preserved IDs & behavior) ---
   {
     id: 'amber_wax',
     name: '琥珀弹珠蜡',
@@ -98,10 +102,158 @@ export const M2_RELICS: readonly RelicConfig[] = [
       highComboDamageMult: 1.15,
     },
   },
+
+  // --- 12 M3 Relics (6 common + 6 rare -> 18 total) ---
+  {
+    id: 'crystal_prism',
+    name: '糖果棱镜',
+    icon: '💠',
+    rarity: 'common',
+    description: '全队主动技能伤害 +22%',
+    priority: 15,
+    effects: {
+      skillDamageMult: 1.22,
+    },
+  },
+  {
+    id: 'moss_cushion',
+    name: '绒毛苔藓垫',
+    icon: '🌿',
+    rarity: 'common',
+    description: '每阶段完成额外回复 +8 HP',
+    priority: 25,
+    effects: {
+      extraPostBattleHeal: 8,
+    },
+  },
+  {
+    id: 'spark_feather',
+    name: '火星羽毛',
+    icon: '🪶',
+    rarity: 'common',
+    description: '基础伤害 +10%，每次连击额外 +1 能量',
+    priority: 12,
+    effects: {
+      damageMult: 1.1,
+      extraEnergyOnCombo: 1,
+    },
+  },
+  {
+    id: 'honey_jar',
+    name: '暖心蜂蜜罐',
+    icon: '🍯',
+    rarity: 'common',
+    description: '捕获率 +10%，每阶段开场附带 3 秒泡泡护盾',
+    priority: 28,
+    effects: {
+      captureRateBonus: 0.1,
+      startShieldSeconds: 3,
+    },
+  },
+  {
+    id: 'rubber_ring',
+    name: '弹性菇圈',
+    icon: '🍩',
+    rarity: 'common',
+    description: '撞击额外击退 15% 蓄力，连击倍率上限提升 +5',
+    priority: 35,
+    effects: {
+      extraStaggerFraction: 0.15,
+      extraComboCap: 5,
+    },
+  },
+  {
+    id: 'lucky_coin',
+    name: '幸运星币',
+    icon: '🪙',
+    rarity: 'common',
+    description: '阶段通关与宝箱星币收益额外 +20%',
+    priority: 38,
+    effects: {
+      coinRewardMult: 1.2,
+    },
+  },
+  {
+    id: 'ruby_fang',
+    name: '红玉尖牙',
+    icon: '🔺',
+    rarity: 'rare',
+    description: '对精英与层底 Boss 伤害额外 +25%',
+    priority: 42,
+    effects: {
+      bossDamageMult: 1.25,
+    },
+  },
+  {
+    id: 'frost_mirror',
+    name: '冰晶反射镜',
+    icon: '🪞',
+    rarity: 'rare',
+    description: '每阶段开场附带 6 秒泡泡护盾，全队基础伤害 +12%',
+    priority: 45,
+    effects: {
+      startShieldSeconds: 6,
+      damageMult: 1.12,
+    },
+  },
+  {
+    id: 'nebula_crown',
+    name: '星云冠冕',
+    icon: '👑',
+    rarity: 'rare',
+    description: '技能伤害 +30%，每次连击额外 +2 能量',
+    priority: 48,
+    effects: {
+      skillDamageMult: 1.3,
+      extraEnergyOnCombo: 2,
+    },
+  },
+  {
+    id: 'magnet_heart',
+    name: '磁力爱心扣',
+    icon: '🧲',
+    rarity: 'rare',
+    description: '捕获率 +20%，粉色捕获环冷却缩短 0.4 秒',
+    priority: 52,
+    effects: {
+      captureRateBonus: 0.2,
+      captureCooldownDelta: -0.4,
+    },
+  },
+  {
+    id: 'meteor_tail',
+    name: '流星尾羽',
+    icon: '☄️',
+    rarity: 'rare',
+    description: '连击 ≥ 12 时伤害 +25%，连击倍率上限提升 +12',
+    priority: 56,
+    effects: {
+      highComboThreshold: 12,
+      highComboDamageMult: 1.25,
+      extraComboCap: 12,
+    },
+  },
+  {
+    id: 'sun_emblem',
+    name: '辉光勋章',
+    icon: '☀️',
+    rarity: 'rare',
+    description: '基础伤害 +14%，破防增伤 +0.3×，每阶段免疫 1 次掉球扣血',
+    priority: 64,
+    effects: {
+      damageMult: 1.14,
+      breakBonusMult: 0.3,
+      freeDrainSavesPerStage: 1,
+      freeDrainSavesPerRoom: 1,
+    },
+  },
 ];
 
+/** Backwards-compatible alias referencing the full 18-relic pool. */
+export const M2_RELICS: readonly RelicConfig[] = ALL_RELICS;
+
 export const RELICS_BY_ID: Record<string, RelicConfig> = Object.fromEntries(
-  M2_RELICS.map((r) => [r.id, r]),
+  ALL_RELICS.map((r) => [r.id, r]),
 );
 
 export function getRelic(id: string): RelicConfig | undefined {

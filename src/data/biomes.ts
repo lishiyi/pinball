@@ -32,6 +32,17 @@ export interface StageEnemySpawn {
   readonly customName?: string;
 }
 
+export interface TablePalette {
+  readonly bgTop: string;
+  readonly bgUpperMid: string;
+  readonly bgLowerMid: string;
+  readonly bgBottom: string;
+  readonly railTint: string;
+  readonly railChevron: string;
+  readonly wallStroke: string;
+  readonly accent: string;
+}
+
 export interface TableExpeditionConfig {
   readonly tableNumber: TableNumber;
   readonly id: string;
@@ -51,6 +62,7 @@ export interface TableExpeditionConfig {
   readonly summonHp: number;
   readonly stageCoins: Readonly<Record<TableStageNumber, number>>;
   readonly accentColor: string;
+  readonly palette: TablePalette;
 }
 
 export interface BiomeConfig {
@@ -128,7 +140,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     icon: '🍄',
     playableInM25: true,
     upperSummary: '顶部 3 ★ 通道 · 蘑菇巢 · 唯一粉色捕获环 · 大菇王祭坛',
-    lowerSummary: '左右绿色上行轨 · 3 联靶牌 · 🔥 暖心营地洞 · 外道救球柱',
+    lowerSummary: '左右藤蔓上行轨 · 3 联靶牌 · 🔥 暖心营地洞 · 外道救球柱',
     bossName: '呆萌大菇王',
     bossId: 'boss_shroom_king',
     bossBabyId: 'shroom_baby',
@@ -138,36 +150,54 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     summonHp: 450,
     stageCoins: { 1: 20, 2: 35, 3: 45 },
     accentColor: '#5bd1a4',
+    palette: {
+      bgTop: '#3e294c',
+      bgUpperMid: '#342446',
+      bgLowerMid: '#2d1e3c',
+      bgBottom: '#22142d',
+      railTint: 'rgba(91, 209, 164, 0.08)',
+      railChevron: 'rgba(91, 209, 164, 0.45)',
+      wallStroke: '#ffbe55',
+      accent: '#5bd1a4',
+    },
   },
   {
     tableNumber: 2,
     id: 'candy_crystal_mine',
     name: '糖果水晶矿洞',
-    subtitle: '第 2 台 · 棱镜折射与单向加速矿道',
+    subtitle: '第 2 台 · 棱镜折射与单向加速矿道（6–8 分钟）',
     icon: '💎',
-    playableInM25: false,
-    lockLabel: 'M3 即将开放',
-    upperSummary: '顶部 3 棱镜通道 · 水晶折射环轨 · 折射弹板阵列',
-    lowerSummary: '单向水晶加速上行道 · 护盾靶牌 · 🔥 营地洞 · 双落道',
+    playableInM25: true,
+    upperSummary: '顶部 3 棱镜通道 · 水晶折射弹板阵列 · 唯一捕获环 · 晶龟祭坛',
+    lowerSummary: '高速水晶加速上行道 · 护盾靶牌 · 🔥 营地洞 · 双落道',
     bossName: '宝石甲壳龟',
     bossId: 'boss_gem_tortoise',
     bossBabyId: 'gem_turtle_baby',
     bossBabyName: '晶晶龟',
     bossBabyIcon: '💧',
     summonId: 'summon_crystal_mite',
-    summonHp: 610,
+    summonHp: 580,
     stageCoins: { 1: 20, 2: 40, 3: 65 },
     accentColor: '#6ec8ff',
+    palette: {
+      bgTop: '#1f365c',
+      bgUpperMid: '#213a63',
+      bgLowerMid: '#1a2c4f',
+      bgBottom: '#131f3a',
+      railTint: 'rgba(110, 200, 255, 0.11)',
+      railChevron: 'rgba(110, 200, 255, 0.52)',
+      wallStroke: '#7fe2ff',
+      accent: '#6ec8ff',
+    },
   },
   {
     tableNumber: 3,
     id: 'starlight_ruins',
     name: '星光古堡遗迹',
-    subtitle: '第 3 台 · 旋转星轮与传送涡流终局',
+    subtitle: '第 3 台 · 旋转星轮与传送涡流终局（6–8 分钟）',
     icon: '✨',
-    playableInM25: false,
-    lockLabel: 'M3 即将开放',
-    upperSummary: '顶部 3 符文通道 · 旋转星轮分流器 · 双符文开关门',
+    playableInM25: true,
+    upperSummary: '顶部 3 符文通道 · 旋转星轮分流器 · 双符文门 · 星月龙祭坛',
     lowerSummary: '星光传送涡流 · 双侧星轨上行道 · 星徽靶牌 · 🔥 营地洞',
     bossName: '瞌睡星月龙',
     bossId: 'boss_star_dragon',
@@ -175,9 +205,19 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '眠眠龙',
     bossBabyIcon: '✨',
     summonId: 'summon_star_wisp',
-    summonHp: 790,
+    summonHp: 700,
     stageCoins: { 1: 20, 2: 45, 3: 95 },
     accentColor: '#b58cff',
+    palette: {
+      bgTop: '#2f2057',
+      bgUpperMid: '#271a4a',
+      bgLowerMid: '#1f153e',
+      bgBottom: '#150d2e',
+      railTint: 'rgba(181, 140, 255, 0.11)',
+      railChevron: 'rgba(255, 212, 117, 0.5)',
+      wallStroke: '#cfa3ff',
+      accent: '#b58cff',
+    },
   },
 ];
 
@@ -354,6 +394,322 @@ export function buildTable1StageEncounter(
       capturable: false,
     },
   ];
+}
+
+/**
+ * Deterministic Table 2 (糖果水晶矿洞) 3-stage twin-deck encounter presets.
+ */
+export function buildTable2StageEncounter(
+  stage: TableStageNumber,
+  variantIndex: number,
+): StageEnemySpawn[] {
+  const v = Math.abs(variantIndex);
+  if (stage === 1) {
+    const upperPairs: readonly [string, string][] = [
+      ['slime_drop', 'snowball_penguin'],
+      ['coal_dragon', 'stardust_hamster'],
+      ['snowball_penguin', 'shroom_calf'],
+    ];
+    const lowerPairs: readonly [string, string][] = [
+      ['slime_drop', 'coal_dragon'],
+      ['stardust_hamster', 'slime_drop'],
+      ['shroom_calf', 'stardust_hamster'],
+    ];
+    const [uLeft, uRight] = upperPairs[v % upperPairs.length]!;
+    const [lLeft, lRight] = lowerPairs[v % lowerPairs.length]!;
+
+    return [
+      {
+        creatureId: uLeft,
+        x: 82,
+        y: 408,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 880,
+        attackDamage: 6,
+        chargeDuration: 9.0,
+        capturable: true,
+      },
+      {
+        creatureId: uRight,
+        x: 250,
+        y: 408,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 880,
+        attackDamage: 6,
+        chargeDuration: 9.4,
+        capturable: true,
+      },
+      {
+        creatureId: lLeft,
+        x: 106,
+        y: 902,
+        deck: 'lower',
+        radius: 18,
+        maxHp: 740,
+        attackDamage: 6,
+        chargeDuration: 9.2,
+        capturable: false,
+      },
+      {
+        creatureId: lRight,
+        x: 212,
+        y: 902,
+        deck: 'lower',
+        radius: 18,
+        maxHp: 740,
+        attackDamage: 6,
+        chargeDuration: 9.6,
+        capturable: false,
+      },
+    ];
+  }
+
+  if (stage === 2) {
+    const eliteId = v % 2 === 0 ? 'snowball_penguin' : 'lantern_wisp';
+    const guardLeft = v % 2 === 0 ? 'slime_drop' : 'coal_dragon';
+    const guardRight = v % 2 === 0 ? 'stardust_hamster' : 'slime_drop';
+
+    return [
+      {
+        creatureId: eliteId,
+        x: 166,
+        y: 146,
+        deck: 'upper',
+        radius: 22,
+        maxHp: 1750,
+        attackDamage: 9,
+        chargeDuration: 8.2,
+        capturable: true,
+        isElite: true,
+      },
+      {
+        creatureId: guardLeft,
+        x: 82,
+        y: 408,
+        deck: 'upper',
+        radius: 18,
+        maxHp: 900,
+        attackDamage: 6,
+        chargeDuration: 9.0,
+        capturable: true,
+      },
+      {
+        creatureId: guardRight,
+        x: 250,
+        y: 408,
+        deck: 'upper',
+        radius: 18,
+        maxHp: 900,
+        attackDamage: 6,
+        chargeDuration: 9.4,
+        capturable: true,
+      },
+      {
+        creatureId: 'stardust_hamster',
+        x: 166,
+        y: 856,
+        deck: 'lower',
+        radius: 20,
+        maxHp: 1050,
+        attackDamage: 6,
+        chargeDuration: 10.0,
+        capturable: false,
+        isChest: true,
+        customName: '水晶宝箱怪',
+      },
+    ];
+  }
+
+  return [
+    {
+      creatureId: 'boss_gem_tortoise',
+      x: 166,
+      y: 144,
+      deck: 'upper',
+      radius: 26,
+      maxHp: 4200,
+      attackDamage: 11,
+      chargeDuration: 9.0,
+      capturable: false,
+      isBoss: true,
+    },
+    {
+      creatureId: 'summon_crystal_mite',
+      x: 250,
+      y: 408,
+      deck: 'upper',
+      radius: 17,
+      maxHp: 580,
+      attackDamage: 6,
+      chargeDuration: 9.0,
+      capturable: false,
+    },
+  ];
+}
+
+/**
+ * Deterministic Table 3 (星光古堡遗迹) 3-stage twin-deck encounter presets.
+ */
+export function buildTable3StageEncounter(
+  stage: TableStageNumber,
+  variantIndex: number,
+): StageEnemySpawn[] {
+  const v = Math.abs(variantIndex);
+  if (stage === 1) {
+    const upperPairs: readonly [string, string][] = [
+      ['lantern_wisp', 'cotton_sheep'],
+      ['stardust_hamster', 'lantern_wisp'],
+      ['cotton_sheep', 'coal_dragon'],
+    ];
+    const lowerPairs: readonly [string, string][] = [
+      ['stardust_hamster', 'coal_dragon'],
+      ['slime_drop', 'shroom_calf'],
+      ['coal_dragon', 'stardust_hamster'],
+    ];
+    const [uLeft, uRight] = upperPairs[v % upperPairs.length]!;
+    const [lLeft, lRight] = lowerPairs[v % lowerPairs.length]!;
+
+    return [
+      {
+        creatureId: uLeft,
+        x: 82,
+        y: 408,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 1020,
+        attackDamage: 7,
+        chargeDuration: 8.8,
+        capturable: true,
+      },
+      {
+        creatureId: uRight,
+        x: 250,
+        y: 408,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 1020,
+        attackDamage: 7,
+        chargeDuration: 9.2,
+        capturable: true,
+      },
+      {
+        creatureId: lLeft,
+        x: 106,
+        y: 902,
+        deck: 'lower',
+        radius: 18,
+        maxHp: 860,
+        attackDamage: 7,
+        chargeDuration: 9.0,
+        capturable: false,
+      },
+      {
+        creatureId: lRight,
+        x: 212,
+        y: 902,
+        deck: 'lower',
+        radius: 18,
+        maxHp: 860,
+        attackDamage: 7,
+        chargeDuration: 9.4,
+        capturable: false,
+      },
+    ];
+  }
+
+  if (stage === 2) {
+    const eliteId = v % 2 === 0 ? 'cotton_sheep' : 'lantern_wisp';
+    const guardLeft = v % 2 === 0 ? 'clover_cat' : 'snowball_penguin';
+    const guardRight = v % 2 === 0 ? 'stardust_hamster' : 'coal_dragon';
+
+    return [
+      {
+        creatureId: eliteId,
+        x: 166,
+        y: 146,
+        deck: 'upper',
+        radius: 22,
+        maxHp: 2050,
+        attackDamage: 10,
+        chargeDuration: 8.0,
+        capturable: true,
+        isElite: true,
+      },
+      {
+        creatureId: guardLeft,
+        x: 82,
+        y: 408,
+        deck: 'upper',
+        radius: 18,
+        maxHp: 1040,
+        attackDamage: 7,
+        chargeDuration: 8.8,
+        capturable: true,
+      },
+      {
+        creatureId: guardRight,
+        x: 250,
+        y: 408,
+        deck: 'upper',
+        radius: 18,
+        maxHp: 1040,
+        attackDamage: 7,
+        chargeDuration: 9.2,
+        capturable: true,
+      },
+      {
+        creatureId: 'stardust_hamster',
+        x: 166,
+        y: 856,
+        deck: 'lower',
+        radius: 20,
+        maxHp: 1200,
+        attackDamage: 7,
+        chargeDuration: 9.8,
+        capturable: false,
+        isChest: true,
+        customName: '星辉宝箱怪',
+      },
+    ];
+  }
+
+  return [
+    {
+      creatureId: 'boss_star_dragon',
+      x: 166,
+      y: 144,
+      deck: 'upper',
+      radius: 26,
+      maxHp: 5000,
+      attackDamage: 12,
+      chargeDuration: 8.6,
+      capturable: false,
+      isBoss: true,
+    },
+    {
+      creatureId: 'summon_star_wisp',
+      x: 82,
+      y: 408,
+      deck: 'upper',
+      radius: 17,
+      maxHp: 700,
+      attackDamage: 7,
+      chargeDuration: 8.8,
+      capturable: false,
+    },
+  ];
+}
+
+export function buildTableStageEncounter(
+  tableNumber: TableNumber,
+  stage: TableStageNumber,
+  variantIndex: number,
+): StageEnemySpawn[] {
+  if (tableNumber === 2) return buildTable2StageEncounter(stage, variantIndex);
+  if (tableNumber === 3) return buildTable3StageEncounter(stage, variantIndex);
+  return buildTable1StageEncounter(stage, variantIndex);
 }
 
 /**

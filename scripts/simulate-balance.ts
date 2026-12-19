@@ -168,9 +168,9 @@ function runBatch(profile: BotSkillProfile, runs: number): ProfileStats {
   return stats;
 }
 
-const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 50);
+const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 25);
 console.log(
-  `\n=== Poko Pinball Dungeon M2.5c Balance Simulation (${RUNS_PER_PROFILE * 2} Table-1 3-Stage runs, 360x1280) ===`,
+  `\n=== Poko Pinball Dungeon M3 Balance Simulation (${RUNS_PER_PROFILE * 2} full 3-Table runs, 360x1280) ===`,
 );
 
 for (const profile of ['normal', 'skilled'] as const) {
@@ -185,6 +185,6 @@ for (const profile of ['normal', 'skilled'] as const) {
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
 
   console.log(
-    `[${profile.padEnd(7)}] runs=${s.runs} | clear=${clearRate}% | medTime=${medMin}m | avgDmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}/tbl | ranks=[${rankDist}]`,
+    `[${profile.padEnd(7)}] runs=${s.runs} | 3-tbl-clear=${clearRate}% | medTime=${medMin}m | avgDmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}/run | ranks=[${rankDist}]`,
   );
 }

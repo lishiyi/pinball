@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BattleGuideModal } from './components/BattleGuideModal';
 import { CreatureBadge } from './components/CreatureBadge';
 import { ExpeditionView } from './components/ExpeditionView';
@@ -17,6 +17,7 @@ import { RewardModal } from './components/RewardModal';
 import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
+import type { CampUpgradeId } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, resolveViewportHeight } from './engine/cameraController';
 import { WORLD_HEIGHT } from './engine/tableBuilder';
@@ -33,11 +34,15 @@ import {
   type CampSupplyAction,
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
+  evolveCreature,
   finishRunAsDefeatOrAbandon,
   markTutorialSeen,
+  rerollStageRelics,
   resolveStageCleared,
   startNewRun,
+  starUpCreature,
   updateMetaSquad,
+  upgradeCampFacility,
 } from './game/progression';
 import { saveManager } from './game/saveManager';
 import type { SaveData } from './game/saveMigrations';
@@ -45,6 +50,10 @@ import { type UpdateState, updateManager } from './game/updateManager';
 import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { zhCN } from './locales/zh-CN';
 import { type AudioStatus, audioEngine } from './platform/audio';
+
+const PokedexModal = lazy(() => import('./components/lazy/PokedexModal'));
+const SquadModal = lazy(() => import('./components/lazy/SquadModal'));
+const CampModal = lazy(() => import('./components/lazy/CampModal'));
 
 const CAMERA_MODE_STORAGE_KEY = 'pokopinball:m25a-camera-mode';
 const PERF_OVERLAY_STORAGE_KEY = 'pokopinball:m25a-perf-overlay';
@@ -128,6 +137,7 @@ export function App() {
   const [save, setSave] = useState<SaveData | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummaryInfo | null>(null);
   const [manualPause, setManualPause] = useState(false);
+  const [activeMetaModal, setActiveMetaModal] = useState<'pokedex' | 'squad' | 'camp' | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideFirstVisit, setGuideFirstVisit] = useState(false);
   const [hpShaking, setHpShaking] = useState(false);
@@ -236,6 +246,7 @@ export function App() {
       hp: run.hp,
       maxHp: run.maxHp,
       waxMultiplier: 1 + save.meta.campLevels.wax * 0.05,
+      creatureStars: save.meta.creatureStars,
       campCaptureBonus: save.meta.campLevels.cookie * 0.04,
       rankLevel: run.rankLevel,
       rankEnergy: run.rankEnergy,
@@ -301,6 +312,35 @@ export function App() {
     },
     [commitSave, save],
   );
+
+  const handleEvolveCreature = useCallback(
+    (creatureId: string) => {
+      if (!save) return;
+      commitSave(evolveCreature(save, creatureId));
+    },
+    [commitSave, save],
+  );
+
+  const handleStarUpCreature = useCallback(
+    (creatureId: string) => {
+      if (!save) return;
+      commitSave(starUpCreature(save, creatureId));
+    },
+    [commitSave, save],
+  );
+
+  const handleUpgradeCamp = useCallback(
+    (facilityId: CampUpgradeId) => {
+      if (!save) return;
+      commitSave(upgradeCampFacility(save, facilityId));
+    },
+    [commitSave, save],
+  );
+
+  const handleRerollRelics = useCallback(() => {
+    if (!save) return;
+    commitSave(rerollStageRelics(save));
+  }, [commitSave, save]);
 
   const handleEnterActiveTable = useCallback(() => {
     if (!save?.activeRun) return;
@@ -375,6 +415,10 @@ export function App() {
           bossBabyUnlocked: pending.bossFirstClearBabyId,
         });
         setPhase('result');
+      } else if (pending.isTableBoss) {
+        // Show 3-table expedition itinerary when advancing to the next major table
+        setManualPause(false);
+        setPhase('map');
       } else {
         // Low-interruption flow: immediately advance into Stage 2 / Stage 3 on the same table!
         setManualPause(false);
@@ -464,7 +508,7 @@ export function App() {
       phase === 'battle' ? (canvasHandleRef.current?.getPhysicsDebugSnapshot() ?? null) : null;
 
     return {
-      milestone: 'M2.5',
+      milestone: 'M3',
       phase,
       debugEnabled,
       viewport: {
@@ -755,6 +799,9 @@ export function App() {
             onContinueRun={handleContinueRun}
             onStartNewRun={handleStartNewRun}
             onUpdateSquad={handleUpdateSquad}
+            onOpenPokedex={() => setActiveMetaModal('pokedex')}
+            onOpenSquad={() => setActiveMetaModal('squad')}
+            onOpenCamp={() => setActiveMetaModal('camp')}
           />
         )}
 
@@ -770,6 +817,7 @@ export function App() {
           <RewardModal
             reward={save.activeRun.pendingStageRest}
             run={save.activeRun}
+            onRerollRelics={handleRerollRelics}
             onClaim={handleClaimStageRest}
           />
         )}
@@ -904,6 +952,33 @@ export function App() {
         isFirstVisit={guideFirstVisit}
         onClose={handleCloseGuide}
       />
+
+      {phase === 'home' && save && activeMetaModal !== null && (
+        <Suspense fallback={null}>
+          {activeMetaModal === 'pokedex' && (
+            <PokedexModal
+              save={save}
+              onEvolve={handleEvolveCreature}
+              onStarUp={handleStarUpCreature}
+              onClose={() => setActiveMetaModal(null)}
+            />
+          )}
+          {activeMetaModal === 'squad' && (
+            <SquadModal
+              save={save}
+              onUpdateSquad={handleUpdateSquad}
+              onClose={() => setActiveMetaModal(null)}
+            />
+          )}
+          {activeMetaModal === 'camp' && (
+            <CampModal
+              save={save}
+              onUpgradeCamp={handleUpgradeCamp}
+              onClose={() => setActiveMetaModal(null)}
+            />
+          )}
+        </Suspense>
+      )}
 
       <PauseModal
         visible={manualPause && !guideOpen && phase === 'battle'}

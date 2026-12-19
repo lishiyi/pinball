@@ -1,7 +1,12 @@
-import { useState } from 'react';
-import { STAGE_REST_HEAL_PERCENT } from '../data/biomes';
+import { useEffect, useState } from 'react';
+import {
+  CROSS_TABLE_HEAL_PERCENT,
+  getExpeditionTable,
+  STAGE_REST_HEAL_PERCENT,
+} from '../data/biomes';
 import { getCreature, MAX_SKILL_LEVEL } from '../data/creatures';
 import { getRelic } from '../data/relics';
+import { getNextPlayableTable } from '../game/expeditionPlan';
 import type { CampSupplyAction } from '../game/progression';
 import type { ActiveRunState, PendingStageRestState } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
@@ -11,10 +16,11 @@ import { CreatureBadge } from './CreatureBadge';
 interface RewardModalProps {
   reward: PendingStageRestState;
   run: ActiveRunState;
+  onRerollRelics?: () => void;
   onClaim: (chosenRelicId: string | null, campAction: CampSupplyAction | null) => void;
 }
 
-export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
+export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModalProps) {
   const [selectedRelicId, setSelectedRelicId] = useState<string | null>(
     reward.relicChoices[0] ?? null,
   );
@@ -23,8 +29,21 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
     run.squad[0] ?? 'ember_fox',
   );
 
+  // Sync default selected relic whenever choices are rerolled
+  useEffect(() => {
+    setSelectedRelicId((prev) =>
+      prev && reward.relicChoices.includes(prev) ? prev : (reward.relicChoices[0] ?? null),
+    );
+  }, [reward.relicChoices]);
+
+  const tableCfg = getExpeditionTable(reward.tableNumber);
+  const nextTableNum = reward.isTableBoss ? getNextPlayableTable(reward.tableNumber) : null;
+  const nextTableCfg = nextTableNum ? getExpeditionTable(nextTableNum) : null;
+  const rerollsLeft = run.relicRerollsLeft ?? 0;
+
   const candyEntries = Object.entries(reward.candiesEarned);
   const healPreview = Math.round(run.maxHp * STAGE_REST_HEAL_PERCENT);
+  const crossTableHealPreview = Math.round(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
   const nextStage = Math.min(3, reward.clearedStage + 1);
 
   const handleConfirm = () => {
@@ -51,8 +70,8 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
         <div className="text-2xl">{reward.isTableBoss ? '👑' : '🎉'}</div>
         <h2 className="mt-1 text-base font-extrabold text-[#462c49]">
           {reward.isTableBoss
-            ? zhCN.m25b.bossClearTitle
-            : `阶段 ${reward.clearedStage}/3 完成 · 营地整合休整`}
+            ? `${tableCfg.bossName}击败！第 ${reward.tableNumber} 台通关！`
+            : `第 ${reward.tableNumber} 台 · 阶段 ${reward.clearedStage}/3 完成`}
         </h2>
 
         <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-xs font-extrabold">
@@ -66,6 +85,11 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
           {!reward.isTableBoss && (
             <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
               🛡️ 阶段回血 +{reward.hpHealed} HP
+            </span>
+          )}
+          {reward.isTableBoss && nextTableCfg && (
+            <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
+              🛡️ 跨台休整 +{crossTableHealPreview} HP
             </span>
           )}
           {run.tableBondStacks > 0 && (
@@ -95,7 +119,7 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
             )}
             {reward.bossRepeatCandyId && (
               <div className="mb-1 text-xs font-extrabold text-[#5a385e]">
-                🍬 {zhCN.m2.rewardBossRepeatCandy}
+                🍬 重复击败奖励：{getCreature(reward.bossRepeatCandyId).name}糖果 +3
               </div>
             )}
             {reward.newUnlocks.length > 0 && (
@@ -129,21 +153,37 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
       {/* Part 1: 3-Choice Relic Picker (Stage 1 & 2) */}
       {!reward.isTableBoss && reward.relicChoices.length > 0 && (
         <section className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between gap-1 px-1">
             <h3 className="text-xs font-extrabold text-[#ffbe55]">
               ① ✨ {zhCN.m2.rewardRelicPick}
             </h3>
-            <button
-              type="button"
-              onClick={() => setSelectedRelicId(null)}
-              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                selectedRelicId === null
-                  ? 'bg-[#ffbe55] text-[#23152a]'
-                  : 'bg-white/15 text-[#f7ebd4]'
-              }`}
-            >
-              不选遗物
-            </button>
+            <div className="flex items-center gap-1">
+              {rerollsLeft > 0 && onRerollRelics && (
+                <button
+                  type="button"
+                  data-testid="relic-reroll-btn"
+                  onClick={() => {
+                    void audioEngine.unlock();
+                    audioEngine.playCoinChime();
+                    onRerollRelics();
+                  }}
+                  className="rounded-full bg-[#6ec8ff] px-2 py-0.5 text-[10px] font-extrabold text-[#182e46]"
+                >
+                  🔄 刷新({rerollsLeft})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedRelicId(null)}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                  selectedRelicId === null
+                    ? 'bg-[#ffbe55] text-[#23152a]'
+                    : 'bg-white/15 text-[#f7ebd4]'
+                }`}
+              >
+                不选遗物
+              </button>
+            </div>
           </div>
           {reward.relicChoices.map((relicId) => {
             const relic = getRelic(relicId);
@@ -194,7 +234,7 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
         </section>
       )}
 
-      {/* Part 2: Unified Camp Supply 3-Choice (replaces standalone Bonfire modal) */}
+      {/* Part 2: Unified Camp Supply 3-Choice */}
       {!reward.isTableBoss && (
         <section className="flex flex-col gap-1.5">
           <h3 className="px-1 text-xs font-extrabold text-[#5bd1a4]">
@@ -286,7 +326,9 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
           className="sticker-btn w-full bg-[#5bd1a4] py-2.5 text-sm font-extrabold text-[#1d3a2f]"
         >
           {reward.isTableBoss
-            ? `🏆 ${zhCN.m2.rewardFinishRun}`
+            ? nextTableCfg
+              ? `▶ 前往第 ${nextTableCfg.tableNumber} 台 · ${nextTableCfg.name}`
+              : `🏆 ${zhCN.m2.rewardFinishRun}`
             : `▶ 确认整备 · 进入阶段 ${nextStage}/3`}
         </button>
       </div>

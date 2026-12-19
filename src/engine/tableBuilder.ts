@@ -1,3 +1,4 @@
+import type { TableNumber } from '../data/biomes';
 import type { TableHeightOption } from '../game/debugProbe';
 import type {
   BumperMechanicConfig,
@@ -12,7 +13,7 @@ import type {
 import type { CircleCollider, SegmentCollider } from './mechanics/types';
 import {
   type BoostZone,
-  buildMushroomGrottoTwinDeckPreset,
+  buildTwinDeckPresetForTable,
   type CampHoleConfig,
   type StaticPostCap,
   TWIN_DECK_WORLD_HEIGHT,
@@ -64,6 +65,7 @@ export interface TableLayout {
   readonly height: number;
   readonly worldHeight: number;
   readonly isTwinDeck: boolean;
+  readonly tableNumber: TableNumber;
   readonly playfieldCenterX: number;
   readonly bounds: {
     readonly left: number;
@@ -112,10 +114,10 @@ function makePostCapColliders(caps: readonly StaticPostCap[]): CircleCollider[] 
 }
 
 /**
- * Builds the 360x1280 continuous twin-deck pinball layout (M2.5a default playfield).
+ * Builds the 360x1280 continuous twin-deck pinball layout for Table 1, 2, or 3.
  */
-export function buildTwinDeckTableLayout(): TableLayout {
-  const preset = buildMushroomGrottoTwinDeckPreset();
+export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLayout {
+  const preset = buildTwinDeckPresetForTable(tableNumber);
 
   const flippers = {
     left: {
@@ -206,6 +208,7 @@ export function buildTwinDeckTableLayout(): TableLayout {
     height: TWIN_DECK_WORLD_HEIGHT,
     worldHeight: TWIN_DECK_WORLD_HEIGHT,
     isTwinDeck: true,
+    tableNumber,
     playfieldCenterX: preset.playfieldCenterX,
     bounds: {
       left: preset.left,
@@ -247,9 +250,12 @@ export function buildTwinDeckTableLayout(): TableLayout {
  * Builds a closed, wedge-free single-deck table layout (540 / 600 / 640 / 660)
  * or delegates to the 360x1280 twin-deck layout when height === 1280.
  */
-export function buildTableLayout(height: TableHeightOption | 1280): TableLayout {
+export function buildTableLayout(
+  height: TableHeightOption | 1280,
+  tableNumber: TableNumber = 1,
+): TableLayout {
   if (height === 1280) {
-    return buildTwinDeckTableLayout();
+    return buildTwinDeckTableLayout(tableNumber);
   }
 
   const left = 12;
@@ -547,6 +553,7 @@ export function buildTableLayout(height: TableHeightOption | 1280): TableLayout 
     height,
     worldHeight: height,
     isTwinDeck: false,
+    tableNumber,
     playfieldCenterX,
     bounds: { left, right, top, bottom: height },
     launchLane: {

@@ -35,6 +35,7 @@ export interface PendingStageRestState {
   readonly bossFirstClearBabyId: string | null;
   readonly bossRepeatCandyId: string | null;
   readonly isTableBoss: boolean;
+  readonly relicRerollCount?: number;
 }
 
 export interface ActiveRunState {
@@ -57,6 +58,8 @@ export interface ActiveRunState {
   readonly tableBondStacks: number;
   /** True when clearing a non-boss stage with 2-ball Multiball active, carrying both balls into next stage. */
   readonly carryMultiball?: boolean;
+  /** Remaining free relic rerolls granted by Stardust Pocket camp upgrade (Lv.2-5). */
+  readonly relicRerollsLeft?: number;
   readonly pendingStageRest: PendingStageRestState | null;
 }
 
@@ -151,6 +154,7 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
       typeof raw.bossFirstClearBabyId === 'string' ? raw.bossFirstClearBabyId : null,
     bossRepeatCandyId: typeof raw.bossRepeatCandyId === 'string' ? raw.bossRepeatCandyId : null,
     isTableBoss: Boolean(raw.isTableBoss),
+    relicRerollCount: parseNonNegInt(raw.relicRerollCount, 0),
   };
 }
 
@@ -269,6 +273,7 @@ export function migrateSave(raw: unknown): SaveData | null {
           rankEnergy: parseNonNegInt(run.rankEnergy, 0),
           tableBondStacks: Math.min(3, parseNonNegInt(run.tableBondStacks, 0)),
           carryMultiball: Boolean(run.carryMultiball),
+          relicRerollsLeft: Math.min(4, parseNonNegInt(run.relicRerollsLeft, 0)),
           pendingStageRest: parsePendingStageRest(run.pendingStageRest),
         };
       }

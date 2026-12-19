@@ -64,6 +64,7 @@ export interface TwinDeckGeometryMetrics {
 export interface TwinDeckPresetData {
   readonly id: string;
   readonly name: string;
+  readonly tableNumber: 1 | 2 | 3;
   readonly left: number;
   readonly right: number;
   readonly top: number;
@@ -814,6 +815,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   return {
     id: 'mushroom_grotto',
     name: '荧光蘑菇林窟',
+    tableNumber: 1,
     left,
     right,
     top,
@@ -844,4 +846,121 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     guardPost,
     metrics,
   };
+}
+
+/**
+ * Builds the M3 Table 2 (糖果水晶矿洞) 360x1280 twin-deck preset:
+ * - Top 3 prism rollover channels (💎)
+ * - Upper crystal refraction bumper array (higher crisp bounce)
+ * - Lower high-speed one-way crystal acceleration return rails & 10s crystal guard post
+ */
+export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
+  const base = buildMushroomGrottoTwinDeckPreset();
+  const cx = base.playfieldCenterX;
+
+  return {
+    ...base,
+    id: 'candy_crystal_mine',
+    name: '糖果水晶矿洞',
+    tableNumber: 2,
+    boostZones: base.boostZones.map((zone) =>
+      zone.id.startsWith('boost-return-rail-')
+        ? {
+            ...zone,
+            accelY: -1520,
+            maxUpwardSpeed: 1120,
+            gravityScale: 0.28,
+          }
+        : zone,
+    ),
+    rollovers: [
+      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '💎' },
+      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '💎' },
+      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '💎' },
+    ],
+    bumpers: [
+      { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 635, label: '💎' },
+      { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 635, label: '💎' },
+      { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 620, label: '💎' },
+      { id: 'bumper-lower-center', x: cx, y: 714, radius: 15, kickSpeed: 575, label: '💎' },
+      { id: 'bumper-lower-left', x: 114, y: 774, radius: 14, kickSpeed: 560, label: '💎' },
+      { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 560, label: '💎' },
+    ],
+    slingshots: base.slingshots.map((s) => ({
+      ...s,
+      kickSpeed: 650,
+    })),
+    dropTargets: base.dropTargets.map((t) => ({
+      ...t,
+      kickSpeed: 470,
+    })),
+    guardPost: {
+      ...base.guardPost,
+      durationSeconds: 10,
+      kickSpeed: 350,
+    },
+    postCaps: base.postCaps.map((p) =>
+      p.id.startsWith('post-lower-deflect-') ? { ...p, kickSpeed: 320 } : p,
+    ),
+  };
+}
+
+/**
+ * Builds the M3 Table 3 (星光古堡遗迹) 360x1280 twin-deck preset:
+ * - Top 3 starlight rune channels (✦)
+ * - Upper star-wheel diverter cluster with energized center star hub
+ * - Lower 2-charge Starlight Warp Vortex (fires cosmic beam & warps ball upward) + star-rail tracks
+ */
+export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
+  const base = buildMushroomGrottoTwinDeckPreset();
+  const cx = base.playfieldCenterX;
+
+  return {
+    ...base,
+    id: 'starlight_ruins',
+    name: '星光古堡遗迹',
+    tableNumber: 3,
+    boostZones: base.boostZones.map((zone) =>
+      zone.id.startsWith('boost-return-rail-')
+        ? {
+            ...zone,
+            accelY: -1400,
+            maxUpwardSpeed: 1060,
+            gravityScale: 0.3,
+          }
+        : zone,
+    ),
+    rollovers: [
+      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '✦' },
+      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '✦' },
+      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '✦' },
+    ],
+    bumpers: [
+      { id: 'bumper-upper-left', x: 88, y: 282, radius: 16, kickSpeed: 620, label: '✦' },
+      { id: 'bumper-upper-right', x: 244, y: 282, radius: 16, kickSpeed: 620, label: '✦' },
+      { id: 'bumper-upper-center', x: cx, y: 330, radius: 18, kickSpeed: 615, label: '✦' },
+      { id: 'bumper-lower-center', x: cx, y: 722, radius: 15, kickSpeed: 560, label: '✦' },
+      { id: 'bumper-lower-left', x: 112, y: 780, radius: 14, kickSpeed: 545, label: '✦' },
+      { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 545, label: '✦' },
+    ],
+    myceliumRing: {
+      ...base.myceliumRing,
+      requiredCharges: 2,
+      cooldownSeconds: 0.55,
+    },
+    slingshots: base.slingshots.map((s) => ({
+      ...s,
+      kickSpeed: 640,
+    })),
+    dropTargets: base.dropTargets.map((t) => ({
+      ...t,
+      kickSpeed: 450,
+    })),
+  };
+}
+
+export function buildTwinDeckPresetForTable(tableNumber: 1 | 2 | 3): TwinDeckPresetData {
+  if (tableNumber === 2) return buildCandyCrystalMineTwinDeckPreset();
+  if (tableNumber === 3) return buildStarlightRuinsTwinDeckPreset();
+  return buildMushroomGrottoTwinDeckPreset();
 }

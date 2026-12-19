@@ -31,7 +31,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
     stage: 2,
     stageId: 'stage2',
     title: '阶段 2 · 精英与宝箱',
-    shortGoal: '清空上层 4 目标',
+    shortGoal: '清空 4 目标',
     targetCount: 4,
     icon: '🎯',
   },
@@ -45,8 +45,28 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
   },
 ];
 
-export function getStageDescriptor(stage: TableStageNumber): StageDescriptor {
-  return TABLE1_STAGES[stage - 1] ?? TABLE1_STAGES[0]!;
+export function getTableStages(tableNumber: TableNumber): readonly StageDescriptor[] {
+  const cfg = getExpeditionTable(tableNumber);
+  return [
+    TABLE1_STAGES[0]!,
+    TABLE1_STAGES[1]!,
+    {
+      stage: 3,
+      stageId: 'boss',
+      title: `阶段 3 · ${cfg.bossName}`,
+      shortGoal: `击败${cfg.bossName}`,
+      targetCount: 1,
+      icon: '👑',
+    },
+  ];
+}
+
+export function getStageDescriptor(
+  stage: TableStageNumber,
+  tableNumber: TableNumber = 1,
+): StageDescriptor {
+  const stages = getTableStages(tableNumber);
+  return stages[stage - 1] ?? stages[0]!;
 }
 
 export function getStageId(stage: TableStageNumber): 'stage1' | 'stage2' | 'boss' {
@@ -73,8 +93,7 @@ export interface ExpeditionTableStatus {
 }
 
 /**
- * Computes display state for all 3 expedition tables in M2.5b/c
- * (Table 1 playable; Tables 2 & 3 shown as M3 locked previews).
+ * Computes display state for all 3 expedition tables.
  */
 export function buildExpeditionItinerary(
   activeTable: TableNumber,

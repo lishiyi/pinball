@@ -265,6 +265,7 @@ export function renderEnemy(
   isLockedCaptureTarget: boolean,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  sprite?: CanvasImageSource | null,
 ): void {
   if (!enemy.alive) return;
 
@@ -331,114 +332,134 @@ export function renderEnemy(
   ctx.fillStyle = 'rgba(20, 10, 28, 0.45)';
   ctx.fill();
 
-  // Cream sticker border
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
-  ctx.fillStyle = enemy.isBoss ? '#ffbe55' : '#fff8ec';
-  ctx.fill();
+  if (sprite && enemy.shape !== 'chest') {
+    // Crisp pre-matted storybook sticker WebP sprite
+    const drawSize = r * (enemy.isBoss ? 2.7 : 2.55);
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
 
-  // Monster body
-  ctx.beginPath();
-  ctx.arc(0, 0, r - 1.2, 0, Math.PI * 2);
-  ctx.fillStyle = enemy.hitFlash > 0.35 ? '#fff8ec' : enemy.color;
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-
-  // Cute silhouette accents by shape
-  ctx.fillStyle = enemy.hitFlash > 0.35 ? '#ffbe55' : enemy.accentColor;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.8;
-
-  if (enemy.shape === 'boss_shroom' || enemy.shape === 'shroom' || enemy.shape === 'sporeling') {
-    // Mushroom cap dome on top
-    ctx.beginPath();
-    ctx.arc(0, -r * 0.28, r * 0.85, Math.PI, 0);
-    ctx.closePath();
-    ctx.fillStyle = enemy.isBoss ? '#ff7b6b' : enemy.accentColor;
-    ctx.fill();
-    ctx.stroke();
-    // Cap spots
-    ctx.fillStyle = '#fff8ec';
-    ctx.beginPath();
-    ctx.arc(-r * 0.32, -r * 0.56, r * 0.14, 0, Math.PI * 2);
-    ctx.arc(r * 0.28, -r * 0.5, r * 0.12, 0, Math.PI * 2);
-    ctx.fill();
-    if (enemy.isBoss) {
-      // Tiny golden Boss crown
-      ctx.fillStyle = '#ffbe55';
+    if (enemy.hitFlash > 0.25) {
       ctx.beginPath();
-      ctx.moveTo(-8, -r - 1);
-      ctx.lineTo(-5, -r - 9);
-      ctx.lineTo(0, -r - 4);
-      ctx.lineTo(5, -r - 9);
-      ctx.lineTo(8, -r - 1);
+      ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 248, 236, ${Math.min(0.65, enemy.hitFlash * 0.65)})`;
+      ctx.fill();
+    }
+    if (enemy.broken) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(110, 200, 255, 0.24)';
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    // Cream sticker border
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
+    ctx.fillStyle = enemy.isBoss ? '#ffbe55' : '#fff8ec';
+    ctx.fill();
+
+    // Monster body
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = enemy.hitFlash > 0.35 ? '#fff8ec' : enemy.color;
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+
+    // Cute silhouette accents by shape
+    ctx.fillStyle = enemy.hitFlash > 0.35 ? '#ffbe55' : enemy.accentColor;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.8;
+
+    if (enemy.shape === 'boss_shroom' || enemy.shape === 'shroom' || enemy.shape === 'sporeling') {
+      // Mushroom cap dome on top
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.28, r * 0.85, Math.PI, 0);
+      ctx.closePath();
+      ctx.fillStyle = enemy.isBoss ? '#ff7b6b' : enemy.accentColor;
+      ctx.fill();
+      ctx.stroke();
+      // Cap spots
+      ctx.fillStyle = '#fff8ec';
+      ctx.beginPath();
+      ctx.arc(-r * 0.32, -r * 0.56, r * 0.14, 0, Math.PI * 2);
+      ctx.arc(r * 0.28, -r * 0.5, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      if (enemy.isBoss) {
+        // Tiny golden Boss crown
+        ctx.fillStyle = '#ffbe55';
+        ctx.beginPath();
+        ctx.moveTo(-8, -r - 1);
+        ctx.lineTo(-5, -r - 9);
+        ctx.lineTo(0, -r - 4);
+        ctx.lineTo(5, -r - 9);
+        ctx.lineTo(8, -r - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (enemy.shape === 'dragon' || enemy.shape === 'fox' || enemy.shape === 'boss_dragon') {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.45);
+      ctx.lineTo(-r * 0.25, -r - 5);
+      ctx.lineTo(0, -r * 0.65);
+      ctx.lineTo(r * 0.25, -r - 5);
+      ctx.lineTo(r * 0.55, -r * 0.45);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-    }
-  } else if (enemy.shape === 'dragon' || enemy.shape === 'fox') {
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.55, -r * 0.45);
-    ctx.lineTo(-r * 0.25, -r - 5);
-    ctx.lineTo(0, -r * 0.65);
-    ctx.lineTo(r * 0.25, -r - 5);
-    ctx.lineTo(r * 0.55, -r * 0.45);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (enemy.shape === 'cat' || enemy.shape === 'hamster') {
-    ctx.beginPath();
-    ctx.arc(-r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
-    ctx.arc(r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (enemy.shape === 'chest') {
-    ctx.fillStyle = '#fff8ec';
-    ctx.fillRect(-r * 0.55, -3, r * 1.1, 6);
-    ctx.strokeRect(-r * 0.55, -3, r * 1.1, 6);
-  } else {
-    ctx.beginPath();
-    ctx.arc(-5, -5, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Expressive eyes (X_X when broken/dazed)
-  ctx.fillStyle = OUTLINE;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.8;
-  if (enemy.broken) {
-    for (const ex of [-5.5, 5.5]) {
+    } else if (enemy.shape === 'cat' || enemy.shape === 'hamster') {
       ctx.beginPath();
-      ctx.moveTo(ex - 2.4, -1.2);
-      ctx.lineTo(ex + 2.4, 3.2);
-      ctx.moveTo(ex + 2.4, -1.2);
-      ctx.lineTo(ex - 2.4, 3.2);
+      ctx.arc(-r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
+      ctx.arc(r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
+    } else if (enemy.shape === 'chest') {
+      ctx.fillStyle = '#fff8ec';
+      ctx.fillRect(-r * 0.55, -3, r * 1.1, 6);
+      ctx.strokeRect(-r * 0.55, -3, r * 1.1, 6);
+    } else {
+      ctx.beginPath();
+      ctx.arc(-5, -5, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
-  } else {
+
+    // Expressive eyes (X_X when broken/dazed)
+    ctx.fillStyle = OUTLINE;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.8;
+    if (enemy.broken) {
+      for (const ex of [-5.5, 5.5]) {
+        ctx.beginPath();
+        ctx.moveTo(ex - 2.4, -1.2);
+        ctx.lineTo(ex + 2.4, 3.2);
+        ctx.moveTo(ex + 2.4, -1.2);
+        ctx.lineTo(ex - 2.4, 3.2);
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.arc(-5.5, 1.5, 2.4, 0, Math.PI * 2);
+      ctx.arc(5.5, 1.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Cheek blush
+    ctx.fillStyle = 'rgba(255, 123, 107, 0.45)';
     ctx.beginPath();
-    ctx.arc(-5.5, 1.5, 2.4, 0, Math.PI * 2);
-    ctx.arc(5.5, 1.5, 2.4, 0, Math.PI * 2);
+    ctx.arc(-9.5, 5, 2.3, 0, Math.PI * 2);
+    ctx.arc(9.5, 5, 2.3, 0, Math.PI * 2);
     ctx.fill();
+
+    // Tiny cute mouth
+    ctx.beginPath();
+    ctx.arc(0, 5, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+
+    ctx.restore();
   }
-
-  // Cheek blush
-  ctx.fillStyle = 'rgba(255, 123, 107, 0.45)';
-  ctx.beginPath();
-  ctx.arc(-9.5, 5, 2.3, 0, Math.PI * 2);
-  ctx.arc(9.5, 5, 2.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tiny cute mouth
-  ctx.beginPath();
-  ctx.arc(0, 5, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-
-  ctx.restore();
 
   // Capture-eligible bouncing pink 💖, danger interrupt badge, or Break stun stars above head
   const eligible =

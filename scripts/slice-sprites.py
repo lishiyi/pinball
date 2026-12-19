@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""
+Slice 3x3 storybook sticker sprite sheets and standalone HD Boss images
+into centered transparent RGBA WebP assets in public/assets/creatures/,
+and generate a QA contact sheet in /tmp/pinball-art/contact-sheet.png.
+
+Usage:
+  python3 scripts/slice-sprites.py --src /path/to/raw/images [--out public/assets/creatures]
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+GRID_SPECS: list[tuple[str, list[tuple[int, int, str]]]] = [
+    (
+        "m3_grid1_fire_water",
+        [
+            (0, 0, "ember_fox"),
+            (0, 1, "flame_tail_fox"),
+            (0, 2, "coal_dragon"),
+            (1, 0, "lava_mochi_dragon"),
+            (1, 1, "lantern_wisp"),
+            (1, 2, "bubble_otter"),
+            (2, 0, "wave_otter"),
+            (2, 1, "slime_drop"),
+            (2, 2, "pearl_spirit"),
+        ],
+    ),
+    (
+        "m3_grid2_water_leaf",
+        [
+            (0, 0, "snowball_penguin"),
+            (0, 1, "gem_turtle_baby"),
+            (0, 2, "leaf_hedgehog"),
+            (1, 0, "crown_hedgehog"),
+            (1, 1, "shroom_calf"),
+            (1, 2, "umbrella_elephant"),
+            (2, 0, "clover_cat"),
+            (2, 1, "shroom_baby"),
+            (2, 2, "stardust_hamster"),
+        ],
+    ),
+    (
+        "m3_grid3_star_summons",
+        [
+            (0, 0, "galaxy_hamster"),
+            (0, 1, "cotton_sheep"),
+            (0, 2, "sleepy_dragon_baby"),
+            (1, 0, "summon_sporeling"),
+            (1, 1, "summon_crystal_mite"),
+            (1, 2, "summon_star_wisp"),
+        ],
+    ),
+]
+
+BOSS_SPECS: list[tuple[str, str]] = [
+    ("m3_boss_shroom_king", "boss_shroom_king"),
+    ("m3_boss_gem_tortoise", "boss_gem_tortoise"),
+    ("m3_boss_star_dragon", "boss_star_dragon"),
+]
+
+
+def find_source_file(src_dir: Path, prefix: str) -> Path:
+    matches = sorted(
+        p for p in src_dir.iterdir()
+        if p.is_file() and p.stem.startswith(prefix) and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+    )
+    if not matches:
+        raise FileNotFoundError(f"No source image matching '{prefix}*' in {src_dir}")
+    return matches[-1]
+
+
+def is_chroma_bg(r: int, g: int, b: int) -> bool:
+    """Detect flat #FF00FF magenta chroma background including mild JPEG artifacts."""
+    return r >= 165 and b >= 165 and g <= 115 and (min(r, b) - g) >= 85
+
+
+def is_strict_interior_chroma(r: int, g: int, b: int) -> bool:
+    """Detect enclosed pure #FF00FF chroma pockets without affecting pastel pink details."""
+    return r >= 185 and b >= 185 and g <= 85 and (min(r, b) - g) >= 120 and abs(r - b) <= 45
+
+
+def chroma_alpha_and_despill(img: Image.Image) -> Image.Image:
+    """
+    Flood-fill chroma key seeded from cell borders AND enclosed pure-magenta pockets,
+    followed by 2-ring anti-aliased fringe feathering and magenta despill.
+    """
+    rgba = img.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+
+    bg = bytearray(w * h)
+    q: deque[tuple[int, int]] = deque()
+
+    def try_seed(x: int, y: int) -> None:
+        idx = y * w + x
+        if bg[idx]:
+            return
+        r, g, b, _ = px[x, y]
+        if is_chroma_bg(r, g, b):
+            bg[idx] = 1
+            q.append((x, y))
+
+    for x in range(w):
+        try_seed(x, 0)
+        try_seed(x, h - 1)
+    for y in range(h):
+        try_seed(0, y)
+        try_seed(w - 1, y)
+
+    # Also seed any interior enclosed pure-magenta pockets (e.g., gaps between tail and body)
+    for y in range(1, h - 1):
+        row = y * w
+        for x in range(1, w - 1):
+            if bg[row + x]:
+                continue
+            r, g, b, _ = px[x, y]
+            if is_strict_interior_chroma(r, g, b):
+                bg[row + x] = 1
+                q.append((x, y))
+
+    while q:
+        cx, cy = q.popleft()
+        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                idx = ny * w + nx
+                if not bg[idx]:
+                    r, g, b, _ = px[nx, ny]
+                    if is_chroma_bg(r, g, b):
+                        bg[idx] = 1
+                        q.append((nx, ny))
+
+    # Zero out background pixels
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if bg[row + x]:
+                px[x, y] = (0, 0, 0, 0)
+
+    # Identify 2px border fringe adjacent to transparent background and clean magenta spill
+    fringe_ring = bytearray(w * h)
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if bg[row + x]:
+                continue
+            near_bg = False
+            for dy in (-2, -1, 0, 1, 2):
+                ny = y + dy
+                if ny < 0 or ny >= h:
+                    continue
+                nrow = ny * w
+                for dx in (-2, -1, 0, 1, 2):
+                    nx = x + dx
+                    if 0 <= nx < w and bg[nrow + nx]:
+                        near_bg = True
+                        break
+                if near_bg:
+                    break
+            if near_bg:
+                fringe_ring[row + x] = 1
+
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if not fringe_ring[row + x]:
+                continue
+            r, g, b, a = px[x, y]
+            # How strongly magenta is this fringe pixel?
+            magenta_excess = min(r, b) - g
+            if magenta_excess > 12:
+                # Blend away magenta tint toward warm white (#FFFDF7) sticker edge
+                # If pixel is mostly magenta, feather alpha down cleanly
+                if magenta_excess > 90:
+                    px[x, y] = (255, 253, 247, 0)
+                elif magenta_excess > 45:
+                    new_a = max(0, min(255, int(255 * (1.0 - (magenta_excess - 45) / 50.0))))
+                    px[x, y] = (255, 253, 247, new_a)
+                else:
+                    # Mild spill on white sticker outline -> neutralize green up to warm white
+                    new_g = min(253, g + int(magenta_excess * 0.9))
+                    px[x, y] = (min(255, r), new_g, min(247, b), a)
+
+    return rgba
+
+
+def trim_and_center(rgba: Image.Image, target_size: int, pad_ratio: float = 0.05) -> Image.Image:
+    """Trim transparent margins and fit centered into target_size x target_size canvas."""
+    bbox = rgba.getbbox()
+    if not bbox:
+        return Image.new("RGBA", (target_size, target_size), (0, 0, 0, 0))
+    cropped = rgba.crop(bbox)
+    cw, ch = cropped.size
+    inner_max = int(round(target_size * (1.0 - pad_ratio * 2)))
+    scale = min(inner_max / cw, inner_max / ch)
+    nw = max(1, int(round(cw * scale)))
+    nh = max(1, int(round(ch * scale)))
+    resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+
+    canvas = Image.new("RGBA", (target_size, target_size), (0, 0, 0, 0))
+    ox = (target_size - nw) // 2
+    oy = (target_size - nh) // 2
+    canvas.paste(resized, (ox, oy), resized)
+    return canvas
+
+
+def build_contact_sheet(sprites: list[tuple[str, Path]], out_path: Path) -> None:
+    cols = 6
+    rows = (len(sprites) + cols - 1) // cols
+    cell_w = 180
+    cell_h = 200
+    sheet = Image.new("RGBA", (cols * cell_w, rows * cell_h), (28, 22, 36, 255))
+    draw = ImageDraw.Draw(sheet)
+
+    # Dark checkerboard background per cell to reveal any fringe defects
+    sq = 16
+    for y in range(0, sheet.height, sq):
+        for x in range(0, sheet.width, sq):
+            if ((x // sq) + (y // sq)) % 2 == 0:
+                draw.rectangle([x, y, x + sq - 1, y + sq - 1], fill=(42, 34, 52, 255))
+
+    for idx, (name, path) in enumerate(sprites):
+        r = idx // cols
+        c = idx % cols
+        x0 = c * cell_w
+        y0 = r * cell_h
+        im = Image.open(path).convert("RGBA")
+        thumb = im.resize((156, 156), Image.Resampling.LANCZOS)
+        sheet.paste(thumb, (x0 + 12, y0 + 8), thumb)
+        size_kb = path.stat().st_size / 1024.0
+        draw.rectangle([x0 + 2, y0 + 170, x0 + cell_w - 3, y0 + cell_h - 3], fill=(20, 14, 28, 220))
+        draw.text((x0 + 8, y0 + 176), f"{name} ({size_kb:.1f}K)", fill=(255, 248, 236, 255))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.convert("RGB").save(out_path, "PNG")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--src", required=True, type=Path, help="Directory with raw sprite images")
+    parser.add_argument(
+        "--out",
+        default=Path("public/assets/creatures"),
+        type=Path,
+        help="Output directory for WebP sprites",
+    )
+    parser.add_argument(
+        "--contact-sheet",
+        default=Path("/tmp/pinball-art/contact-sheet.png"),
+        type=Path,
+        help="Output path for QA contact sheet PNG",
+    )
+    args = parser.parse_args()
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    exported: list[tuple[str, Path]] = []
+    total_bytes = 0
+
+    for prefix, cells in GRID_SPECS:
+        src_path = find_source_file(args.src, prefix)
+        sheet = Image.open(src_path).convert("RGB")
+        sw, sh = sheet.size
+        cell_w = sw / 3.0
+        cell_h = sh / 3.0
+        for row, col, sprite_id in cells:
+            x0 = int(round(col * cell_w))
+            y0 = int(round(row * cell_h))
+            x1 = int(round((col + 1) * cell_w))
+            y1 = int(round((row + 1) * cell_h))
+            cell_img = sheet.crop((x0, y0, x1, y1))
+            keyed = chroma_alpha_and_despill(cell_img)
+            final_img = trim_and_center(keyed, target_size=256, pad_ratio=0.04)
+            out_file = args.out / f"{sprite_id}.webp"
+            final_img.save(out_file, "WEBP", quality=80, method=6)
+            sz = out_file.stat().st_size
+            total_bytes += sz
+            exported.append((sprite_id, out_file))
+
+    for prefix, boss_id in BOSS_SPECS:
+        src_path = find_source_file(args.src, prefix)
+        boss_img = Image.open(src_path).convert("RGB")
+        keyed = chroma_alpha_and_despill(boss_img)
+        final_img = trim_and_center(keyed, target_size=320, pad_ratio=0.04)
+        out_file = args.out / f"{boss_id}.webp"
+        final_img.save(out_file, "WEBP", quality=82, method=6)
+        sz = out_file.stat().st_size
+        total_bytes += sz
+        exported.append((boss_id, out_file))
+
+    build_contact_sheet(exported, args.contact_sheet)
+    print(f"Exported {len(exported)} WebP sprites to {args.out}")
+    print(f"Total sprite bundle size: {total_bytes / 1024:.1f} KB (budget < 450 KB)")
+    for name, path in exported:
+        print(f"  - {name}.webp: {path.stat().st_size / 1024:.1f} KB")
+    print(f"Contact sheet written to {args.contact_sheet}")
+
+
+if __name__ == "__main__":
+    main()

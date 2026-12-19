@@ -1,3 +1,5 @@
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   BASE_MAX_HP,
@@ -8,14 +10,27 @@ import {
   STAGE_REST_HEAL_PERCENT,
   STARTER_BONUS_COINS,
 } from '../data/biomes';
-import { MAX_SKILL_LEVEL } from '../data/creatures';
+import { CAMP_UPGRADES } from '../data/campUpgrades';
+import {
+  ALL_SPRITE_CREATURE_IDS,
+  COLLECTIBLE_CREATURE_IDS,
+  FLOOR1_EGG_POOL,
+  getCreature,
+  MAX_CREATURE_STARS,
+  MAX_SKILL_LEVEL,
+} from '../data/creatures';
+import { ALL_RELICS } from '../data/relics';
 import { buildExpeditionItinerary, deriveStageSeed } from '../game/expeditionPlan';
 import {
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
+  evolveCreature,
   markTutorialSeen,
+  rerollStageRelics,
   resolveStageCleared,
   startNewRun,
+  starUpCreature,
+  upgradeCampFacility,
 } from '../game/progression';
 import { SaveManager } from '../game/saveManager';
 import { CURRENT_SAVE_VERSION, migrateSave, ZERO_CAMP_LEVELS } from '../game/saveMigrations';
@@ -142,22 +157,64 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       Math.min(BASE_MAX_HP, hpBeforeRest + Math.round(BASE_MAX_HP * STAGE_REST_HEAL_PERCENT)),
     );
 
-    // Stage 3 Boss first clear -> unlocks Boss baby 小菇宝 and completes run (Tables 2 & 3 locked in M2.5b)
-    save = resolveStageCleared(save, { endingHp: 68, capturedIds: [] });
+    // Stage 3 Boss first clear -> unlocks Boss baby 小菇宝 and advances to Table 2 (+40% cross-table heal)
+    save = resolveStageCleared(save, {
+      endingHp: 50,
+      capturedIds: [],
+      rankLevel: 4,
+      rankEnergy: 380,
+    });
     expect(save.activeRun!.pendingStageRest!.isTableBoss).toBe(true);
     expect(save.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBe(table1.bossBabyId);
     expect(save.meta.unlockedCreatures).toContain(table1.bossBabyId);
     expect(save.meta.firstClearFloors).toContain(1);
 
-    const bossFinished = completeStageRestAndAdvance(save, {
+    const advancedToTable2 = completeStageRestAndAdvance(save, {
       chosenRelicId: null,
       campAction: null,
     });
-    expect(bossFinished.runCompleted).toBe(true);
-    expect(bossFinished.save.activeRun).toBeNull();
+    expect(advancedToTable2.runCompleted).toBe(false);
+    expect(advancedToTable2.save.activeRun!.tableNumber).toBe(2);
+    expect(advancedToTable2.save.activeRun!.stage).toBe(1);
+    expect(advancedToTable2.save.activeRun!.rankLevel).toBe(1);
+    expect(advancedToTable2.save.activeRun!.tableBondStacks).toBe(0);
+    expect(advancedToTable2.save.activeRun!.hp).toBe(BASE_MAX_HP);
+
+    // Table 2 Boss -> unlocks 晶晶龟 and advances to Table 3
+    const table2 = getExpeditionTable(2);
+    save = {
+      ...advancedToTable2.save,
+      activeRun: { ...advancedToTable2.save.activeRun!, stage: 3 },
+    };
+    save = resolveStageCleared(save, { endingHp: 60, capturedIds: [] });
+    expect(save.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBe(table2.bossBabyId);
+    expect(save.meta.unlockedCreatures).toContain(table2.bossBabyId);
+    const advancedToTable3 = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: null,
+    });
+    expect(advancedToTable3.runCompleted).toBe(false);
+    expect(advancedToTable3.save.activeRun!.tableNumber).toBe(3);
+
+    // Table 3 Boss -> unlocks 眠眠龙 and completes the full 3-table run
+    const table3 = getExpeditionTable(3);
+    save = {
+      ...advancedToTable3.save,
+      activeRun: { ...advancedToTable3.save.activeRun!, stage: 3 },
+    };
+    save = resolveStageCleared(save, { endingHp: 70, capturedIds: [] });
+    expect(save.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBe(table3.bossBabyId);
+    expect(save.meta.unlockedCreatures).toContain(table3.bossBabyId);
+    const runFinished = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: null,
+    });
+    expect(runFinished.runCompleted).toBe(true);
+    expect(runFinished.save.activeRun).toBeNull();
+    expect(runFinished.save.meta.firstClearFloors).toEqual([1, 2, 3]);
 
     // Repeat Table 1 Boss clear -> +3 boss baby candies
-    let repeat = startNewRun(bossFinished.save, 3030);
+    let repeat = startNewRun(runFinished.save, 3030);
     repeat = { ...repeat, activeRun: { ...repeat.activeRun!, stage: 3 } };
     repeat = resolveStageCleared(repeat, { endingHp: 75, capturedIds: [] });
     expect(repeat.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBeNull();
@@ -181,19 +238,12 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     }
     expect(save.activeRun!.skillLevels.bubble_otter).toBe(MAX_SKILL_LEVEL);
 
-    // Duplicate egg hatch when all Floor 1 egg pool creatures are unlocked -> +4 candies
+    // Duplicate egg hatch when all egg pool creatures are unlocked -> +4 candies
     save = {
       ...save,
       meta: {
         ...save.meta,
-        unlockedCreatures: [
-          'bubble_otter',
-          'slime_drop',
-          'shroom_calf',
-          'coal_dragon',
-          'stardust_hamster',
-          'clover_cat',
-        ],
+        unlockedCreatures: ['bubble_otter', ...FLOOR1_EGG_POOL],
       },
       activeRun: { ...save.activeRun!, stage: 1 },
     };
@@ -206,7 +256,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(totalCandies).toBe(BONFIRE_DUPLICATE_EGG_CANDIES);
   });
 
-  it('builds 3-table expedition itinerary (Table 1 active, Tables 2 & 3 locked for M3) and persists v2 checkpoints', async () => {
+  it('builds 3-table expedition itinerary and persists v2 checkpoints', async () => {
     const itinerary = buildExpeditionItinerary(1, 2, []);
     expect(itinerary).toHaveLength(3);
     expect(itinerary[0]!.state).toBe('active');
@@ -272,5 +322,62 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.rankLevel).toBe(5);
     expect(save.activeRun!.rankEnergy).toBe(600);
     expect(save.activeRun!.carryMultiball).toBe(true);
+  });
+
+  it('supports M3 21 creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 27 WebP budget', () => {
+    expect(COLLECTIBLE_CREATURE_IDS).toHaveLength(21);
+    expect(ALL_SPRITE_CREATURE_IDS).toHaveLength(27);
+    expect(ALL_RELICS).toHaveLength(18);
+    expect(CAMP_UPGRADES).toHaveLength(5);
+
+    // Verify all 27 WebP sprites exist on disk and stay strictly < 450 KB combined
+    let totalBytes = 0;
+    for (const id of ALL_SPRITE_CREATURE_IDS) {
+      const spritePath = join(process.cwd(), 'public', getCreature(id).spritePath);
+      expect(existsSync(spritePath), `Missing WebP sprite ${spritePath}`).toBe(true);
+      totalBytes += statSync(spritePath).size;
+    }
+    expect(totalBytes).toBeLessThan(450 * 1024);
+
+    // Evolution (5 candies) + 1★->5★ star-up (5+8+12+16 = 41 candies) using shared line candies
+    let save = createInitialSaveWithStarter('ember_fox');
+    save = {
+      ...save,
+      meta: {
+        ...save.meta,
+        starCoins: 5000,
+        candies: { ember_fox: 46 },
+      },
+    };
+    save = evolveCreature(save, 'ember_fox');
+    expect(save.meta.unlockedCreatures).toContain('flame_tail_fox');
+    expect(save.meta.squad).toEqual(['flame_tail_fox']);
+    expect(save.meta.candies.ember_fox).toBe(41);
+
+    for (let targetStar = 2; targetStar <= MAX_CREATURE_STARS; targetStar += 1) {
+      save = starUpCreature(save, 'flame_tail_fox');
+      expect(save.meta.creatureStars.flame_tail_fox).toBe(targetStar);
+    }
+    expect(save.meta.candies.ember_fox).toBe(0);
+
+    // 5 camp upgrades (tent Lv.1, pocket Lv.2 -> +10 HP, 1 starting common relic, 1 relic reroll)
+    save = upgradeCampFacility(save, 'tent');
+    save = upgradeCampFacility(save, 'pocket');
+    save = upgradeCampFacility(save, 'pocket');
+    expect(save.meta.campLevels.tent).toBe(1);
+    expect(save.meta.campLevels.pocket).toBe(2);
+
+    save = startNewRun(save, 5555);
+    expect(save.activeRun!.maxHp).toBe(BASE_MAX_HP + 10);
+    expect(save.activeRun!.relicIds).toHaveLength(1);
+    expect(save.activeRun!.relicRerollsLeft).toBe(1);
+
+    // Verify relic reroll consumes 1 reroll token and produces 3 valid choices
+    save = resolveStageCleared(save, { endingHp: 90, capturedIds: [] });
+    const beforeChoices = [...save.activeRun!.pendingStageRest!.relicChoices];
+    save = rerollStageRelics(save);
+    expect(save.activeRun!.relicRerollsLeft).toBe(0);
+    expect(save.activeRun!.pendingStageRest!.relicChoices).toHaveLength(3);
+    expect(save.activeRun!.pendingStageRest!.relicChoices).not.toEqual(beforeChoices);
   });
 });

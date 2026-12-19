@@ -27,6 +27,7 @@ import type {
 import { FramePerfTracker } from '../game/perfTracker';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
+import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
 import { computeAspectFit, type StageBox } from './M0StagePreview';
 
 export interface RoomFinishedOutcome {
@@ -219,6 +220,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       const effects = new HudEffectsRenderer();
       effectsRef.current = effects;
       simRef.current = sim;
+      preloadCreatureSprites([
+        ...sim.enemies.map((e) => e.creatureId),
+        ...sim.squad.map((m) => m.creatureId),
+      ]);
 
       const unsubEvents = sim.eventBus.subscribe((event) => {
         effects.onCombatEvent(event);
@@ -494,6 +499,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             fittedRef.current.fittedW,
             fittedRef.current.fittedH,
             dpr,
+            getCreatureSpriteImage,
           );
         }
 

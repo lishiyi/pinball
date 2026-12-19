@@ -19,6 +19,7 @@ export interface DamageContext {
   readonly combo: number;
   readonly isBroken: boolean;
   readonly isSkill?: boolean;
+  readonly isBossOrElite?: boolean;
   readonly skillPowerMult?: number;
   readonly rankDmgMult?: number;
 }
@@ -41,6 +42,7 @@ export interface RelicSummary {
   readonly extraPostBattleHeal: number;
   readonly extraStaggerFraction: number;
   readonly breakBonusMult: number;
+  readonly coinRewardMult: number;
 }
 
 export interface DamageBreakdown {
@@ -55,7 +57,7 @@ export interface DamageBreakdown {
 
 /**
  * Pure, synchronous, priority-sorted combat pipeline implementing M2.5-spec §3.1
- * capped damage formula and pluggable relic modifiers.
+ * capped damage formula and pluggable relic modifiers (18 M3 relics).
  */
 export class CombatPipeline {
   private readonly modifiers: CombatModifier[] = [];
@@ -71,6 +73,7 @@ export class CombatPipeline {
     let extraPostBattleHeal = 0;
     let extraStaggerFraction = 0;
     let breakBonusMult = 0;
+    let coinRewardMult = 1;
 
     const loadedRelics: RelicConfig[] = [];
     for (const id of relicIds) {
@@ -90,6 +93,9 @@ export class CombatPipeline {
       extraPostBattleHeal += fx.extraPostBattleHeal ?? 0;
       extraStaggerFraction += fx.extraStaggerFraction ?? 0;
       breakBonusMult += fx.breakBonusMult ?? 0;
+      if (fx.coinRewardMult !== undefined) {
+        coinRewardMult *= fx.coinRewardMult;
+      }
 
       if (fx.damageMult !== undefined) {
         const mult = fx.damageMult;
@@ -97,6 +103,24 @@ export class CombatPipeline {
           id: `${relic.id}:damage`,
           priority: relic.priority,
           modifyDamageMult: (cur) => cur * mult,
+        });
+      }
+
+      if (fx.skillDamageMult !== undefined) {
+        const mult = fx.skillDamageMult;
+        this.registerModifier({
+          id: `${relic.id}:skill-damage`,
+          priority: relic.priority + 0.25,
+          modifyDamageMult: (cur, ctx) => (ctx.isSkill ? cur * mult : cur),
+        });
+      }
+
+      if (fx.bossDamageMult !== undefined) {
+        const mult = fx.bossDamageMult;
+        this.registerModifier({
+          id: `${relic.id}:boss-damage`,
+          priority: relic.priority + 0.5,
+          modifyDamageMult: (cur, ctx) => (ctx.isBossOrElite ? cur * mult : cur),
         });
       }
 
@@ -122,6 +146,7 @@ export class CombatPipeline {
       extraPostBattleHeal,
       extraStaggerFraction,
       breakBonusMult,
+      coinRewardMult,
     };
   }
 
@@ -178,6 +203,10 @@ export class CombatPipeline {
   }
 }
 
-export function getSquadBaseAttack(squadIds: readonly string[], waxMultiplier = 1): number {
-  return computeSquadWeightedAtk(squadIds, waxMultiplier);
+export function getSquadBaseAttack(
+  squadIds: readonly string[],
+  waxMultiplier = 1,
+  creatureStars?: Readonly<Record<string, number>>,
+): number {
+  return computeSquadWeightedAtk(squadIds, waxMultiplier, creatureStars);
 }

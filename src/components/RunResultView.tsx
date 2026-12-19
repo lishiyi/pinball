@@ -25,7 +25,11 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
       <div className="sticker-card w-full max-w-[330px] p-4 text-center">
         <div className="text-4xl">{summary.victory ? '🏆' : '💫'}</div>
         <h2 className="mt-1.5 text-lg font-extrabold text-[#462c49]">
-          {summary.victory ? zhCN.m2.resultVictoryTitle : zhCN.m2.resultDefeatTitle}
+          {summary.victory
+            ? summary.tableNumber >= 3
+              ? '三大主题弹珠台全通胜利！'
+              : zhCN.m2.resultVictoryTitle
+            : zhCN.m2.resultDefeatTitle}
         </h2>
 
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold">

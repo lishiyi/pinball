@@ -423,4 +423,103 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
 
     expect(worstDwellSec).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
   }, 30_000);
+
+  it('passes zero-rescue anti-jam fuzz tests on M3 Table 2 (Crystal Mine) and Table 3 (Starlight Ruins)', () => {
+    const FRAME_DT = 1 / 60;
+    const SECONDS_PER_SEED = 18;
+    const TOTAL_FRAMES = SECONDS_PER_SEED * 60;
+    const DWELL_RADIUS_SQ = 5 * 5;
+    const MAX_DWELL_SECONDS = 3.5;
+
+    for (const tableNumber of [2, 3] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      expect(layout.tableNumber).toBe(tableNumber);
+      expect(layout.metrics!.launchLaneWidth).toBeGreaterThanOrEqual(28);
+      expect(layout.metrics!.upperCenterDrainGap).toBeGreaterThanOrEqual(40);
+      expect(layout.metrics!.upperCenterDrainGap).toBeLessThanOrEqual(52);
+
+      for (const seed of [2101, 3102, 4103, 5104]) {
+        const sim = createRoomSimulation(640, seed, {
+          mode: 'dungeon',
+          tableNumber,
+          stage: ((seed % 3) + 1) as 1 | 2 | 3,
+          disableBreezeNudge: true,
+        });
+        const fuzzRng = createSeededRng(seed ^ (tableNumber * 0x51a7));
+
+        let anchorX = sim.world.ball.x;
+        let anchorY = sim.world.ball.y;
+        let dwellSec = 0;
+        let leftHold = 0;
+        let rightHold = 0;
+        let leftCooldown = 0;
+        let rightCooldown = 0;
+        let targetCharge = 0.55 + fuzzRng.next() * 0.43;
+
+        for (let frame = 0; frame < TOTAL_FRAMES; frame += 1) {
+          const ball = sim.world.ball;
+          leftHold = Math.max(0, leftHold - FRAME_DT);
+          leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
+          rightHold = Math.max(0, rightHold - FRAME_DT);
+          rightCooldown = Math.max(0, rightCooldown - FRAME_DT);
+
+          let plungerHeld = false;
+          if (ball.atPlungerRest) {
+            if (sim.world.plunger.charge < targetCharge) {
+              plungerHeld = true;
+            } else {
+              plungerHeld = false;
+              targetCharge = 0.48 + fuzzRng.next() * 0.5;
+            }
+          } else {
+            if (leftHold <= 0 && leftCooldown <= 0 && fuzzRng.next() < 0.14) {
+              leftHold = 0.08 + fuzzRng.next() * 0.28;
+              leftCooldown = leftHold + 0.12 + fuzzRng.next() * 0.35;
+            }
+            if (rightHold <= 0 && rightCooldown <= 0 && fuzzRng.next() < 0.14) {
+              rightHold = 0.08 + fuzzRng.next() * 0.28;
+              rightCooldown = rightHold + 0.12 + fuzzRng.next() * 0.35;
+            }
+          }
+
+          stepRoomFrame(sim, FRAME_DT, {
+            leftPressed: leftHold > 0,
+            rightPressed: rightHold > 0,
+            plungerHeld,
+          });
+          sim.eventBus.flush();
+
+          expect(Number.isFinite(ball.x)).toBe(true);
+          expect(Number.isFinite(ball.y)).toBe(true);
+          expect(ball.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
+          expect(ball.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
+          expect(ball.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
+
+          const exempt = ball.atPlungerRest || ball.respawnTimer > 0 || ball.campHoldTimer > 0;
+          if (exempt) {
+            anchorX = ball.x;
+            anchorY = ball.y;
+            dwellSec = 0;
+            continue;
+          }
+
+          const dx = ball.x - anchorX;
+          const dy = ball.y - anchorY;
+          if (dx * dx + dy * dy > DWELL_RADIUS_SQ) {
+            anchorX = ball.x;
+            anchorY = ball.y;
+            dwellSec = 0;
+          } else {
+            dwellSec += FRAME_DT;
+            expect(
+              dwellSec,
+              `Table ${tableNumber} seed ${seed} jammed at (${ball.x.toFixed(1)}, ${ball.y.toFixed(1)}) for ${dwellSec.toFixed(2)}s`,
+            ).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
+          }
+        }
+
+        expect(sim.world.breezeCount).toBe(0);
+      }
+    }
+  }, 30_000);
 });
