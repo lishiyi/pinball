@@ -56,8 +56,10 @@ import {
   type CaptureRingMechanic,
   createBuiltInMechanicRegistry,
   type DropTargetMechanic,
+  type GuardPostMechanic,
   type KickbackMechanic,
-  type StarRolloverMechanic,
+  type MyceliumRingMechanic,
+  StarRolloverMechanic,
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, PhysicsCollider, TableMechanic } from './mechanics/types';
 import {
@@ -233,6 +235,15 @@ export interface RoomHudSnapshot {
   ballCount: number;
 }
 
+export interface ActiveMyceliumBeam {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  elapsed: number;
+  duration: number;
+}
+
 export interface RoomSimulation extends BotTimerState {
   readonly mode: RoomMode;
   readonly tableNumber: TableNumber;
@@ -252,6 +263,8 @@ export interface RoomSimulation extends BotTimerState {
   readonly kickbacks: readonly KickbackMechanic[];
   readonly dropTargets: readonly DropTargetMechanic[];
   readonly captureRing: CaptureRingMechanic;
+  readonly myceliumRing: MyceliumRingMechanic | null;
+  readonly guardPost: GuardPostMechanic | null;
   readonly mechanicByColliderId: ReadonlyMap<string, TableMechanic>;
   readonly enemies: SimEnemy[];
   readonly enemyById: Map<string, SimEnemy>;
@@ -268,6 +281,7 @@ export interface RoomSimulation extends BotTimerState {
   autoFlipperBot: boolean;
   botProfile: BotSkillProfile;
   autoSkill: boolean;
+  autoSkillCooldown: number;
   wireframe: boolean;
   controlMode: ControlMode;
   status: RoomStatus;
@@ -289,6 +303,7 @@ export interface RoomSimulation extends BotTimerState {
   activeEnemyIndex: number;
   lockedCaptureTargetId: string | null;
   captureProjectile: ActiveCaptureProjectile | null;
+  myceliumBeam: ActiveMyceliumBeam | null;
   bossSummonCounter: number;
   waveRespawnTimer: number;
   skillShotLaneIndex: number;
@@ -494,6 +509,14 @@ export function createRoomSimulation(
   }
   const captureRing = registry.create('capture-ring', layout.captureRing) as CaptureRingMechanic;
   mechanics.push(captureRing);
+  const myceliumRing = layout.myceliumRing
+    ? (registry.create('mycelium-ring', layout.myceliumRing) as MyceliumRingMechanic)
+    : null;
+  if (myceliumRing) mechanics.push(myceliumRing);
+  const guardPost = layout.guardPost
+    ? (registry.create('guard-post', layout.guardPost) as GuardPostMechanic)
+    : null;
+  if (guardPost) mechanics.push(guardPost);
 
   const enemies =
     mode === 'dungeon'
@@ -582,6 +605,8 @@ export function createRoomSimulation(
     kickbacks,
     dropTargets,
     captureRing,
+    myceliumRing,
+    guardPost,
     mechanicByColliderId,
     enemies,
     enemyById,
@@ -598,6 +623,7 @@ export function createRoomSimulation(
     autoFlipperBot: options?.autoFlipperBot ?? false,
     botProfile: options?.botProfile ?? 'skilled',
     autoSkill: options?.autoSkill ?? false,
+    autoSkillCooldown: 0,
     wireframe: options?.wireframe ?? false,
     controlMode: options?.controlMode ?? 'dual',
     status: 'playing',
@@ -618,6 +644,7 @@ export function createRoomSimulation(
     activeEnemyIndex: 0,
     lockedCaptureTargetId: null,
     captureProjectile: null,
+    myceliumBeam: null,
     bossSummonCounter: 0,
     waveRespawnTimer: 0,
     skillShotLaneIndex: 1,
@@ -807,12 +834,34 @@ function spawnBossSporeling(sim: RoomSimulation): void {
   const aliveSummons = sim.enemies.filter((e) => e.alive && e.creatureId === tableCfg.summonId);
   if (aliveSummons.length >= 2) return;
 
-  const slotPositions = [
-    { x: 82, y: 404 },
-    { x: 250, y: 404 },
+  const slotPositions: readonly { x: number; y: number; deck: 'upper' | 'lower' }[] = [
+    { x: 82, y: 404, deck: 'upper' },
+    { x: 106, y: 902, deck: 'lower' },
+    { x: 250, y: 404, deck: 'upper' },
+    { x: 212, y: 902, deck: 'lower' },
+  ];
+  const isFree = (p: { x: number; y: number }): boolean =>
+    !aliveSummons.some((s) => Math.hypot(s.x - p.x, s.y - p.y) < 30);
+
+  const upperCount = aliveSummons.filter((s) => s.deck === 'upper').length;
+  const lowerCount = aliveSummons.filter((s) => s.deck === 'lower').length;
+  const preferredDeck: 'upper' | 'lower' =
+    upperCount > lowerCount
+      ? 'lower'
+      : lowerCount > upperCount
+        ? 'upper'
+        : sim.bossSummonCounter % 2 === 0
+          ? 'lower'
+          : 'upper';
+
+  const startOffset = sim.bossSummonCounter % slotPositions.length;
+  const rotatedSlots = [
+    ...slotPositions.slice(startOffset),
+    ...slotPositions.slice(0, startOffset),
   ];
   const slot =
-    slotPositions.find((p) => !aliveSummons.some((s) => Math.abs(s.x - p.x) < 25)) ??
+    rotatedSlots.find((p) => p.deck === preferredDeck && isFree(p)) ??
+    rotatedSlots.find((p) => isFree(p)) ??
     slotPositions[0]!;
 
   sim.bossSummonCounter += 1;
@@ -821,7 +870,7 @@ function spawnBossSporeling(sim: RoomSimulation): void {
       creatureId: tableCfg.summonId,
       x: slot.x,
       y: slot.y,
-      deck: 'upper',
+      deck: slot.deck,
       radius: 17,
       maxHp: tableCfg.summonHp,
       attackDamage: FLOOR1_BIOME.enemyAttackByRoom.normal,
@@ -906,13 +955,14 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     applyEnemyDamage(sim, enemy, breakdown.damage, breakdown.elementMult > 1);
   }
 
-  // Upward playful boost for fire/star skills if ball is descending in main field
+  // Upward playful boost for fire/star skills only when ball is descending in mid/lower playfield
   const { ball } = sim.world;
   if (
     (skill.kind === 'aoe_scorch' || skill.kind === 'star_burst') &&
     !ball.inLaunchLane &&
     ball.respawnTimer <= 0 &&
-    ball.vy > -250
+    ball.y > 240 &&
+    ball.vy > 0
   ) {
     ball.vy = Math.min(ball.vy - 360, -540);
   }
@@ -1049,7 +1099,7 @@ export function stepRoomFrame(
   sim.prevLeftPressed = manualInput.leftPressed;
   sim.prevRightPressed = manualInput.rightPressed;
 
-  // Sync Capture Ring availability before physics step
+  // Sync Capture Ring availability and sensor presence before physics step
   const preTarget = selectCaptureTarget(
     sim.enemies,
     sim.layout.captureRing.x,
@@ -1058,6 +1108,8 @@ export function stepRoomFrame(
   );
   sim.lockedCaptureTargetId = preTarget?.id ?? null;
   sim.captureRing.setAvailable(preTarget !== null);
+  for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
+  sim.myceliumRing?.syncBallPresence(sim.world.balls);
 
   const { mechanicByColliderId, enemyById } = sim;
   const prevDrainCount = sim.world.drainCount;
@@ -1086,22 +1138,41 @@ export function stepRoomFrame(
         if (sim.status !== 'playing') return;
 
         const mech = mechanicByColliderId.get(collider.id);
-        if (mech) {
-          mech.onBallInteract({
-            colliderId: collider.id,
-            ballX: hitBall.x,
-            ballY: hitBall.y,
-            impactSpeed,
-            normalX: nx,
-            normalY: ny,
-          });
-        }
+        const wasRolloverLit =
+          collider.tag === 'rollover' && mech instanceof StarRolloverMechanic
+            ? mech.isLit()
+            : false;
+        const triggered = mech
+          ? mech.onBallInteract({
+              colliderId: collider.id,
+              ballId: hitBall.id,
+              ballX: hitBall.x,
+              ballY: hitBall.y,
+              impactSpeed,
+              normalX: nx,
+              normalY: ny,
+            })
+          : true;
 
         if (collider.tag === 'bumper' && collider.kind === 'circle') {
           sim.combo += 1;
           sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
           sim.totalHits += 1;
           addSquadEnergy(sim, 4);
+          sim.eventBus.push(
+            'bumper-hit',
+            collider.x,
+            collider.y,
+            impactSpeed,
+            sim.combo,
+            collider.id,
+          );
+        } else if (collider.tag === 'guard-post' && collider.kind === 'circle') {
+          if (!triggered) return;
+          sim.combo += 1;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 3);
           sim.eventBus.push(
             'bumper-hit',
             collider.x,
@@ -1136,6 +1207,7 @@ export function stepRoomFrame(
             sim.eventBus.push('kickback-save', collider.x, collider.y, kb.kickSpeed, 0, kb.id);
           }
         } else if (collider.tag === 'target') {
+          if (!triggered) return;
           sim.combo += 1;
           sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
           sim.totalHits += 1;
@@ -1148,18 +1220,52 @@ export function stepRoomFrame(
             sim.combo,
             collider.id,
           );
-          if (sim.dropTargets.length > 0 && sim.dropTargets.every((t) => t.isLit())) {
-            for (const t of sim.dropTargets) t.resetLit();
-            for (const kb of sim.kickbacks) kb.arm();
-            sim.combo += 2;
-            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
-            addSquadEnergy(sim, 12);
-            sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank');
+          const hitTarget = sim.dropTargets.find((t) => t.id === collider.id);
+          const bank = hitTarget?.bank ?? 'left';
+          const bankTargets = sim.dropTargets.filter((t) => t.bank === bank);
+          if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+            for (const t of bankTargets) t.resetLit();
+            if (bank === 'left') {
+              for (const kb of sim.kickbacks) kb.arm();
+              sim.combo += 2;
+              sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+              addSquadEnergy(sim, 12);
+              sim.eventBus.push(
+                'target-bank-cleared',
+                hitBall.x,
+                hitBall.y,
+                1,
+                0,
+                'target-bank-left',
+              );
+            } else {
+              const rightKb = sim.kickbacks.find(
+                (k) => k.id === 'kickback-right' || k.side === 'right',
+              );
+              rightKb?.arm();
+              sim.combo += 2;
+              sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+              addSquadEnergy(sim, 10);
+              sim.eventBus.push(
+                'target-bank-cleared',
+                hitBall.x,
+                hitBall.y,
+                1,
+                1,
+                'target-bank-right',
+              );
+            }
+            if (sim.guardPost) {
+              sim.guardPost.activate(8);
+              const gpVis = sim.guardPost.getVisualState();
+              sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, 8, 0, sim.guardPost.id);
+            }
           }
         } else if (collider.tag === 'rollover' && collider.kind === 'circle') {
+          if (!triggered) return;
           const laneIdx = sim.rollovers.findIndex((r) => r.id === collider.id);
           sim.totalHits += 1;
-          addSquadEnergy(sim, 8);
+          addSquadEnergy(sim, wasRolloverLit ? 2 : 8);
           const litCount = sim.rollovers.filter((r) => r.isLit()).length;
           sim.eventBus.push('rollover-lit', collider.x, collider.y, litCount, 3, collider.id);
 
@@ -1189,6 +1295,56 @@ export function stepRoomFrame(
               'rollovers',
             );
             for (const r of sim.rollovers) r.resetLit();
+          }
+        } else if (collider.tag === 'mycelium-ring' && collider.kind === 'circle') {
+          if (!triggered || !sim.myceliumRing) return;
+          sim.combo += 1;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 4);
+
+          if (sim.myceliumRing.consumeFullCharge()) {
+            const active = sim.enemies[sim.activeEnemyIndex];
+            const upperAlive = sim.enemies.filter((e) => e.alive && e.deck === 'upper');
+            const target =
+              (active?.alive && active.deck === 'upper' ? active : undefined) ??
+              upperAlive.find((e) => !e.broken && e.chargeProgress >= DANGER_CHARGE_THRESHOLD) ??
+              upperAlive[0] ??
+              (active?.alive ? active : undefined) ??
+              sim.enemies.find((e) => e.alive);
+
+            let interrupted = false;
+            let beamDmg = 0;
+            if (target) {
+              interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
+              beamDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
+              applyEnemyDamage(sim, target, beamDmg, interrupted);
+              sim.myceliumBeam = {
+                startX: collider.x,
+                startY: collider.y,
+                endX: target.x,
+                endY: target.y,
+                elapsed: 0,
+                duration: 0.38,
+              };
+            }
+            sim.eventBus.push(
+              'mycelium-burst',
+              target ? target.x : collider.x,
+              target ? target.y : collider.y,
+              beamDmg,
+              interrupted ? 1 : 0,
+              target?.id ?? collider.id,
+            );
+          } else {
+            sim.eventBus.push(
+              'mycelium-charge',
+              collider.x,
+              collider.y,
+              sim.myceliumRing.getCharges(),
+              sim.myceliumRing.requiredCharges,
+              collider.id,
+            );
           }
         } else if (collider.tag === 'capture-ring') {
           if (!sim.captureRing.isReady()) return;
@@ -1266,10 +1422,17 @@ export function stepRoomFrame(
     },
   );
 
+  // Prune exited balls from sensor presence sets after physics step
+  for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
+  sim.myceliumRing?.syncBallPresence(sim.world.balls);
+
   const simDt = steps * SUB_DT;
   sim.elapsedSeconds += simDt;
   if (sim.railArcCooldown > 0) {
     sim.railArcCooldown = Math.max(0, sim.railArcCooldown - simDt);
+  }
+  if (sim.autoSkillCooldown > 0) {
+    sim.autoSkillCooldown = Math.max(0, sim.autoSkillCooldown - simDt);
   }
 
   // Track upward return rail climbs -> trigger Break Arc when exiting to upper deck
@@ -1322,11 +1485,17 @@ export function stepRoomFrame(
     mech.update(simDt);
   }
 
-  // Update flying capture ball animation
+  // Update flying capture ball & mycelium beam animations
   if (sim.captureProjectile) {
     sim.captureProjectile.elapsed += simDt;
     if (sim.captureProjectile.elapsed >= sim.captureProjectile.duration) {
       sim.captureProjectile = null;
+    }
+  }
+  if (sim.myceliumBeam) {
+    sim.myceliumBeam.elapsed += simDt;
+    if (sim.myceliumBeam.elapsed >= sim.myceliumBeam.duration) {
+      sim.myceliumBeam = null;
     }
   }
 
@@ -1371,12 +1540,19 @@ export function stepRoomFrame(
     }
   }
 
-  // Auto-skill trigger when enabled
-  if (sim.autoSkill && sim.status === 'playing' && !sim.world.ball.inLaunchLane) {
+  // Auto-skill trigger when enabled (0.35s global throttle prevents same-frame multi-casts)
+  if (
+    sim.autoSkill &&
+    sim.autoSkillCooldown <= 0 &&
+    sim.status === 'playing' &&
+    !sim.world.ball.inLaunchLane
+  ) {
     for (let i = 0; i < sim.squad.length; i += 1) {
       const m = sim.squad[i]!;
       if (m.energy >= m.maxEnergy) {
-        triggerSquadSkill(sim, i);
+        if (triggerSquadSkill(sim, i)) {
+          sim.autoSkillCooldown = 0.35;
+        }
         break;
       }
     }

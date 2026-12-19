@@ -2,7 +2,7 @@ import { ELEMENT_META } from '../../data/creatures';
 import type { CaptureRingMechanic } from '../mechanics/builtInMechanics';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { BallState, FlipperState, PlungerState } from '../physics';
-import type { ActiveCaptureProjectile, SimEnemy } from '../roomSimulation';
+import type { ActiveCaptureProjectile, ActiveMyceliumBeam, SimEnemy } from '../roomSimulation';
 import type { LaunchLaneConfig } from '../tableBuilder';
 import type { OffscreenGlowCache } from './offscreenCache';
 
@@ -711,5 +711,189 @@ export function renderCampHole(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('🔥', 0, 1);
+  ctx.restore();
+}
+
+export function renderMyceliumRing(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+): void {
+  const charge = visual.charge ?? 0;
+  const maxCharge = Math.max(1, visual.maxCharge ?? 3);
+  const r = visual.radius;
+
+  if (charge > 0 || visual.pulse > 0.05) {
+    drawGlow(
+      ctx,
+      glowCache,
+      visual.x,
+      visual.y,
+      '#5bd1a4',
+      r * 2.1,
+      0.2 + (charge / maxCharge) * 0.35 + visual.pulse * 0.35,
+    );
+  }
+
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+
+  // Inner rune disc
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
+  ctx.fillStyle =
+    visual.pulse > 0.2
+      ? 'rgba(91, 209, 164, 0.28)'
+      : charge > 0
+        ? 'rgba(91, 209, 164, 0.14)'
+        : 'rgba(91, 209, 164, 0.06)';
+  ctx.fill();
+
+  // Subtle rotating inner dashed guide
+  ctx.save();
+  ctx.rotate(elapsedSeconds * 0.45);
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 7, 0, Math.PI * 2);
+  ctx.setLineDash([4, 5]);
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = charge > 0 ? 'rgba(255, 190, 85, 0.55)' : 'rgba(91, 209, 164, 0.24)';
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // 3-segment rune charge ring
+  const segSpan = (Math.PI * 2) / maxCharge;
+  const gap = 0.22;
+  for (let i = 0; i < maxCharge; i += 1) {
+    const startA = -Math.PI / 2 + i * segSpan + gap * 0.5;
+    const endA = -Math.PI / 2 + (i + 1) * segSpan - gap * 0.5;
+    const isLit = i < charge;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, startA, endA);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = isLit ? 4 : 2.5;
+    ctx.strokeStyle = isLit
+      ? charge >= maxCharge - 1
+        ? '#ffbe55'
+        : '#5bd1a4'
+      : 'rgba(91, 209, 164, 0.28)';
+    ctx.stroke();
+  }
+
+  // Center emblem + rune charge counter
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.55)';
+  ctx.fillText('🍄', 0, -4);
+  ctx.font = 'bold 8px sans-serif';
+  ctx.fillStyle = charge > 0 ? '#5bd1a4' : 'rgba(91, 209, 164, 0.52)';
+  ctx.fillText(`${charge}/${maxCharge}`, 0, 9);
+
+  ctx.restore();
+}
+
+export function renderMyceliumBeam(
+  ctx: CanvasRenderingContext2D,
+  beam: ActiveMyceliumBeam | null,
+  glowCache: OffscreenGlowCache,
+): void {
+  if (!beam) return;
+  const t = Math.max(0, Math.min(1, beam.elapsed / beam.duration));
+  const alpha = 1 - t;
+  const outerW = 8 * (1 - t * 0.55);
+  const innerW = 3.2 * (1 - t * 0.5);
+
+  drawGlow(ctx, glowCache, beam.startX, beam.startY, '#5bd1a4', 34, alpha * 0.65);
+  drawGlow(ctx, glowCache, beam.endX, beam.endY, '#ffbe55', 42, alpha * 0.8);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+
+  ctx.beginPath();
+  ctx.moveTo(beam.startX, beam.startY);
+  ctx.lineTo(beam.endX, beam.endY);
+  ctx.lineWidth = outerW;
+  ctx.strokeStyle = '#5bd1a4';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(beam.startX, beam.startY);
+  ctx.lineTo(beam.endX, beam.endY);
+  ctx.lineWidth = innerW;
+  ctx.strokeStyle = '#fff8ec';
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+export function renderGuardPost(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  const r = visual.radius;
+  const remaining = visual.remainingFraction ?? 0;
+
+  if (!visual.lit) {
+    // Retracted dashed base socket
+    ctx.save();
+    ctx.translate(visual.x, visual.y);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 190, 85, 0.06)';
+    ctx.fill();
+    ctx.setLineDash([2.5, 2.5]);
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(255, 190, 85, 0.34)';
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 190, 85, 0.32)';
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const scale = 1 + visual.pulse * 0.22;
+  drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', r * 2.8, 0.45 + visual.pulse * 0.4);
+
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+
+  // Remaining-time progress ring
+  if (remaining > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining);
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = remaining < 0.25 ? '#ff7b6b' : '#ffbe55';
+    ctx.stroke();
+  }
+
+  ctx.scale(scale, scale);
+
+  // Raised glowing mushroom guard post
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff8ec';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(2, r - 2.2), 0, Math.PI * 2);
+  ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : '#5bd1a4';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(-1.8, -1.8, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff8ec';
+  ctx.fill();
+
   ctx.restore();
 }

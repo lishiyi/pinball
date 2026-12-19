@@ -2,7 +2,9 @@ import type {
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
   DropTargetMechanicConfig,
+  GuardPostMechanicConfig,
   KickbackMechanicConfig,
+  MyceliumRingMechanicConfig,
   RolloverMechanicConfig,
   SlingshotMechanicConfig,
 } from './mechanics/builtInMechanics';
@@ -98,6 +100,8 @@ export interface TwinDeckPresetData {
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
   readonly campHole: CampHoleConfig;
+  readonly myceliumRing: MyceliumRingMechanicConfig;
+  readonly guardPost: GuardPostMechanicConfig;
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -152,10 +156,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   const gateBottomY = 108;
 
   // Top 3 ★ channel dividers (centers 112, 148, 184, 220; post cap r=3 -> clear width = 30u each)
+  // y=54..82 preserves >= 28.8u clearance under the elliptical arch at x=112 while opening 33u above Boss head
   const postCapR = 3;
   const dividerXs = [112, 148, 184, 220] as const;
-  const topLaneTopY = 56;
-  const topLaneBottomY = 92;
+  const topLaneTopY = 54;
+  const topLaneBottomY = 82;
   const postCaps: StaticPostCap[] = [];
 
   for (let i = 0; i < dividerXs.length; i += 1) {
@@ -424,6 +429,41 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       active: true,
     },
 
+    // --- Lower Deck Right 2-Target Bank Bevels & Spacer (flush with dividerX=318) ---
+    {
+      kind: 'segment',
+      id: 'wall-target-right-bevel-top',
+      tag: 'wall',
+      ax: dividerX,
+      ay: 992,
+      bx: 308,
+      by: 1004,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-right-spacer-1',
+      tag: 'wall',
+      ax: 308,
+      ay: 1036,
+      bx: 308,
+      by: 1042,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-right-bevel-bot',
+      tag: 'wall',
+      ax: 308,
+      ay: 1074,
+      bx: dividerX,
+      by: 1086,
+      restitution: 0.55,
+      active: true,
+    },
+
     // --- Lower Deck Left Inlane & Outlane ---
     {
       kind: 'segment',
@@ -517,10 +557,12 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
   );
 
-  // Rounded rubber posts on divider tips (guarantees balls never balance on vertical wall endpoints)
+  // Rounded rubber posts on divider tips & upward rail mouth deflectors
   postCaps.push(
     { id: 'post-left-rail-mouth', x: leftRailInnerX, y: railBottomY, radius: 2, kickSpeed: 120 },
     { id: 'post-right-rail-mouth', x: rightRailInnerX, y: railBottomY, radius: 2, kickSpeed: 120 },
+    { id: 'post-lower-deflect-left', x: 82, y: 854, radius: 6, kickSpeed: 280 },
+    { id: 'post-lower-deflect-right', x: 250, y: 854, radius: 6, kickSpeed: 280 },
     { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 150 },
     { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 150 },
   );
@@ -625,6 +667,14 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       kickSpeed: 560,
       label: '🍄',
     },
+    {
+      id: 'bumper-lower-center',
+      x: playfieldCenterX,
+      y: 718,
+      radius: 15,
+      kickSpeed: 540,
+      label: '🍄',
+    },
     { id: 'bumper-lower-left', x: 116, y: 778, radius: 14, kickSpeed: 520, label: '🍄' },
     { id: 'bumper-lower-right', x: 216, y: 778, radius: 14, kickSpeed: 520, label: '🍄' },
   ];
@@ -647,9 +697,9 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   ];
 
   const rollovers: RolloverMechanicConfig[] = [
-    { id: 'rollover-1', x: 130, y: 74, radius: 10, label: '★' },
-    { id: 'rollover-2', x: playfieldCenterX, y: 74, radius: 10, label: '★' },
-    { id: 'rollover-3', x: 202, y: 74, radius: 10, label: '★' },
+    { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '★' },
+    { id: 'rollover-2', x: playfieldCenterX, y: 68, radius: 10, label: '★' },
+    { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '★' },
   ];
 
   // Unique pink capture ring fixed at (166, 210) on the upper deck
@@ -682,9 +732,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   ];
 
   const dropTargets: DropTargetMechanicConfig[] = [
-    { id: 'target-left-1', ax: 24, ay: 906, bx: 24, by: 938, kickSpeed: 430 },
-    { id: 'target-left-2', ax: 24, ay: 944, bx: 24, by: 976, kickSpeed: 430 },
-    { id: 'target-left-3', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 430 },
+    { id: 'target-left-1', bank: 'left', ax: 24, ay: 906, bx: 24, by: 938, kickSpeed: 430 },
+    { id: 'target-left-2', bank: 'left', ax: 24, ay: 944, bx: 24, by: 976, kickSpeed: 430 },
+    { id: 'target-left-3', bank: 'left', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 430 },
+    { id: 'target-right-1', bank: 'right', ax: 308, ay: 1004, bx: 308, by: 1036, kickSpeed: 430 },
+    { id: 'target-right-2', bank: 'right', ax: 308, ay: 1042, bx: 308, by: 1074, kickSpeed: 430 },
   ];
 
   const campHole: CampHoleConfig = {
@@ -696,6 +748,26 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     ejectVx: -410,
     ejectVy: -760,
     cooldownSeconds: 1.6,
+  };
+
+  // Lower-deck center mycelium charge ring (3 passes fire a remote spore beam cannon)
+  const myceliumRing: MyceliumRingMechanicConfig = {
+    id: 'mycelium-ring',
+    x: playfieldCenterX,
+    y: 945,
+    radius: 24,
+    requiredCharges: 3,
+    cooldownSeconds: 0.6,
+  };
+
+  // Timed center guard mushroom post raised for 8s when either target bank is cleared
+  const guardPost: GuardPostMechanicConfig = {
+    id: 'center-guard-post',
+    x: playfieldCenterX,
+    y: 1058,
+    radius: 7,
+    kickSpeed: 320,
+    durationSeconds: 8,
   };
 
   const upperFlippers = {
@@ -768,6 +840,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     kickbacks,
     dropTargets,
     campHole,
+    myceliumRing,
+    guardPost,
     metrics,
   };
 }

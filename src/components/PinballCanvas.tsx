@@ -229,6 +229,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'capture-throw':
           case 'skill-shot':
           case 'camp-hole-repeat':
+          case 'mycelium-charge':
+          case 'guard-post-up':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
@@ -239,6 +241,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'chest-opened':
           case 'target-bank-cleared':
           case 'camp-hole-enter':
+          case 'mycelium-burst':
             audioEngine.playCoinChime();
             showToastOnce.current('mechanic', zhCN.m25b.toastMechanic);
             break;

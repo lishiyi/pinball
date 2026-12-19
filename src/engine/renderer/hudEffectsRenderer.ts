@@ -334,6 +334,34 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
         this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.16);
         break;
+      case 'mycelium-charge':
+        this.spawnBurst(event.x, event.y, 6, '#5bd1a4', 120);
+        this.spawnText(
+          event.x,
+          event.y - 26,
+          `🍄 菌丝 ${Math.round(event.value)}/${Math.round(event.secondaryValue)}`,
+          '#5bd1a4',
+          0.92,
+          0.65,
+        );
+        break;
+      case 'mycelium-burst':
+        this.spawnBurst(event.x, event.y, 16, '#5bd1a4', 210);
+        this.spawnText(
+          event.x,
+          Math.max(96, event.y - 18),
+          event.secondaryValue > 0
+            ? '⚡ 孢子光束！打断破防'
+            : `⚡ 孢子光束 -${Math.round(event.value)}`,
+          '#5bd1a4',
+          1.08,
+          1.0,
+        );
+        break;
+      case 'guard-post-up':
+        this.spawnBurst(event.x, event.y, 8, '#ffbe55', 135);
+        this.spawnText(event.x, event.y - 18, '🍄 护球中柱 8s!', '#ffbe55', 0.96, 0.85);
+        break;
       default:
         break;
     }

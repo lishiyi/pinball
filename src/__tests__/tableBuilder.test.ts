@@ -72,17 +72,70 @@ describe('M2.5a 360x1280 twin-deck geometry & zero-overlap invariants', () => {
       expect(dist).toBeGreaterThan(bumper.radius + layout.captureRing.radius + 8);
     }
 
-    // Check every M2.5b Table 1 stage (1, 2, 3) & sandbox enemy spawns against capture ring, bumpers, and camp hole
+    // Check top 3 ★ divider top caps maintain >= 28u clear gap to the elliptical arch
+    const archWalls = layout.walls.filter((w) => w.id.startsWith('arch-'));
+    const topDividerCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-top-'));
+    expect(topDividerCaps.length).toBe(4);
+    for (const cap of topDividerCaps) {
+      let minDist = Number.POSITIVE_INFINITY;
+      for (const seg of archWalls) {
+        const dx = seg.bx - seg.ax;
+        const dy = seg.by - seg.ay;
+        const lenSq = dx * dx + dy * dy;
+        const t =
+          lenSq > 0
+            ? Math.max(0, Math.min(1, ((cap.x - seg.ax) * dx + (cap.y - seg.ay) * dy) / lenSq))
+            : 0;
+        const d = Math.hypot(cap.x - (seg.ax + t * dx), cap.y - (seg.ay + t * dy));
+        if (d < minDist) minDist = d;
+      }
+      expect(minDist - cap.radius).toBeGreaterThanOrEqual(28);
+    }
+
+    // Check lower-deck new mechanics exist and stay in legal bounds
+    expect(layout.myceliumRing).toBeDefined();
+    expect(layout.guardPost).toBeDefined();
+    expect(layout.bumpers.some((b) => b.id === 'bumper-lower-center')).toBe(true);
+    const deflectors = layout.postCaps.filter((c) => c.id.startsWith('post-lower-deflect-'));
+    expect(deflectors.length).toBe(2);
+    for (const def of deflectors) {
+      // >= 30u clear distance from return rail inner walls (x=45 / x=287)
+      const railWallX = def.x < layout.playfieldCenterX ? 45 : 287;
+      expect(Math.abs(def.x - railWallX) - def.radius).toBeGreaterThanOrEqual(30);
+    }
+    const leftTargets = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
+    const rightTargets = layout.dropTargets.filter((t) => t.bank === 'right');
+    expect(leftTargets.length).toBe(3);
+    expect(rightTargets.length).toBe(2);
+    for (const t of layout.dropTargets) {
+      expect(t.ax).toBeGreaterThan(layout.bounds.left);
+      expect(t.ax).toBeLessThan(layout.launchLane.dividerX);
+      expect(t.ay).toBeGreaterThan(640);
+      expect(t.by).toBeLessThan(WORLD_HEIGHT);
+    }
+
+    // Check every M2.5b Table 1 stage (1, 2, 3), sandbox spawns, and Boss lower summon slots
     const roomConfigs = [
       { mode: 'sandbox' as const },
       { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 1 as const },
       { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 2 as const },
       { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 3 as const },
     ];
+    const topDividerBotCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-bot-'));
 
     for (const cfg of roomConfigs) {
       const sim = createRoomSimulation(640, 2026, cfg);
-      for (const enemy of sim.enemies) {
+      const checkTargets = [
+        ...sim.enemies.map((e) => ({ x: e.x, y: e.y, radius: e.radius })),
+        ...(cfg.mode === 'dungeon' && cfg.stage === 3
+          ? [
+              { x: 106, y: 902, radius: 17 },
+              { x: 212, y: 902, radius: 17 },
+            ]
+          : []),
+      ];
+
+      for (const enemy of checkTargets) {
         const ringDist = Math.hypot(enemy.x - layout.captureRing.x, enemy.y - layout.captureRing.y);
         expect(ringDist).toBeGreaterThan(enemy.radius + layout.captureRing.radius);
 
@@ -91,9 +144,33 @@ describe('M2.5a 360x1280 twin-deck geometry & zero-overlap invariants', () => {
           expect(bDist).toBeGreaterThan(enemy.radius + bumper.radius + BALL_RADIUS * 2);
         }
 
+        for (const def of deflectors) {
+          const defDist = Math.hypot(enemy.x - def.x, enemy.y - def.y);
+          expect(defDist - enemy.radius - def.radius).toBeGreaterThanOrEqual(28);
+        }
+
         if (layout.campHole) {
           const campDist = Math.hypot(enemy.x - layout.campHole.x, enemy.y - layout.campHole.y);
           expect(campDist).toBeGreaterThan(enemy.radius + layout.campHole.radius + BALL_RADIUS * 2);
+        }
+
+        if (layout.myceliumRing) {
+          const mycDist = Math.hypot(
+            enemy.x - layout.myceliumRing.x,
+            enemy.y - layout.myceliumRing.y,
+          );
+          expect(mycDist).toBeGreaterThan(enemy.radius + layout.myceliumRing.radius);
+        }
+
+        if (layout.guardPost) {
+          const gpDist = Math.hypot(enemy.x - layout.guardPost.x, enemy.y - layout.guardPost.y);
+          expect(gpDist).toBeGreaterThan(enemy.radius + layout.guardPost.radius + BALL_RADIUS * 2);
+        }
+
+        for (const cap of topDividerBotCaps) {
+          if (enemy.y < 200) {
+            expect(enemy.y - enemy.radius - (cap.y + cap.radius)).toBeGreaterThanOrEqual(28);
+          }
         }
       }
     }

@@ -9,7 +9,9 @@ export type ColliderTag =
   | 'capture-ring'
   | 'kickback'
   | 'target'
-  | 'camp-hole';
+  | 'camp-hole'
+  | 'mycelium-ring'
+  | 'guard-post';
 
 export interface CircleCollider {
   readonly kind: 'circle';
@@ -47,6 +49,7 @@ export type PhysicsCollider = CircleCollider | SegmentCollider;
 
 export interface BallInteractionContext {
   readonly colliderId: string;
+  readonly ballId: number;
   readonly ballX: number;
   readonly ballY: number;
   readonly impactSpeed: number;
@@ -59,7 +62,8 @@ export interface TableMechanic {
   readonly type: string;
   getColliders(): readonly PhysicsCollider[];
   update(dt: number): void;
-  onBallInteract(ctx: BallInteractionContext): void;
+  /** Returns true if the interaction actually triggered (passes cooldown/edge gating). */
+  onBallInteract(ctx: BallInteractionContext): boolean;
   /** Visual state snapshot for the renderer (pulse intensity, lit state, etc.). */
   getVisualState(): MechanicVisualState;
 }
@@ -74,6 +78,9 @@ export interface MechanicVisualState {
   readonly lit: boolean;
   readonly label?: string;
   readonly points?: readonly { x: number; y: number }[];
+  readonly charge?: number;
+  readonly maxCharge?: number;
+  readonly remainingFraction?: number;
 }
 
 export type MechanicFactory<TConfig = unknown> = (config: TConfig) => TableMechanic;

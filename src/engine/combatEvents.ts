@@ -32,7 +32,10 @@ export type CombatEventKind =
   | 'camp-hole-repeat'
   | 'camp-hole-eject'
   | 'skill-shot'
-  | 'deck-drop-safe';
+  | 'deck-drop-safe'
+  | 'mycelium-charge'
+  | 'mycelium-burst'
+  | 'guard-post-up';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

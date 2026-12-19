@@ -315,8 +315,8 @@ export function buildTable1StageEncounter(
       {
         creatureId: 'stardust_hamster',
         x: 166,
-        y: 444,
-        deck: 'upper',
+        y: 856,
+        deck: 'lower',
         radius: 20,
         maxHp: 900,
         attackDamage: 5,

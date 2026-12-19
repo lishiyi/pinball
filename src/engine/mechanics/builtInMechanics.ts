@@ -18,6 +18,36 @@ export interface BumperMechanicConfig {
   label?: string;
 }
 
+export interface SensorPresenceBall {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly respawnTimer: number;
+  readonly inLaunchLane: boolean;
+}
+
+function pruneExitedSensorBalls(
+  overlappingBallIds: Set<number>,
+  collider: CircleCollider,
+  balls: readonly SensorPresenceBall[],
+): void {
+  if (overlappingBallIds.size === 0) return;
+  for (const ballId of overlappingBallIds) {
+    const ball = balls.find((b) => b.id === ballId);
+    if (!ball || ball.respawnTimer > 0 || ball.inLaunchLane) {
+      overlappingBallIds.delete(ballId);
+      continue;
+    }
+    const dx = ball.x - collider.x;
+    const dy = ball.y - collider.y;
+    const exitDist = ball.radius + collider.radius + 1;
+    if (dx * dx + dy * dy >= exitDist * exitDist) {
+      overlappingBallIds.delete(ballId);
+    }
+  }
+}
+
 export class MushroomBumperMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'bumper';
@@ -51,8 +81,9 @@ export class MushroomBumperMechanic implements TableMechanic {
     }
   }
 
-  onBallInteract(_ctx: BallInteractionContext): void {
+  onBallInteract(_ctx: BallInteractionContext): boolean {
     this.pulse = 1;
+    return true;
   }
 
   getVisualState(): MechanicVisualState {
@@ -142,10 +173,12 @@ export class SlingshotMechanic implements TableMechanic {
     }
   }
 
-  onBallInteract(ctx: BallInteractionContext): void {
+  onBallInteract(ctx: BallInteractionContext): boolean {
     if (ctx.colliderId === `${this.id}:kicker`) {
       this.pulse = 1;
+      return true;
     }
+    return false;
   }
 
   getVisualState(): MechanicVisualState {
@@ -174,6 +207,7 @@ export class StarRolloverMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'rollover';
   private readonly collider: CircleCollider;
+  private readonly overlappingBallIds = new Set<number>();
   private lit = false;
   private pulse = 0;
   private cooldown = 0;
@@ -199,6 +233,10 @@ export class StarRolloverMechanic implements TableMechanic {
     return [this.collider];
   }
 
+  syncBallPresence(balls: readonly SensorPresenceBall[]): void {
+    pruneExitedSensorBalls(this.overlappingBallIds, this.collider, balls);
+  }
+
   update(dt: number): void {
     if (this.cooldown > 0) {
       this.cooldown = Math.max(0, this.cooldown - dt);
@@ -208,11 +246,14 @@ export class StarRolloverMechanic implements TableMechanic {
     }
   }
 
-  onBallInteract(_ctx: BallInteractionContext): void {
-    if (this.cooldown > 0) return;
+  onBallInteract(ctx: BallInteractionContext): boolean {
+    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    this.overlappingBallIds.add(ctx.ballId);
+    if (alreadyInside || this.cooldown > 0) return false;
     this.lit = true;
     this.pulse = 1;
     this.cooldown = 0.35;
+    return true;
   }
 
   isLit(): boolean {
@@ -307,8 +348,10 @@ export class CaptureRingMechanic implements TableMechanic {
     this.collider.active = this.available && this.cooldown <= 0;
   }
 
-  onBallInteract(_ctx: BallInteractionContext): void {
+  onBallInteract(_ctx: BallInteractionContext): boolean {
+    if (!this.isReady()) return false;
     this.pulse = 1;
+    return true;
   }
 
   getVisualState(): MechanicVisualState {
@@ -389,8 +432,10 @@ export class KickbackMechanic implements TableMechanic {
     }
   }
 
-  onBallInteract(_ctx: BallInteractionContext): void {
+  onBallInteract(_ctx: BallInteractionContext): boolean {
+    if (!this.armed) return false;
     this.pulse = 1;
+    return true;
   }
 
   getVisualState(): MechanicVisualState {
@@ -407,8 +452,11 @@ export class KickbackMechanic implements TableMechanic {
   }
 }
 
+export type DropTargetBank = 'left' | 'right';
+
 export interface DropTargetMechanicConfig {
   id: string;
+  bank?: DropTargetBank;
   ax: number;
   ay: number;
   bx: number;
@@ -419,6 +467,7 @@ export interface DropTargetMechanicConfig {
 export class DropTargetMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'target';
+  readonly bank: DropTargetBank;
   private readonly collider: SegmentCollider;
   private readonly centerX: number;
   private readonly centerY: number;
@@ -429,6 +478,7 @@ export class DropTargetMechanic implements TableMechanic {
 
   constructor(config: DropTargetMechanicConfig) {
     this.id = config.id;
+    this.bank = config.bank ?? 'left';
     this.centerX = (config.ax + config.bx) / 2;
     this.centerY = (config.ay + config.by) / 2;
     this.points = [
@@ -466,11 +516,12 @@ export class DropTargetMechanic implements TableMechanic {
     if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 4.5);
   }
 
-  onBallInteract(_ctx: BallInteractionContext): void {
-    if (this.cooldown > 0) return;
+  onBallInteract(_ctx: BallInteractionContext): boolean {
+    if (this.cooldown > 0) return false;
     this.lit = true;
     this.pulse = 1;
     this.cooldown = 0.2;
+    return true;
   }
 
   getVisualState(): MechanicVisualState {
@@ -487,6 +538,187 @@ export class DropTargetMechanic implements TableMechanic {
   }
 }
 
+export interface MyceliumRingMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  requiredCharges?: number;
+  cooldownSeconds?: number;
+}
+
+export class MyceliumRingMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'mycelium-ring';
+  readonly requiredCharges: number;
+  private readonly cooldownSeconds: number;
+  private readonly collider: CircleCollider;
+  private readonly overlappingBallIds = new Set<number>();
+  private charges = 0;
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: MyceliumRingMechanicConfig) {
+    this.id = config.id;
+    this.requiredCharges = config.requiredCharges ?? 3;
+    this.cooldownSeconds = config.cooldownSeconds ?? 0.6;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'mycelium-ring',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  syncBallPresence(balls: readonly SensorPresenceBall[]): void {
+    pruneExitedSensorBalls(this.overlappingBallIds, this.collider, balls);
+  }
+
+  getCharges(): number {
+    return this.charges;
+  }
+
+  consumeFullCharge(): boolean {
+    if (this.charges < this.requiredCharges) return false;
+    this.charges = 0;
+    this.pulse = 1;
+    return true;
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) {
+      this.cooldown = Math.max(0, this.cooldown - dt);
+    }
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 3.2);
+    }
+  }
+
+  onBallInteract(ctx: BallInteractionContext): boolean {
+    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    this.overlappingBallIds.add(ctx.ballId);
+    if (alreadyInside || this.cooldown > 0) return false;
+    this.charges = Math.min(this.requiredCharges, this.charges + 1);
+    this.pulse = 1;
+    this.cooldown = this.cooldownSeconds;
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.charges > 0,
+      charge: this.charges,
+      maxCharge: this.requiredCharges,
+    };
+  }
+}
+
+export interface GuardPostMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  kickSpeed: number;
+  durationSeconds?: number;
+}
+
+export class GuardPostMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'guard-post';
+  private readonly defaultDuration: number;
+  private readonly collider: CircleCollider;
+  private remainingTimer = 0;
+  private maxDuration: number;
+  private pulse = 0;
+
+  constructor(config: GuardPostMechanicConfig) {
+    this.id = config.id;
+    this.defaultDuration = config.durationSeconds ?? 8;
+    this.maxDuration = this.defaultDuration;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'guard-post',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0.95,
+      kickSpeed: config.kickSpeed,
+      active: false,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  activate(durationSeconds = this.defaultDuration): void {
+    this.maxDuration = Math.max(0.5, durationSeconds);
+    this.remainingTimer = this.maxDuration;
+    this.collider.active = true;
+    this.pulse = 1;
+  }
+
+  isActive(): boolean {
+    return this.remainingTimer > 0 && this.collider.active === true;
+  }
+
+  getRemainingSeconds(): number {
+    return this.remainingTimer;
+  }
+
+  getRemainingFraction(): number {
+    if (this.maxDuration <= 0 || this.remainingTimer <= 0) return 0;
+    return Math.max(0, Math.min(1, this.remainingTimer / this.maxDuration));
+  }
+
+  update(dt: number): void {
+    if (this.remainingTimer > 0) {
+      this.remainingTimer = Math.max(0, this.remainingTimer - dt);
+      if (this.remainingTimer === 0) {
+        this.collider.active = false;
+      }
+    }
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 4.5);
+    }
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): boolean {
+    if (!this.isActive()) return false;
+    this.pulse = 1;
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.isActive(),
+      remainingFraction: this.getRemainingFraction(),
+    };
+  }
+}
+
 export function createBuiltInMechanicRegistry(): MechanicRegistry {
   const registry = new MechanicRegistry();
   registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
@@ -498,5 +730,10 @@ export function createBuiltInMechanicRegistry(): MechanicRegistry {
   );
   registry.register<KickbackMechanicConfig>('kickback', (cfg) => new KickbackMechanic(cfg));
   registry.register<DropTargetMechanicConfig>('target', (cfg) => new DropTargetMechanic(cfg));
+  registry.register<MyceliumRingMechanicConfig>(
+    'mycelium-ring',
+    (cfg) => new MyceliumRingMechanic(cfg),
+  );
+  registry.register<GuardPostMechanicConfig>('guard-post', (cfg) => new GuardPostMechanic(cfg));
   return registry;
 }

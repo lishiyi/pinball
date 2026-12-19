@@ -8,8 +8,11 @@ import {
   renderDropTarget,
   renderEnemy,
   renderFlipper,
+  renderGuardPost,
   renderKickback,
   renderMushroomBumper,
+  renderMyceliumBeam,
+  renderMyceliumRing,
   renderPlunger,
   renderRollover,
   renderSlingshot,
@@ -288,25 +291,6 @@ export function renderPinballFrame(
       ctx.fillText('▲', 29.5, cy);
       ctx.fillText('▲', 302.5, cy);
     }
-
-    // Lower deck floor center emblem (M2.5c Rank badge placeholder)
-    ctx.save();
-    ctx.translate(layout.playfieldCenterX, 945);
-    ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 190, 85, 0.06)';
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(255, 190, 85, 0.22)';
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 190, 85, 0.32)';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('★', 0, -4);
-    ctx.font = 'bold 8px sans-serif';
-    ctx.fillText('DECK 1', 0, 10);
-    ctx.restore();
   }
 
   // Launch lane floor shading & upward chevrons
@@ -365,7 +349,7 @@ export function renderPinballFrame(
     ctx.stroke();
   }
 
-  // Rounded rubber post caps
+  // Rounded rubber post caps & rail-mouth deflectors
   for (const cap of layout.postCaps) {
     ctx.beginPath();
     ctx.arc(cap.x, cap.y, cap.radius, 0, Math.PI * 2);
@@ -374,6 +358,12 @@ export function renderPinballFrame(
     ctx.lineWidth = 1.4;
     ctx.strokeStyle = '#462c49';
     ctx.stroke();
+    if (cap.radius >= 5) {
+      ctx.beginPath();
+      ctx.arc(cap.x, cap.y, cap.radius - 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffbe55';
+      ctx.fill();
+    }
   }
 
   // Launch lane one-way exit gate
@@ -398,7 +388,7 @@ export function renderPinballFrame(
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 3. Built-in mechanics (rollovers, bumpers, slingshots, kickbacks, targets, camp hole, capture ring)
+  // 3. Built-in mechanics (rollovers, bumpers, slingshots, kickbacks, targets, mycelium ring, guard post, camp hole, capture ring)
   for (let i = 0; i < sim.rollovers.length; i += 1) {
     const vis = sim.rollovers[i]!.getVisualState();
     const highlightSkillShot = sim.skillShotReady && i === sim.skillShotLaneIndex;
@@ -418,6 +408,10 @@ export function renderPinballFrame(
       renderKickback(ctx, vis, glowCache);
     } else if (vis.type === 'target') {
       renderDropTarget(ctx, vis, glowCache);
+    } else if (vis.type === 'mycelium-ring') {
+      renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache);
+    } else if (vis.type === 'guard-post') {
+      renderGuardPost(ctx, vis, glowCache);
     }
   }
   if (layout.campHole) {
@@ -453,8 +447,9 @@ export function renderPinballFrame(
     );
   }
 
-  // 4b. Flying heart capture ball
+  // 4b. Flying heart capture ball & lower-deck remote mycelium spore beam
   renderCaptureProjectile(ctx, sim.captureProjectile, glowCache);
+  renderMyceliumBeam(ctx, sim.myceliumBeam, glowCache);
 
   // 5. Plunger & Lower + Upper Flippers
   renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.atPlungerRest);

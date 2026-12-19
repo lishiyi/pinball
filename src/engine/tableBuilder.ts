@@ -3,7 +3,9 @@ import type {
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
   DropTargetMechanicConfig,
+  GuardPostMechanicConfig,
   KickbackMechanicConfig,
+  MyceliumRingMechanicConfig,
   RolloverMechanicConfig,
   SlingshotMechanicConfig,
 } from './mechanics/builtInMechanics';
@@ -88,6 +90,8 @@ export interface TableLayout {
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
   readonly campHole?: CampHoleConfig;
+  readonly myceliumRing?: MyceliumRingMechanicConfig;
+  readonly guardPost?: GuardPostMechanicConfig;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
   readonly metrics?: TwinDeckGeometryMetrics;
@@ -231,6 +235,8 @@ export function buildTwinDeckTableLayout(): TableLayout {
     kickbacks: preset.kickbacks,
     dropTargets: preset.dropTargets,
     campHole: preset.campHole,
+    myceliumRing: preset.myceliumRing,
+    guardPost: preset.guardPost,
     enemyAnchors,
     archPoints: preset.archPoints,
     metrics: preset.metrics,
