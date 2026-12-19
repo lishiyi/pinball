@@ -1,0 +1,26 @@
+{
+  "name": "地牢萌弹 · Poko Pinball Dungeon",
+  "short_name": "地牢萌弹",
+  "description": "软萌绘本奇幻风地牢迷宫弹珠台探险游戏",
+  "start_url": "/pinball/",
+  "scope": "/pinball/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2d1f36",
+  "theme_color": "#2d1f36",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

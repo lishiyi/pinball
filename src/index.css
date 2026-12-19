@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+:root {
+  --poko-bg-deep: #2d1f36;
+  --poko-bg-plum: #3b2747;
+  --poko-cream: #fff8ec;
+  --poko-cream-soft: #f7ebd4;
+  --poko-cocoa: #462c49;
+  --poko-coral: #ff7b6b;
+  --poko-amber: #ffbe55;
+  --poko-mint: #5bd1a4;
+  --poko-lilac: #b58cff;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--poko-bg-deep);
+  color: var(--poko-cream);
+  font-family:
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Rounded Mplus 1c',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+.app-shell {
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--poko-bg-deep);
+  background-image:
+    radial-gradient(circle at 20% 12%, rgba(255, 190, 85, 0.14), transparent 42%),
+    radial-gradient(circle at 82% 76%, rgba(91, 209, 164, 0.12), transparent 44%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 248, 236, 0.025) 0 1px,
+      transparent 1px 36px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 248, 236, 0.025) 0 1px,
+      transparent 1px 36px
+    );
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+/* Fine-grained touch-action: none ONLY on pinball canvas/playfield touch surface */
+.touch-canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Scrollable map, checklist, and modal lists preserve smooth vertical touch scrolling */
+.touch-scroll {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sticker-card {
+  background-color: var(--poko-cream);
+  color: var(--poko-cocoa);
+  border: 2.5px solid #5a385e;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 rgba(25, 13, 33, 0.48);
+}
+
+.sticker-btn {
+  border: 2px solid #462c49;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 #462c49;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.sticker-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #462c49;
+}
+
+/* Landscape guard on mobile phones: shown automatically via CSS and mirrored in React state */
+.landscape-guard {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .landscape-guard {
+    display: flex;
+  }
+}
+
+/* Hidden probe element for reading computed safe-area inset pixels in M0 diagnostics */
+.safe-area-probe {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
