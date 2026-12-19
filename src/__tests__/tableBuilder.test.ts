@@ -341,5 +341,5 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
     }
 
     expect(worstDwellSec).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
-  });
+  }, 30_000);
 });

@@ -208,7 +208,9 @@ export interface RoomSimulation {
   readonly kickbacks: readonly KickbackMechanic[];
   readonly dropTargets: readonly DropTargetMechanic[];
   readonly captureRing: CaptureRingMechanic;
+  readonly mechanicByColliderId: ReadonlyMap<string, TableMechanic>;
   readonly enemies: SimEnemy[];
+  readonly enemyById: Map<string, SimEnemy>;
   readonly squad: SquadMemberSim[];
   readonly unlockedSet: Set<string>;
   readonly capturedCreatureIds: string[];
@@ -425,11 +427,17 @@ export function createRoomSimulation(
       : createSandboxEnemies(layout);
 
   const dynamicColliders: PhysicsCollider[] = [];
+  const mechanicByColliderId = new Map<string, TableMechanic>();
   for (const mech of mechanics) {
-    dynamicColliders.push(...mech.getColliders());
+    for (const col of mech.getColliders()) {
+      dynamicColliders.push(col);
+      mechanicByColliderId.set(col.id, mech);
+    }
   }
+  const enemyById = new Map<string, SimEnemy>();
   for (const enemy of enemies) {
     dynamicColliders.push(enemy.collider);
+    enemyById.set(enemy.id, enemy);
   }
 
   const squadIds =
@@ -489,7 +497,9 @@ export function createRoomSimulation(
     kickbacks,
     dropTargets,
     captureRing,
+    mechanicByColliderId,
     enemies,
+    enemyById,
     squad,
     unlockedSet: new Set(options?.unlockedCreatureIds ?? squadIds),
     capturedCreatureIds: [],
@@ -661,6 +671,7 @@ function spawnBossSporeling(sim: RoomSimulation): void {
     sim.layout,
   );
   sim.enemies.push(spawned);
+  sim.enemyById.set(spawned.id, spawned);
   sim.world.dynamicColliders.push(spawned.collider);
   sim.eventBus.push('boss-summon', spawned.x, spawned.y, 1, 0, spawned.id);
 }
@@ -948,16 +959,7 @@ export function stepRoomFrame(
   sim.lockedCaptureTargetId = preTarget?.id ?? null;
   sim.captureRing.setAvailable(preTarget !== null);
 
-  const mechanicByColliderId = new Map<string, TableMechanic>();
-  for (const mech of sim.mechanics) {
-    for (const col of mech.getColliders()) {
-      mechanicByColliderId.set(col.id, mech);
-    }
-  }
-  const enemyById = new Map<string, SimEnemy>();
-  for (const enemy of sim.enemies) {
-    enemyById.set(enemy.id, enemy);
-  }
+  const { mechanicByColliderId, enemyById } = sim;
 
   const prevDrainCount = sim.world.drainCount;
   const wasCampHolding = sim.world.ball.campHoldTimer > 0;
