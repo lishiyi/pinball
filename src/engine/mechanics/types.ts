@@ -1,5 +1,15 @@
 export type ColliderTag =
-  'wall' | 'oneway-gate' | 'bumper' | 'slingshot' | 'enemy' | 'rollover' | 'boost' | 'capture-ring';
+  | 'wall'
+  | 'oneway-gate'
+  | 'bumper'
+  | 'slingshot'
+  | 'enemy'
+  | 'rollover'
+  | 'boost'
+  | 'capture-ring'
+  | 'kickback'
+  | 'target'
+  | 'camp-hole';
 
 export interface CircleCollider {
   readonly kind: 'circle';

@@ -2,7 +2,7 @@ export const zhCN = {
   app: {
     name: '地牢萌弹',
     subtitle: 'Poko Pinball Dungeon',
-    milestoneBadge: 'M2 核心闭环',
+    milestoneBadge: 'M2.5a 双层台面',
   },
   landscape: {
     title: '请将手机转回竖屏',

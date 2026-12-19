@@ -50,10 +50,12 @@ test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Bos
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
       }));
-      expect(battleMeta.snap?.milestone).toBe('M2');
+      expect(battleMeta.snap?.milestone).toBe('M2.5');
       expect(battleMeta.snap?.phase).toBe('battle');
       expect(battleMeta.snap?.stage.tableWidth).toBe(360);
       expect(battleMeta.snap?.stage.tableHeight).toBe(640);
+      expect(battleMeta.snap?.physics?.worldHeight).toBe(1280);
+      expect(battleMeta.snap?.physics?.viewportHeight).toBe(640);
       expect(battleMeta.scrollWidth).toBeLessThanOrEqual(battleMeta.innerWidth);
 
       // Run auto-flipper bot briefly to confirm live physics, then resolve room with a captured creature

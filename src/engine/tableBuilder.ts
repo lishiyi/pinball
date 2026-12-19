@@ -2,18 +2,30 @@ import type { TableHeightOption } from '../game/debugProbe';
 import type {
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
+  DropTargetMechanicConfig,
+  KickbackMechanicConfig,
   RolloverMechanicConfig,
   SlingshotMechanicConfig,
 } from './mechanics/builtInMechanics';
-import type { SegmentCollider } from './mechanics/types';
+import type { CircleCollider, SegmentCollider } from './mechanics/types';
+import {
+  type BoostZone,
+  buildMushroomGrottoTwinDeckPreset,
+  type CampHoleConfig,
+  type StaticPostCap,
+  TWIN_DECK_WORLD_HEIGHT,
+  type TwinDeckGeometryMetrics,
+} from './tablePresets';
 import type { Vec2 } from './vector';
 
 export const TABLE_WIDTH = 360;
 export const DEFAULT_TABLE_HEIGHT: TableHeightOption = 640;
 export const TABLE_HEIGHT_OPTIONS: readonly TableHeightOption[] = [540, 600, 640, 660];
+export const WORLD_HEIGHT = TWIN_DECK_WORLD_HEIGHT;
 
 export interface FlipperGeometryConfig {
   readonly side: 'left' | 'right';
+  readonly deck?: 'upper' | 'lower';
   readonly pivot: Vec2;
   readonly length: number;
   readonly radius: number;
@@ -47,7 +59,9 @@ export interface EnemyAnchorConfig {
 
 export interface TableLayout {
   readonly width: number;
-  readonly height: TableHeightOption;
+  readonly height: number;
+  readonly worldHeight: number;
+  readonly isTwinDeck: boolean;
   readonly playfieldCenterX: number;
   readonly bounds: {
     readonly left: number;
@@ -58,22 +72,180 @@ export interface TableLayout {
   readonly launchLane: LaunchLaneConfig;
   readonly walls: readonly SegmentCollider[];
   readonly oneWayGate: SegmentCollider;
+  readonly returnRailGates: readonly SegmentCollider[];
+  readonly postCaps: readonly CircleCollider[];
+  readonly boostZones: readonly BoostZone[];
   readonly flippers: {
     readonly left: FlipperGeometryConfig;
     readonly right: FlipperGeometryConfig;
+    readonly upperLeft?: FlipperGeometryConfig;
+    readonly upperRight?: FlipperGeometryConfig;
   };
   readonly bumpers: readonly BumperMechanicConfig[];
   readonly slingshots: readonly SlingshotMechanicConfig[];
   readonly rollovers: readonly RolloverMechanicConfig[];
   readonly captureRing: CaptureRingMechanicConfig;
+  readonly kickbacks: readonly KickbackMechanicConfig[];
+  readonly dropTargets: readonly DropTargetMechanicConfig[];
+  readonly campHole?: CampHoleConfig;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
+  readonly metrics?: TwinDeckGeometryMetrics;
+}
+
+function makePostCapColliders(caps: readonly StaticPostCap[]): CircleCollider[] {
+  return caps.map((c) => ({
+    kind: 'circle',
+    id: c.id,
+    tag: 'wall',
+    x: c.x,
+    y: c.y,
+    radius: c.radius,
+    restitution: 0.78,
+    kickSpeed: c.kickSpeed,
+    active: true,
+  }));
 }
 
 /**
- * Builds a closed, wedge-free pinball table layout parameterized by configurable height (540 / 600 / 640 / 660).
+ * Builds the 360x1280 continuous twin-deck pinball layout (M2.5a default playfield).
  */
-export function buildTableLayout(height: TableHeightOption): TableLayout {
+export function buildTwinDeckTableLayout(): TableLayout {
+  const preset = buildMushroomGrottoTwinDeckPreset();
+
+  const flippers = {
+    left: {
+      side: 'left' as const,
+      deck: 'lower' as const,
+      pivot: preset.lowerFlippers.leftPivot,
+      length: preset.lowerFlippers.length,
+      radius: preset.lowerFlippers.radius,
+      restAngle: 0.46,
+      activeAngle: -0.5,
+      upAngularSpeed: 19.5,
+      downAngularSpeed: 14.5,
+    },
+    right: {
+      side: 'right' as const,
+      deck: 'lower' as const,
+      pivot: preset.lowerFlippers.rightPivot,
+      length: preset.lowerFlippers.length,
+      radius: preset.lowerFlippers.radius,
+      restAngle: Math.PI - 0.46,
+      activeAngle: Math.PI + 0.5,
+      upAngularSpeed: 19.5,
+      downAngularSpeed: 14.5,
+    },
+    upperLeft: {
+      side: 'left' as const,
+      deck: 'upper' as const,
+      pivot: preset.upperFlippers.leftPivot,
+      length: preset.upperFlippers.length,
+      radius: preset.upperFlippers.radius,
+      restAngle: 0.46,
+      activeAngle: -0.5,
+      upAngularSpeed: 19.5,
+      downAngularSpeed: 14.5,
+    },
+    upperRight: {
+      side: 'right' as const,
+      deck: 'upper' as const,
+      pivot: preset.upperFlippers.rightPivot,
+      length: preset.upperFlippers.length,
+      radius: preset.upperFlippers.radius,
+      restAngle: Math.PI - 0.46,
+      activeAngle: Math.PI + 0.5,
+      upAngularSpeed: 19.5,
+      downAngularSpeed: 14.5,
+    },
+  };
+
+  // Safe non-overlapping enemy anchor slots across both decks
+  const enemyAnchors: EnemyAnchorConfig[] = [
+    {
+      id: 'enemy-top',
+      name: '小火团',
+      x: preset.playfieldCenterX,
+      y: 150,
+      radius: 21,
+      maxHp: 120,
+      color: '#ff7b6b',
+      accentColor: '#ffbe55',
+      shape: 'ember',
+    },
+    {
+      id: 'enemy-left',
+      name: '泡泡团',
+      x: 78,
+      y: 396,
+      radius: 19,
+      maxHp: 90,
+      color: '#6ec8ff',
+      accentColor: '#d9f4ff',
+      shape: 'slime',
+    },
+    {
+      id: 'enemy-lower',
+      name: '苔藓菇',
+      x: preset.playfieldCenterX,
+      y: 866,
+      radius: 19,
+      maxHp: 90,
+      color: '#5bd1a4',
+      accentColor: '#e2ffcf',
+      shape: 'shroom',
+    },
+  ];
+
+  return {
+    width: TABLE_WIDTH,
+    height: TWIN_DECK_WORLD_HEIGHT,
+    worldHeight: TWIN_DECK_WORLD_HEIGHT,
+    isTwinDeck: true,
+    playfieldCenterX: preset.playfieldCenterX,
+    bounds: {
+      left: preset.left,
+      right: preset.right,
+      top: preset.top,
+      bottom: TWIN_DECK_WORLD_HEIGHT,
+    },
+    launchLane: {
+      dividerX: preset.dividerX,
+      rightX: preset.right,
+      centerX: (preset.dividerX + preset.right) / 2, // 333
+      gateTopY: preset.gateTopY,
+      gateBottomY: preset.gateBottomY,
+      restY: preset.restY,
+      floorY: preset.floorY,
+    },
+    walls: preset.walls,
+    oneWayGate: preset.oneWayGate,
+    returnRailGates: preset.returnRailGates,
+    postCaps: makePostCapColliders(preset.postCaps),
+    boostZones: preset.boostZones,
+    flippers,
+    bumpers: preset.bumpers,
+    slingshots: preset.slingshots,
+    rollovers: preset.rollovers,
+    captureRing: preset.captureRing,
+    kickbacks: preset.kickbacks,
+    dropTargets: preset.dropTargets,
+    campHole: preset.campHole,
+    enemyAnchors,
+    archPoints: preset.archPoints,
+    metrics: preset.metrics,
+  };
+}
+
+/**
+ * Builds a closed, wedge-free single-deck table layout (540 / 600 / 640 / 660)
+ * or delegates to the 360x1280 twin-deck layout when height === 1280.
+ */
+export function buildTableLayout(height: TableHeightOption | 1280): TableLayout {
+  if (height === 1280) {
+    return buildTwinDeckTableLayout();
+  }
+
   const left = 12;
   const right = 348;
   const top = 12;
@@ -82,7 +254,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
   const floorY = height - 14;
   const flipperY = height - 62;
 
-  // Smooth elliptical top arch guiding launched balls cleanly from the right launch lane into the playfield
   const archCx = (left + right) / 2; // 180
   const archRx = (right - left) / 2; // 168
   const archRy = 98;
@@ -91,7 +262,7 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
 
   const archPoints: Vec2[] = [];
   for (let i = 0; i <= archSegments; i += 1) {
-    const theta = Math.PI + (Math.PI * i) / archSegments; // PI (left) -> 1.5*PI (top) -> 2*PI (right)
+    const theta = Math.PI + (Math.PI * i) / archSegments;
     archPoints.push({
       x: archCx + Math.cos(theta) * archRx,
       y: archCy + Math.sin(theta) * archRy,
@@ -116,11 +287,9 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
     });
   }
 
-  // Divider top sits below the arch at x = 320 (arch y at x=320 is ~55.8, so 54..108 gives a wide 54u exit)
   const gateTopY = 54;
   const gateBottomY = 108;
 
-  // Outer left wall down to inlane funnel
   const inlaneTopY = flipperY - 58;
   walls.push(
     {
@@ -134,7 +303,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.55,
       active: true,
     },
-    // Left inlane guide rail smoothly feeding the left flipper pivot (creates cradle pocket)
     {
       kind: 'segment',
       id: 'wall-left-inlane',
@@ -146,7 +314,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.25,
       active: true,
     },
-    // Right outer wall (launch lane outer edge)
     {
       kind: 'segment',
       id: 'wall-right-outer',
@@ -158,7 +325,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.4,
       active: true,
     },
-    // Launch lane floor
     {
       kind: 'segment',
       id: 'wall-launch-floor',
@@ -170,7 +336,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.2,
       active: true,
     },
-    // Launch lane divider wall separating main playfield from plunger lane
     {
       kind: 'segment',
       id: 'wall-launch-divider',
@@ -182,7 +347,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.55,
       active: true,
     },
-    // Right inlane guide rail smoothly feeding the right flipper pivot
     {
       kind: 'segment',
       id: 'wall-right-inlane',
@@ -194,7 +358,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.25,
       active: true,
     },
-    // Lower side drain guards below the inlane guides so drained balls drop straight out
     {
       kind: 'segment',
       id: 'wall-left-drain-guard',
@@ -217,7 +380,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
       restitution: 0.3,
       active: true,
     },
-    // Gentle upper-left shoulder bevel to keep shots lively
     {
       kind: 'segment',
       id: 'wall-left-bevel',
@@ -242,7 +404,6 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
     },
   );
 
-  // One-way gate across the launch lane exit: blocks balls moving rightward from playfield back into the lane
   const oneWayGate: SegmentCollider = {
     kind: 'segment',
     id: 'launch-oneway-gate',
@@ -260,6 +421,7 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
   const flippers = {
     left: {
       side: 'left' as const,
+      deck: 'lower' as const,
       pivot: { x: 92, y: flipperY },
       length: 56,
       radius: 6.5,
@@ -270,6 +432,7 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
     },
     right: {
       side: 'right' as const,
+      deck: 'lower' as const,
       pivot: { x: 240, y: flipperY },
       length: 56,
       radius: 6.5,
@@ -376,12 +539,14 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
   return {
     width: TABLE_WIDTH,
     height,
+    worldHeight: height,
+    isTwinDeck: false,
     playfieldCenterX,
     bounds: { left, right, top, bottom: height },
     launchLane: {
       dividerX,
       rightX: right,
-      centerX: (dividerX + right) / 2, // 334
+      centerX: (dividerX + right) / 2,
       gateTopY,
       gateBottomY,
       restY: floorY - 26,
@@ -389,11 +554,16 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
     },
     walls,
     oneWayGate,
+    returnRailGates: [],
+    postCaps: [],
+    boostZones: [],
     flippers,
     bumpers,
     slingshots,
     rollovers,
     captureRing,
+    kickbacks: [],
+    dropTargets: [],
     enemyAnchors,
     archPoints,
   };

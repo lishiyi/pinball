@@ -197,6 +197,25 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 18, '#ffbe55', 230);
         this.spawnText(event.x, event.y, '房间通关!', '#5bd1a4', 1.35);
         break;
+      case 'kickback-save':
+        this.spawnBurst(event.x, event.y, 10, '#6ec8ff', 175);
+        this.spawnText(event.x, event.y - 16, '救球柱弹回!', '#6ec8ff', 1.12);
+        break;
+      case 'target-hit':
+        this.spawnBurst(event.x, event.y, 5, '#ffbe55', 130);
+        break;
+      case 'target-bank-cleared':
+        this.spawnBurst(event.x, event.y, 12, '#5bd1a4', 180);
+        this.spawnText(event.x + 48, event.y - 12, '🎯 靶牌全破! 救球点亮', '#5bd1a4', 1.05);
+        break;
+      case 'camp-hole-enter':
+        this.spawnBurst(event.x, event.y, 10, '#ff9f43', 150);
+        this.spawnText(event.x - 12, event.y - 18, '🔥 营地补给 +12HP', '#ffbe55', 1.08);
+        break;
+      case 'skill-shot':
+        this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
+        this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.18);
+        break;
       default:
         break;
     }
@@ -292,14 +311,26 @@ export class HudEffectsRenderer {
       ctx.stroke();
     }
 
-    // One-way gate (cyan dashed)
+    // One-way gates (cyan dashed)
     ctx.strokeStyle = '#6ec8ff';
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(layout.oneWayGate.ax, layout.oneWayGate.ay);
     ctx.lineTo(layout.oneWayGate.bx, layout.oneWayGate.by);
+    for (const g of layout.returnRailGates) {
+      ctx.moveTo(g.ax, g.ay);
+      ctx.lineTo(g.bx, g.by);
+    }
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Post caps
+    ctx.strokeStyle = 'rgba(255, 248, 236, 0.75)';
+    for (const cap of layout.postCaps) {
+      ctx.beginPath();
+      ctx.arc(cap.x, cap.y, cap.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Dynamic colliders
     for (const col of world.dynamicColliders) {

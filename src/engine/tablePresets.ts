@@ -1,0 +1,773 @@
+import type {
+  BumperMechanicConfig,
+  CaptureRingMechanicConfig,
+  DropTargetMechanicConfig,
+  KickbackMechanicConfig,
+  RolloverMechanicConfig,
+  SlingshotMechanicConfig,
+} from './mechanics/builtInMechanics';
+import type { SegmentCollider } from './mechanics/types';
+import type { Vec2 } from './vector';
+
+export const TWIN_DECK_WIDTH = 360;
+export const TWIN_DECK_WORLD_HEIGHT = 1280;
+export const TWIN_DECK_SPLIT_Y = 640;
+
+export interface BoostZone {
+  readonly id: string;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly accelX: number;
+  readonly accelY: number;
+  readonly maxUpwardSpeed?: number;
+  readonly requireVyBelow?: number;
+  readonly gravityScale?: number;
+  readonly onlyInLaunchLane?: boolean;
+}
+
+export interface CampHoleConfig {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly holdSeconds: number;
+  readonly ejectVx: number;
+  readonly ejectVy: number;
+  readonly cooldownSeconds: number;
+}
+
+export interface StaticPostCap {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly kickSpeed: number;
+}
+
+export interface TwinDeckGeometryMetrics {
+  readonly launchLaneWidth: number;
+  readonly topChannelWidths: readonly [number, number, number];
+  readonly leftReturnRailWidth: number;
+  readonly rightReturnRailWidth: number;
+  readonly leftOutlaneWidth: number;
+  readonly leftInlaneWidth: number;
+  readonly rightInlaneWidth: number;
+  readonly rightOutlaneWidth: number;
+  readonly upperCenterDrainGap: number;
+  readonly lowerCenterDrainGap: number;
+}
+
+export interface TwinDeckPresetData {
+  readonly id: string;
+  readonly name: string;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly dividerX: number;
+  readonly playfieldCenterX: number;
+  readonly gateTopY: number;
+  readonly gateBottomY: number;
+  readonly floorY: number;
+  readonly restY: number;
+  readonly archPoints: readonly Vec2[];
+  readonly walls: readonly SegmentCollider[];
+  readonly oneWayGate: SegmentCollider;
+  readonly returnRailGates: readonly SegmentCollider[];
+  readonly postCaps: readonly StaticPostCap[];
+  readonly boostZones: readonly BoostZone[];
+  readonly upperFlipperY: number;
+  readonly lowerFlipperY: number;
+  readonly upperFlippers: {
+    readonly leftPivot: Vec2;
+    readonly rightPivot: Vec2;
+    readonly length: number;
+    readonly radius: number;
+  };
+  readonly lowerFlippers: {
+    readonly leftPivot: Vec2;
+    readonly rightPivot: Vec2;
+    readonly length: number;
+    readonly radius: number;
+  };
+  readonly bumpers: readonly BumperMechanicConfig[];
+  readonly slingshots: readonly SlingshotMechanicConfig[];
+  readonly rollovers: readonly RolloverMechanicConfig[];
+  readonly captureRing: CaptureRingMechanicConfig;
+  readonly kickbacks: readonly KickbackMechanicConfig[];
+  readonly dropTargets: readonly DropTargetMechanicConfig[];
+  readonly campHole: CampHoleConfig;
+  readonly metrics: TwinDeckGeometryMetrics;
+}
+
+/**
+ * Builds the M2.5a Mushroom Grotto 360x1280 twin-deck preset.
+ * Every narrow channel/rail/outlane maintains >= 28u clear width (design 29-31u),
+ * and the upper center safe drain maintains 45.6u clear opening (spec 40-52u).
+ */
+export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
+  const left = 14;
+  const right = 348;
+  const top = 12;
+  const dividerX = 318; // Launch lane width = 348 - 318 = 30u
+  const playfieldCenterX = (left + dividerX) / 2; // 166
+  const floorY = TWIN_DECK_WORLD_HEIGHT - 14; // 1266
+  const restY = floorY - 26; // 1240
+
+  // Smooth elliptical arch guiding launched balls from right launch lane into the top 3 ★ channels
+  const archCx = (left + right) / 2; // 181
+  const archRx = (right - left) / 2; // 167
+  const archRy = 98;
+  const archCy = top + archRy; // 110
+  const archSegments = 26;
+
+  const archPoints: Vec2[] = [];
+  for (let i = 0; i <= archSegments; i += 1) {
+    const theta = Math.PI + (Math.PI * i) / archSegments;
+    archPoints.push({
+      x: archCx + Math.cos(theta) * archRx,
+      y: archCy + Math.sin(theta) * archRy,
+    });
+  }
+
+  const walls: SegmentCollider[] = [];
+  for (let i = 0; i < archPoints.length - 1; i += 1) {
+    const a = archPoints[i]!;
+    const b = archPoints[i + 1]!;
+    walls.push({
+      kind: 'segment',
+      id: `arch-${i}`,
+      tag: 'wall',
+      ax: a.x,
+      ay: a.y,
+      bx: b.x,
+      by: b.y,
+      restitution: 0.42,
+      active: true,
+    });
+  }
+
+  const gateTopY = 54;
+  const gateBottomY = 108;
+
+  // Top 3 ★ channel dividers (centers 112, 148, 184, 220; post cap r=3 -> clear width = 30u each)
+  const postCapR = 3;
+  const dividerXs = [112, 148, 184, 220] as const;
+  const topLaneTopY = 56;
+  const topLaneBottomY = 92;
+  const postCaps: StaticPostCap[] = [];
+
+  for (let i = 0; i < dividerXs.length; i += 1) {
+    const dx = dividerXs[i]!;
+    walls.push({
+      kind: 'segment',
+      id: `top-lane-divider-${i}`,
+      tag: 'wall',
+      ax: dx,
+      ay: topLaneTopY,
+      bx: dx,
+      by: topLaneBottomY,
+      restitution: 0.55,
+      active: true,
+    });
+    postCaps.push(
+      { id: `top-lane-cap-top-${i}`, x: dx, y: topLaneTopY, radius: postCapR, kickSpeed: 150 },
+      { id: `top-lane-cap-bot-${i}`, x: dx, y: topLaneBottomY, radius: postCapR, kickSpeed: 120 },
+    );
+  }
+
+  // Return rail coordinates (left x=14..45, right x=287..318 -> 31u wall-to-wall, 29u at r=2 end post)
+  const leftRailInnerX = 45;
+  const rightRailInnerX = 287;
+  const railBottomY = 836;
+  const upperInlaneTopY = 524;
+  const upperFlipperY = 578;
+  const upperChuteBottomY = 610;
+  const dividerRoofBottomY = 666;
+  const lowerFlipperY = TWIN_DECK_WORLD_HEIGHT - 62; // 1218
+  const lowerLaneDivTopY = 1104;
+  const lowerLaneDivKneeY = 1168;
+  const leftLaneDivX = 46;
+  const rightLaneDivX = 286;
+
+  walls.push(
+    // Continuous outer left wall (top arch -> lower outlane knee)
+    {
+      kind: 'segment',
+      id: 'wall-left-outer',
+      tag: 'wall',
+      ax: left,
+      ay: archCy,
+      bx: left,
+      by: 1172,
+      restitution: 0.52,
+      active: true,
+    },
+    // Continuous outer right wall (launch lane outer edge)
+    {
+      kind: 'segment',
+      id: 'wall-right-outer',
+      tag: 'wall',
+      ax: right,
+      ay: archCy,
+      bx: right,
+      by: floorY,
+      restitution: 0.4,
+      active: true,
+    },
+    // Launch lane floor
+    {
+      kind: 'segment',
+      id: 'wall-launch-floor',
+      tag: 'wall',
+      ax: dividerX,
+      ay: floorY,
+      bx: right,
+      by: floorY,
+      restitution: 0.2,
+      active: true,
+    },
+    // Continuous launch lane divider wall separating main twin-deck playfield from plunger lane
+    {
+      kind: 'segment',
+      id: 'wall-launch-divider',
+      tag: 'wall',
+      ax: dividerX,
+      ay: gateBottomY,
+      bx: dividerX,
+      by: floorY,
+      restitution: 0.52,
+      active: true,
+    },
+    // Upper-left & upper-right shoulder bevels to deflect perimeter orbit shots into the mushroom nest
+    {
+      kind: 'segment',
+      id: 'wall-upper-left-bevel-a',
+      tag: 'wall',
+      ax: left,
+      ay: 176,
+      bx: left + 14,
+      by: 206,
+      restitution: 0.65,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-left-bevel-b',
+      tag: 'wall',
+      ax: left + 14,
+      by: 236,
+      ay: 206,
+      bx: left,
+      restitution: 0.65,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-right-bevel-a',
+      tag: 'wall',
+      ax: dividerX,
+      ay: 176,
+      bx: dividerX - 14,
+      by: 206,
+      restitution: 0.65,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-right-bevel-b',
+      tag: 'wall',
+      ax: dividerX - 14,
+      ay: 206,
+      bx: dividerX,
+      by: 236,
+      restitution: 0.65,
+      active: true,
+    },
+
+    // --- Upper-to-Lower Left Divider Block + Left Upward Return Rail (x=14..45) ---
+    {
+      kind: 'segment',
+      id: 'wall-left-return-inner',
+      tag: 'wall',
+      ax: leftRailInnerX,
+      ay: upperInlaneTopY,
+      bx: leftRailInnerX,
+      by: railBottomY,
+      restitution: 0.5,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-left-inlane',
+      tag: 'wall',
+      ax: leftRailInnerX,
+      ay: upperInlaneTopY,
+      bx: 91,
+      by: upperFlipperY,
+      restitution: 0.24,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-left-chute',
+      tag: 'wall',
+      ax: 91,
+      ay: upperFlipperY,
+      bx: 91,
+      by: upperChuteBottomY,
+      restitution: 0.45,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-left-roof',
+      tag: 'wall',
+      ax: 91,
+      ay: upperChuteBottomY,
+      bx: leftRailInnerX,
+      by: dividerRoofBottomY,
+      restitution: 0.55,
+      active: true,
+    },
+
+    // --- Upper-to-Lower Right Divider Block + Right Upward Return Rail (x=287..318) ---
+    {
+      kind: 'segment',
+      id: 'wall-right-return-inner',
+      tag: 'wall',
+      ax: rightRailInnerX,
+      ay: upperInlaneTopY,
+      bx: rightRailInnerX,
+      by: railBottomY,
+      restitution: 0.5,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-right-inlane',
+      tag: 'wall',
+      ax: rightRailInnerX,
+      ay: upperInlaneTopY,
+      bx: 241,
+      by: upperFlipperY,
+      restitution: 0.24,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-right-chute',
+      tag: 'wall',
+      ax: 241,
+      ay: upperFlipperY,
+      bx: 241,
+      by: upperChuteBottomY,
+      restitution: 0.45,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-upper-right-roof',
+      tag: 'wall',
+      ax: 241,
+      ay: upperChuteBottomY,
+      bx: rightRailInnerX,
+      by: dividerRoofBottomY,
+      restitution: 0.55,
+      active: true,
+    },
+
+    // --- Lower Deck Left 3-Target Bank Bevels & Spacers (flush with outer wall x=14) ---
+    {
+      kind: 'segment',
+      id: 'wall-target-bevel-top',
+      tag: 'wall',
+      ax: left,
+      ay: 892,
+      bx: 24,
+      by: 906,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-spacer-1',
+      tag: 'wall',
+      ax: 24,
+      ay: 938,
+      bx: 24,
+      by: 944,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-spacer-2',
+      tag: 'wall',
+      ax: 24,
+      ay: 976,
+      bx: 24,
+      by: 982,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-bevel-bot',
+      tag: 'wall',
+      ax: 24,
+      ay: 1014,
+      bx: left,
+      by: 1028,
+      restitution: 0.55,
+      active: true,
+    },
+
+    // --- Lower Deck Left Inlane & Outlane ---
+    {
+      kind: 'segment',
+      id: 'wall-lower-left-divider',
+      tag: 'wall',
+      ax: leftLaneDivX,
+      ay: lowerLaneDivTopY,
+      bx: leftLaneDivX,
+      by: lowerLaneDivKneeY,
+      restitution: 0.45,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-left-inlane',
+      tag: 'wall',
+      ax: leftLaneDivX,
+      ay: lowerLaneDivKneeY,
+      bx: 92,
+      by: lowerFlipperY,
+      restitution: 0.24,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-left-outlane',
+      tag: 'wall',
+      ax: left,
+      ay: 1172,
+      bx: 66,
+      by: 1254,
+      restitution: 0.3,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-left-drain-guard',
+      tag: 'wall',
+      ax: 66,
+      ay: 1254,
+      bx: 66,
+      by: TWIN_DECK_WORLD_HEIGHT + 40,
+      restitution: 0.3,
+      active: true,
+    },
+
+    // --- Lower Deck Right Inlane & Outlane ---
+    {
+      kind: 'segment',
+      id: 'wall-lower-right-divider',
+      tag: 'wall',
+      ax: rightLaneDivX,
+      ay: lowerLaneDivTopY,
+      bx: rightLaneDivX,
+      by: lowerLaneDivKneeY,
+      restitution: 0.45,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-right-inlane',
+      tag: 'wall',
+      ax: rightLaneDivX,
+      ay: lowerLaneDivKneeY,
+      bx: 240,
+      by: lowerFlipperY,
+      restitution: 0.24,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-right-outlane',
+      tag: 'wall',
+      ax: dividerX,
+      ay: 1172,
+      bx: 266,
+      by: 1254,
+      restitution: 0.3,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-right-drain-guard',
+      tag: 'wall',
+      ax: 266,
+      ay: 1254,
+      bx: 266,
+      by: TWIN_DECK_WORLD_HEIGHT + 40,
+      restitution: 0.3,
+      active: true,
+    },
+  );
+
+  // Rounded rubber posts on divider tips (guarantees balls never balance on vertical wall endpoints)
+  postCaps.push(
+    { id: 'post-left-rail-mouth', x: leftRailInnerX, y: railBottomY, radius: 2, kickSpeed: 120 },
+    { id: 'post-right-rail-mouth', x: rightRailInnerX, y: railBottomY, radius: 2, kickSpeed: 120 },
+    { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 150 },
+    { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 150 },
+  );
+
+  // Launch lane exit one-way gate
+  const oneWayGate: SegmentCollider = {
+    kind: 'segment',
+    id: 'launch-oneway-gate',
+    tag: 'oneway-gate',
+    ax: dividerX,
+    ay: gateTopY,
+    bx: dividerX,
+    by: gateBottomY,
+    restitution: 0.5,
+    oneWayNormalX: -1,
+    oneWayNormalY: 0,
+    active: true,
+  };
+
+  // Slanted one-way exit gates at top of left/right upward return rails:
+  // Blocks balls falling down from upper deck (slides them cleanly onto upper inlanes),
+  // while letting ascending lower-deck shots pass smoothly up into the upper deck!
+  const returnRailGates: SegmentCollider[] = [
+    {
+      kind: 'segment',
+      id: 'return-rail-gate-left',
+      tag: 'oneway-gate',
+      ax: left,
+      ay: 494,
+      bx: leftRailInnerX,
+      by: upperInlaneTopY,
+      restitution: 0.3,
+      oneWayNormalX: 0.695,
+      oneWayNormalY: -0.719,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'return-rail-gate-right',
+      tag: 'oneway-gate',
+      ax: dividerX,
+      ay: 494,
+      bx: rightRailInnerX,
+      by: upperInlaneTopY,
+      restitution: 0.3,
+      oneWayNormalX: -0.695,
+      oneWayNormalY: -0.719,
+      active: true,
+    },
+  ];
+
+  // Low-gravity + gentle upward boost zones for launch lane and return rails
+  const boostZones: BoostZone[] = [
+    {
+      id: 'boost-launch-lane',
+      minX: dividerX,
+      maxX: right,
+      minY: 96,
+      maxY: restY - 4,
+      accelX: 0,
+      accelY: 0,
+      requireVyBelow: -50,
+      gravityScale: 0.44,
+      onlyInLaunchLane: true,
+    },
+    {
+      id: 'boost-return-rail-left',
+      minX: left,
+      maxX: leftRailInnerX,
+      minY: 488,
+      maxY: railBottomY,
+      accelX: 0,
+      accelY: -1250,
+      maxUpwardSpeed: 980,
+      requireVyBelow: -95,
+      gravityScale: 0.35,
+      onlyInLaunchLane: false,
+    },
+    {
+      id: 'boost-return-rail-right',
+      minX: rightRailInnerX,
+      maxX: dividerX,
+      minY: 488,
+      maxY: railBottomY,
+      accelX: 0,
+      accelY: -1250,
+      maxUpwardSpeed: 980,
+      requireVyBelow: -95,
+      gravityScale: 0.35,
+      onlyInLaunchLane: false,
+    },
+  ];
+
+  const bumpers: BumperMechanicConfig[] = [
+    { id: 'bumper-upper-left', x: 92, y: 274, radius: 17, kickSpeed: 590, label: '🍄' },
+    { id: 'bumper-upper-right', x: 240, y: 274, radius: 17, kickSpeed: 590, label: '🍄' },
+    {
+      id: 'bumper-upper-center',
+      x: playfieldCenterX,
+      y: 336,
+      radius: 17,
+      kickSpeed: 560,
+      label: '🍄',
+    },
+    { id: 'bumper-lower-left', x: 116, y: 778, radius: 14, kickSpeed: 520, label: '🍄' },
+    { id: 'bumper-lower-right', x: 216, y: 778, radius: 14, kickSpeed: 520, label: '🍄' },
+  ];
+
+  const slingshots: SlingshotMechanicConfig[] = [
+    {
+      id: 'slingshot-lower-left',
+      p0: { x: 78, y: 1084 },
+      p1: { x: 78, y: 1142 },
+      p2: { x: 106, y: 1164 },
+      kickSpeed: 620,
+    },
+    {
+      id: 'slingshot-lower-right',
+      p0: { x: 254, y: 1084 },
+      p1: { x: 254, y: 1142 },
+      p2: { x: 226, y: 1164 },
+      kickSpeed: 620,
+    },
+  ];
+
+  const rollovers: RolloverMechanicConfig[] = [
+    { id: 'rollover-1', x: 130, y: 74, radius: 10, label: '★' },
+    { id: 'rollover-2', x: playfieldCenterX, y: 74, radius: 10, label: '★' },
+    { id: 'rollover-3', x: 202, y: 74, radius: 10, label: '★' },
+  ];
+
+  // Unique pink capture ring fixed at (166, 210) on the upper deck
+  const captureRing: CaptureRingMechanicConfig = {
+    id: 'capture-ring',
+    x: 166,
+    y: 210,
+    radius: 22,
+  };
+
+  const kickbacks: KickbackMechanicConfig[] = [
+    {
+      id: 'kickback-left',
+      side: 'left',
+      x: 30,
+      y: 1156,
+      radius: 10,
+      kickSpeed: 980,
+      initiallyArmed: true,
+    },
+    {
+      id: 'kickback-right',
+      side: 'right',
+      x: 302,
+      y: 1156,
+      radius: 10,
+      kickSpeed: 980,
+      initiallyArmed: false,
+    },
+  ];
+
+  const dropTargets: DropTargetMechanicConfig[] = [
+    { id: 'target-left-1', ax: 24, ay: 906, bx: 24, by: 938, kickSpeed: 430 },
+    { id: 'target-left-2', ax: 24, ay: 944, bx: 24, by: 976, kickSpeed: 430 },
+    { id: 'target-left-3', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 430 },
+  ];
+
+  const campHole: CampHoleConfig = {
+    id: 'camp-hole',
+    x: 268,
+    y: 956,
+    radius: 16,
+    holdSeconds: 0.4,
+    ejectVx: -410,
+    ejectVy: -760,
+    cooldownSeconds: 1.6,
+  };
+
+  const upperFlippers = {
+    leftPivot: { x: 91, y: upperFlipperY },
+    rightPivot: { x: 241, y: upperFlipperY },
+    length: 51,
+    radius: 6.5,
+  };
+
+  const lowerFlippers = {
+    leftPivot: { x: 92, y: lowerFlipperY },
+    rightPivot: { x: 240, y: lowerFlipperY },
+    length: 56,
+    radius: 6.5,
+  };
+
+  const restCos = Math.cos(0.46);
+  const upperCenterDrainGap =
+    upperFlippers.rightPivot.x -
+    upperFlippers.leftPivot.x -
+    2 * (upperFlippers.length * restCos + upperFlippers.radius);
+  const lowerCenterDrainGap =
+    lowerFlippers.rightPivot.x -
+    lowerFlippers.leftPivot.x -
+    2 * (lowerFlippers.length * restCos + lowerFlippers.radius);
+
+  const metrics: TwinDeckGeometryMetrics = {
+    launchLaneWidth: right - dividerX, // 30
+    topChannelWidths: [
+      dividerXs[1] - dividerXs[0] - 2 * postCapR, // 30
+      dividerXs[2] - dividerXs[1] - 2 * postCapR, // 30
+      dividerXs[3] - dividerXs[2] - 2 * postCapR, // 30
+    ],
+    leftReturnRailWidth: leftRailInnerX - left - 2, // 29 (31 wall-to-wall, 29 at end post)
+    rightReturnRailWidth: dividerX - rightRailInnerX - 2, // 29
+    leftOutlaneWidth: leftLaneDivX - 3 - left, // 29
+    leftInlaneWidth: 78 - (leftLaneDivX + 3), // 29
+    rightInlaneWidth: rightLaneDivX - 3 - 254, // 29
+    rightOutlaneWidth: dividerX - (rightLaneDivX + 3), // 29
+    upperCenterDrainGap, // ~45.6
+    lowerCenterDrainGap, // ~34.6
+  };
+
+  return {
+    id: 'mushroom_grotto',
+    name: '荧光蘑菇林窟',
+    left,
+    right,
+    top,
+    dividerX,
+    playfieldCenterX,
+    gateTopY,
+    gateBottomY,
+    floorY,
+    restY,
+    archPoints,
+    walls,
+    oneWayGate,
+    returnRailGates,
+    postCaps,
+    boostZones,
+    upperFlipperY,
+    lowerFlipperY,
+    upperFlippers,
+    lowerFlippers,
+    bumpers,
+    slingshots,
+    rollovers,
+    captureRing,
+    kickbacks,
+    dropTargets,
+    campHole,
+    metrics,
+  };
+}

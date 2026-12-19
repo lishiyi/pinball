@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { CameraMode } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { OffscreenGlowCache } from '../engine/renderer/offscreenCache';
@@ -10,12 +11,18 @@ import {
   type RoomHudSnapshot,
   type RoomSimulation,
   resetRoomBall,
+  setRoomCameraConfig,
   stepRoomFrame,
   triggerSkillPulse,
   triggerSquadSkill,
 } from '../engine/roomSimulation';
 import { TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
-import type { PinballPhysicsDebugSnapshot, TableHeightOption } from '../game/debugProbe';
+import type {
+  DebugBallSnapshot,
+  PinballPhysicsDebugSnapshot,
+  TableHeightOption,
+} from '../game/debugProbe';
+import { FramePerfTracker } from '../game/perfTracker';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { computeAspectFit, type StageBox } from './M0StagePreview';
@@ -25,6 +32,11 @@ export interface RoomFinishedOutcome {
   readonly hp: number;
   readonly capturedIds: readonly string[];
   readonly damageTaken: number;
+}
+
+export interface PerfSnapshot {
+  readonly frameWorkP95Ms: number;
+  readonly frameDeltaP95Ms: number;
 }
 
 export interface PinballCanvasHandle {
@@ -39,6 +51,8 @@ export interface PinballCanvasHandle {
 
 interface PinballCanvasProps {
   tableHeight: TableHeightOption;
+  cameraMode: CameraMode;
+  showPerfOverlay: boolean;
   seed: number;
   roomKey: string;
   roomLabel?: string;
@@ -52,6 +66,7 @@ interface PinballCanvasProps {
   stageBox: StageBox;
   onStageBoxChange: (box: StageBox) => void;
   onHudUpdate: (hud: RoomHudSnapshot) => void;
+  onPerfUpdate?: (perf: PerfSnapshot) => void;
   onRoomFinished?: (outcome: RoomFinishedOutcome) => void;
   onSelectTableHeight: (height: TableHeightOption) => void;
   onToggleAutoFlipperBot: (enabled: boolean) => void;
@@ -67,10 +82,14 @@ function createHtmlOffscreenCanvas(width: number, height: number) {
   return c;
 }
 
+const SKILL_SHOT_LABELS = ['左★', '中★', '右★'] as const;
+
 export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>(
   function PinballCanvas(
     {
       tableHeight,
+      cameraMode,
+      showPerfOverlay,
       seed,
       roomKey,
       roomLabel,
@@ -84,6 +103,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       stageBox,
       onStageBoxChange,
       onHudUpdate,
+      onPerfUpdate,
       onRoomFinished,
       onSelectTableHeight,
       onToggleAutoFlipperBot,
@@ -98,6 +118,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const simRef = useRef<RoomSimulation | null>(null);
     const effectsRef = useRef<HudEffectsRenderer>(new HudEffectsRenderer());
     const glowCacheRef = useRef<OffscreenGlowCache | null>(null);
+    const perfTrackerRef = useRef<FramePerfTracker>(new FramePerfTracker(180));
     const finishedNotifiedRef = useRef<boolean>(false);
 
     const leftPointersRef = useRef<Set<number>>(new Set());
@@ -107,11 +128,14 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const keyboardRef = useRef({ left: false, right: false, plunger: false });
     const quickLaunchRef = useRef(false);
 
+    const tableHeightRef = useRef<TableHeightOption>(tableHeight);
+    const cameraModeRef = useRef<CameraMode>(cameraMode);
     const controlModeRef = useRef<ControlMode>(controlMode);
     const autoSkillRef = useRef<boolean>(autoSkill);
     const autoFlipperBotRef = useRef<boolean>(autoFlipperBot);
     const wireframeRef = useRef<boolean>(wireframe);
     const onHudUpdateRef = useRef(onHudUpdate);
+    const onPerfUpdateRef = useRef(onPerfUpdate);
     const onRoomFinishedRef = useRef(onRoomFinished);
     const battleConfigRef = useRef(battleConfig);
     const pausedRef = useRef(paused);
@@ -119,6 +143,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const [localHud, setLocalHud] = useState<RoomHudSnapshot>(() => {
       const initial = createRoomSimulation(tableHeight, seed, {
         ...battleConfig,
+        cameraMode,
         autoFlipperBot,
         autoSkill,
         wireframe,
@@ -126,12 +151,19 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       });
       return getRoomHudSnapshot(initial);
     });
+    const [localPerf, setLocalPerf] = useState<PerfSnapshot>({
+      frameWorkP95Ms: 0,
+      frameDeltaP95Ms: 0,
+    });
 
+    tableHeightRef.current = tableHeight;
+    cameraModeRef.current = cameraMode;
     controlModeRef.current = controlMode;
     autoSkillRef.current = autoSkill;
     autoFlipperBotRef.current = autoFlipperBot;
     wireframeRef.current = wireframe;
     onHudUpdateRef.current = onHudUpdate;
+    onPerfUpdateRef.current = onPerfUpdate;
     onRoomFinishedRef.current = onRoomFinished;
     battleConfigRef.current = battleConfig;
     pausedRef.current = paused;
@@ -140,12 +172,14 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       glowCacheRef.current = new OffscreenGlowCache(createHtmlOffscreenCanvas);
     }
 
-    // Recreate room simulation when roomKey, tableHeight, or seed changes
+    // Recreate room simulation only when roomKey or seed changes (camera/viewport changes are live!)
     useEffect(() => {
       void roomKey;
       finishedNotifiedRef.current = false;
-      const sim = createRoomSimulation(tableHeight, seed, {
+      perfTrackerRef.current.reset();
+      const sim = createRoomSimulation(tableHeightRef.current, seed, {
         ...battleConfigRef.current,
+        cameraMode: cameraModeRef.current,
         autoFlipperBot: autoFlipperBotRef.current,
         autoSkill: autoSkillRef.current,
         wireframe: wireframeRef.current,
@@ -163,10 +197,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             break;
           case 'bumper-hit':
           case 'slingshot-hit':
+          case 'kickback-save':
+          case 'target-hit':
             audioEngine.playBumperPop();
             break;
           case 'rollover-lit':
           case 'capture-throw':
+          case 'skill-shot':
+          case 'target-bank-cleared':
+          case 'camp-hole-enter':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
@@ -182,6 +221,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playCaptureHeart();
             break;
           case 'ball-launched':
+          case 'camp-hole-eject':
             audioEngine.playPlungerLaunch();
             break;
           case 'ball-drained':
@@ -201,7 +241,14 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       return () => {
         unsubEvents();
       };
-    }, [tableHeight, seed, roomKey]);
+    }, [seed, roomKey]);
+
+    // Live camera mode & viewport height update without resetting active playfield
+    useEffect(() => {
+      if (simRef.current) {
+        setRoomCameraConfig(simRef.current, cameraMode, tableHeight);
+      }
+    }, [cameraMode, tableHeight]);
 
     useEffect(() => {
       if (simRef.current) simRef.current.autoFlipperBot = autoFlipperBot;
@@ -318,7 +365,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       }
     }, [fittedW, fittedH]);
 
-    // Main RAF loop
+    // Main RAF loop with zero-GC P95 telemetry sampling
     useEffect(() => {
       let rafId = 0;
       let lastTime = performance.now();
@@ -331,11 +378,17 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         const glowCache = glowCacheRef.current;
         if (!sim || !canvas || !glowCache) return;
 
-        const rawDt = Math.max(0, (now - lastTime) / 1000);
+        const frameDeltaMs = Math.max(0, now - lastTime);
+        const rawDt = frameDeltaMs / 1000;
         lastTime = now;
 
         const isHidden = typeof document !== 'undefined' && document.hidden;
-        if (!pausedRef.current && !isHidden) {
+        const activeFrame = !pausedRef.current && !isHidden;
+        const workStart = activeFrame ? performance.now() : 0;
+
+        if (activeFrame) {
+          perfTrackerRef.current.recordDeltaMs(frameDeltaMs);
+
           const oneHandActive =
             controlModeRef.current === 'one-hand' && oneHandPointersRef.current.size > 0;
           const leftPressed =
@@ -383,11 +436,21 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           );
         }
 
+        if (activeFrame) {
+          perfTrackerRef.current.recordWorkMs(performance.now() - workStart);
+        }
+
         if (now - lastHudSyncTime >= 100) {
           lastHudSyncTime = now;
           const snapshot = getRoomHudSnapshot(sim);
+          const perfSnap: PerfSnapshot = {
+            frameWorkP95Ms: perfTrackerRef.current.getWorkP95Ms(),
+            frameDeltaP95Ms: perfTrackerRef.current.getDeltaP95Ms(),
+          };
           setLocalHud(snapshot);
+          setLocalPerf(perfSnap);
           onHudUpdate(snapshot);
+          onPerfUpdateRef.current?.(perfSnap);
         }
       };
 
@@ -407,20 +470,49 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               fps: 0,
               substeps: 0,
               tableHeight,
+              worldHeight: 1280,
+              viewportHeight: tableHeight,
+              cameraY: 640,
+              activeDeck: 'lower',
+              cameraMode,
+              frameWorkP95Ms: 0,
+              frameDeltaP95Ms: 0,
+              breezeNudgeCount: 0,
+              atPlungerRest: true,
               autoFlipperBot,
               wireframe,
               controlMode,
               seed,
               paused: pausedRef.current,
               ball: null,
+              balls: [],
+              ballCount: 0,
             };
           }
           const hud = getRoomHudSnapshot(sim);
-          const { ball } = sim.world;
+          const { ball, balls } = sim.world;
+          const liveBalls: DebugBallSnapshot[] = balls
+            .filter((b) => b.respawnTimer <= 0)
+            .map((b) => ({
+              x: Number(b.x.toFixed(2)),
+              y: Number(b.y.toFixed(2)),
+              vx: Number(b.vx.toFixed(2)),
+              vy: Number(b.vy.toFixed(2)),
+              speed: Number(Math.hypot(b.vx, b.vy).toFixed(2)),
+            }));
           return {
             fps: hud.fps,
             substeps: hud.substeps,
-            tableHeight: sim.layout.height,
+            tableHeight: sim.camera.viewportHeight as TableHeightOption,
+            worldHeight: sim.layout.worldHeight,
+            viewportHeight: sim.camera.viewportHeight,
+            cameraY: hud.cameraY,
+            activeDeck: hud.activeDeck,
+            cameraMode: hud.cameraMode,
+            frameWorkP95Ms: perfTrackerRef.current.getWorkP95Ms(),
+            frameDeltaP95Ms: perfTrackerRef.current.getDeltaP95Ms(),
+            breezeNudgeCount: sim.world.breezeCount,
+            atPlungerRest: ball.atPlungerRest,
             autoFlipperBot: sim.autoFlipperBot,
             wireframe: sim.wireframe,
             controlMode: sim.controlMode,
@@ -445,6 +537,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                     vy: Number(ball.vy.toFixed(2)),
                     speed: Number(Math.hypot(ball.vx, ball.vy).toFixed(2)),
                   },
+            balls: liveBalls,
+            ballCount: liveBalls.length,
             enemiesRemaining: hud.enemiesRemaining,
             activeEnemyHp: hud.activeEnemyHp,
           };
@@ -505,7 +599,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           });
         },
       }),
-      [autoFlipperBot, controlMode, onHudUpdate, seed, tableHeight, wireframe],
+      [autoFlipperBot, cameraMode, controlMode, onHudUpdate, seed, tableHeight, wireframe],
     );
 
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -519,9 +613,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       const rect = e.currentTarget.getBoundingClientRect();
       const localX = e.clientX - rect.left;
       const isRightHalf = localX >= rect.width * 0.5;
+      // Only capture plunger gesture when sole ball is resting on the plunger spring;
+      // once launched and ascending the lane, touch immediately drives flippers & ★ Lane Change!
+      const canCapturePlunger =
+        sim.world.balls.length === 1 &&
+        sim.world.ball.atPlungerRest &&
+        plungerPointerRef.current === null;
 
       if (controlModeRef.current === 'one-hand') {
-        if (sim.world.ball.inLaunchLane && plungerPointerRef.current === null) {
+        if (canCapturePlunger) {
           plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
           return;
         }
@@ -530,7 +630,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       }
 
       if (isRightHalf) {
-        if (sim.world.ball.inLaunchLane && plungerPointerRef.current === null) {
+        if (canCapturePlunger) {
           plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
         } else {
           rightPointersRef.current.add(e.pointerId);
@@ -575,6 +675,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           : localHud.lastShotZone === 'root'
             ? zhCN.m1.shotZoneRoot
             : '--';
+
+    const skillShotLabel = SKILL_SHOT_LABELS[localHud.skillShotLaneIndex] ?? '中★';
 
     return (
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -635,7 +737,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           </div>
         )}
 
-        {/* Aspect-fit 360x640 playfield container */}
+        {/* Aspect-fit twin-deck viewport container */}
         <div
           ref={stageContainerRef}
           className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1"
@@ -655,30 +757,68 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               onContextMenu={(e) => e.preventDefault()}
             />
 
+            {/* Standalone Read-Only Performance Overlay (toggled from PauseModal, zero pointer interference) */}
+            {showPerfOverlay && (
+              <div
+                data-testid="perf-overlay"
+                className="pointer-events-none absolute top-2 right-2 z-10 rounded-lg border border-[#ffbe55]/45 bg-[#1b0f24]/85 px-2 py-1 font-mono text-[9px] font-bold leading-snug text-[#fff8ec]"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={localPerf.frameWorkP95Ms <= 8 ? 'text-[#5bd1a4]' : 'text-[#ff7b6b]'}
+                  >
+                    W95:{localPerf.frameWorkP95Ms.toFixed(1)}ms
+                  </span>
+                  <span
+                    className={
+                      localPerf.frameDeltaP95Ms <= 18 ? 'text-[#5bd1a4]' : 'text-[#ff7b6b]'
+                    }
+                  >
+                    Δ95:{localPerf.frameDeltaP95Ms.toFixed(1)}ms
+                  </span>
+                </div>
+                <div className="text-[8px] text-[#f7ebd4]/85">
+                  sub:{localHud.substeps} · nudge:{localHud.breezeCount} · cam:
+                  {Math.round(localHud.cameraY)} · vp{localHud.viewportHeight}
+                </div>
+              </div>
+            )}
+
             {/* Capture Ring active callout pill */}
-            {localHud.captureRingActive && !localHud.inLaunchLane && (
+            {localHud.captureRingActive && !localHud.inLaunchLane && !showPerfOverlay && (
               <div className="pointer-events-none absolute top-2 right-2 flex justify-end">
                 <span className="rounded-full border border-[#ff99c8]/80 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8]">
-                  ♥ {zhCN.m2.captureHint}
+                  💖 {zhCN.m2.captureHint}
                 </span>
               </div>
             )}
 
-            {/* Non-blocking launch lane instruction pill */}
-            {localHud.inLaunchLane && !autoFlipperBot && (
-              <div className="pointer-events-none absolute right-2 bottom-16 left-2 flex justify-center">
+            {/* Non-blocking launch lane instruction pill (hides immediately once ball launches upward) */}
+            {localHud.atPlungerRest && !autoFlipperBot && (
+              <div className="pointer-events-none absolute right-2 bottom-16 left-2 flex flex-col items-center gap-1">
+                <span className="rounded-full border border-[#5bd1a4]/60 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#5bd1a4]">
+                  Skill Shot 目标：{skillShotLabel}（升空可左右换灯）
+                </span>
                 <span className="rounded-full border border-[#ffbe55]/70 bg-[#23152a]/90 px-3 py-1 text-[11px] font-extrabold text-[#ffbe55] shadow">
                   {controlMode === 'one-hand' ? zhCN.m1.launchHintOneHand : zhCN.m1.launchHintDual}
                 </span>
               </div>
             )}
 
-            {/* Subtle room tag inside top-left of playfield */}
-            <div className="pointer-events-none absolute top-2 left-2.5 flex items-center gap-1.5 text-[10px] font-extrabold text-[#fff8ec]/80">
+            {/* Subtle room & active deck tag inside top-left of playfield */}
+            <div className="pointer-events-none absolute top-2 left-4 flex items-center gap-1.5 text-[10px] font-extrabold text-[#fff8ec]/85">
+              <span
+                className={`rounded px-1 py-0.2 ${
+                  localHud.activeDeck === 'upper'
+                    ? 'bg-[#5bd1a4]/25 text-[#5bd1a4]'
+                    : 'bg-[#ffbe55]/25 text-[#ffbe55]'
+                }`}
+              >
+                {localHud.activeDeck === 'upper' ? '上层' : '下层'}
+              </span>
               <span>{roomLabel ?? `W${localHud.wave}`}</span>
-              <span>·</span>
-              <span>
-                {TABLE_WIDTH}×{tableHeight}
+              <span className="opacity-65">
+                {TABLE_WIDTH}×{localHud.viewportHeight}
               </span>
             </div>
           </div>

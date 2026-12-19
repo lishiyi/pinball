@@ -17,6 +17,13 @@ import {
 import type { TableHeightOption } from '../game/debugProbe';
 import { createSeededRng, deriveSeed, type SeededRng } from '../game/prng';
 import {
+  type ActiveDeck,
+  type CameraMode,
+  type CameraState,
+  createCameraState,
+  updateCameraState,
+} from './cameraController';
+import {
   CAPTURE_FAIL_COOLDOWN,
   CAPTURE_RING_BASE_COOLDOWN,
   CAPTURE_SHAKE_DURATION,
@@ -30,6 +37,8 @@ import { CombatPipeline, getSquadBaseAttack } from './combatPipeline';
 import {
   type CaptureRingMechanic,
   createBuiltInMechanicRegistry,
+  type DropTargetMechanic,
+  type KickbackMechanic,
   type StarRolloverMechanic,
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, PhysicsCollider, TableMechanic } from './mechanics/types';
@@ -42,7 +51,7 @@ import {
   type ShotZone,
   SUB_DT,
 } from './physics';
-import { buildTableLayout, type TableLayout } from './tableBuilder';
+import { buildTwinDeckTableLayout, type TableLayout } from './tableBuilder';
 import { clamp } from './vector';
 
 export type ControlMode = 'dual' | 'one-hand';
@@ -142,6 +151,8 @@ export interface RoomBattleConfig {
   readonly autoSkill?: boolean;
   readonly wireframe?: boolean;
   readonly controlMode?: ControlMode;
+  readonly cameraMode?: CameraMode;
+  readonly disableBreezeNudge?: boolean;
 }
 
 export interface RoomHudSnapshot {
@@ -155,6 +166,7 @@ export interface RoomHudSnapshot {
   enemiesRemaining: number;
   activeEnemyHp: number | null;
   inLaunchLane: boolean;
+  atPlungerRest: boolean;
   plungerCharge: number;
   bubbleShieldActive: boolean;
   freeDrainSavesLeft: number;
@@ -171,6 +183,13 @@ export interface RoomHudSnapshot {
   squad: readonly SquadMemberHud[];
   elapsedSeconds: number;
   damageTaken: number;
+  worldHeight: number;
+  viewportHeight: number;
+  cameraY: number;
+  activeDeck: ActiveDeck;
+  cameraMode: CameraMode;
+  skillShotLaneIndex: number;
+  ballCount: number;
 }
 
 export interface RoomSimulation {
@@ -180,11 +199,14 @@ export interface RoomSimulation {
   readonly roomsClearedThisRun: number;
   readonly layout: TableLayout;
   readonly world: PhysicsWorld;
+  readonly camera: CameraState;
   readonly eventBus: CombatEventBus;
   readonly pipeline: CombatPipeline;
   readonly combatRng: SeededRng;
   readonly mechanics: readonly TableMechanic[];
   readonly rollovers: readonly StarRolloverMechanic[];
+  readonly kickbacks: readonly KickbackMechanic[];
+  readonly dropTargets: readonly DropTargetMechanic[];
   readonly captureRing: CaptureRingMechanic;
   readonly enemies: SimEnemy[];
   readonly squad: SquadMemberSim[];
@@ -196,6 +218,7 @@ export interface RoomSimulation {
   readonly leaderAccentColor: string;
   readonly starChargeMult: number;
   readonly campCaptureBonus: number;
+  viewportHeight: number;
   autoFlipperBot: boolean;
   botProfile: BotSkillProfile;
   autoSkill: boolean;
@@ -218,6 +241,10 @@ export interface RoomSimulation {
   captureProjectile: ActiveCaptureProjectile | null;
   bossSummonCounter: number;
   waveRespawnTimer: number;
+  skillShotLaneIndex: number;
+  skillShotReady: boolean;
+  prevLeftPressed: boolean;
+  prevRightPressed: boolean;
   ballTrail: { x: number; y: number }[];
   fpsEstimate: number;
   botLeftHoldTimer: number;
@@ -228,15 +255,27 @@ export interface RoomSimulation {
   botMissSkipRight: number;
 }
 
-function buildEnemyFromSpawn(spawn: RoomEnemySpawn, index: number, tableHeight: number): SimEnemy {
+function buildEnemyFromSpawn(spawn: RoomEnemySpawn, index: number, layout: TableLayout): SimEnemy {
   const cfg = getCreature(spawn.creatureId);
-  const y = Math.round(tableHeight * spawn.yRatio);
+  // On 360x1280 twin-deck, place encounter enemies in verified non-overlapping upper deck slots
+  const y = layout.isTwinDeck
+    ? spawn.yRatio <= 0.3
+      ? 150
+      : 396
+    : Math.round(layout.height * spawn.yRatio);
+  const x = layout.isTwinDeck
+    ? spawn.yRatio <= 0.3
+      ? layout.playfieldCenterX
+      : spawn.x < layout.playfieldCenterX
+        ? 78
+        : 254
+    : spawn.x;
   const id = `enemy-${index}-${spawn.creatureId}`;
   const collider: CircleCollider = {
     kind: 'circle',
     id,
     tag: 'enemy',
-    x: spawn.x,
+    x,
     y,
     radius: spawn.radius,
     restitution: 0.9,
@@ -249,7 +288,7 @@ function buildEnemyFromSpawn(spawn: RoomEnemySpawn, index: number, tableHeight: 
     creatureId: spawn.creatureId,
     name: spawn.customName ?? cfg.name,
     element: cfg.element,
-    x: spawn.x,
+    x,
     y,
     radius: spawn.radius,
     maxHp: spawn.maxHp,
@@ -339,7 +378,7 @@ function createSandboxEnemies(layout: TableLayout): SimEnemy[] {
 }
 
 export function createRoomSimulation(
-  height: TableHeightOption,
+  viewportHeight: TableHeightOption,
   seed = 1337,
   options?: RoomBattleConfig,
 ): RoomSimulation {
@@ -347,7 +386,7 @@ export function createRoomSimulation(
   const roomType = options?.roomType ?? 'normal';
   const floor = options?.floor ?? 1;
   const step = options?.step ?? 1;
-  const layout = buildTableLayout(height);
+  const layout = buildTwinDeckTableLayout();
   const registry = createBuiltInMechanicRegistry();
 
   const mechanics: TableMechanic[] = [];
@@ -363,13 +402,25 @@ export function createRoomSimulation(
     mechanics.push(rollover);
     rollovers.push(rollover);
   }
+  const kickbacks: KickbackMechanic[] = [];
+  for (const cfg of layout.kickbacks) {
+    const kb = registry.create('kickback', cfg) as KickbackMechanic;
+    mechanics.push(kb);
+    kickbacks.push(kb);
+  }
+  const dropTargets: DropTargetMechanic[] = [];
+  for (const cfg of layout.dropTargets) {
+    const target = registry.create('target', cfg) as DropTargetMechanic;
+    mechanics.push(target);
+    dropTargets.push(target);
+  }
   const captureRing = registry.create('capture-ring', layout.captureRing) as CaptureRingMechanic;
   mechanics.push(captureRing);
 
   const enemies =
     mode === 'dungeon'
       ? buildFloor1Encounter(roomType, step, options?.variantIndex ?? seed).map((spawn, idx) =>
-          buildEnemyFromSpawn(spawn, idx, height),
+          buildEnemyFromSpawn(spawn, idx, layout),
         )
       : createSandboxEnemies(layout);
 
@@ -404,13 +455,18 @@ export function createRoomSimulation(
 
   const leaderCfg = getCreature(squadIds[0] ?? 'ember_fox');
   const pipeline = new CombatPipeline(options?.relicIds ?? []);
-  const world = createPhysicsWorld(layout, seed, dynamicColliders);
+  const world = createPhysicsWorld(layout, seed, dynamicColliders, {
+    disableBreezeNudge: options?.disableBreezeNudge,
+  });
   if (pipeline.relicSummary.startShieldSeconds > 0) {
     world.ball.bubbleShieldTimer = Math.max(
       world.ball.bubbleShieldTimer,
       pipeline.relicSummary.startShieldSeconds,
     );
   }
+
+  const cameraMode: CameraMode = options?.cameraMode ?? 'discrete-640';
+  const camera = createCameraState(layout.worldHeight, viewportHeight, cameraMode);
 
   const eventBus = new CombatEventBus(128);
   const combatRng = createSeededRng(deriveSeed(seed, floor, `${roomType}-${step}`, 'combat'));
@@ -424,11 +480,14 @@ export function createRoomSimulation(
     roomsClearedThisRun: options?.roomsClearedThisRun ?? 0,
     layout,
     world,
+    camera,
     eventBus,
     pipeline,
     combatRng,
     mechanics,
     rollovers,
+    kickbacks,
+    dropTargets,
     captureRing,
     enemies,
     squad,
@@ -440,6 +499,7 @@ export function createRoomSimulation(
     leaderAccentColor: leaderCfg.accentColor,
     starChargeMult: hasStarElementBonus(squadIds) ? STAR_ELEMENT_ENERGY_BONUS : 1,
     campCaptureBonus: options?.campCaptureBonus ?? 0,
+    viewportHeight,
     autoFlipperBot: options?.autoFlipperBot ?? false,
     botProfile: options?.botProfile ?? 'skilled',
     autoSkill: options?.autoSkill ?? false,
@@ -461,6 +521,10 @@ export function createRoomSimulation(
     captureProjectile: null,
     bossSummonCounter: 0,
     waveRespawnTimer: 0,
+    skillShotLaneIndex: 1,
+    skillShotReady: true,
+    prevLeftPressed: false,
+    prevRightPressed: false,
     ballTrail: [],
     fpsEstimate: 60,
     botLeftHoldTimer: 0,
@@ -575,8 +639,8 @@ function spawnBossSporeling(sim: RoomSimulation): void {
   if (aliveSummons.length >= 2) return;
 
   const slotPositions = [
-    { x: 84, yRatio: 0.49 },
-    { x: 248, yRatio: 0.49 },
+    { x: 78, yRatio: 0.49 },
+    { x: 254, yRatio: 0.49 },
   ];
   const slot =
     slotPositions.find((p) => !aliveSummons.some((s) => Math.abs(s.x - p.x) < 25)) ??
@@ -594,7 +658,7 @@ function spawnBossSporeling(sim: RoomSimulation): void {
       chargeDuration: 9.8,
     },
     100 + sim.bossSummonCounter,
-    sim.layout.height,
+    sim.layout,
   );
   sim.enemies.push(spawned);
   sim.world.dynamicColliders.push(spawned.collider);
@@ -603,7 +667,8 @@ function spawnBossSporeling(sim: RoomSimulation): void {
 
 function computeBotInput(sim: RoomSimulation, dt: number): FlipperInput {
   const { ball, layout, plunger } = sim.world;
-  const flipperY = layout.flippers.left.pivot.y;
+  const lowerFlipperY = layout.flippers.left.pivot.y;
+  const upperFlipperY = layout.flippers.upperLeft?.pivot.y;
 
   sim.botLeftHoldTimer = Math.max(0, sim.botLeftHoldTimer - dt);
   sim.botRightHoldTimer = Math.max(0, sim.botRightHoldTimer - dt);
@@ -612,11 +677,18 @@ function computeBotInput(sim: RoomSimulation, dt: number): FlipperInput {
   sim.botMissSkipLeft = Math.max(0, sim.botMissSkipLeft - dt);
   sim.botMissSkipRight = Math.max(0, sim.botMissSkipRight - dt);
 
-  if (ball.inLaunchLane) {
+  if (ball.atPlungerRest) {
     return {
       leftPressed: false,
       rightPressed: false,
       plungerHeld: plunger.charge < 0.78,
+    };
+  }
+  if (ball.inLaunchLane) {
+    return {
+      leftPressed: false,
+      rightPressed: false,
+      plungerHeld: false,
     };
   }
 
@@ -626,9 +698,15 @@ function computeBotInput(sim: RoomSimulation, dt: number): FlipperInput {
   const cooldownSec = isNormal ? 0.34 : 0.18;
   const holdSec = isNormal ? 0.095 : 0.115;
 
-  const inVerticalZone =
-    ball.y > flipperY - upperOffset && ball.y < flipperY + lowerOffset && ball.vy > -110;
-  if (inVerticalZone) {
+  const inLowerZone =
+    ball.y > lowerFlipperY - upperOffset && ball.y < lowerFlipperY + lowerOffset && ball.vy > -110;
+  const inUpperZone =
+    upperFlipperY !== undefined &&
+    ball.y > upperFlipperY - upperOffset &&
+    ball.y < upperFlipperY + lowerOffset &&
+    ball.vy > -110;
+
+  if (inLowerZone || inUpperZone) {
     if (
       ball.x <= layout.playfieldCenterX + 10 &&
       sim.botLeftCooldown <= 0 &&
@@ -800,6 +878,31 @@ function respawnWave(sim: RoomSimulation): void {
 export function resetRoomBall(sim: RoomSimulation): void {
   resetBallToLaunchLane(sim.world);
   sim.ballTrail.length = 0;
+  sim.skillShotReady = true;
+}
+
+export function setRoomCameraConfig(
+  sim: RoomSimulation,
+  mode: CameraMode,
+  viewportHeight: number,
+): void {
+  sim.viewportHeight = viewportHeight;
+  sim.camera.mode = mode;
+  sim.camera.viewportHeight = viewportHeight;
+  const maxCamY = Math.max(0, sim.camera.worldHeight - viewportHeight);
+  sim.camera.cameraY = clamp(sim.camera.cameraY, 0, maxCamY);
+  sim.camera.targetY = clamp(sim.camera.targetY, 0, maxCamY);
+}
+
+function rotateRollovers(sim: RoomSimulation, direction: -1 | 1): void {
+  const n = sim.rollovers.length;
+  if (n < 2) return;
+  const prev = sim.rollovers.map((r) => r.isLit());
+  for (let i = 0; i < n; i += 1) {
+    const src = (i - direction + n) % n;
+    sim.rollovers[i]!.setLit(prev[src]!);
+  }
+  sim.skillShotLaneIndex = (sim.skillShotLaneIndex + direction + n) % n;
 }
 
 /**
@@ -816,6 +919,24 @@ export function stepRoomFrame(
     const instFps = clamp(1 / rawFrameDt, 1, 240);
     sim.fpsEstimate = sim.fpsEstimate * 0.88 + instFps * 0.12;
   }
+
+  // Re-arm Skill Shot when sole ball returns to plunger rest
+  if (sim.world.ball.atPlungerRest) {
+    sim.skillShotReady = true;
+  }
+
+  // Lane Change: rising edge of left/right input rotates top ★ rollovers & Skill Shot target
+  // Works even while ball is ascending the launch lane (unlocked the moment atPlungerRest becomes false!)
+  if (!sim.autoFlipperBot && !sim.world.ball.atPlungerRest) {
+    if (manualInput.leftPressed && !sim.prevLeftPressed) {
+      rotateRollovers(sim, -1);
+    }
+    if (manualInput.rightPressed && !sim.prevRightPressed) {
+      rotateRollovers(sim, 1);
+    }
+  }
+  sim.prevLeftPressed = manualInput.leftPressed;
+  sim.prevRightPressed = manualInput.rightPressed;
 
   // Sync Capture Ring availability before physics step
   const preTarget = selectCaptureTarget(
@@ -839,6 +960,7 @@ export function stepRoomFrame(
   }
 
   const prevDrainCount = sim.world.drainCount;
+  const wasCampHolding = sim.world.ball.campHoldTimer > 0;
 
   const steps = advancePhysicsFrame(
     sim.world,
@@ -846,15 +968,15 @@ export function stepRoomFrame(
     () => (sim.autoFlipperBot ? computeBotInput(sim, SUB_DT) : manualInput),
     sim.eventBus,
     {
-      onColliderHit: (collider, impactSpeed, nx, ny) => {
+      onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
         if (sim.status !== 'playing') return;
 
         const mech = mechanicByColliderId.get(collider.id);
         if (mech) {
           mech.onBallInteract({
             colliderId: collider.id,
-            ballX: sim.world.ball.x,
-            ballY: sim.world.ball.y,
+            ballX: hitBall.x,
+            ballY: hitBall.y,
             impactSpeed,
             normalX: nx,
             normalY: ny,
@@ -881,15 +1003,57 @@ export function stepRoomFrame(
           addSquadEnergy(sim, 3);
           sim.eventBus.push(
             'slingshot-hit',
-            sim.world.ball.x,
-            sim.world.ball.y,
+            hitBall.x,
+            hitBall.y,
             impactSpeed,
             sim.combo,
             collider.id,
           );
+        } else if (collider.tag === 'kickback' && collider.kind === 'circle') {
+          const kb = sim.kickbacks.find((k) => k.id === collider.id);
+          if (kb?.isArmed()) {
+            kb.discharge();
+            hitBall.vy = -Math.max(kb.kickSpeed, Math.abs(hitBall.vy));
+            hitBall.vx = kb.side === 'left' ? 140 : -140;
+            sim.combo += 1;
+            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 6);
+            sim.eventBus.push('kickback-save', collider.x, collider.y, kb.kickSpeed, 0, kb.id);
+          }
+        } else if (collider.tag === 'target') {
+          sim.combo += 1;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 4);
+          sim.eventBus.push(
+            'target-hit',
+            hitBall.x,
+            hitBall.y,
+            impactSpeed,
+            sim.combo,
+            collider.id,
+          );
+          if (sim.dropTargets.length > 0 && sim.dropTargets.every((t) => t.isLit())) {
+            for (const t of sim.dropTargets) t.resetLit();
+            for (const kb of sim.kickbacks) kb.arm();
+            sim.combo += 2;
+            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addSquadEnergy(sim, 12);
+            sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank');
+          }
         } else if (collider.tag === 'rollover' && collider.kind === 'circle') {
+          const laneIdx = sim.rollovers.findIndex((r) => r.id === collider.id);
+          sim.totalHits += 1;
           addSquadEnergy(sim, 8);
           sim.eventBus.push('rollover-lit', collider.x, collider.y, 1, 0, collider.id);
+          if (sim.skillShotReady && laneIdx === sim.skillShotLaneIndex) {
+            sim.skillShotReady = false;
+            sim.combo += 3;
+            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addSquadEnergy(sim, 16);
+            sim.eventBus.push('skill-shot', collider.x, collider.y, 1, laneIdx, collider.id);
+          }
           if (sim.rollovers.length > 0 && sim.rollovers.every((r) => r.isLit())) {
             sim.combo += 3;
             sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
@@ -1106,6 +1270,20 @@ export function stepRoomFrame(
   sim.lockedCaptureTargetId = postTarget?.id ?? null;
   sim.captureRing.setAvailable(postTarget !== null);
 
+  // Handle camp eject hole instant supply (+12 HP & +12 energy on entry)
+  if (!wasCampHolding && sim.world.ball.campHoldTimer > 0) {
+    sim.hp = Math.min(sim.maxHp, sim.hp + 12);
+    addSquadEnergy(sim, 12);
+  }
+
+  // Clear Skill Shot grace once ball drops to lower half of upper deck
+  if (sim.skillShotReady && !sim.world.ball.inLaunchLane && sim.world.ball.y > 260) {
+    sim.skillShotReady = false;
+  }
+
+  // Update twin-deck camera with hysteresis & one-way launch climb
+  updateCameraState(sim.camera, sim.world.balls, simDt);
+
   // Record smooth ball trail
   if (sim.world.ball.respawnTimer <= 0) {
     sim.ballTrail.push({ x: sim.world.ball.x, y: sim.world.ball.y });
@@ -1137,6 +1315,7 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     enemiesRemaining,
     activeEnemyHp: activeEnemy?.alive ? activeEnemy.hp : null,
     inLaunchLane: sim.world.ball.inLaunchLane,
+    atPlungerRest: sim.world.ball.atPlungerRest,
     plungerCharge: sim.world.plunger.charge,
     bubbleShieldActive: sim.world.ball.bubbleShieldTimer > 0,
     freeDrainSavesLeft: sim.freeDrainSavesLeft,
@@ -1164,5 +1343,12 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     })),
     elapsedSeconds: Math.round(sim.elapsedSeconds),
     damageTaken: sim.damageTaken,
+    worldHeight: sim.layout.worldHeight,
+    viewportHeight: sim.camera.viewportHeight,
+    cameraY: Number(sim.camera.cameraY.toFixed(1)),
+    activeDeck: sim.camera.activeDeck,
+    cameraMode: sim.camera.mode,
+    skillShotLaneIndex: sim.skillShotLaneIndex,
+    ballCount: sim.world.balls.length,
   };
 }

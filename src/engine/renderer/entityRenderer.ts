@@ -118,7 +118,7 @@ export function renderCaptureRing(
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('♥', 0, 1);
+  ctx.fillText('💖', 0, 1);
 
   ctx.restore();
 }
@@ -588,5 +588,96 @@ export function renderBall(
   ctx.fillStyle = '#ffffff';
   ctx.fill();
 
+  ctx.restore();
+}
+
+export function renderKickback(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  if (visual.lit || visual.pulse > 0.05) {
+    drawGlow(
+      ctx,
+      glowCache,
+      visual.x,
+      visual.y,
+      '#6ec8ff',
+      visual.radius * 2.2,
+      visual.lit ? 0.55 : visual.pulse * 0.6,
+    );
+  }
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+  ctx.beginPath();
+  ctx.arc(0, 0, visual.radius, 0, Math.PI * 2);
+  ctx.fillStyle = visual.lit ? '#6ec8ff' : 'rgba(255, 248, 236, 0.1)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = visual.lit ? '#fff8ec' : 'rgba(255, 248, 236, 0.28)';
+  ctx.stroke();
+
+  ctx.fillStyle = visual.lit ? OUTLINE : 'rgba(255, 248, 236, 0.35)';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('▲', 0, 0.5);
+  ctx.restore();
+}
+
+export function renderDropTarget(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  const pts = visual.points;
+  if (!pts || pts.length < 2) return;
+  if (visual.lit || visual.pulse > 0.05) {
+    drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', 22, 0.45 + visual.pulse * 0.4);
+  }
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, pts[0]!.y);
+  ctx.lineTo(pts[1]!.x, pts[1]!.y);
+  ctx.lineWidth = 6.5;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, pts[0]!.y);
+  ctx.lineTo(pts[1]!.x, pts[1]!.y);
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = visual.lit ? '#5bd1a4' : '#ffbe55';
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderCampHole(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  holdingBall: boolean,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+): void {
+  const pulse = 0.45 + Math.sin(elapsedSeconds * 5) * 0.12 + (holdingBall ? 0.35 : 0);
+  drawGlow(ctx, glowCache, x, y, '#ff9f43', radius * 2.1, pulse);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#1b0f24';
+  ctx.fill();
+  ctx.lineWidth = 2.8;
+  ctx.strokeStyle = holdingBall ? '#fff8ec' : '#ff9f43';
+  ctx.stroke();
+
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🔥', 0, 1);
   ctx.restore();
 }

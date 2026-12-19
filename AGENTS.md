@@ -3,7 +3,7 @@
 ## 1. Token & Scope Guardrails (Mandatory)
 - **Never scan or read**: `package-lock.json`, `dist/`, `coverage/`, `public/assets/`.
 - **Large-file rule (> 30 KB)**: Never whole-file read; use `rg`/`grep` + targeted line ranges (±60 lines):
-  - `src/engine/roomSimulation.ts` (~36 KB; evolving to `tableSimulation.ts` in M2.5) — grep function/section names before targeted line reads.
+  - `src/engine/roomSimulation.ts` (~43 KB; evolving to `tableSimulation.ts` in M2.5b) and `src/components/PinballCanvas.tsx` (~30 KB) — grep function/section names before targeted line reads.
   - Keep `src/App.tsx`, `src/engine/physics.ts`, and `PLAN.md` modular; add any file crossing 30 KB here.
 - **Surgical edits & concise output**: Touch only files in task scope; never reformat untouched files; summarize changes in <= 8 bullets without pasting long raw logs.
 - **Sandbox reuse**: Reuse the pre-started `http://127.0.0.1:5173/pinball/` dev server from `.agents/environment.json`; skip `npm ci` unless `package.json` changed.

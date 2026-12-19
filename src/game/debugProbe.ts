@@ -1,3 +1,5 @@
+import type { ActiveDeck, CameraMode } from '../engine/cameraController';
+
 export type PinballPhase =
   | 'm0-checklist'
   | 'm0-stage'
@@ -10,12 +12,29 @@ export type PinballPhase =
   | 'reward'
   | 'result';
 
-export type TableHeightOption = 540 | 600 | 620 | 640 | 660;
+export type TableHeightOption = 540 | 580 | 600 | 620 | 640 | 660;
+
+export interface DebugBallSnapshot {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  speed: number;
+}
 
 export interface PinballPhysicsDebugSnapshot {
   fps: number;
   substeps: number;
   tableHeight: TableHeightOption;
+  worldHeight?: number;
+  viewportHeight?: number;
+  cameraY?: number;
+  activeDeck?: ActiveDeck;
+  cameraMode?: CameraMode;
+  frameWorkP95Ms?: number;
+  frameDeltaP95Ms?: number;
+  breezeNudgeCount?: number;
+  atPlungerRest?: boolean;
   autoFlipperBot: boolean;
   wireframe?: boolean;
   controlMode?: 'dual' | 'one-hand';
@@ -30,19 +49,15 @@ export interface PinballPhysicsDebugSnapshot {
   captureRingActive?: boolean;
   capturedCount?: number;
   status?: 'playing' | 'victory' | 'defeat';
-  ball: {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    speed: number;
-  } | null;
+  ball: DebugBallSnapshot | null;
+  balls?: readonly DebugBallSnapshot[];
+  ballCount?: number;
   enemiesRemaining?: number;
   activeEnemyHp?: number | null;
 }
 
 export interface PinballDebugSnapshot {
-  milestone: 'M0' | 'M1' | 'M2' | 'M3' | 'M4';
+  milestone: 'M0' | 'M1' | 'M2' | 'M2.5' | 'M3' | 'M4';
   phase: PinballPhase;
   debugEnabled: boolean;
   viewport: {
@@ -84,6 +99,7 @@ export interface PinballDebugSnapshot {
 
 export interface PinballDebugActions {
   setTableHeight?: (height: TableHeightOption) => void;
+  setCameraMode?: (mode: CameraMode) => void;
   setPhase?: (phase: PinballPhase) => void;
   setAutoFlipperBot?: (enabled: boolean) => void;
   setWireframe?: (enabled: boolean) => void;
@@ -149,6 +165,7 @@ export function installPinballDebugProbe(
           ? {
               ...snap.physics,
               ball: snap.physics.ball ? { ...snap.physics.ball } : null,
+              balls: snap.physics.balls ? snap.physics.balls.map((b) => ({ ...b })) : undefined,
             }
           : null,
       };

@@ -161,12 +161,13 @@ describe('M2 CombatPipeline, element triangle, and CaptureSystem invariants', ()
       autoFlipperBot: false,
     });
 
-    // Launch ball manually into playfield
+    // Launch ball manually into open playfield away from bumpers/enemies
     sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
     sim.world.ball.x = 166;
-    sim.world.ball.y = 320;
+    sim.world.ball.y = 460;
     sim.world.ball.vx = 0;
-    sim.world.ball.vy = -200;
+    sim.world.ball.vy = -120;
 
     // Only enemy[activeEnemyIndex] should accumulate chargeProgress
     const initialIdx = sim.activeEnemyIndex;

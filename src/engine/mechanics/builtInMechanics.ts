@@ -219,6 +219,10 @@ export class StarRolloverMechanic implements TableMechanic {
     return this.lit;
   }
 
+  setLit(lit: boolean): void {
+    this.lit = lit;
+  }
+
   resetLit(): void {
     this.lit = false;
   }
@@ -316,7 +320,169 @@ export class CaptureRingMechanic implements TableMechanic {
       radius: this.collider.radius,
       pulse: this.pulse,
       lit: this.available && this.cooldown <= 0,
-      label: this.available ? '♥' : '',
+      label: this.available ? '💖' : '',
+    };
+  }
+}
+
+export interface KickbackMechanicConfig {
+  id: string;
+  side: 'left' | 'right';
+  x: number;
+  y: number;
+  radius: number;
+  kickSpeed: number;
+  initiallyArmed?: boolean;
+}
+
+export class KickbackMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'kickback';
+  readonly side: 'left' | 'right';
+  readonly kickSpeed: number;
+  private readonly collider: CircleCollider;
+  private armed: boolean;
+  private pulse = 0;
+
+  constructor(config: KickbackMechanicConfig) {
+    this.id = config.id;
+    this.side = config.side;
+    this.kickSpeed = config.kickSpeed;
+    this.armed = config.initiallyArmed ?? false;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'kickback',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0.9,
+      kickSpeed: config.kickSpeed,
+      isSensor: true,
+      active: this.armed,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  isArmed(): boolean {
+    return this.armed;
+  }
+
+  arm(): void {
+    this.armed = true;
+    this.collider.active = true;
+    this.pulse = 1;
+  }
+
+  discharge(): void {
+    this.armed = false;
+    this.collider.active = false;
+    this.pulse = 1;
+  }
+
+  update(dt: number): void {
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 3.8);
+    }
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): void {
+    this.pulse = 1;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.armed,
+      label: this.armed ? '▲' : '',
+    };
+  }
+}
+
+export interface DropTargetMechanicConfig {
+  id: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  kickSpeed?: number;
+}
+
+export class DropTargetMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'target';
+  private readonly collider: SegmentCollider;
+  private readonly centerX: number;
+  private readonly centerY: number;
+  private readonly points: readonly { x: number; y: number }[];
+  private lit = false;
+  private pulse = 0;
+  private cooldown = 0;
+
+  constructor(config: DropTargetMechanicConfig) {
+    this.id = config.id;
+    this.centerX = (config.ax + config.bx) / 2;
+    this.centerY = (config.ay + config.by) / 2;
+    this.points = [
+      { x: config.ax, y: config.ay },
+      { x: config.bx, y: config.by },
+    ];
+    this.collider = {
+      kind: 'segment',
+      id: config.id,
+      tag: 'target',
+      ax: config.ax,
+      ay: config.ay,
+      bx: config.bx,
+      by: config.by,
+      restitution: 0.9,
+      kickSpeed: config.kickSpeed ?? 420,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  isLit(): boolean {
+    return this.lit;
+  }
+
+  resetLit(): void {
+    this.lit = false;
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 4.5);
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): void {
+    if (this.cooldown > 0) return;
+    this.lit = true;
+    this.pulse = 1;
+    this.cooldown = 0.2;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.centerX,
+      y: this.centerY,
+      radius: 12,
+      pulse: this.pulse,
+      lit: this.lit,
+      points: this.points,
     };
   }
 }
@@ -330,5 +496,7 @@ export function createBuiltInMechanicRegistry(): MechanicRegistry {
     'capture-ring',
     (cfg) => new CaptureRingMechanic(cfg),
   );
+  registry.register<KickbackMechanicConfig>('kickback', (cfg) => new KickbackMechanic(cfg));
+  registry.register<DropTargetMechanicConfig>('target', (cfg) => new DropTargetMechanic(cfg));
   return registry;
 }

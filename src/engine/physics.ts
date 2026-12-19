@@ -28,14 +28,20 @@ export interface FlipperInput {
 export type FlipperInputProvider = FlipperInput | ((tickIndex: number) => FlipperInput);
 
 export interface BallState {
+  id: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
   radius: number;
   inLaunchLane: boolean;
+  /** True ONLY while resting on the plunger spring; becomes false the moment ball launches upward. */
+  atPlungerRest: boolean;
   respawnTimer: number;
   bubbleShieldTimer: number;
+  campHoldTimer: number;
+  campHoleCooldown: number;
+  stuckTimer: number;
 }
 
 export interface FlipperState extends FlipperGeometryConfig {
@@ -52,21 +58,38 @@ export interface PlungerState {
 }
 
 export interface PhysicsContactCallback {
-  onColliderHit?: (collider: PhysicsCollider, impactSpeed: number, nx: number, ny: number) => void;
+  onColliderHit?: (
+    collider: PhysicsCollider,
+    impactSpeed: number,
+    nx: number,
+    ny: number,
+    ball: BallState,
+  ) => void;
   onFlipperHit?: (side: 'left' | 'right', shotZone: ShotZone, exitSpeed: number) => void;
+}
+
+export interface PhysicsWorldOptions {
+  readonly disableBreezeNudge?: boolean;
 }
 
 export interface PhysicsWorld {
   readonly layout: TableLayout;
   readonly seed: number;
   readonly rng: SeededRng;
+  /** Primary ball reference (always points to balls[0]) for backward compatibility. */
   ball: BallState;
+  balls: BallState[];
+  nextBallId: number;
   flippers: {
     left: FlipperState;
     right: FlipperState;
+    upperLeft?: FlipperState;
+    upperRight?: FlipperState;
   };
+  readonly allFlippers: FlipperState[];
   plunger: PlungerState;
   dynamicColliders: PhysicsCollider[];
+  disableBreezeNudge: boolean;
   accumulator: number;
   tickIndex: number;
   elapsedTime: number;
@@ -79,47 +102,72 @@ export interface PhysicsWorld {
   lastSubsteps: number;
 }
 
+function makeFlipperState(cfg: FlipperGeometryConfig): FlipperState {
+  return {
+    ...cfg,
+    angle: cfg.restAngle,
+    angularVelocity: 0,
+    pressed: false,
+    struckThisSweep: false,
+  };
+}
+
 export function createPhysicsWorld(
   layout: TableLayout,
   seed = 1337,
   dynamicColliders: readonly PhysicsCollider[] = [],
+  options?: PhysicsWorldOptions,
 ): PhysicsWorld {
-  const world: PhysicsWorld = {
+  const primaryBall: BallState = {
+    id: 1,
+    x: layout.launchLane.centerX,
+    y: layout.launchLane.restY,
+    vx: 0,
+    vy: 0,
+    radius: BALL_RADIUS,
+    inLaunchLane: true,
+    atPlungerRest: true,
+    respawnTimer: 0,
+    bubbleShieldTimer: 0,
+    campHoldTimer: 0,
+    campHoleCooldown: 0,
+    stuckTimer: 0,
+  };
+
+  const left = makeFlipperState(layout.flippers.left);
+  const right = makeFlipperState(layout.flippers.right);
+  const upperLeft = layout.flippers.upperLeft
+    ? makeFlipperState(layout.flippers.upperLeft)
+    : undefined;
+  const upperRight = layout.flippers.upperRight
+    ? makeFlipperState(layout.flippers.upperRight)
+    : undefined;
+
+  const allFlippers: FlipperState[] = [left, right];
+  if (upperLeft) allFlippers.push(upperLeft);
+  if (upperRight) allFlippers.push(upperRight);
+
+  return {
     layout,
     seed,
     rng: createSeededRng(seed),
-    ball: {
-      x: layout.launchLane.centerX,
-      y: layout.launchLane.restY,
-      vx: 0,
-      vy: 0,
-      radius: BALL_RADIUS,
-      inLaunchLane: true,
-      respawnTimer: 0,
-      bubbleShieldTimer: 0,
-    },
+    ball: primaryBall,
+    balls: [primaryBall],
+    nextBallId: 2,
     flippers: {
-      left: {
-        ...layout.flippers.left,
-        angle: layout.flippers.left.restAngle,
-        angularVelocity: 0,
-        pressed: false,
-        struckThisSweep: false,
-      },
-      right: {
-        ...layout.flippers.right,
-        angle: layout.flippers.right.restAngle,
-        angularVelocity: 0,
-        pressed: false,
-        struckThisSweep: false,
-      },
+      left,
+      right,
+      ...(upperLeft ? { upperLeft } : {}),
+      ...(upperRight ? { upperRight } : {}),
     },
+    allFlippers,
     plunger: {
       charge: 0,
       wasHeld: false,
       lastLaunchSpeed: 0,
     },
     dynamicColliders: [...dynamicColliders],
+    disableBreezeNudge: options?.disableBreezeNudge ?? false,
     accumulator: 0,
     tickIndex: 0,
     elapsedTime: 0,
@@ -131,18 +179,22 @@ export function createPhysicsWorld(
     maxObservedSpeed: 0,
     lastSubsteps: 0,
   };
-
-  return world;
 }
 
 export function resetBallToLaunchLane(world: PhysicsWorld): void {
   const { launchLane } = world.layout;
-  world.ball.x = launchLane.centerX;
-  world.ball.y = launchLane.restY;
-  world.ball.vx = 0;
-  world.ball.vy = 0;
-  world.ball.inLaunchLane = true;
-  world.ball.respawnTimer = 0;
+  const ball = world.ball;
+  ball.x = launchLane.centerX;
+  ball.y = launchLane.restY;
+  ball.vx = 0;
+  ball.vy = 0;
+  ball.inLaunchLane = true;
+  ball.atPlungerRest = true;
+  ball.respawnTimer = 0;
+  ball.campHoldTimer = 0;
+  ball.campHoleCooldown = 0;
+  ball.stuckTimer = 0;
+  world.balls = [ball];
   world.plunger.charge = 0;
   world.plunger.wasHeld = false;
   world.stuckTimer = 0;
@@ -197,7 +249,7 @@ function resolveSegmentCollision(
   }
 
   if (seg.isSensor) {
-    callback?.onColliderHit?.(seg, Math.hypot(ball.vx, ball.vy), nx, ny);
+    callback?.onColliderHit?.(seg, Math.hypot(ball.vx, ball.vy), nx, ny, ball);
     return true;
   }
 
@@ -218,12 +270,11 @@ function resolveSegmentCollision(
       outVn = seg.kickSpeed;
     }
 
-    // Light tangential wall friction for natural rolling down inlanes
     const dampedVt = vt * 0.985;
     ball.vx = nx * outVn + tx * dampedVt;
     ball.vy = ny * outVn + ty * dampedVt;
 
-    callback?.onColliderHit?.(seg, impactSpeed, nx, ny);
+    callback?.onColliderHit?.(seg, impactSpeed, nx, ny, ball);
     return true;
   }
 
@@ -248,7 +299,7 @@ function resolveCircleCollision(
   const ny = dist > 1e-7 ? dy / dist : -1;
 
   if (circle.isSensor) {
-    callback?.onColliderHit?.(circle, Math.hypot(ball.vx, ball.vy), nx, ny);
+    callback?.onColliderHit?.(circle, Math.hypot(ball.vx, ball.vy), nx, ny, ball);
     return true;
   }
 
@@ -270,11 +321,44 @@ function resolveCircleCollision(
 
     ball.vx = nx * outVn + tx * vt;
     ball.vy = ny * outVn + ty * vt;
-    callback?.onColliderHit?.(circle, impactSpeed, nx, ny);
+    callback?.onColliderHit?.(circle, impactSpeed, nx, ny, ball);
     return true;
   }
 
   return false;
+}
+
+function resolveBallToBallCollision(a: BallState, b: BallState): void {
+  if (a.respawnTimer > 0 || b.respawnTimer > 0 || a.campHoldTimer > 0 || b.campHoldTimer > 0) {
+    return;
+  }
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const minDist = a.radius + b.radius;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= minDist * minDist || distSq < 1e-9) return;
+
+  const dist = Math.sqrt(distSq);
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const overlap = (minDist - dist) * 0.5;
+  a.x -= nx * overlap;
+  a.y -= ny * overlap;
+  b.x += nx * overlap;
+  b.y += ny * overlap;
+
+  const rvx = b.vx - a.vx;
+  const rvy = b.vy - a.vy;
+  const relVn = rvx * nx + rvy * ny;
+  if (relVn < 0) {
+    const impulse = -(1 + 0.92) * relVn * 0.5;
+    a.vx -= nx * impulse;
+    a.vy -= ny * impulse;
+    b.vx += nx * impulse;
+    b.vy += ny * impulse;
+    clampBallSpeed(a);
+    clampBallSpeed(b);
+  }
 }
 
 function getFlipperTip(flipper: FlipperState): { x: number; y: number } {
@@ -284,26 +368,21 @@ function getFlipperTip(flipper: FlipperState): { x: number; y: number } {
   };
 }
 
-/**
- * Computes signed height of point (px, py) above the flipper line (positive = above / playfield side).
- */
 function signedAboveFlipper(flipper: FlipperState, angle: number, px: number, py: number): number {
   const dirX = Math.cos(angle);
   const dirY = Math.sin(angle);
-  // Upward-facing unit normal for both left (dirX > 0) and right (dirX < 0) flippers
   const upNx = flipper.side === 'left' ? dirY : -dirY;
   const upNy = flipper.side === 'left' ? -dirX : dirX;
   return (px - flipper.pivot.x) * upNx + (py - flipper.pivot.y) * upNy;
 }
 
-function updateAndCollideFlipper(
-  world: PhysicsWorld,
+function advanceFlipperKinematics(
   flipper: FlipperState,
   pressed: boolean,
   dt: number,
+  emitPressEvent: boolean,
   eventBus?: CombatEventBus,
-  callback?: PhysicsContactCallback,
-): void {
+): { prevAngle: number; omega: number } {
   const wasPressed = flipper.pressed;
   flipper.pressed = pressed;
   if (!pressed) {
@@ -311,12 +390,14 @@ function updateAndCollideFlipper(
   }
   if (pressed && !wasPressed) {
     flipper.struckThisSweep = false;
-    eventBus?.push(
-      'flipper-press',
-      flipper.pivot.x,
-      flipper.pivot.y,
-      flipper.side === 'left' ? 0 : 1,
-    );
+    if (emitPressEvent) {
+      eventBus?.push(
+        'flipper-press',
+        flipper.pivot.x,
+        flipper.pivot.y,
+        flipper.side === 'left' ? 0 : 1,
+      );
+    }
   }
 
   const prevAngle = flipper.angle;
@@ -325,19 +406,26 @@ function updateAndCollideFlipper(
   const maxRate = pressed ? flipper.upAngularSpeed : flipper.downAngularSpeed;
   const maxStep = maxRate * dt;
 
-  let nextAngle: number;
-  if (Math.abs(diff) <= maxStep) {
-    nextAngle = targetAngle;
-  } else {
-    nextAngle = prevAngle + Math.sign(diff) * maxStep;
-  }
-
+  const nextAngle = Math.abs(diff) <= maxStep ? targetAngle : prevAngle + Math.sign(diff) * maxStep;
   const omega = (nextAngle - prevAngle) / dt;
-  const prevSigned = signedAboveFlipper(flipper, prevAngle, world.ball.x, world.ball.y);
   flipper.angle = nextAngle;
   flipper.angularVelocity = omega;
+  return { prevAngle, omega };
+}
 
-  const ball = world.ball;
+function collideBallWithFlipper(
+  world: PhysicsWorld,
+  ball: BallState,
+  flipper: FlipperState,
+  prevAngle: number,
+  omega: number,
+  eventBus?: CombatEventBus,
+  callback?: PhysicsContactCallback,
+): void {
+  if (ball.respawnTimer > 0 || ball.campHoldTimer > 0) return;
+
+  const nextAngle = flipper.angle;
+  const prevSigned = signedAboveFlipper(flipper, prevAngle, ball.x, ball.y);
   const tip = getFlipperTip(flipper);
   const closest = closestPointOnSegment(
     ball.x,
@@ -351,7 +439,6 @@ function updateAndCollideFlipper(
   const combinedRadius = ball.radius + flipper.radius;
   const nextSigned = signedAboveFlipper(flipper, nextAngle, ball.x, ball.y);
 
-  // Swept anti-tunneling check: catch balls that crossed through an upward-sweeping flipper in this substep
   const sweepingUp =
     (flipper.side === 'left' && omega < -0.5) || (flipper.side === 'right' && omega > 0.5);
   const radialProj =
@@ -400,7 +487,6 @@ function updateAndCollideFlipper(
 
   const contactFrac = clamp(closest.t, 0, 1);
   const r = contactFrac * flipper.length;
-  // Exact rotational surface velocity at contact distance r: d/dt(pivot + r*(cos a, sin a))
   const surfVx = -r * Math.sin(nextAngle) * omega;
   const surfVy = r * Math.cos(nextAngle) * omega;
 
@@ -418,13 +504,11 @@ function updateAndCollideFlipper(
 
   if (sweepingUp && !flipper.struckThisSweep) {
     flipper.struckThisSweep = true;
-    // Active upward strike: root (~600 u/s) -> mid (~1030 u/s) -> tip (~1480 u/s), capped at 1650 u/s
     const surfVn = Math.max(0, surfVx * nx + surfVy * ny);
     const calibratedBase = 480 + contactFrac * 1060;
     const bounceBonus = Math.min(140, Math.max(0, -relVn) * 0.12);
     const targetVn = Math.max(surfVn * 1.32, calibratedBase) + bounceBonus;
 
-    // Gentle tangential carry so aiming along the flipper feels natural
     const targetVt = relVt * 0.35 + (surfVx * tx + surfVy * ty) * 0.15;
     ball.vx = nx * targetVn + tx * targetVt;
     ball.vy = ny * targetVn + ty * targetVt;
@@ -444,7 +528,6 @@ function updateAndCollideFlipper(
     );
     callback?.onFlipperHit?.(flipper.side, shotZone, exitSpeed);
   } else if (sweepingUp) {
-    // Already struck during this sweep: resolve pure kinematic separation without double-boosting
     const surfVn = Math.max(0, surfVx * nx + surfVy * ny);
     const ballVn = ball.vx * nx + ball.vy * ny;
     if (ballVn < surfVn + 20) {
@@ -455,12 +538,10 @@ function updateAndCollideFlipper(
       clampBallSpeed(ball);
     }
   } else {
-    // Resting or held-up cradle contact: low restitution + gentle friction so the ball settles cleanly in the pocket
-    const cradleRestitution = pressed ? 0.14 : 0.22;
+    const cradleRestitution = flipper.pressed ? 0.14 : 0.22;
     const outRelVn = -Math.min(0, relVn) * cradleRestitution;
-    // Clamp tiny bounce speeds to zero to eliminate micro-jitter during cradling
     const settledVn = outRelVn < 22 ? 0 : outRelVn;
-    const dampedVt = relVt * (pressed ? 0.92 : 0.96);
+    const dampedVt = relVt * (flipper.pressed ? 0.92 : 0.96);
 
     ball.vx = surfVx + nx * settledVn + tx * dampedVt;
     ball.vy = surfVy + ny * settledVn + ty * dampedVt;
@@ -477,17 +558,23 @@ function updatePlunger(
   const { launchLane } = layout;
 
   if (!ball.inLaunchLane) {
+    ball.atPlungerRest = false;
     plunger.charge = Math.max(0, plunger.charge - dt * 5);
     plunger.wasHeld = false;
     return;
   }
 
-  const restingNearPlunger = ball.y >= launchLane.restY - 22 && Math.abs(ball.vy) < 120;
+  const plungerHeadBallY = launchLane.restY + plunger.charge * 12;
+  const restingNearPlunger = ball.y >= launchLane.restY - 28 && ball.vy > -180;
+  ball.atPlungerRest = restingNearPlunger;
 
   if (input.plungerQuickLaunch && restingNearPlunger) {
-    const launchSpeed = 1280 + world.rng.range(-25, 35);
+    const launchSpeed = layout.isTwinDeck
+      ? 1245 + world.rng.range(-20, 25)
+      : 1280 + world.rng.range(-25, 35);
     ball.vy = -launchSpeed;
     ball.vx = 0;
+    ball.atPlungerRest = false;
     plunger.charge = 0;
     plunger.wasHeld = false;
     plunger.lastLaunchSpeed = launchSpeed;
@@ -496,27 +583,58 @@ function updatePlunger(
     return;
   }
 
-  if (input.plungerHeld) {
+  if (input.plungerHeld && restingNearPlunger) {
     plunger.wasHeld = true;
     plunger.charge = Math.min(1, plunger.charge + dt * 1.45);
-    // Keep ball visually sitting on top of the compressing plunger head
-    if (restingNearPlunger) {
-      ball.y = Math.max(ball.y, launchLane.restY + plunger.charge * 12);
-      ball.vy = Math.min(ball.vy, 0);
-    }
+    ball.y = launchLane.restY + plunger.charge * 12;
+    ball.vy = 0;
   } else if (plunger.wasHeld) {
     plunger.wasHeld = false;
     const effectiveCharge = Math.max(0.45, plunger.charge);
-    const launchSpeed = 940 + effectiveCharge * 540 + world.rng.range(-18, 22);
+    const launchSpeed = layout.isTwinDeck
+      ? 920 + effectiveCharge * 470 + world.rng.range(-12, 14)
+      : 940 + effectiveCharge * 540 + world.rng.range(-18, 22);
     plunger.charge = 0;
     if (restingNearPlunger) {
       ball.vy = -launchSpeed;
       ball.vx = 0;
+      ball.atPlungerRest = false;
       plunger.lastLaunchSpeed = launchSpeed;
       ball.bubbleShieldTimer = BUBBLE_SHIELD_DURATION;
       eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     }
+  } else if (restingNearPlunger && ball.y >= plungerHeadBallY && ball.vy >= 0) {
+    // Support resting ball cleanly on top of the plunger head without dropping through the spring
+    ball.y = plungerHeadBallY;
+    ball.vy = 0;
   }
+}
+
+function applyBoostZones(ball: BallState, layout: TableLayout, dt: number): number {
+  let gravityScale = 1;
+  for (let i = 0; i < layout.boostZones.length; i += 1) {
+    const zone = layout.boostZones[i]!;
+    if (zone.onlyInLaunchLane !== undefined && ball.inLaunchLane !== zone.onlyInLaunchLane) {
+      continue;
+    }
+    if (ball.x < zone.minX || ball.x > zone.maxX || ball.y < zone.minY || ball.y > zone.maxY) {
+      continue;
+    }
+    if (zone.requireVyBelow !== undefined && ball.vy >= zone.requireVyBelow) {
+      continue;
+    }
+    if (zone.gravityScale !== undefined && zone.gravityScale < gravityScale) {
+      gravityScale = zone.gravityScale;
+    }
+    if (zone.accelX !== 0 || zone.accelY !== 0) {
+      ball.vx += zone.accelX * dt;
+      ball.vy += zone.accelY * dt;
+      if (zone.maxUpwardSpeed !== undefined && ball.vy < -zone.maxUpwardSpeed) {
+        ball.vy = -zone.maxUpwardSpeed;
+      }
+    }
+  }
+  return gravityScale;
 }
 
 /**
@@ -529,141 +647,283 @@ export function stepPhysics(
   eventBus?: CombatEventBus,
   callback?: PhysicsContactCallback,
 ): void {
-  const { ball, layout } = world;
+  const { layout } = world;
   world.tickIndex += 1;
   world.elapsedTime += dt;
 
-  // Handle drain respawn countdown
-  if (ball.respawnTimer > 0) {
-    ball.respawnTimer = Math.max(0, ball.respawnTimer - dt);
-    if (ball.respawnTimer === 0) {
+  if (world.stuckTimer > world.ball.stuckTimer) {
+    world.ball.stuckTimer = world.stuckTimer;
+  }
+
+  // Handle single-ball drain respawn countdown
+  if (world.balls.length === 1 && world.ball.respawnTimer > 0) {
+    world.ball.respawnTimer = Math.max(0, world.ball.respawnTimer - dt);
+    if (world.ball.respawnTimer === 0) {
       resetBallToLaunchLane(world);
     }
     return;
   }
 
-  if (ball.bubbleShieldTimer > 0) {
-    ball.bubbleShieldTimer = Math.max(0, ball.bubbleShieldTimer - dt);
-  }
-
   updatePlunger(world, input, dt, eventBus);
 
-  // Semi-implicit Euler integration
-  ball.vy += GRAVITY * dt;
-  const drag = 1 - AIR_DRAG_PER_SEC * dt;
-  ball.vx *= drag;
-  ball.vy *= drag;
+  // Advance flipper kinematics ONCE per substep (upper + lower pairs synced by side).
+  // Right flipper is suppressed ONLY while the sole ball rests on the plunger spring;
+  // as soon as it launches upward in the launch lane, both sides unlock immediately for Lane Change!
+  const suppressRightFlipper = world.balls.length === 1 && world.ball.atPlungerRest;
+  const effectiveRightPressed = suppressRightFlipper ? false : input.rightPressed;
 
-  clampBallSpeed(ball);
-
-  ball.x += ball.vx * dt;
-  ball.y += ball.vy * dt;
-
-  // Update flipper states & resolve swept flipper collisions
-  // Right flipper ignores rightPressed while the ball is inside the launch lane (zero-conflict control switch)
-  const effectiveRightPressed = ball.inLaunchLane ? false : input.rightPressed;
-  updateAndCollideFlipper(world, world.flippers.left, input.leftPressed, dt, eventBus, callback);
-  updateAndCollideFlipper(
-    world,
+  const leftKin = advanceFlipperKinematics(
+    world.flippers.left,
+    input.leftPressed,
+    dt,
+    true,
+    eventBus,
+  );
+  const rightKin = advanceFlipperKinematics(
     world.flippers.right,
     effectiveRightPressed,
     dt,
+    true,
     eventBus,
-    callback,
   );
+  const upperLeftKin = world.flippers.upperLeft
+    ? advanceFlipperKinematics(world.flippers.upperLeft, input.leftPressed, dt, false, eventBus)
+    : null;
+  const upperRightKin = world.flippers.upperRight
+    ? advanceFlipperKinematics(
+        world.flippers.upperRight,
+        effectiveRightPressed,
+        dt,
+        false,
+        eventBus,
+      )
+    : null;
 
-  // Resolve static walls (2 solver passes for crisp corner & V-cradle stability)
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (let i = 0; i < layout.walls.length; i += 1) {
-      resolveSegmentCollision(ball, layout.walls[i]!, pass === 0 ? callback : undefined);
+  const drag = 1 - AIR_DRAG_PER_SEC * dt;
+  const minX = layout.bounds.left + BALL_RADIUS;
+  const maxX = layout.bounds.right - BALL_RADIUS;
+  const minY = layout.bounds.top + BALL_RADIUS;
+  const drainThresholdY = layout.height + BALL_RADIUS * 1.4;
+  const campHole = layout.campHole;
+
+  for (let bIdx = 0; bIdx < world.balls.length; bIdx += 1) {
+    const ball = world.balls[bIdx]!;
+    if (ball.respawnTimer > 0) continue;
+
+    if (ball.bubbleShieldTimer > 0) {
+      ball.bubbleShieldTimer = Math.max(0, ball.bubbleShieldTimer - dt);
+    }
+    if (ball.campHoleCooldown > 0) {
+      ball.campHoleCooldown = Math.max(0, ball.campHoleCooldown - dt);
     }
 
-    // One-way gate blocks re-entry once ball has exited the launch lane
-    if (!ball.inLaunchLane) {
-      resolveSegmentCollision(ball, layout.oneWayGate, pass === 0 ? callback : undefined);
+    // Handle lower-right camp eject hole 0.4s hold & eject
+    if (ball.campHoldTimer > 0 && campHole) {
+      ball.campHoldTimer = Math.max(0, ball.campHoldTimer - dt);
+      ball.x = campHole.x;
+      ball.y = campHole.y;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.stuckTimer = 0;
+      if (ball.campHoldTimer === 0) {
+        ball.vx = campHole.ejectVx + world.rng.range(-22, 22);
+        ball.vy = campHole.ejectVy + world.rng.range(-25, 25);
+        clampBallSpeed(ball);
+        ball.campHoleCooldown = campHole.cooldownSeconds;
+        eventBus?.push('camp-hole-eject', campHole.x, campHole.y, 1, 0, campHole.id);
+      }
+      continue;
     }
 
-    // Dynamic colliders (bumpers, slingshots, enemies, rollovers)
-    for (let i = 0; i < world.dynamicColliders.length; i += 1) {
-      const col = world.dynamicColliders[i]!;
-      if (col.kind === 'circle') {
-        resolveCircleCollision(ball, col, pass === 0 ? callback : undefined);
-      } else {
-        resolveSegmentCollision(ball, col, pass === 0 ? callback : undefined);
+    // Integrate velocity with boost zones & low-gravity guide rails
+    const gravityScale = applyBoostZones(ball, layout, dt);
+    ball.vy += GRAVITY * gravityScale * dt;
+    ball.vx *= drag;
+    ball.vy *= drag;
+    clampBallSpeed(ball);
+
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    // Collide with lower & upper flippers
+    collideBallWithFlipper(
+      world,
+      ball,
+      world.flippers.left,
+      leftKin.prevAngle,
+      leftKin.omega,
+      eventBus,
+      callback,
+    );
+    collideBallWithFlipper(
+      world,
+      ball,
+      world.flippers.right,
+      rightKin.prevAngle,
+      rightKin.omega,
+      eventBus,
+      callback,
+    );
+    if (world.flippers.upperLeft && upperLeftKin) {
+      collideBallWithFlipper(
+        world,
+        ball,
+        world.flippers.upperLeft,
+        upperLeftKin.prevAngle,
+        upperLeftKin.omega,
+        eventBus,
+        callback,
+      );
+    }
+    if (world.flippers.upperRight && upperRightKin) {
+      collideBallWithFlipper(
+        world,
+        ball,
+        world.flippers.upperRight,
+        upperRightKin.prevAngle,
+        upperRightKin.omega,
+        eventBus,
+        callback,
+      );
+    }
+
+    // 2 solver passes for crisp corner & V-cradle stability
+    for (let pass = 0; pass < 2; pass += 1) {
+      const cb = pass === 0 ? callback : undefined;
+      for (let i = 0; i < layout.walls.length; i += 1) {
+        resolveSegmentCollision(ball, layout.walls[i]!, cb);
+      }
+      for (let i = 0; i < layout.postCaps.length; i += 1) {
+        resolveCircleCollision(ball, layout.postCaps[i]!, cb);
+      }
+      if (!ball.inLaunchLane) {
+        resolveSegmentCollision(ball, layout.oneWayGate, cb);
+      }
+      for (let i = 0; i < layout.returnRailGates.length; i += 1) {
+        resolveSegmentCollision(ball, layout.returnRailGates[i]!, cb);
+      }
+      for (let i = 0; i < world.dynamicColliders.length; i += 1) {
+        const col = world.dynamicColliders[i]!;
+        if (col.kind === 'circle') {
+          resolveCircleCollision(ball, col, cb);
+        } else {
+          resolveSegmentCollision(ball, col, cb);
+        }
       }
     }
-  }
 
-  // Launch lane exit detection
-  if (ball.inLaunchLane && ball.x < layout.launchLane.dividerX - ball.radius * 0.65) {
-    ball.inLaunchLane = false;
-  }
-
-  // Safety outer ceiling/side containment clamp (guarantees zero out-of-bounds tunneling)
-  const minX = layout.bounds.left + ball.radius;
-  const maxX = layout.bounds.right - ball.radius;
-  const minY = layout.bounds.top + ball.radius;
-  if (ball.x < minX) {
-    ball.x = minX;
-    if (ball.vx < 0) ball.vx = -ball.vx * 0.5;
-  } else if (ball.x > maxX) {
-    ball.x = maxX;
-    if (ball.vx > 0) ball.vx = -ball.vx * 0.5;
-  }
-  if (ball.y < minY) {
-    ball.y = minY;
-    if (ball.vy < 0) ball.vy = -ball.vy * 0.5;
-  }
-
-  const speed = clampBallSpeed(ball);
-  if (speed > world.maxObservedSpeed) {
-    world.maxObservedSpeed = speed;
-  }
-
-  // Bottom bubble shield save (1.5s grace after launch)
-  const drainThresholdY = layout.height + ball.radius * 1.4;
-  if (
-    !ball.inLaunchLane &&
-    ball.y > layout.height - 16 &&
-    ball.bubbleShieldTimer > 0 &&
-    ball.vy > 0
-  ) {
-    ball.y = layout.height - 18;
-    ball.vy = -Math.max(820, Math.abs(ball.vy) * 0.9);
-    ball.vx += (layout.playfieldCenterX - ball.x) * 1.5;
-    clampBallSpeed(ball);
-    ball.bubbleShieldTimer = 0;
-    eventBus?.push('bubble-saved', ball.x, ball.y, 1);
-  } else if (!ball.inLaunchLane && ball.y > drainThresholdY) {
-    // Ball drained: trigger 0.6s respawn back to launch lane
-    world.drainCount += 1;
-    ball.respawnTimer = RESPAWN_DELAY_SECONDS;
-    ball.vx = 0;
-    ball.vy = 0;
-    world.stuckTimer = 0;
-    eventBus?.push('ball-drained', ball.x, layout.height - 8, 8);
-  }
-
-  // Anti-stuck 2.5s breeze nudge (disabled in launch lane or while intentionally cradling on a raised flipper)
-  const isActivelyCradling =
-    (world.flippers.left.pressed || world.flippers.right.pressed) &&
-    ball.y > layout.flippers.left.pivot.y - 54;
-
-  if (!ball.inLaunchLane && !isActivelyCradling && speed < 32) {
-    world.stuckTimer += dt;
-    if (world.stuckTimer >= BREEZE_STUCK_SECONDS) {
-      world.stuckTimer = 0;
-      world.breezeCount += 1;
-      const angle = -Math.PI * 0.5 + world.rng.range(-0.65, 0.65);
-      const impulse = 290;
-      ball.vx += Math.cos(angle) * impulse;
-      ball.vy += Math.sin(angle) * impulse;
-      clampBallSpeed(ball);
-      eventBus?.push('breeze-nudge', ball.x, ball.y, impulse);
+    // Check entry into lower-right warm camp eject hole
+    if (campHole && !ball.inLaunchLane && ball.campHoleCooldown <= 0) {
+      const dx = ball.x - campHole.x;
+      const dy = ball.y - campHole.y;
+      if (dx * dx + dy * dy <= campHole.radius * campHole.radius) {
+        ball.x = campHole.x;
+        ball.y = campHole.y;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.campHoldTimer = campHole.holdSeconds;
+        ball.stuckTimer = 0;
+        eventBus?.push('camp-hole-enter', campHole.x, campHole.y, 1, 0, campHole.id);
+        continue;
+      }
     }
-  } else {
-    world.stuckTimer = 0;
+
+    // Launch lane exit detection
+    if (ball.inLaunchLane && ball.x < layout.launchLane.dividerX - ball.radius * 0.65) {
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+    }
+
+    // Outer containment safety clamp
+    if (ball.x < minX) {
+      ball.x = minX;
+      if (ball.vx < 0) ball.vx = -ball.vx * 0.5;
+    } else if (ball.x > maxX) {
+      ball.x = maxX;
+      if (ball.vx > 0) ball.vx = -ball.vx * 0.5;
+    }
+    if (ball.y < minY) {
+      ball.y = minY;
+      if (ball.vy < 0) ball.vy = -ball.vy * 0.5;
+    }
+
+    const speed = clampBallSpeed(ball);
+    if (speed > world.maxObservedSpeed) {
+      world.maxObservedSpeed = speed;
+    }
+
+    // Bottom bubble shield save & drain check
+    if (
+      !ball.inLaunchLane &&
+      ball.y > layout.height - 16 &&
+      ball.bubbleShieldTimer > 0 &&
+      ball.vy > 0
+    ) {
+      ball.y = layout.height - 18;
+      ball.vy = -Math.max(820, Math.abs(ball.vy) * 0.9);
+      ball.vx += (layout.playfieldCenterX - ball.x) * 1.5;
+      clampBallSpeed(ball);
+      ball.bubbleShieldTimer = 0;
+      eventBus?.push('bubble-saved', ball.x, ball.y, 1);
+    } else if (!ball.inLaunchLane && ball.y > drainThresholdY) {
+      if (world.balls.length > 1) {
+        // Multi-ball: draining a secondary ball destroys it with 0 HP penalty & no respawn
+        world.balls.splice(bIdx, 1);
+        bIdx -= 1;
+        world.ball = world.balls[0]!;
+        continue;
+      }
+      world.drainCount += 1;
+      ball.respawnTimer = RESPAWN_DELAY_SECONDS;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.stuckTimer = 0;
+      world.stuckTimer = 0;
+      eventBus?.push('ball-drained', ball.x, layout.height - 8, 8);
+      continue;
+    }
+
+    // Anti-stuck 2.5s breeze nudge (skipped when disableBreezeNudge is true or actively cradling)
+    let isActivelyCradling = false;
+    for (let f = 0; f < world.allFlippers.length; f += 1) {
+      const fl = world.allFlippers[f]!;
+      if (fl.pressed && Math.abs(ball.y - fl.pivot.y) < 58 && Math.abs(ball.x - fl.pivot.x) < 72) {
+        isActivelyCradling = true;
+        break;
+      }
+    }
+
+    if (!world.disableBreezeNudge && !ball.inLaunchLane && !isActivelyCradling && speed < 32) {
+      ball.stuckTimer += dt;
+      if (ball === world.ball) {
+        world.stuckTimer = ball.stuckTimer;
+      }
+      if (ball.stuckTimer >= BREEZE_STUCK_SECONDS) {
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        world.breezeCount += 1;
+        const angle = -Math.PI * 0.5 + world.rng.range(-0.65, 0.65);
+        const impulse = 290;
+        ball.vx += Math.cos(angle) * impulse;
+        ball.vy += Math.sin(angle) * impulse;
+        clampBallSpeed(ball);
+        eventBus?.push('breeze-nudge', ball.x, ball.y, impulse);
+      }
+    } else {
+      ball.stuckTimer = 0;
+      if (ball === world.ball) world.stuckTimer = 0;
+    }
   }
+
+  // Ball-to-ball collisions when multi-ball is active
+  for (let i = 0; i < world.balls.length; i += 1) {
+    for (let j = i + 1; j < world.balls.length; j += 1) {
+      resolveBallToBallCollision(world.balls[i]!, world.balls[j]!);
+    }
+  }
+
+  // Keep world.ball synced to balls[0] and world.stuckTimer synced if manually mutated in tests
+  world.ball = world.balls[0]!;
 }
 
 /**
@@ -681,6 +941,11 @@ export function advancePhysicsFrame(
     Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, MAX_FRAME_DT) : 0;
   world.accumulator += safeDt;
 
+  // Allow tests that set world.stuckTimer directly to propagate to primary ball
+  if (world.stuckTimer > world.ball.stuckTimer) {
+    world.ball.stuckTimer = world.stuckTimer;
+  }
+
   let steps = 0;
   while (world.accumulator + EPSILON >= SUB_DT && steps < MAX_SUBSTEPS) {
     const input =
@@ -691,7 +956,6 @@ export function advancePhysicsFrame(
   }
 
   if (steps === MAX_SUBSTEPS) {
-    // Discard leftover remainder on slow devices to prevent death spiral
     world.accumulator = 0;
   }
 

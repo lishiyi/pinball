@@ -20,7 +20,13 @@ export type CombatEventKind =
   | 'ball-drained'
   | 'bubble-saved'
   | 'breeze-nudge'
-  | 'skill-pulse';
+  | 'skill-pulse'
+  | 'kickback-save'
+  | 'target-hit'
+  | 'target-bank-cleared'
+  | 'camp-hole-enter'
+  | 'camp-hole-eject'
+  | 'skill-shot';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

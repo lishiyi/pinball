@@ -8,6 +8,7 @@ import { M0ChecklistView } from './components/M0ChecklistView';
 import { computeAspectFit, type StageBox, TABLE_WIDTH } from './components/M0StagePreview';
 import { PauseModal } from './components/PauseModal';
 import {
+  type PerfSnapshot,
   PinballCanvas,
   type PinballCanvasHandle,
   type RoomFinishedOutcome,
@@ -17,8 +18,9 @@ import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
 import type { StarterId } from './data/creatures';
+import { type CameraMode, resolveViewportHeight } from './engine/cameraController';
 import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/roomSimulation';
-import { DEFAULT_TABLE_HEIGHT } from './engine/tableBuilder';
+import { WORLD_HEIGHT } from './engine/tableBuilder';
 import {
   installPinballDebugProbe,
   isDebugQueryEnabled,
@@ -45,6 +47,27 @@ import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { zhCN } from './locales/zh-CN';
 import { type AudioStatus, audioEngine } from './platform/audio';
 
+const CAMERA_MODE_STORAGE_KEY = 'pokopinball:m25a-camera-mode';
+const PERF_OVERLAY_STORAGE_KEY = 'pokopinball:m25a-perf-overlay';
+
+function loadSavedCameraMode(): CameraMode {
+  try {
+    const raw = window.localStorage.getItem(CAMERA_MODE_STORAGE_KEY);
+    if (raw === 'discrete-640' || raw === 'follow-580' || raw === 'continuous') return raw;
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return 'discrete-640';
+}
+
+function loadSavedPerfOverlay(): boolean {
+  try {
+    return window.localStorage.getItem(PERF_OVERLAY_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const INITIAL_HUD: RoomHudSnapshot = {
   hp: 100,
   maxHp: 100,
@@ -56,6 +79,7 @@ const INITIAL_HUD: RoomHudSnapshot = {
   enemiesRemaining: 3,
   activeEnemyHp: 120,
   inLaunchLane: true,
+  atPlungerRest: true,
   plungerCharge: 0,
   bubbleShieldActive: false,
   freeDrainSavesLeft: 0,
@@ -72,6 +96,13 @@ const INITIAL_HUD: RoomHudSnapshot = {
   squad: [],
   elapsedSeconds: 0,
   damageTaken: 0,
+  worldHeight: WORLD_HEIGHT,
+  viewportHeight: 640,
+  cameraY: 640,
+  activeDeck: 'lower',
+  cameraMode: 'discrete-640',
+  skillShotLaneIndex: 1,
+  ballCount: 1,
 };
 
 export function App() {
@@ -80,8 +111,15 @@ export function App() {
   const [runSummary, setRunSummary] = useState<RunSummaryInfo | null>(null);
   const [manualPause, setManualPause] = useState(false);
 
-  // Locked 360x640 table height (adjustable only via ?debug=1 probe)
-  const [tableHeight, setTableHeight] = useState<TableHeightOption>(DEFAULT_TABLE_HEIGHT);
+  // M2.5a twin-deck camera mode & Standalone read-only perf overlay
+  const [cameraMode, setCameraMode] = useState<CameraMode>(() => loadSavedCameraMode());
+  const [showPerfOverlay, setShowPerfOverlay] = useState<boolean>(() => loadSavedPerfOverlay());
+  const [debugHeightOverride, setDebugHeightOverride] = useState<TableHeightOption | null>(null);
+  const [perfMetrics, setPerfMetrics] = useState<PerfSnapshot>({
+    frameWorkP95Ms: 0,
+    frameDeltaP95Ms: 0,
+  });
+
   const [seed, setSeed] = useState<number>(1337);
   const [autoFlipperBot, setAutoFlipperBot] = useState<boolean>(false);
   const [wireframe, setWireframe] = useState<boolean>(false);
@@ -98,6 +136,11 @@ export function App() {
   const canvasHandleRef = useRef<PinballCanvasHandle | null>(null);
   const { safeProbeRef, metrics, isLandscapeBlocked } = useViewportMetrics();
   const debugEnabled = isDebugQueryEnabled();
+  const tableHeight = resolveViewportHeight(
+    cameraMode,
+    stageBox.height,
+    debugHeightOverride,
+  ) as TableHeightOption;
 
   const controlMode: ControlMode = save?.meta.settings.controlMode ?? 'dual';
   const autoSkill: boolean = save?.meta.settings.autoSkill ?? false;
@@ -344,7 +387,29 @@ export function App() {
     setSeed((prev) => ((prev * 1664525 + 1013904223) >>> 0) % 99999);
   }, []);
 
-  // Structured Debug Probe (M2)
+  const handleSelectCameraMode = useCallback((mode: CameraMode) => {
+    setDebugHeightOverride(null);
+    setCameraMode(mode);
+    try {
+      window.localStorage.setItem(CAMERA_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const handleTogglePerfOverlay = useCallback(() => {
+    setShowPerfOverlay((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(PERF_OVERLAY_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  }, []);
+
+  // Structured Debug Probe (M2.5)
   const buildDebugSnapshot = useCallback((): PinballDebugSnapshot => {
     const pressed = canvasHandleRef.current?.getPressedState() ?? {
       leftPressed: false,
@@ -354,7 +419,7 @@ export function App() {
       phase === 'battle' ? (canvasHandleRef.current?.getPhysicsDebugSnapshot() ?? null) : null;
 
     return {
-      milestone: 'M2',
+      milestone: 'M2.5',
       phase,
       debugEnabled,
       viewport: {
@@ -413,7 +478,8 @@ export function App() {
 
   useEffect(() => {
     return installPinballDebugProbe(() => debugSnapshotFnRef.current(), {
-      setTableHeight: (height) => setTableHeight(height),
+      setTableHeight: (height) => setDebugHeightOverride(height),
+      setCameraMode: (mode) => handleSelectCameraMode(mode),
       setPhase: (nextPhase) => {
         if (nextPhase === 'battle') {
           setQuickSandboxBattle(true);
@@ -444,7 +510,7 @@ export function App() {
       launchBall: () => canvasHandleRef.current?.launchBall(),
       resetBall: () => canvasHandleRef.current?.resetBall(),
     });
-  }, []);
+  }, [handleSelectCameraMode]);
 
   const iconUrl = updateManager.resolveMediaUrl('assets/icons/icon-192.png');
   const displayHp = phase === 'battle' ? hud.hp : (save?.activeRun?.hp ?? 100);
@@ -590,6 +656,8 @@ export function App() {
           <PinballCanvas
             ref={canvasHandleRef}
             tableHeight={tableHeight}
+            cameraMode={cameraMode}
+            showPerfOverlay={showPerfOverlay}
             seed={roomSeed}
             roomKey={roomKey}
             roomLabel={
@@ -605,8 +673,9 @@ export function App() {
             stageBox={stageBox}
             onStageBoxChange={setStageBox}
             onHudUpdate={setHud}
+            onPerfUpdate={setPerfMetrics}
             onRoomFinished={handleRoomFinished}
-            onSelectTableHeight={setTableHeight}
+            onSelectTableHeight={(h) => setDebugHeightOverride(h)}
             onToggleAutoFlipperBot={setAutoFlipperBot}
             onToggleWireframe={setWireframe}
             onRerollSeed={handleRerollSeed}
@@ -700,10 +769,25 @@ export function App() {
         muted={audioStatus.muted}
         controlMode={controlMode}
         autoSkill={autoSkill}
+        cameraMode={cameraMode}
+        showPerfOverlay={showPerfOverlay}
+        perfSummary={{
+          frameWorkP95Ms: perfMetrics.frameWorkP95Ms,
+          frameDeltaP95Ms: perfMetrics.frameDeltaP95Ms,
+          substeps: hud.substeps,
+          breezeNudgeCount: hud.breezeCount,
+          cameraY: hud.cameraY,
+          activeDeck: hud.activeDeck,
+          viewportHeight: hud.viewportHeight,
+          ballCount: hud.ballCount,
+          buildId: updateState.currentBuildId,
+        }}
         onResume={() => setManualPause(false)}
         onToggleMute={() => audioEngine.toggleMuted()}
         onToggleControlMode={handleToggleControlMode}
         onToggleAutoSkill={handleToggleAutoSkill}
+        onSelectCameraMode={handleSelectCameraMode}
+        onTogglePerfOverlay={handleTogglePerfOverlay}
         onAbandonRun={handleAbandonRun}
       />
 
