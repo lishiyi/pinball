@@ -1,0 +1,246 @@
+import {
+  type BallInteractionContext,
+  type CircleCollider,
+  MechanicRegistry,
+  type MechanicVisualState,
+  type PhysicsCollider,
+  type SegmentCollider,
+  type TableMechanic,
+} from './types';
+
+export interface BumperMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  kickSpeed: number;
+  restitution?: number;
+  label?: string;
+}
+
+export class MushroomBumperMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'bumper';
+  private readonly collider: CircleCollider;
+  private pulse = 0;
+  private readonly label?: string;
+
+  constructor(config: BumperMechanicConfig) {
+    this.id = config.id;
+    this.label = config.label;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'bumper',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: config.restitution ?? 1.05,
+      kickSpeed: config.kickSpeed,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  update(dt: number): void {
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 5.2);
+    }
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): void {
+    this.pulse = 1;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.pulse > 0.15,
+      label: this.label,
+    };
+  }
+}
+
+export interface SlingshotMechanicConfig {
+  id: string;
+  /** Triangle vertices: p0 = top, p1 = outer bottom, p2 = inner bottom (p0 -> p2 is active kicker face). */
+  p0: { x: number; y: number };
+  p1: { x: number; y: number };
+  p2: { x: number; y: number };
+  kickSpeed: number;
+}
+
+export class SlingshotMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'slingshot';
+  private readonly colliders: readonly SegmentCollider[];
+  private readonly points: readonly { x: number; y: number }[];
+  private readonly centerX: number;
+  private readonly centerY: number;
+  private pulse = 0;
+
+  constructor(config: SlingshotMechanicConfig) {
+    this.id = config.id;
+    this.points = [config.p0, config.p1, config.p2];
+    this.centerX = (config.p0.x + config.p1.x + config.p2.x) / 3;
+    this.centerY = (config.p0.y + config.p1.y + config.p2.y) / 3;
+
+    // Active kicking face is p0 -> p2 (faces inward toward playfield center)
+    this.colliders = [
+      {
+        kind: 'segment',
+        id: `${config.id}:kicker`,
+        tag: 'slingshot',
+        ax: config.p0.x,
+        ay: config.p0.y,
+        bx: config.p2.x,
+        by: config.p2.y,
+        restitution: 0.95,
+        kickSpeed: config.kickSpeed,
+        active: true,
+      },
+      {
+        kind: 'segment',
+        id: `${config.id}:back`,
+        tag: 'wall',
+        ax: config.p0.x,
+        ay: config.p0.y,
+        bx: config.p1.x,
+        by: config.p1.y,
+        restitution: 0.55,
+        active: true,
+      },
+      {
+        kind: 'segment',
+        id: `${config.id}:base`,
+        tag: 'wall',
+        ax: config.p1.x,
+        ay: config.p1.y,
+        bx: config.p2.x,
+        by: config.p2.y,
+        restitution: 0.55,
+        active: true,
+      },
+    ];
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return this.colliders;
+  }
+
+  update(dt: number): void {
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 6);
+    }
+  }
+
+  onBallInteract(ctx: BallInteractionContext): void {
+    if (ctx.colliderId === `${this.id}:kicker`) {
+      this.pulse = 1;
+    }
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.centerX,
+      y: this.centerY,
+      radius: 16,
+      pulse: this.pulse,
+      lit: this.pulse > 0.15,
+      points: this.points,
+    };
+  }
+}
+
+export interface RolloverMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  label?: string;
+}
+
+export class StarRolloverMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'rollover';
+  private readonly collider: CircleCollider;
+  private lit = false;
+  private pulse = 0;
+  private cooldown = 0;
+  private readonly label?: string;
+
+  constructor(config: RolloverMechanicConfig) {
+    this.id = config.id;
+    this.label = config.label;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'rollover',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) {
+      this.cooldown = Math.max(0, this.cooldown - dt);
+    }
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 3.5);
+    }
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): void {
+    if (this.cooldown > 0) return;
+    this.lit = true;
+    this.pulse = 1;
+    this.cooldown = 0.35;
+  }
+
+  isLit(): boolean {
+    return this.lit;
+  }
+
+  resetLit(): void {
+    this.lit = false;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.lit,
+      label: this.label,
+    };
+  }
+}
+
+export function createBuiltInMechanicRegistry(): MechanicRegistry {
+  const registry = new MechanicRegistry();
+  registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
+  registry.register<SlingshotMechanicConfig>('slingshot', (cfg) => new SlingshotMechanic(cfg));
+  registry.register<RolloverMechanicConfig>('rollover', (cfg) => new StarRolloverMechanic(cfg));
+  return registry;
+}

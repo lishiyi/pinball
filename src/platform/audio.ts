@@ -357,6 +357,70 @@ class AudioEngine {
     });
   }
 
+  /** Soft bouncy monster hit thump (brighter pitch on high-speed critical hits). */
+  playEnemyHit(strong = false): void {
+    this.withReadyContext((ctx, dest) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = strong ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(strong ? 480 : 320, now);
+      osc.frequency.exponentialRampToValueAtTime(strong ? 860 : 540, now + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.13);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(strong ? 0.3 : 0.24, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    });
+  }
+
+  /** Springy plunger release twang. */
+  playPlungerLaunch(): void {
+    this.withReadyContext((ctx, dest) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.11);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    });
+  }
+
+  /** Gentle descending cue when ball drains. */
+  playDrainDrop(): void {
+    this.withReadyContext((ctx, dest) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.22);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    });
+  }
+
   private playSoftBgmNote(freq: number): void {
     if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

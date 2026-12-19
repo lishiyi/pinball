@@ -1,0 +1,157 @@
+import { expect, test } from '@playwright/test';
+
+const MOBILE_VIEWPORTS = [
+  { name: 'iPhone SE', width: 375, height: 667 },
+  { name: 'iPhone 15', width: 390, height: 844 },
+] as const;
+
+test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
+  for (const vp of MOBILE_VIEWPORTS) {
+    test(`renders aspect-fit canvas with zero clipping and runs auto-flipper bot on ${vp.name} (${vp.width}x${vp.height})`, async ({
+      page,
+    }) => {
+      const pageErrors: string[] = [];
+      const consoleErrors: string[] = [];
+      const failedResponses: string[] = [];
+
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+      page.on('response', (res) => {
+        if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+      });
+
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('./?debug=1');
+
+      const canvas = page.getByTestId('pinball-canvas');
+      await expect(canvas).toBeVisible();
+      await expect(page.getByTestId('m1-debug-panel')).toBeVisible();
+
+      // Verify fine-grained touch-action: none on Canvas only, not on document body
+      const touchActions = await page.evaluate(() => {
+        const c = document.querySelector('[data-testid="pinball-canvas"]');
+        return {
+          canvasTouchAction: c ? getComputedStyle(c).touchAction : null,
+          bodyTouchAction: getComputedStyle(document.body).touchAction,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        };
+      });
+      expect(touchActions.canvasTouchAction).toBe('none');
+      expect(touchActions.bodyTouchAction).not.toBe('none');
+      expect(touchActions.scrollWidth).toBeLessThanOrEqual(touchActions.innerWidth);
+
+      // Verify aspect-fit zero clipping across all configurable heights: 540 / 600 / 620
+      for (const h of [540, 600, 620] as const) {
+        await page.evaluate((height) => {
+          window.__PINBALL_DEBUG__?.actions?.setTableHeight?.(height);
+        }, h);
+
+        await expect
+          .poll(() =>
+            page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.tableHeight),
+          )
+          .toBe(h);
+
+        const geometry = await page.evaluate(() => {
+          const snap = window.__PINBALL_DEBUG__?.getSnapshot();
+          const c = document.querySelector('[data-testid="pinball-canvas"]');
+          const rect = c?.getBoundingClientRect();
+          return {
+            stage: snap?.stage ?? null,
+            rect: rect
+              ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+              : null,
+          };
+        });
+
+        expect(geometry.stage).not.toBeNull();
+        expect(geometry.rect).not.toBeNull();
+        expect(geometry.stage!.fittedW).toBeLessThanOrEqual(geometry.stage!.availWidth);
+        expect(geometry.stage!.fittedH).toBeLessThanOrEqual(geometry.stage!.availHeight);
+        expect(geometry.rect!.left).toBeGreaterThanOrEqual(0);
+        expect(geometry.rect!.right).toBeLessThanOrEqual(vp.width + 1);
+        expect(geometry.rect!.bottom).toBeLessThanOrEqual(vp.height + 1);
+      }
+
+      // Enable wireframe and auto-flipper bot: ball must launch, move, and score hits
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.setWireframe?.(true);
+        window.__PINBALL_DEBUG__?.actions?.setAutoFlipperBot?.(true);
+      });
+
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const p = window.__PINBALL_DEBUG__?.getSnapshot().physics;
+              return {
+                inLaunchLane: p?.inLaunchLane ?? true,
+                totalHits: p?.totalHits ?? 0,
+                validBall: p?.ball ? Number.isFinite(p.ball.x) && Number.isFinite(p.ball.y) : true,
+              };
+            }),
+          { timeout: 8000 },
+        )
+        .toMatchObject({
+          inLaunchLane: false,
+          validBall: true,
+        });
+
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.totalHits ?? 0),
+          { timeout: 8000 },
+        )
+        .toBeGreaterThan(0);
+
+      expect(pageErrors).toEqual([]);
+      expect(consoleErrors).toEqual([]);
+      expect(failedResponses).toEqual([]);
+    });
+  }
+
+  test('pauses physics simulation on landscape guard and resumes on portrait return', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('./?debug=1');
+
+    await page.evaluate(() => {
+      window.__PINBALL_DEBUG__?.actions?.setAutoFlipperBot?.(true);
+    });
+
+    // Wait until ball exits launch lane and is actively moving
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.inLaunchLane ?? true),
+      )
+      .toBe(false);
+
+    // Rotate to short landscape -> guard shows & physics pauses
+    await page.setViewportSize({ width: 667, height: 375 });
+    await expect(page.getByTestId('landscape-guard')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused))
+      .toBe(true);
+
+    const frozenPos = await page.evaluate(
+      () => window.__PINBALL_DEBUG__?.getSnapshot().physics?.ball ?? null,
+    );
+    await page.waitForTimeout(250);
+    const frozenPosLater = await page.evaluate(
+      () => window.__PINBALL_DEBUG__?.getSnapshot().physics?.ball ?? null,
+    );
+    expect(frozenPosLater).toEqual(frozenPos);
+
+    // Rotate back to portrait -> physics resumes
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('landscape-guard')).toBeHidden();
+    await expect
+      .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused))
+      .toBe(false);
+  });
+});

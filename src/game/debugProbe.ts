@@ -16,6 +16,16 @@ export interface PinballPhysicsDebugSnapshot {
   substeps: number;
   tableHeight: TableHeightOption;
   autoFlipperBot: boolean;
+  wireframe?: boolean;
+  controlMode?: 'dual' | 'one-hand';
+  seed?: number;
+  paused?: boolean;
+  inLaunchLane?: boolean;
+  combo?: number;
+  totalHits?: number;
+  wave?: number;
+  lastShotSpeed?: number;
+  lastShotZone?: 'root' | 'mid' | 'tip' | null;
   ball: {
     x: number;
     y: number;
@@ -72,6 +82,11 @@ export interface PinballDebugActions {
   setTableHeight?: (height: TableHeightOption) => void;
   setPhase?: (phase: PinballPhase) => void;
   setAutoFlipperBot?: (enabled: boolean) => void;
+  setWireframe?: (enabled: boolean) => void;
+  setControlMode?: (mode: 'dual' | 'one-hand') => void;
+  setSeed?: (seed: number) => void;
+  launchBall?: () => void;
+  resetBall?: () => void;
 }
 
 export interface PinballDebugHandle {

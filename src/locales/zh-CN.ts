@@ -2,7 +2,7 @@ export const zhCN = {
   app: {
     name: '地牢萌弹',
     subtitle: 'Poko Pinball Dungeon',
-    milestoneBadge: 'M0 真机基础壳',
+    milestoneBadge: 'M1 物理竖切',
   },
   landscape: {
     title: '请将手机转回竖屏',
@@ -21,7 +21,7 @@ export const zhCN = {
     body: '点击 Safari 底部分享按钮 →「添加到主屏幕」即可隐藏地址栏全屏游玩。注意：主屏幕 PWA 与 Safari 浏览器存档相互独立，后续可使用 PKP1. 存档码一键迁移。',
   },
   m0: {
-    tabChecklist: '真机验收',
+    tabChecklist: '真机自检',
     tabStagePreview: '台面安全区',
     audioSectionTitle: 'Web Audio 音频解锁与合成试听',
     audioHint:
@@ -39,5 +39,21 @@ export const zhCN = {
       '以下画框严格按 min(availW/360, availH/tableH) 等比内接居中；轻触左右半区可试测无延迟触控与挡板音效。',
     leftZone: '左挡板触控区',
     rightZone: '右挡板 / 发射槽区',
+  },
+  m1: {
+    tabPlay: '弹珠台',
+    modeDual: '双手',
+    modeOneHand: '单手',
+    launchHintDual: '按住右侧蓄力 / 轻点发球',
+    launchHintOneHand: '按住蓄力 / 轻点发球 · 上滑放技',
+    skillReady: '星光满能!',
+    skillCharging: '能量',
+    resetBall: '重发',
+    debugWireframe: '线框',
+    debugBot: '自动挡板',
+    debugSeed: '种子',
+    shotZoneRoot: '根部',
+    shotZoneMid: '中段',
+    shotZoneTip: '尖端',
   },
 } as const;

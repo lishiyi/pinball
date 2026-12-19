@@ -1,0 +1,418 @@
+import type { MechanicVisualState } from '../mechanics/types';
+import type { BallState, FlipperState, PlungerState } from '../physics';
+import type { SimEnemy } from '../roomSimulation';
+import type { LaunchLaneConfig } from '../tableBuilder';
+import type { OffscreenGlowCache } from './offscreenCache';
+
+const OUTLINE = '#462c49';
+
+function drawGlow(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+): void {
+  const sprite = glowCache.getGlowSprite(color, radius, 0.8);
+  if (!sprite) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.restore();
+}
+
+export function renderRollover(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  if (visual.lit || visual.pulse > 0.05) {
+    drawGlow(
+      ctx,
+      glowCache,
+      visual.x,
+      visual.y,
+      '#ffbe55',
+      visual.radius * 2.1,
+      0.55 + visual.pulse * 0.35,
+    );
+  }
+
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+  const scale = 1 + visual.pulse * 0.25;
+  ctx.scale(scale, scale);
+
+  ctx.beginPath();
+  ctx.arc(0, 0, visual.radius, 0, Math.PI * 2);
+  ctx.fillStyle = visual.lit ? '#ffbe55' : 'rgba(255, 248, 236, 0.14)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = visual.lit ? '#fff8ec' : 'rgba(255, 248, 236, 0.35)';
+  ctx.stroke();
+
+  ctx.fillStyle = visual.lit ? OUTLINE : '#f7ebd4';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', 0, 0.5);
+  ctx.restore();
+}
+
+export function renderMushroomBumper(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  const r = visual.radius;
+  const scale = 1 + visual.pulse * 0.22;
+
+  drawGlow(
+    ctx,
+    glowCache,
+    visual.x,
+    visual.y,
+    visual.pulse > 0.2 ? '#ffbe55' : '#ff7b6b',
+    r * 2.15,
+    0.32 + visual.pulse * 0.5,
+  );
+
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+  ctx.scale(scale, scale);
+
+  // Drop sticker shadow (flat offset, zero shadowBlur)
+  ctx.beginPath();
+  ctx.arc(0, 3, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(25, 13, 33, 0.45)';
+  ctx.fill();
+
+  // Outer cream rim
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff8ec';
+  ctx.fill();
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Coral mushroom cap
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 3.2, 0, Math.PI * 2);
+  ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : '#ff7b6b';
+  ctx.fill();
+
+  // Cute cream spots
+  ctx.fillStyle = '#fff8ec';
+  ctx.beginPath();
+  ctx.arc(-5, -4, 3.2, 0, Math.PI * 2);
+  ctx.arc(5.5, -2.5, 2.4, 0, Math.PI * 2);
+  ctx.arc(-1, 5, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+export function renderSlingshot(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  const pts = visual.points;
+  if (!pts || pts.length < 3) return;
+
+  if (visual.pulse > 0.05) {
+    drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', 34, visual.pulse * 0.65);
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, pts[0]!.y);
+  ctx.lineTo(pts[1]!.x, pts[1]!.y);
+  ctx.lineTo(pts[2]!.x, pts[2]!.y);
+  ctx.closePath();
+
+  ctx.fillStyle = visual.pulse > 0.2 ? '#5bd1a4' : '#503460';
+  ctx.fill();
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Highlight active rubber kicker edge (p0 -> p2)
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, pts[0]!.y);
+  ctx.lineTo(pts[2]!.x, pts[2]!.y);
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = visual.pulse > 0.15 ? '#fff8ec' : '#ffbe55';
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderEnemy(
+  ctx: CanvasRenderingContext2D,
+  enemy: SimEnemy,
+  isActiveQueue: boolean,
+  glowCache: OffscreenGlowCache,
+): void {
+  if (!enemy.alive) return;
+
+  const r = enemy.radius;
+  const sx = 1 + enemy.squash * 0.22;
+  const sy = 1 - enemy.squash * 0.18;
+
+  if (isActiveQueue || enemy.hitFlash > 0.1) {
+    drawGlow(
+      ctx,
+      glowCache,
+      enemy.x,
+      enemy.y,
+      enemy.hitFlash > 0.1 ? '#fff8ec' : '#ffbe55',
+      r * 2.1,
+      enemy.hitFlash > 0.1 ? 0.6 : 0.38,
+    );
+  }
+
+  ctx.save();
+  ctx.translate(enemy.x, enemy.y);
+
+  // Active shared-queue charge ring around the currently charging monster
+  if (isActiveQueue) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * enemy.chargeProgress);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = enemy.chargeProgress > 0.72 ? '#ff6464' : '#ffbe55';
+    ctx.stroke();
+  }
+
+  ctx.scale(sx, sy);
+
+  // Sticker drop shadow
+  ctx.beginPath();
+  ctx.arc(0, 3.5, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20, 10, 28, 0.45)';
+  ctx.fill();
+
+  // Cream sticker border
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff8ec';
+  ctx.fill();
+
+  // Monster body
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 1.2, 0, Math.PI * 2);
+  ctx.fillStyle = enemy.hitFlash > 0.35 ? '#fff8ec' : enemy.color;
+  ctx.fill();
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Cute ears/crown silhouette hint by shape
+  ctx.fillStyle = enemy.hitFlash > 0.35 ? '#ffbe55' : enemy.accentColor;
+  if (enemy.shape === 'ember') {
+    ctx.beginPath();
+    ctx.moveTo(-6, -r + 3);
+    ctx.lineTo(0, -r - 7);
+    ctx.lineTo(6, -r + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (enemy.shape === 'shroom') {
+    ctx.beginPath();
+    ctx.arc(-6, -6, 3.4, 0, Math.PI * 2);
+    ctx.arc(6, -5, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.arc(-5, -5, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Expressive eyes
+  ctx.fillStyle = OUTLINE;
+  ctx.beginPath();
+  ctx.arc(-5.5, 1, 2.4, 0, Math.PI * 2);
+  ctx.arc(5.5, 1, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cheek blush
+  ctx.fillStyle = 'rgba(255, 123, 107, 0.45)';
+  ctx.beginPath();
+  ctx.arc(-9.5, 4.5, 2.3, 0, Math.PI * 2);
+  ctx.arc(9.5, 4.5, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny cute mouth
+  ctx.beginPath();
+  ctx.arc(0, 4.5, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Compact HP bar below monster
+  const barW = r * 1.9;
+  const barH = 5;
+  const barX = enemy.x - barW / 2;
+  const barY = enemy.y + r + 5;
+  const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+
+  ctx.fillStyle = 'rgba(20, 10, 28, 0.72)';
+  ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+  ctx.fillStyle = hpRatio > 0.35 ? '#5bd1a4' : '#ff7b6b';
+  ctx.fillRect(barX, barY, barW * hpRatio, barH);
+}
+
+export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperState): void {
+  const tipX = flipper.pivot.x + Math.cos(flipper.angle) * flipper.length;
+  const tipY = flipper.pivot.y + Math.sin(flipper.angle) * flipper.length;
+
+  ctx.save();
+  // Drop shadow
+  ctx.beginPath();
+  ctx.moveTo(flipper.pivot.x, flipper.pivot.y + 3);
+  ctx.lineTo(tipX, tipY + 3);
+  ctx.lineWidth = flipper.radius * 2 + 2;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(18, 8, 26, 0.45)';
+  ctx.stroke();
+
+  // Dark cocoa sticker outline
+  ctx.beginPath();
+  ctx.moveTo(flipper.pivot.x, flipper.pivot.y);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineWidth = flipper.radius * 2 + 3.5;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Warm cream/amber paddle core
+  ctx.beginPath();
+  ctx.moveTo(flipper.pivot.x, flipper.pivot.y);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineWidth = flipper.radius * 2 - 1;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = flipper.pressed ? '#ffbe55' : '#fff8ec';
+  ctx.stroke();
+
+  // Tip power-zone accent marker (visual cue for tip rip zone!)
+  const tipStartX = flipper.pivot.x + Math.cos(flipper.angle) * (flipper.length * 0.74);
+  const tipStartY = flipper.pivot.y + Math.sin(flipper.angle) * (flipper.length * 0.74);
+  ctx.beginPath();
+  ctx.moveTo(tipStartX, tipStartY);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineWidth = flipper.radius * 1.1;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#ff7b6b';
+  ctx.stroke();
+
+  // Pivot rivet
+  ctx.beginPath();
+  ctx.arc(flipper.pivot.x, flipper.pivot.y, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = OUTLINE;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(flipper.pivot.x, flipper.pivot.y, 2, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffbe55';
+  ctx.fill();
+  ctx.restore();
+}
+
+export function renderPlunger(
+  ctx: CanvasRenderingContext2D,
+  launchLane: LaunchLaneConfig,
+  plunger: PlungerState,
+  inLaunchLane: boolean,
+): void {
+  const compression = plunger.charge * 18;
+  const headY = launchLane.restY + 12 + compression;
+  const baseY = launchLane.floorY;
+
+  ctx.save();
+  // Coiled spring zig-zag
+  ctx.beginPath();
+  const coils = 5;
+  const span = Math.max(4, baseY - headY);
+  for (let i = 0; i <= coils; i += 1) {
+    const y = headY + (span * i) / coils;
+    const x = launchLane.centerX + (i % 2 === 0 ? -6 : 6);
+    if (i === 0) ctx.moveTo(launchLane.centerX, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = inLaunchLane ? '#ffbe55' : 'rgba(255, 248, 236, 0.38)';
+  ctx.stroke();
+
+  // Plunger cap
+  ctx.fillStyle = plunger.charge > 0.65 ? '#ff7b6b' : '#ffbe55';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(launchLane.centerX - 10, headY - 4, 20, 7, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderBall(
+  ctx: CanvasRenderingContext2D,
+  ball: BallState,
+  trail: readonly { x: number; y: number }[],
+  glowCache: OffscreenGlowCache,
+): void {
+  if (ball.respawnTimer > 0) return;
+
+  // Soft trail dots
+  for (let i = 0; i < trail.length; i += 1) {
+    const pt = trail[i]!;
+    const frac = (i + 1) / (trail.length + 1);
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, ball.radius * frac * 0.72, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 190, 85, ${(frac * 0.28).toFixed(3)})`;
+    ctx.fill();
+  }
+
+  // Offscreen aura
+  drawGlow(ctx, glowCache, ball.x, ball.y, '#ffbe55', ball.radius * 2.2, 0.45);
+
+  ctx.save();
+  ctx.translate(ball.x, ball.y);
+
+  // Bubble shield ring when grace saver is active
+  if (ball.bubbleShieldTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, ball.radius + 4.5, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
+    ctx.stroke();
+  }
+
+  // Cute leader-ball sticker sphere
+  ctx.beginPath();
+  ctx.arc(0, 0, ball.radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff8ec';
+  ctx.fill();
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Inner warm amber core
+  ctx.beginPath();
+  ctx.arc(0, 0, ball.radius - 2.6, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffbe55';
+  ctx.fill();
+
+  // Glossy specular highlight
+  ctx.beginPath();
+  ctx.arc(-3.5, -3.5, 3, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  ctx.restore();
+}
