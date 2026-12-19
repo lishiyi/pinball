@@ -17,7 +17,7 @@ import {
   selectCaptureTarget,
 } from '../engine/captureSystem';
 import { BASE_BREAK_MULTIPLIER, CombatPipeline } from '../engine/combatPipeline';
-import { createRoomSimulation, stepRoomFrame } from '../engine/roomSimulation';
+import { createRoomSimulation, stepRoomFrame } from '../engine/tableSimulation';
 
 function makeMockEnemy(overrides: Partial<CapturableEnemyLike> = {}): CapturableEnemyLike {
   return {

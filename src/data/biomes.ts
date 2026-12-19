@@ -49,7 +49,6 @@ export interface TableExpeditionConfig {
   readonly name: string;
   readonly subtitle: string;
   readonly icon: string;
-  readonly playableInM25: boolean;
   readonly lockLabel?: string;
   readonly upperSummary: string;
   readonly lowerSummary: string;
@@ -138,7 +137,6 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     name: '荧光蘑菇林窟',
     subtitle: '第 1 台 · 3 阶段双层大台（6–8 分钟）',
     icon: '🍄',
-    playableInM25: true,
     upperSummary: '顶部 3 ★ 通道 · 蘑菇巢 · 唯一粉色捕获环 · 大菇王祭坛',
     lowerSummary: '左右藤蔓上行轨 · 3 联靶牌 · 🔥 暖心营地洞 · 外道救球柱',
     bossName: '呆萌大菇王',
@@ -167,7 +165,6 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     name: '糖果水晶矿洞',
     subtitle: '第 2 台 · 棱镜折射与单向加速矿道（6–8 分钟）',
     icon: '💎',
-    playableInM25: true,
     upperSummary: '顶部 3 棱镜通道 · 水晶折射弹板阵列 · 唯一捕获环 · 晶龟祭坛',
     lowerSummary: '高速水晶加速上行道 · 护盾靶牌 · 🔥 营地洞 · 双落道',
     bossName: '宝石甲壳龟',
@@ -176,7 +173,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '晶晶龟',
     bossBabyIcon: '💧',
     summonId: 'summon_crystal_mite',
-    summonHp: 580,
+    summonHp: 680,
     stageCoins: { 1: 20, 2: 40, 3: 65 },
     accentColor: '#6ec8ff',
     palette: {
@@ -196,7 +193,6 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     name: '星光古堡遗迹',
     subtitle: '第 3 台 · 旋转星轮与传送涡流终局（6–8 分钟）',
     icon: '✨',
-    playableInM25: true,
     upperSummary: '顶部 3 符文通道 · 旋转星轮分流器 · 双符文门 · 星月龙祭坛',
     lowerSummary: '星光传送涡流 · 双侧星轨上行道 · 星徽靶牌 · 🔥 营地洞',
     bossName: '瞌睡星月龙',
@@ -205,7 +201,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '眠眠龙',
     bossBabyIcon: '✨',
     summonId: 'summon_star_wisp',
-    summonHp: 700,
+    summonHp: 900,
     stageCoins: { 1: 20, 2: 45, 3: 95 },
     accentColor: '#b58cff',
     palette: {
@@ -253,7 +249,7 @@ export function buildTable1StageEncounter(
   if (stage === 1) {
     const upperPairs: readonly [string, string][] = [
       ['slime_drop', 'shroom_calf'],
-      ['coal_dragon', 'slime_drop'],
+      ['coal_dragon', 'leaf_hedgehog'],
       ['shroom_calf', 'coal_dragon'],
     ];
     const lowerPairs: readonly [string, string][] = [
@@ -407,7 +403,7 @@ export function buildTable2StageEncounter(
   if (stage === 1) {
     const upperPairs: readonly [string, string][] = [
       ['slime_drop', 'snowball_penguin'],
-      ['coal_dragon', 'stardust_hamster'],
+      ['bubble_otter', 'stardust_hamster'],
       ['snowball_penguin', 'shroom_calf'],
     ];
     const lowerPairs: readonly [string, string][] = [
@@ -425,7 +421,7 @@ export function buildTable2StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 19,
-        maxHp: 880,
+        maxHp: 1150,
         attackDamage: 6,
         chargeDuration: 9.0,
         capturable: true,
@@ -436,7 +432,7 @@ export function buildTable2StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 19,
-        maxHp: 880,
+        maxHp: 1150,
         attackDamage: 6,
         chargeDuration: 9.4,
         capturable: true,
@@ -447,7 +443,7 @@ export function buildTable2StageEncounter(
         y: 902,
         deck: 'lower',
         radius: 18,
-        maxHp: 740,
+        maxHp: 960,
         attackDamage: 6,
         chargeDuration: 9.2,
         capturable: false,
@@ -458,7 +454,7 @@ export function buildTable2StageEncounter(
         y: 902,
         deck: 'lower',
         radius: 18,
-        maxHp: 740,
+        maxHp: 960,
         attackDamage: 6,
         chargeDuration: 9.6,
         capturable: false,
@@ -469,7 +465,7 @@ export function buildTable2StageEncounter(
   if (stage === 2) {
     const eliteId = v % 2 === 0 ? 'snowball_penguin' : 'lantern_wisp';
     const guardLeft = v % 2 === 0 ? 'slime_drop' : 'coal_dragon';
-    const guardRight = v % 2 === 0 ? 'stardust_hamster' : 'slime_drop';
+    const guardRight = v % 2 === 0 ? 'stardust_hamster' : 'bubble_otter';
 
     return [
       {
@@ -478,7 +474,7 @@ export function buildTable2StageEncounter(
         y: 146,
         deck: 'upper',
         radius: 22,
-        maxHp: 1750,
+        maxHp: 2320,
         attackDamage: 9,
         chargeDuration: 8.2,
         capturable: true,
@@ -490,7 +486,7 @@ export function buildTable2StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 18,
-        maxHp: 900,
+        maxHp: 1220,
         attackDamage: 6,
         chargeDuration: 9.0,
         capturable: true,
@@ -501,7 +497,7 @@ export function buildTable2StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 18,
-        maxHp: 900,
+        maxHp: 1220,
         attackDamage: 6,
         chargeDuration: 9.4,
         capturable: true,
@@ -512,7 +508,7 @@ export function buildTable2StageEncounter(
         y: 856,
         deck: 'lower',
         radius: 20,
-        maxHp: 1050,
+        maxHp: 1440,
         attackDamage: 6,
         chargeDuration: 10.0,
         capturable: false,
@@ -529,8 +525,8 @@ export function buildTable2StageEncounter(
       y: 144,
       deck: 'upper',
       radius: 26,
-      maxHp: 4200,
-      attackDamage: 11,
+      maxHp: 5450,
+      attackDamage: 12,
       chargeDuration: 9.0,
       capturable: false,
       isBoss: true,
@@ -541,7 +537,7 @@ export function buildTable2StageEncounter(
       y: 408,
       deck: 'upper',
       radius: 17,
-      maxHp: 580,
+      maxHp: 680,
       attackDamage: 6,
       chargeDuration: 9.0,
       capturable: false,
@@ -560,7 +556,7 @@ export function buildTable3StageEncounter(
   if (stage === 1) {
     const upperPairs: readonly [string, string][] = [
       ['lantern_wisp', 'cotton_sheep'],
-      ['stardust_hamster', 'lantern_wisp'],
+      ['ember_fox', 'lantern_wisp'],
       ['cotton_sheep', 'coal_dragon'],
     ];
     const lowerPairs: readonly [string, string][] = [
@@ -578,8 +574,8 @@ export function buildTable3StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 19,
-        maxHp: 1020,
-        attackDamage: 7,
+        maxHp: 1660,
+        attackDamage: 8,
         chargeDuration: 8.8,
         capturable: true,
       },
@@ -589,8 +585,8 @@ export function buildTable3StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 19,
-        maxHp: 1020,
-        attackDamage: 7,
+        maxHp: 1660,
+        attackDamage: 8,
         chargeDuration: 9.2,
         capturable: true,
       },
@@ -600,8 +596,8 @@ export function buildTable3StageEncounter(
         y: 902,
         deck: 'lower',
         radius: 18,
-        maxHp: 860,
-        attackDamage: 7,
+        maxHp: 1380,
+        attackDamage: 8,
         chargeDuration: 9.0,
         capturable: false,
       },
@@ -611,8 +607,8 @@ export function buildTable3StageEncounter(
         y: 902,
         deck: 'lower',
         radius: 18,
-        maxHp: 860,
-        attackDamage: 7,
+        maxHp: 1380,
+        attackDamage: 8,
         chargeDuration: 9.4,
         capturable: false,
       },
@@ -631,8 +627,8 @@ export function buildTable3StageEncounter(
         y: 146,
         deck: 'upper',
         radius: 22,
-        maxHp: 2050,
-        attackDamage: 10,
+        maxHp: 3340,
+        attackDamage: 11,
         chargeDuration: 8.0,
         capturable: true,
         isElite: true,
@@ -643,8 +639,8 @@ export function buildTable3StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 18,
-        maxHp: 1040,
-        attackDamage: 7,
+        maxHp: 1750,
+        attackDamage: 8,
         chargeDuration: 8.8,
         capturable: true,
       },
@@ -654,8 +650,8 @@ export function buildTable3StageEncounter(
         y: 408,
         deck: 'upper',
         radius: 18,
-        maxHp: 1040,
-        attackDamage: 7,
+        maxHp: 1750,
+        attackDamage: 8,
         chargeDuration: 9.2,
         capturable: true,
       },
@@ -665,8 +661,8 @@ export function buildTable3StageEncounter(
         y: 856,
         deck: 'lower',
         radius: 20,
-        maxHp: 1200,
-        attackDamage: 7,
+        maxHp: 2070,
+        attackDamage: 8,
         chargeDuration: 9.8,
         capturable: false,
         isChest: true,
@@ -682,8 +678,8 @@ export function buildTable3StageEncounter(
       y: 144,
       deck: 'upper',
       radius: 26,
-      maxHp: 5000,
-      attackDamage: 12,
+      maxHp: 7800,
+      attackDamage: 14,
       chargeDuration: 8.6,
       capturable: false,
       isBoss: true,
@@ -694,8 +690,8 @@ export function buildTable3StageEncounter(
       y: 408,
       deck: 'upper',
       radius: 17,
-      maxHp: 700,
-      attackDamage: 7,
+      maxHp: 900,
+      attackDamage: 8,
       chargeDuration: 8.8,
       capturable: false,
     },

@@ -11,8 +11,8 @@ import {
   type FlipperInput,
   MAX_BALL_SPEED,
 } from '../engine/physics';
-import { createRoomSimulation, getRoomHudSnapshot, stepRoomFrame } from '../engine/roomSimulation';
 import { buildTwinDeckTableLayout, TABLE_WIDTH, WORLD_HEIGHT } from '../engine/tableBuilder';
+import { createRoomSimulation, getRoomHudSnapshot, stepRoomFrame } from '../engine/tableSimulation';
 import { createSeededRng } from '../game/prng';
 
 const IDLE_INPUT: FlipperInput = {
@@ -21,155 +21,229 @@ const IDLE_INPUT: FlipperInput = {
   plungerHeld: false,
 };
 
-describe('M2.5a 360x1280 twin-deck geometry & zero-overlap invariants', () => {
-  it('enforces >= 28u narrow channel clearance and 40-52u upper center drain opening', () => {
-    const layout = buildTwinDeckTableLayout();
-    expect(layout.width).toBe(TABLE_WIDTH);
-    expect(layout.worldHeight).toBe(WORLD_HEIGHT);
-    expect(layout.isTwinDeck).toBe(true);
-    expect(layout.metrics).toBeDefined();
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
 
-    const m = layout.metrics!;
-    expect(m.launchLaneWidth).toBeGreaterThanOrEqual(28);
-    expect(m.launchLaneWidth).toBeLessThanOrEqual(32);
-    for (const chWidth of m.topChannelWidths) {
-      expect(chWidth).toBeGreaterThanOrEqual(28);
-      expect(chWidth).toBeLessThanOrEqual(32);
+describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables 1-3)', () => {
+  it('enforces >= 28u narrow channel clearance and 40-52u upper center drain opening across all 3 tables', () => {
+    for (const tableNumber of [1, 2, 3] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      expect(layout.tableNumber).toBe(tableNumber);
+      expect(layout.width).toBe(TABLE_WIDTH);
+      expect(layout.worldHeight).toBe(WORLD_HEIGHT);
+      expect(layout.isTwinDeck).toBe(true);
+      expect(layout.metrics).toBeDefined();
+
+      const m = layout.metrics!;
+      expect(m.launchLaneWidth).toBeGreaterThanOrEqual(28);
+      expect(m.launchLaneWidth).toBeLessThanOrEqual(32);
+      for (const chWidth of m.topChannelWidths) {
+        expect(chWidth).toBeGreaterThanOrEqual(28);
+        expect(chWidth).toBeLessThanOrEqual(32);
+      }
+      expect(m.leftReturnRailWidth).toBeGreaterThanOrEqual(28);
+      expect(m.rightReturnRailWidth).toBeGreaterThanOrEqual(28);
+      expect(m.leftOutlaneWidth).toBeGreaterThanOrEqual(28);
+      expect(m.leftInlaneWidth).toBeGreaterThanOrEqual(28);
+      expect(m.rightInlaneWidth).toBeGreaterThanOrEqual(28);
+      expect(m.rightOutlaneWidth).toBeGreaterThanOrEqual(28);
+
+      // Upper center safe drain opening: 40-52u
+      expect(m.upperCenterDrainGap).toBeGreaterThanOrEqual(40);
+      expect(m.upperCenterDrainGap).toBeLessThanOrEqual(52);
     }
-    expect(m.leftReturnRailWidth).toBeGreaterThanOrEqual(28);
-    expect(m.rightReturnRailWidth).toBeGreaterThanOrEqual(28);
-    expect(m.leftOutlaneWidth).toBeGreaterThanOrEqual(28);
-    expect(m.leftInlaneWidth).toBeGreaterThanOrEqual(28);
-    expect(m.rightInlaneWidth).toBeGreaterThanOrEqual(28);
-    expect(m.rightOutlaneWidth).toBeGreaterThanOrEqual(28);
-
-    // Upper center safe drain opening: 40-52u
-    expect(m.upperCenterDrainGap).toBeGreaterThanOrEqual(40);
-    expect(m.upperCenterDrainGap).toBeLessThanOrEqual(52);
   });
 
-  it('keeps all colliders in legal bounds and zero overlap between capture ring (166,210), bumpers, and enemies', () => {
-    const layout = buildTwinDeckTableLayout();
-    expect(layout.captureRing.x).toBe(166);
-    expect(layout.captureRing.y).toBe(210);
+  it('keeps all colliders in legal bounds and zero overlap across Tables 1-3 x Stages 1-3 x 3 variants', () => {
+    for (const tableNumber of [1, 2, 3] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      expect(layout.captureRing.x).toBe(166);
+      expect(layout.captureRing.y).toBe(210);
 
-    for (const w of layout.walls) {
-      expect(w.ax).toBeGreaterThanOrEqual(0);
-      expect(w.ax).toBeLessThanOrEqual(TABLE_WIDTH);
-      expect(w.bx).toBeGreaterThanOrEqual(0);
-      expect(w.bx).toBeLessThanOrEqual(TABLE_WIDTH);
-      expect(w.ay).toBeGreaterThanOrEqual(0);
-      expect(w.by).toBeGreaterThanOrEqual(0);
-      if (!w.id.includes('drain-guard')) {
-        expect(w.ay).toBeLessThanOrEqual(WORLD_HEIGHT);
-        expect(w.by).toBeLessThanOrEqual(WORLD_HEIGHT);
+      for (const w of layout.walls) {
+        expect(w.ax).toBeGreaterThanOrEqual(0);
+        expect(w.ax).toBeLessThanOrEqual(TABLE_WIDTH);
+        expect(w.bx).toBeGreaterThanOrEqual(0);
+        expect(w.bx).toBeLessThanOrEqual(TABLE_WIDTH);
+        expect(w.ay).toBeGreaterThanOrEqual(0);
+        expect(w.by).toBeGreaterThanOrEqual(0);
+        if (!w.id.includes('drain-guard')) {
+          expect(w.ay).toBeLessThanOrEqual(WORLD_HEIGHT);
+          expect(w.by).toBeLessThanOrEqual(WORLD_HEIGHT);
+        }
       }
-    }
 
-    // Check capture ring vs bumpers
-    for (const bumper of layout.bumpers) {
-      const dist = Math.hypot(bumper.x - layout.captureRing.x, bumper.y - layout.captureRing.y);
-      expect(dist).toBeGreaterThan(bumper.radius + layout.captureRing.radius + 8);
-    }
-
-    // Check top 3 ★ divider top caps maintain >= 28u clear gap to the elliptical arch
-    const archWalls = layout.walls.filter((w) => w.id.startsWith('arch-'));
-    const topDividerCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-top-'));
-    expect(topDividerCaps.length).toBe(4);
-    for (const cap of topDividerCaps) {
-      let minDist = Number.POSITIVE_INFINITY;
-      for (const seg of archWalls) {
-        const dx = seg.bx - seg.ax;
-        const dy = seg.by - seg.ay;
-        const lenSq = dx * dx + dy * dy;
-        const t =
-          lenSq > 0
-            ? Math.max(0, Math.min(1, ((cap.x - seg.ax) * dx + (cap.y - seg.ay) * dy) / lenSq))
-            : 0;
-        const d = Math.hypot(cap.x - (seg.ax + t * dx), cap.y - (seg.ay + t * dy));
-        if (d < minDist) minDist = d;
+      // Check capture ring vs bumpers and Table 3 star-wheel
+      for (const bumper of layout.bumpers) {
+        const dist = Math.hypot(bumper.x - layout.captureRing.x, bumper.y - layout.captureRing.y);
+        expect(dist).toBeGreaterThan(bumper.radius + layout.captureRing.radius + 8);
       }
-      expect(minDist - cap.radius).toBeGreaterThanOrEqual(28);
-    }
-
-    // Check lower-deck new mechanics exist and stay in legal bounds
-    expect(layout.myceliumRing).toBeDefined();
-    expect(layout.guardPost).toBeDefined();
-    expect(layout.bumpers.some((b) => b.id === 'bumper-lower-center')).toBe(true);
-    const deflectors = layout.postCaps.filter((c) => c.id.startsWith('post-lower-deflect-'));
-    expect(deflectors.length).toBe(2);
-    for (const def of deflectors) {
-      // >= 30u clear distance from return rail inner walls (x=45 / x=287)
-      const railWallX = def.x < layout.playfieldCenterX ? 45 : 287;
-      expect(Math.abs(def.x - railWallX) - def.radius).toBeGreaterThanOrEqual(30);
-    }
-    const leftTargets = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
-    const rightTargets = layout.dropTargets.filter((t) => t.bank === 'right');
-    expect(leftTargets.length).toBe(3);
-    expect(rightTargets.length).toBe(2);
-    for (const t of layout.dropTargets) {
-      expect(t.ax).toBeGreaterThan(layout.bounds.left);
-      expect(t.ax).toBeLessThan(layout.launchLane.dividerX);
-      expect(t.ay).toBeGreaterThan(640);
-      expect(t.by).toBeLessThan(WORLD_HEIGHT);
-    }
-
-    // Check every M2.5b Table 1 stage (1, 2, 3), sandbox spawns, and Boss lower summon slots
-    const roomConfigs = [
-      { mode: 'sandbox' as const },
-      { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 1 as const },
-      { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 2 as const },
-      { mode: 'dungeon' as const, tableNumber: 1 as const, stage: 3 as const },
-    ];
-    const topDividerBotCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-bot-'));
-
-    for (const cfg of roomConfigs) {
-      const sim = createRoomSimulation(640, 2026, cfg);
-      const checkTargets = [
-        ...sim.enemies.map((e) => ({ x: e.x, y: e.y, radius: e.radius })),
-        ...(cfg.mode === 'dungeon' && cfg.stage === 3
-          ? [
-              { x: 106, y: 902, radius: 17 },
-              { x: 212, y: 902, radius: 17 },
-            ]
-          : []),
-      ];
-
-      for (const enemy of checkTargets) {
-        const ringDist = Math.hypot(enemy.x - layout.captureRing.x, enemy.y - layout.captureRing.y);
-        expect(ringDist).toBeGreaterThan(enemy.radius + layout.captureRing.radius);
-
+      if (layout.starWheel) {
+        const sw = layout.starWheel;
+        const dist = Math.hypot(sw.x - layout.captureRing.x, sw.y - layout.captureRing.y);
+        expect(dist).toBeGreaterThan(sw.radius + layout.captureRing.radius + 8);
         for (const bumper of layout.bumpers) {
-          const bDist = Math.hypot(enemy.x - bumper.x, enemy.y - bumper.y);
-          expect(bDist).toBeGreaterThan(enemy.radius + bumper.radius + BALL_RADIUS * 2);
+          const bDist = Math.hypot(sw.x - bumper.x, sw.y - bumper.y);
+          expect(bDist).toBeGreaterThan(sw.radius + bumper.radius + BALL_RADIUS * 2);
         }
+      }
+      if (tableNumber === 2) {
+        expect(layout.prismReflectors?.length).toBe(2);
+      }
+      if (tableNumber === 3) {
+        expect(layout.starWheel).toBeDefined();
+        expect(layout.runeGates?.length).toBe(2);
+        expect(layout.myceliumRing?.warpToUpper).toBe(true);
+      }
 
-        for (const def of deflectors) {
-          const defDist = Math.hypot(enemy.x - def.x, enemy.y - def.y);
-          expect(defDist - enemy.radius - def.radius).toBeGreaterThanOrEqual(28);
+      // Check top 3 channel divider top caps maintain >= 28u clear gap to the elliptical arch
+      const archWalls = layout.walls.filter((w) => w.id.startsWith('arch-'));
+      const topDividerCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-top-'));
+      expect(topDividerCaps.length).toBe(4);
+      for (const cap of topDividerCaps) {
+        let minDist = Number.POSITIVE_INFINITY;
+        for (const seg of archWalls) {
+          const d = pointToSegmentDist(cap.x, cap.y, seg.ax, seg.ay, seg.bx, seg.by);
+          if (d < minDist) minDist = d;
         }
+        expect(minDist - cap.radius).toBeGreaterThanOrEqual(28);
+      }
 
-        if (layout.campHole) {
-          const campDist = Math.hypot(enemy.x - layout.campHole.x, enemy.y - layout.campHole.y);
-          expect(campDist).toBeGreaterThan(enemy.radius + layout.campHole.radius + BALL_RADIUS * 2);
+      // Check lower-deck mechanics exist and stay in legal bounds
+      expect(layout.myceliumRing).toBeDefined();
+      expect(layout.guardPost).toBeDefined();
+      expect(layout.bumpers.some((b) => b.id === 'bumper-lower-center')).toBe(true);
+      const deflectors = layout.postCaps.filter((c) => c.id.startsWith('post-lower-deflect-'));
+      expect(deflectors.length).toBe(2);
+      for (const def of deflectors) {
+        const railWallX = def.x < layout.playfieldCenterX ? 45 : 287;
+        expect(Math.abs(def.x - railWallX) - def.radius).toBeGreaterThanOrEqual(30);
+      }
+      const leftTargets = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
+      const rightTargets = layout.dropTargets.filter((t) => t.bank === 'right');
+      expect(leftTargets.length).toBe(3);
+      expect(rightTargets.length).toBe(2);
+      for (const t of layout.dropTargets) {
+        expect(t.ax).toBeGreaterThan(layout.bounds.left);
+        expect(t.ax).toBeLessThan(layout.launchLane.dividerX);
+        expect(t.ay).toBeGreaterThan(640);
+        expect(t.by).toBeLessThan(WORLD_HEIGHT);
+      }
+
+      const topDividerBotCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-bot-'));
+
+      // Check all 3 stages x 3 encounter variants (+ sandbox for Table 1)
+      const configs: {
+        mode: 'sandbox' | 'dungeon';
+        tableNumber: 1 | 2 | 3;
+        stage?: 1 | 2 | 3;
+        variantIndex?: number;
+      }[] = tableNumber === 1 ? [{ mode: 'sandbox', tableNumber: 1 }] : [];
+      for (const stage of [1, 2, 3] as const) {
+        for (const variantIndex of [0, 1, 2]) {
+          configs.push({ mode: 'dungeon', tableNumber, stage, variantIndex });
         }
+      }
 
-        if (layout.myceliumRing) {
-          const mycDist = Math.hypot(
-            enemy.x - layout.myceliumRing.x,
-            enemy.y - layout.myceliumRing.y,
+      for (const cfg of configs) {
+        const sim = createRoomSimulation(640, 2026, cfg);
+        const checkTargets = [
+          ...sim.enemies.map((e) => ({ x: e.x, y: e.y, radius: e.radius })),
+          ...(cfg.mode === 'dungeon' && cfg.stage === 3
+            ? [
+                { x: 106, y: 902, radius: 17 },
+                { x: 212, y: 902, radius: 17 },
+              ]
+            : []),
+        ];
+
+        for (const enemy of checkTargets) {
+          const ringDist = Math.hypot(
+            enemy.x - layout.captureRing.x,
+            enemy.y - layout.captureRing.y,
           );
-          expect(mycDist).toBeGreaterThan(enemy.radius + layout.myceliumRing.radius);
-        }
+          expect(ringDist).toBeGreaterThan(enemy.radius + layout.captureRing.radius);
 
-        if (layout.guardPost) {
-          const gpDist = Math.hypot(enemy.x - layout.guardPost.x, enemy.y - layout.guardPost.y);
-          expect(gpDist).toBeGreaterThan(enemy.radius + layout.guardPost.radius + BALL_RADIUS * 2);
-        }
+          for (const bumper of layout.bumpers) {
+            const bDist = Math.hypot(enemy.x - bumper.x, enemy.y - bumper.y);
+            expect(bDist).toBeGreaterThan(enemy.radius + bumper.radius + BALL_RADIUS * 2);
+          }
 
-        for (const cap of topDividerBotCaps) {
-          if (enemy.y < 200) {
-            expect(enemy.y - enemy.radius - (cap.y + cap.radius)).toBeGreaterThanOrEqual(28);
+          if (layout.starWheel) {
+            const swDist = Math.hypot(enemy.x - layout.starWheel.x, enemy.y - layout.starWheel.y);
+            expect(swDist).toBeGreaterThan(
+              enemy.radius + layout.starWheel.radius + BALL_RADIUS * 2,
+            );
+          }
+
+          for (const prism of layout.prismReflectors ?? []) {
+            const d1 = pointToSegmentDist(
+              enemy.x,
+              enemy.y,
+              prism.p0.x,
+              prism.p0.y,
+              prism.p1.x,
+              prism.p1.y,
+            );
+            const d2 = pointToSegmentDist(
+              enemy.x,
+              enemy.y,
+              prism.p1.x,
+              prism.p1.y,
+              prism.p2.x,
+              prism.p2.y,
+            );
+            expect(Math.min(d1, d2) - enemy.radius).toBeGreaterThanOrEqual(28);
+          }
+
+          for (const gate of layout.runeGates ?? []) {
+            const gDist = Math.hypot(enemy.x - gate.x, enemy.y - gate.y);
+            expect(gDist).toBeGreaterThan(enemy.radius + gate.radius);
+          }
+
+          for (const def of deflectors) {
+            const defDist = Math.hypot(enemy.x - def.x, enemy.y - def.y);
+            expect(defDist - enemy.radius - def.radius).toBeGreaterThanOrEqual(28);
+          }
+
+          if (layout.campHole) {
+            const campDist = Math.hypot(enemy.x - layout.campHole.x, enemy.y - layout.campHole.y);
+            expect(campDist).toBeGreaterThan(
+              enemy.radius + layout.campHole.radius + BALL_RADIUS * 2,
+            );
+          }
+
+          if (layout.myceliumRing) {
+            const mycDist = Math.hypot(
+              enemy.x - layout.myceliumRing.x,
+              enemy.y - layout.myceliumRing.y,
+            );
+            expect(mycDist).toBeGreaterThan(enemy.radius + layout.myceliumRing.radius);
+          }
+
+          if (layout.guardPost) {
+            const gpDist = Math.hypot(enemy.x - layout.guardPost.x, enemy.y - layout.guardPost.y);
+            expect(gpDist).toBeGreaterThan(
+              enemy.radius + layout.guardPost.radius + BALL_RADIUS * 2,
+            );
+          }
+
+          for (const cap of topDividerBotCaps) {
+            if (enemy.y < 200) {
+              expect(enemy.y - enemy.radius - (cap.y + cap.radius)).toBeGreaterThanOrEqual(28);
+            }
           }
         }
       }
@@ -424,28 +498,25 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
     expect(worstDwellSec).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
   }, 30_000);
 
-  it('passes zero-rescue anti-jam fuzz tests on M3 Table 2 (Crystal Mine) and Table 3 (Starlight Ruins)', () => {
-    const FRAME_DT = 1 / 60;
-    const SECONDS_PER_SEED = 18;
-    const TOTAL_FRAMES = SECONDS_PER_SEED * 60;
-    const DWELL_RADIUS_SQ = 5 * 5;
-    const MAX_DWELL_SECONDS = 3.5;
+  it('passes strict Table-1-parity zero-rescue anti-jam fuzz tests on M3 Table 2 (Crystal Mine) and Table 3 (Starlight Ruins)', () => {
+    const SEEDS = 20;
+    const DURATION_SEC = 45;
+    const FPS = 60;
+    const FRAME_DT = 1 / FPS;
+    const TOTAL_FRAMES = DURATION_SEC * FPS;
+    const DWELL_RADIUS_SQ = 20 * 20;
+    const MAX_DWELL_SECONDS = 2.5;
 
     for (const tableNumber of [2, 3] as const) {
-      const layout = buildTwinDeckTableLayout(tableNumber);
-      expect(layout.tableNumber).toBe(tableNumber);
-      expect(layout.metrics!.launchLaneWidth).toBeGreaterThanOrEqual(28);
-      expect(layout.metrics!.upperCenterDrainGap).toBeGreaterThanOrEqual(40);
-      expect(layout.metrics!.upperCenterDrainGap).toBeLessThanOrEqual(52);
-
-      for (const seed of [2101, 3102, 4103, 5104]) {
+      for (let s = 0; s < SEEDS; s += 1) {
+        const seed = tableNumber * 1000 + 101 + s;
         const sim = createRoomSimulation(640, seed, {
           mode: 'dungeon',
           tableNumber,
-          stage: ((seed % 3) + 1) as 1 | 2 | 3,
+          stage: ((s % 3) + 1) as 1 | 2 | 3,
           disableBreezeNudge: true,
         });
-        const fuzzRng = createSeededRng(seed ^ (tableNumber * 0x51a7));
+        const fuzzRng = createSeededRng(seed * 7919 + tableNumber * 31);
 
         let anchorX = sim.world.ball.x;
         let anchorY = sim.world.ball.y;
@@ -454,9 +525,9 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
         let rightHold = 0;
         let leftCooldown = 0;
         let rightCooldown = 0;
-        let targetCharge = 0.55 + fuzzRng.next() * 0.43;
+        let targetCharge = 0.48 + fuzzRng.next() * 0.5;
 
-        for (let frame = 0; frame < TOTAL_FRAMES; frame += 1) {
+        for (let frame = 0; frame < TOTAL_FRAMES && sim.status === 'playing'; frame += 1) {
           const ball = sim.world.ball;
           leftHold = Math.max(0, leftHold - FRAME_DT);
           leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
@@ -491,6 +562,8 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
 
           expect(Number.isFinite(ball.x)).toBe(true);
           expect(Number.isFinite(ball.y)).toBe(true);
+          expect(Number.isFinite(ball.vx)).toBe(true);
+          expect(Number.isFinite(ball.vy)).toBe(true);
           expect(ball.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
           expect(ball.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
           expect(ball.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
@@ -519,7 +592,9 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
         }
 
         expect(sim.world.breezeCount).toBe(0);
+        const hud = getRoomHudSnapshot(sim);
+        expect(hud.totalHits).toBeGreaterThan(0);
       }
     }
-  }, 30_000);
+  }, 45_000);
 });

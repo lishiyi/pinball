@@ -17,7 +17,7 @@ import { RewardModal } from './components/RewardModal';
 import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
-import type { CampUpgradeId } from './data/campUpgrades';
+import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, resolveViewportHeight } from './engine/cameraController';
 import { WORLD_HEIGHT } from './engine/tableBuilder';
@@ -245,9 +245,9 @@ export function App() {
       unlockedCreatureIds: save.meta.unlockedCreatures,
       hp: run.hp,
       maxHp: run.maxHp,
-      waxMultiplier: 1 + save.meta.campLevels.wax * 0.05,
-      creatureStars: save.meta.creatureStars,
-      campCaptureBonus: save.meta.campLevels.cookie * 0.04,
+      waxMultiplier: run.waxMultiplier ?? getCampWaxMultiplier(save.meta.campLevels),
+      creatureStars: run.creatureStars ?? save.meta.creatureStars,
+      campCaptureBonus: run.campCaptureBonus ?? getCampCaptureBonus(save.meta.campLevels),
       rankLevel: run.rankLevel,
       rankEnergy: run.rankEnergy,
       tableBondStacks: run.tableBondStacks,
@@ -384,7 +384,7 @@ export function App() {
           stagesCleared: run.stagesCleared,
           coinsEarned: run.coinsEarned,
           capturedIds: run.capturedInRun,
-          bossBabyUnlocked: null,
+          bossBabiesUnlocked: run.bossBabiesUnlockedInRun ?? [],
         });
         commitSave(finishRunAsDefeatOrAbandon(save));
         setPhase('result');
@@ -406,13 +406,20 @@ export function App() {
       commitSave(next);
 
       if (runCompleted) {
+        const unlockedBabies = [...(run.bossBabiesUnlockedInRun ?? [])];
+        if (
+          pending.bossFirstClearBabyId &&
+          !unlockedBabies.includes(pending.bossFirstClearBabyId)
+        ) {
+          unlockedBabies.push(pending.bossFirstClearBabyId);
+        }
         setRunSummary({
           victory: true,
           tableNumber: run.tableNumber,
           stagesCleared: run.stagesCleared,
           coinsEarned: run.coinsEarned,
           capturedIds: run.capturedInRun,
-          bossBabyUnlocked: pending.bossFirstClearBabyId,
+          bossBabiesUnlocked: unlockedBabies,
         });
         setPhase('result');
       } else if (pending.isTableBoss) {
@@ -466,7 +473,7 @@ export function App() {
       stagesCleared: run.stagesCleared,
       coinsEarned: run.coinsEarned,
       capturedIds: run.capturedInRun,
-      bossBabyUnlocked: null,
+      bossBabiesUnlocked: run.bossBabiesUnlockedInRun ?? [],
     });
     commitSave(finishRunAsDefeatOrAbandon(save));
     setPhase('result');

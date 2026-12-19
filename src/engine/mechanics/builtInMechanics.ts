@@ -580,12 +580,16 @@ export interface MyceliumRingMechanicConfig {
   radius: number;
   requiredCharges?: number;
   cooldownSeconds?: number;
+  theme?: 'mycelium' | 'crystal' | 'vortex';
+  warpToUpper?: boolean;
 }
 
 export class MyceliumRingMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'mycelium-ring';
   readonly requiredCharges: number;
+  readonly theme: 'mycelium' | 'crystal' | 'vortex';
+  readonly warpToUpper: boolean;
   private readonly cooldownSeconds: number;
   private readonly collider: CircleCollider;
   private readonly overlappingBallIds = new Set<number>();
@@ -596,6 +600,8 @@ export class MyceliumRingMechanic implements TableMechanic {
   constructor(config: MyceliumRingMechanicConfig) {
     this.id = config.id;
     this.requiredCharges = config.requiredCharges ?? 3;
+    this.theme = config.theme ?? 'mycelium';
+    this.warpToUpper = config.warpToUpper ?? false;
     this.cooldownSeconds = config.cooldownSeconds ?? 0.6;
     this.collider = {
       kind: 'circle',
@@ -659,6 +665,7 @@ export class MyceliumRingMechanic implements TableMechanic {
       lit: this.charges > 0,
       charge: this.charges,
       maxCharge: this.requiredCharges,
+      theme: this.theme,
     };
   }
 }
@@ -709,6 +716,10 @@ export class GuardPostMechanic implements TableMechanic {
     this.pulse = 1;
   }
 
+  getDefaultDuration(): number {
+    return this.defaultDuration;
+  }
+
   isActive(): boolean {
     return this.remainingTimer > 0 && this.collider.active === true;
   }
@@ -754,6 +765,282 @@ export class GuardPostMechanic implements TableMechanic {
   }
 }
 
+export interface PrismReflectorMechanicConfig {
+  id: string;
+  /** Flush wall-mounted triangular crystal facet: p0 (top wall) -> p1 (apex inward) -> p2 (bottom wall). */
+  p0: { x: number; y: number };
+  p1: { x: number; y: number };
+  p2: { x: number; y: number };
+  kickSpeed: number;
+}
+
+/**
+ * Table 2 signature mechanic: faceted crystal prism deflector wall that refracts shots
+ * with crisp kick velocity and fires a prism resonance bolt toward upper enemies.
+ */
+export class PrismReflectorMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'prism-reflector';
+  private readonly colliders: readonly SegmentCollider[];
+  private readonly points: readonly { x: number; y: number }[];
+  private readonly centerX: number;
+  private readonly centerY: number;
+  private pulse = 0;
+  private cooldown = 0;
+
+  constructor(config: PrismReflectorMechanicConfig) {
+    this.id = config.id;
+    this.points = [config.p0, config.p1, config.p2];
+    this.centerX = (config.p0.x + config.p1.x + config.p2.x) / 3;
+    this.centerY = (config.p0.y + config.p1.y + config.p2.y) / 3;
+    this.colliders = [
+      {
+        kind: 'segment',
+        id: `${config.id}:upper`,
+        tag: 'prism-reflector',
+        ax: config.p0.x,
+        ay: config.p0.y,
+        bx: config.p1.x,
+        by: config.p1.y,
+        restitution: 1.02,
+        kickSpeed: config.kickSpeed,
+        active: true,
+      },
+      {
+        kind: 'segment',
+        id: `${config.id}:lower`,
+        tag: 'prism-reflector',
+        ax: config.p1.x,
+        ay: config.p1.y,
+        bx: config.p2.x,
+        by: config.p2.y,
+        restitution: 1.02,
+        kickSpeed: config.kickSpeed,
+        active: true,
+      },
+    ];
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return this.colliders;
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 4.8);
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): boolean {
+    if (this.cooldown > 0) return false;
+    this.pulse = 1;
+    this.cooldown = 0.25;
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.centerX,
+      y: this.centerY,
+      radius: 16,
+      pulse: this.pulse,
+      lit: this.pulse > 0.15,
+      points: this.points,
+    };
+  }
+}
+
+export interface StarWheelMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  kickSpeed: number;
+  spinImpulse: number;
+  angularVelocity: number;
+}
+
+/**
+ * Table 3 signature mechanic: rotating star-wheel diverter that spins deterministically
+ * and imparts tangential deflection impulses on impact, reversing direction every 3 hits.
+ */
+export class StarWheelMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'star-wheel';
+  readonly spinImpulse: number;
+  private readonly baseKickSpeed: number;
+  private readonly baseAngularVelocity: number;
+  private readonly collider: CircleCollider;
+  private angle = 0;
+  private spinDirection: 1 | -1 = 1;
+  private hitsSinceFlip = 0;
+  private golden = false;
+  private pulse = 0;
+
+  constructor(config: StarWheelMechanicConfig) {
+    this.id = config.id;
+    this.baseKickSpeed = config.kickSpeed;
+    this.spinImpulse = config.spinImpulse;
+    this.baseAngularVelocity = config.angularVelocity;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'star-wheel',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 1.05,
+      kickSpeed: config.kickSpeed,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  getSpinDirection(): 1 | -1 {
+    return this.spinDirection;
+  }
+
+  isGolden(): boolean {
+    return this.golden;
+  }
+
+  onRankChange(rankLevel: number): void {
+    const nextGolden = rankLevel >= RANK_GOLDEN_BUMPER_LEVEL;
+    if (nextGolden !== this.golden) {
+      this.golden = nextGolden;
+      this.collider.kickSpeed = this.golden
+        ? Math.round(this.baseKickSpeed * RANK_GOLDEN_BUMPER_KICK_MULT)
+        : this.baseKickSpeed;
+      if (this.golden) this.pulse = 1;
+    }
+  }
+
+  update(dt: number): void {
+    const speedBoost = 1 + this.pulse * 1.4;
+    this.angle =
+      (this.angle + this.baseAngularVelocity * this.spinDirection * speedBoost * dt) %
+      (Math.PI * 2);
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 4.2);
+    }
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): boolean {
+    this.pulse = 1;
+    this.hitsSinceFlip += 1;
+    if (this.hitsSinceFlip >= 3) {
+      this.hitsSinceFlip = 0;
+      this.spinDirection = this.spinDirection === 1 ? -1 : 1;
+    }
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.pulse > 0.15,
+      golden: this.golden,
+      angle: this.angle,
+      label: '✦',
+    };
+  }
+}
+
+export interface RuneGateMechanicConfig {
+  id: string;
+  side: 'left' | 'right';
+  x: number;
+  y: number;
+  radius: number;
+  cooldownSeconds?: number;
+}
+
+/**
+ * Table 3 signature mechanic: dual pass-through rune switch gates.
+ * Lighting both left and right gates triggers Twin Rune Resonance damage & stagger.
+ */
+export class RuneGateMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'rune-gate';
+  readonly side: 'left' | 'right';
+  private readonly cooldownSeconds: number;
+  private readonly collider: CircleCollider;
+  private readonly overlappingBallIds = new Set<number>();
+  private lit = false;
+  private pulse = 0;
+  private cooldown = 0;
+
+  constructor(config: RuneGateMechanicConfig) {
+    this.id = config.id;
+    this.side = config.side;
+    this.cooldownSeconds = config.cooldownSeconds ?? 0.45;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'rune-gate',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  syncBallPresence(balls: readonly SensorPresenceBall[]): void {
+    pruneExitedSensorBalls(this.overlappingBallIds, this.collider, balls);
+  }
+
+  isLit(): boolean {
+    return this.lit;
+  }
+
+  resetLit(): void {
+    this.lit = false;
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 3.5);
+  }
+
+  onBallInteract(ctx: BallInteractionContext): boolean {
+    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    this.overlappingBallIds.add(ctx.ballId);
+    if (alreadyInside || this.cooldown > 0) return false;
+    this.lit = true;
+    this.pulse = 1;
+    this.cooldown = this.cooldownSeconds;
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.lit,
+      label: this.side === 'left' ? '◈' : '◇',
+    };
+  }
+}
+
 export function createBuiltInMechanicRegistry(): MechanicRegistry {
   const registry = new MechanicRegistry();
   registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
@@ -770,5 +1057,11 @@ export function createBuiltInMechanicRegistry(): MechanicRegistry {
     (cfg) => new MyceliumRingMechanic(cfg),
   );
   registry.register<GuardPostMechanicConfig>('guard-post', (cfg) => new GuardPostMechanic(cfg));
+  registry.register<PrismReflectorMechanicConfig>(
+    'prism-reflector',
+    (cfg) => new PrismReflectorMechanic(cfg),
+  );
+  registry.register<StarWheelMechanicConfig>('star-wheel', (cfg) => new StarWheelMechanic(cfg));
+  registry.register<RuneGateMechanicConfig>('rune-gate', (cfg) => new RuneGateMechanic(cfg));
   return registry;
 }

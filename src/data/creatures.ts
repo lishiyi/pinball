@@ -98,7 +98,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     rarity: 'starter',
     baseAtk: 16,
     maxEnergy: 115,
-    capturable: false,
+    capturable: true,
     baseCaptureRate: 0.45,
     color: '#ff7b6b',
     accentColor: '#ffbe55',
@@ -239,7 +239,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     rarity: 'starter',
     baseAtk: 15,
     maxEnergy: 110,
-    capturable: false,
+    capturable: true,
     baseCaptureRate: 0.45,
     color: '#6ec8ff',
     accentColor: '#dff7ff',
@@ -407,7 +407,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     rarity: 'starter',
     baseAtk: 15,
     maxEnergy: 110,
-    capturable: false,
+    capturable: true,
     baseCaptureRate: 0.45,
     color: '#5bd1a4',
     accentColor: '#e5ffcf',
@@ -874,6 +874,9 @@ export const COLLECTIBLE_CREATURE_IDS: readonly string[] = [
 export const ALL_SPRITE_CREATURE_IDS: readonly string[] = Object.keys(CREATURES);
 
 export const EGG_COMMON_POOL = [
+  'ember_fox',
+  'bubble_otter',
+  'leaf_hedgehog',
   'slime_drop',
   'shroom_calf',
   'coal_dragon',

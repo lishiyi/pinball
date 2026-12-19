@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { TABLE_HEIGHT_OPTIONS } from '../engine/tableBuilder';
 import {
   createRoomSimulation,
   getRoomHudSnapshot,
   stepRoomFrame,
   triggerSkillPulse,
-} from '../engine/roomSimulation';
-import { TABLE_HEIGHT_OPTIONS } from '../engine/tableBuilder';
+} from '../engine/tableSimulation';
 
 describe('M1 room simulation and auto-flipper bot', () => {
   it('auto-flipper bot launches ball, scores hits, and stays NaN-free across all table heights', () => {

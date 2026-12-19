@@ -10,11 +10,11 @@
 - **Media & QA hygiene**: Never inspect dozens of `.webp` sprites individually; delegate multi-viewport screenshots or Pillow contact-sheet reviews to a read-only subagent returning text-only findings.
 
 ## 2. Architecture Map & On-Demand Skills
-- `PLAN.md` & `docs/M2.5-spec.md` — Master roadmap/invariants (`PLAN.md`) and active milestone spec with numeric tables, fallback plans, and performance/blind-test gates (`docs/M2.5-spec.md`).
+- `PLAN.md` & `docs/M2.5-spec.md` — Master roadmap/invariants (`PLAN.md`, M3 shipped / M4 next) and twin-deck numeric baseline, fallback plans, and verification gates (`docs/M2.5-spec.md`).
 - `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css` — iOS 16.4+ Standalone PWA shell, state machine, safe-area layout, lazy modal routes.
 - `src/engine/` — Pure 480Hz deterministic physics, combat pipeline/events, pluggable mechanics, offscreen-cached Canvas 2D renderer (no browser globals).
 - `src/platform/` — Browser/iOS platform adapters (`audio.ts` Web Audio synthesizer & lifecycle unlock).
-- `src/game/` — Split PRNG, map/expedition planner, async `storageAdapter.ts`, `saveMigrations.ts`, `PKP1.` codec, `swDelta.ts`, `updateManager.ts`, `debugProbe.ts` (`window.__PINBALL_DEBUG__`).
+- `src/game/` — Split PRNG, expedition planner (`expeditionPlan.ts`), async `storageAdapter.ts`, `saveMigrations.ts`, `PKP1.` codec, `swDelta.ts`, `updateManager.ts`, `debugProbe.ts` (`window.__PINBALL_DEBUG__`).
 - `src/data/` & `src/locales/zh-CN.ts` — Tunable balance tables (creatures, relics, biomes, camp upgrades) and Simplified Chinese UI copy.
 - `src/components/`, `src/components/lazy/`, `src/hooks/` — `PinballCanvas`, views, `LandscapeGuard.tsx`, `UpdateBanner.tsx`, viewport hooks, and `React.lazy` modals (`< 15 KB` gzip each).
 - `public/sw.js`, `public/manifest.webmanifest`, `scripts/generate-version.mjs` — Isolated 3-tier delta SW & SHA-256 `version.json` builder.

@@ -41,6 +41,7 @@ function getUnlockHint(id: string): string {
   if (id === 'shroom_baby') return '首通第 1 台（荧光蘑菇林窟）赠礼';
   if (id === 'gem_turtle_baby') return '首通第 2 台（糖果水晶矿洞）赠礼';
   if (id === 'sleepy_dragon_baby') return '首通第 3 台（星光古堡遗迹）赠礼';
+  if (c.rarity === 'starter') return '开局三选一，亦可在大台上层捕获或休整孵蛋解锁';
   if (c.rarity === 'rare') return '大台精英/孵蛋稀有收录';
   return '在大台上层粉色捕获环捕获或孵蛋解锁';
 }

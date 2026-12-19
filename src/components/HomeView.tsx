@@ -5,6 +5,7 @@ import {
   getCreatureStarLevel,
   isFinalFormCreature,
 } from '../data/creatures';
+import { promoteSquadLeader, toggleSquadMember } from '../game/progression';
 import type { SaveData } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
@@ -46,23 +47,13 @@ export function HomeView({
   const toggleInSquad = (creatureId: string) => {
     void audioEngine.unlock();
     audioEngine.playFlipperClick();
-    if (squad.includes(creatureId)) {
-      if (squad.length <= 1) return;
-      onUpdateSquad(squad.filter((id) => id !== creatureId));
-      return;
-    }
-    if (squad.length < 3) {
-      onUpdateSquad([...squad, creatureId]);
-    } else {
-      onUpdateSquad([squad[0]!, squad[1]!, creatureId]);
-    }
+    onUpdateSquad(toggleSquadMember(squad, creatureId));
   };
 
   const promoteLeader = (creatureId: string) => {
     void audioEngine.unlock();
     audioEngine.playCoinChime();
-    const rest = squad.filter((id) => id !== creatureId);
-    onUpdateSquad([creatureId, ...rest]);
+    onUpdateSquad(promoteSquadLeader(squad, creatureId));
   };
 
   return (

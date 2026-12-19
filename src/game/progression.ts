@@ -12,12 +12,14 @@ import {
 } from '../data/biomes';
 import {
   type CampUpgradeId,
+  getCampCaptureBonus,
   getCampEggRareBonus,
   getCampMaxHpBonus,
   getCampRelicRareWeightBonus,
   getCampRelicRerolls,
   getCampStartingRelicMode,
   getCampUpgradeCost,
+  getCampWaxMultiplier,
 } from '../data/campUpgrades';
 import {
   EGG_COMMON_POOL,
@@ -124,11 +126,15 @@ export function startNewRun(save: SaveData, runSeed: number): SaveData {
     relicIds: startingRelics,
     coinsEarned: 0,
     capturedInRun: [],
+    bossBabiesUnlockedInRun: [],
     stagesCleared: 0,
     rankLevel: 1,
     rankEnergy: 0,
     tableBondStacks: 0,
     relicRerollsLeft,
+    waxMultiplier: getCampWaxMultiplier(save.meta.campLevels),
+    campCaptureBonus: getCampCaptureBonus(save.meta.campLevels),
+    creatureStars: { ...save.meta.creatureStars },
     pendingStageRest: null,
   };
 
@@ -141,6 +147,21 @@ export function startNewRun(save: SaveData, runSeed: number): SaveData {
     },
     activeRun,
   };
+}
+
+export function toggleSquadMember(squad: readonly string[], creatureId: string): string[] {
+  if (squad.includes(creatureId)) {
+    if (squad.length <= 1) return [...squad];
+    return squad.filter((id) => id !== creatureId);
+  }
+  if (squad.length < 3) {
+    return [...squad, creatureId];
+  }
+  return [squad[0]!, squad[1]!, creatureId];
+}
+
+export function promoteSquadLeader(squad: readonly string[], creatureId: string): string[] {
+  return [creatureId, ...squad.filter((id) => id !== creatureId)].slice(0, 3);
 }
 
 export function updateMetaSquad(save: SaveData, nextSquad: readonly string[]): SaveData {
@@ -369,7 +390,7 @@ export interface StageClearInput {
  */
 export function resolveStageCleared(save: SaveData, input: StageClearInput): SaveData {
   const run = save.activeRun;
-  if (!run) return save;
+  if (!run || run.pendingStageRest) return save;
 
   const tableCfg = getExpeditionTable(run.tableNumber);
   const clearedStage = run.stage;
@@ -488,6 +509,10 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     isTableBoss && !run.clearedTables.includes(run.tableNumber)
       ? [...run.clearedTables, run.tableNumber]
       : run.clearedTables;
+  const bossBabiesUnlockedInRun =
+    bossFirstClearBabyId && !(run.bossBabiesUnlockedInRun ?? []).includes(bossFirstClearBabyId)
+      ? [...(run.bossBabiesUnlockedInRun ?? []), bossFirstClearBabyId]
+      : (run.bossBabiesUnlockedInRun ?? []);
 
   return {
     ...save,
@@ -509,6 +534,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       skillLevels,
       coinsEarned: run.coinsEarned + coinsEarned,
       capturedInRun: [...run.capturedInRun, ...input.capturedIds],
+      bossBabiesUnlockedInRun,
       stagesCleared: run.stagesCleared + 1,
       rankLevel: nextRankLevel,
       rankEnergy: nextRankEnergy,

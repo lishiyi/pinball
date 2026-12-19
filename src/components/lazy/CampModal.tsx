@@ -46,6 +46,12 @@ export default function CampModal({ save, onUpgradeCamp, onClose }: CampModalPro
           </div>
         </div>
 
+        {save.activeRun && (
+          <div className="mb-2 rounded-lg bg-[#6ec8ff]/20 px-2.5 py-1 text-[10px] font-bold text-[#2b4d6e]">
+            💡 当前有进行中的探险，营地设施升级将在下次新探险生效
+          </div>
+        )}
+
         {/* 5 Permanent Camp Facility Cards */}
         <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5 pb-1">
           {CAMP_UPGRADES.map((cfg) => {

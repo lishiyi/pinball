@@ -7,8 +7,11 @@ import type {
   GuardPostMechanicConfig,
   KickbackMechanicConfig,
   MyceliumRingMechanicConfig,
+  PrismReflectorMechanicConfig,
   RolloverMechanicConfig,
+  RuneGateMechanicConfig,
   SlingshotMechanicConfig,
+  StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, SegmentCollider } from './mechanics/types';
 import {
@@ -94,6 +97,9 @@ export interface TableLayout {
   readonly campHole?: CampHoleConfig;
   readonly myceliumRing?: MyceliumRingMechanicConfig;
   readonly guardPost?: GuardPostMechanicConfig;
+  readonly prismReflectors?: readonly PrismReflectorMechanicConfig[];
+  readonly starWheel?: StarWheelMechanicConfig;
+  readonly runeGates?: readonly RuneGateMechanicConfig[];
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
   readonly metrics?: TwinDeckGeometryMetrics;
@@ -240,6 +246,9 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     campHole: preset.campHole,
     myceliumRing: preset.myceliumRing,
     guardPost: preset.guardPost,
+    prismReflectors: preset.prismReflectors,
+    starWheel: preset.starWheel,
+    runeGates: preset.runeGates,
     enemyAnchors,
     archPoints: preset.archPoints,
     metrics: preset.metrics,

@@ -3,6 +3,7 @@ import type { CameraMode } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { OffscreenGlowCache } from '../engine/renderer/offscreenCache';
+import { TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
 import {
   addTableRankEnergy,
   type ControlMode,
@@ -17,8 +18,7 @@ import {
   triggerMultiball,
   triggerSkillPulse,
   triggerSquadSkill,
-} from '../engine/roomSimulation';
-import { TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
+} from '../engine/tableSimulation';
 import type {
   DebugBallSnapshot,
   PinballPhysicsDebugSnapshot,

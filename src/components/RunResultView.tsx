@@ -8,7 +8,7 @@ export interface RunSummaryInfo {
   readonly stagesCleared: number;
   readonly coinsEarned: number;
   readonly capturedIds: readonly string[];
-  readonly bossBabyUnlocked: string | null;
+  readonly bossBabiesUnlocked: readonly string[];
 }
 
 interface RunResultViewProps {
@@ -43,16 +43,19 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
           </div>
         </div>
 
-        {(summary.capturedIds.length > 0 || summary.bossBabyUnlocked) && (
+        {(summary.capturedIds.length > 0 || summary.bossBabiesUnlocked.length > 0) && (
           <div className="mt-3 rounded-xl bg-[#f7ebd4] p-2.5 text-left">
             <div className="text-[11px] font-extrabold text-[#462c49]">本局收获萌宠：</div>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {summary.bossBabyUnlocked && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#ffbe55]/40 px-2 py-0.5 text-[11px] font-extrabold text-[#462c49]">
-                  <CreatureBadge creatureId={summary.bossBabyUnlocked} size={20} />
-                  {getCreature(summary.bossBabyUnlocked).name}
+              {summary.bossBabiesUnlocked.map((babyId) => (
+                <span
+                  key={`boss-baby-${babyId}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#ffbe55]/40 px-2 py-0.5 text-[11px] font-extrabold text-[#462c49]"
+                >
+                  <CreatureBadge creatureId={babyId} size={20} />
+                  {getCreature(babyId).name}
                 </span>
-              )}
+              ))}
               {summary.capturedIds.map((id, idx) => (
                 <span
                   key={`${id}-${idx}`}

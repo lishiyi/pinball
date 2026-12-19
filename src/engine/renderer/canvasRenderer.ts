@@ -1,7 +1,7 @@
 import { getExpeditionTable } from '../../data/biomes';
 import { DECK_SPLIT_Y } from '../cameraController';
 import { getRankProgressFraction } from '../rankSystem';
-import type { RoomSimulation } from '../roomSimulation';
+import type { RoomSimulation } from '../tableSimulation';
 import {
   renderBall,
   renderCampHole,
@@ -16,9 +16,12 @@ import {
   renderMyceliumBeam,
   renderMyceliumRing,
   renderPlunger,
+  renderPrismReflector,
   renderRankFloorEmblem,
   renderRollover,
+  renderRuneGate,
   renderSlingshot,
+  renderStarWheel,
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
 import type { OffscreenGlowCache } from './offscreenCache';
@@ -432,6 +435,12 @@ export function renderPinballFrame(
       renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache);
     } else if (vis.type === 'guard-post') {
       renderGuardPost(ctx, vis, glowCache);
+    } else if (vis.type === 'prism-reflector') {
+      renderPrismReflector(ctx, vis, glowCache);
+    } else if (vis.type === 'star-wheel') {
+      renderStarWheel(ctx, vis, glowCache);
+    } else if (vis.type === 'rune-gate') {
+      renderRuneGate(ctx, vis, sim.elapsedSeconds, glowCache);
     }
   }
   if (layout.campHole) {

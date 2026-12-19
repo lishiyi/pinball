@@ -8,6 +8,7 @@ import {
   hasStarElementBonus,
   isFinalFormCreature,
 } from '../../data/creatures';
+import { promoteSquadLeader, toggleSquadMember } from '../../game/progression';
 import type { SaveData } from '../../game/saveMigrations';
 import { audioEngine } from '../../platform/audio';
 import { CreatureBadge } from '../CreatureBadge';
@@ -18,8 +19,14 @@ export interface SquadModalProps {
   onClose: () => void;
 }
 
+function getSlotWeightLabel(slotIdx: number, squadLength: number): string {
+  if (squadLength <= 1) return '★ 队长 100%';
+  if (squadLength === 2) return slotIdx === 0 ? '★ 队长 65%' : '队员 35%';
+  return slotIdx === 0 ? '★ 队长 50%' : '队员 25%';
+}
+
 export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalProps) {
-  const { meta } = save;
+  const { meta, activeRun } = save;
   const squad = meta.squad;
   const waxMult = getCampWaxMultiplier(meta.campLevels);
   const weightedAtk = Math.round(computeSquadWeightedAtk(squad, waxMult, meta.creatureStars));
@@ -28,22 +35,13 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
   const toggleInSquad = (id: string) => {
     void audioEngine.unlock();
     audioEngine.playFlipperClick();
-    if (squad.includes(id)) {
-      if (squad.length <= 1) return;
-      onUpdateSquad(squad.filter((m) => m !== id));
-      return;
-    }
-    if (squad.length < 3) {
-      onUpdateSquad([...squad, id]);
-    } else {
-      onUpdateSquad([squad[0]!, squad[1]!, id]);
-    }
+    onUpdateSquad(toggleSquadMember(squad, id));
   };
 
   const promoteLeader = (id: string) => {
     void audioEngine.unlock();
     audioEngine.playCoinChime();
-    onUpdateSquad([id, ...squad.filter((m) => m !== id)]);
+    onUpdateSquad(promoteSquadLeader(squad, id));
   };
 
   return (
@@ -57,7 +55,7 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
           <div>
             <h2 className="text-base font-extrabold text-[#462c49]">🛡️ 出战小队编成</h2>
             <p className="text-[11px] font-bold text-[#5a385e]/85">
-              队长占 50% 攻并决定弹珠属性 · 队员各占 25%
+              队长决定弹珠属性 · 1宠100% / 2宠65%·35% / 3宠50%·25%·25%
             </p>
           </div>
           <button
@@ -72,6 +70,12 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
             完成
           </button>
         </div>
+
+        {activeRun && (
+          <div className="mb-2 rounded-lg bg-[#6ec8ff]/20 px-2.5 py-1 text-[10px] font-bold text-[#2b4d6e]">
+            💡 当前有进行中的探险，编队调整将在下次新探险生效
+          </div>
+        )}
 
         {/* Squad Stats Bar */}
         <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[#f7ebd4] px-2.5 py-1.5 text-[11px] font-extrabold text-[#462c49]">
@@ -111,7 +115,7 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
                 className="flex flex-col items-center rounded-xl border-2 border-[#462c49] bg-[#fff8ec] p-2 text-center"
               >
                 <span className="mb-1 rounded-full bg-[#462c49] px-1.5 py-0.5 text-[9px] font-extrabold text-[#ffbe55]">
-                  {slotIdx === 0 ? '★ 队长 50%' : `队员 25%`}
+                  {getSlotWeightLabel(slotIdx, squad.length)}
                 </span>
                 <CreatureBadge creatureId={id} size={44} />
                 <span className="mt-1 w-full truncate text-[11px] font-extrabold text-[#462c49]">

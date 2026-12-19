@@ -61,7 +61,10 @@ import {
   type KickbackMechanic,
   MushroomBumperMechanic,
   type MyceliumRingMechanic,
+  type PrismReflectorMechanic,
+  type RuneGateMechanic,
   StarRolloverMechanic,
+  StarWheelMechanic,
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, PhysicsCollider, TableMechanic } from './mechanics/types';
 import {
@@ -69,6 +72,7 @@ import {
   createPhysicsWorld,
   type FlipperInput,
   grantBottomShield,
+  MAX_BALL_SPEED,
   type PhysicsWorld,
   resetBallToLaunchLane,
   type ShotZone,
@@ -298,6 +302,9 @@ export interface RoomSimulation extends BotTimerState {
   readonly captureRing: CaptureRingMechanic;
   readonly myceliumRing: MyceliumRingMechanic | null;
   readonly guardPost: GuardPostMechanic | null;
+  readonly prismReflectors: readonly PrismReflectorMechanic[];
+  readonly starWheel: StarWheelMechanic | null;
+  readonly runeGates: readonly RuneGateMechanic[];
   readonly mechanicByColliderId: ReadonlyMap<string, TableMechanic>;
   readonly enemies: SimEnemy[];
   readonly enemyById: Map<string, SimEnemy>;
@@ -557,6 +564,22 @@ export function createRoomSimulation(
     ? (registry.create('guard-post', layout.guardPost) as GuardPostMechanic)
     : null;
   if (guardPost) mechanics.push(guardPost);
+  const prismReflectors: PrismReflectorMechanic[] = [];
+  for (const cfg of layout.prismReflectors ?? []) {
+    const prism = registry.create('prism-reflector', cfg) as PrismReflectorMechanic;
+    mechanics.push(prism);
+    prismReflectors.push(prism);
+  }
+  const starWheel = layout.starWheel
+    ? (registry.create('star-wheel', layout.starWheel) as StarWheelMechanic)
+    : null;
+  if (starWheel) mechanics.push(starWheel);
+  const runeGates: RuneGateMechanic[] = [];
+  for (const cfg of layout.runeGates ?? []) {
+    const gate = registry.create('rune-gate', cfg) as RuneGateMechanic;
+    mechanics.push(gate);
+    runeGates.push(gate);
+  }
 
   const enemies =
     mode === 'dungeon'
@@ -677,6 +700,9 @@ export function createRoomSimulation(
     captureRing,
     myceliumRing,
     guardPost,
+    prismReflectors,
+    starWheel,
+    runeGates,
     mechanicByColliderId,
     enemies,
     enemyById,
@@ -1290,6 +1316,7 @@ export function stepRoomFrame(
   sim.captureRing.setAvailable(preTarget !== null);
   for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
   sim.myceliumRing?.syncBallPresence(sim.world.balls);
+  for (const g of sim.runeGates) g.syncBallPresence(sim.world.balls);
 
   const { mechanicByColliderId, enemyById } = sim;
   const prevDrainCount = sim.world.drainCount;
@@ -1445,10 +1472,114 @@ export function stepRoomFrame(
               );
             }
             if (sim.guardPost) {
-              sim.guardPost.activate(8);
+              const dur = sim.guardPost.getDefaultDuration();
+              sim.guardPost.activate(dur);
               const gpVis = sim.guardPost.getVisualState();
-              sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, 8, 0, sim.guardPost.id);
+              sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
             }
+          }
+        } else if (collider.tag === 'prism-reflector') {
+          if (!triggered) return;
+          sim.combo += 1;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 6);
+          addTableRankEnergy(sim, 5);
+          const upperTarget =
+            sim.enemies.find((e) => e.alive && e.deck === 'upper') ??
+            sim.enemies.find((e) => e.alive);
+          let prismDmg = 0;
+          if (upperTarget) {
+            prismDmg = Math.max(1, Math.round(sim.baseAtk * 0.65));
+            applyEnemyDamage(sim, upperTarget, prismDmg, false);
+            const vis = mech?.getVisualState();
+            sim.myceliumBeam = {
+              startX: vis ? vis.x : hitBall.x,
+              startY: vis ? vis.y : hitBall.y,
+              endX: upperTarget.x,
+              endY: upperTarget.y,
+              elapsed: 0,
+              duration: 0.24,
+            };
+          }
+          sim.eventBus.push(
+            'bumper-hit',
+            hitBall.x,
+            hitBall.y,
+            impactSpeed,
+            sim.combo,
+            collider.id,
+          );
+        } else if (collider.tag === 'star-wheel' && collider.kind === 'circle') {
+          sim.combo += 1;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          if (mech instanceof StarWheelMechanic) {
+            const spinDir = mech.getSpinDirection();
+            const tx = -ny * spinDir;
+            const ty = nx * spinDir;
+            hitBall.vx += tx * mech.spinImpulse;
+            hitBall.vy += ty * mech.spinImpulse;
+            const speed = Math.hypot(hitBall.vx, hitBall.vy);
+            if (speed > MAX_BALL_SPEED) {
+              const s = MAX_BALL_SPEED / speed;
+              hitBall.vx *= s;
+              hitBall.vy *= s;
+            }
+            addSquadEnergy(sim, mech.isGolden() ? 12 : 8);
+          } else {
+            addSquadEnergy(sim, 8);
+          }
+          addTableRankEnergy(sim, 6);
+          sim.eventBus.push(
+            'bumper-hit',
+            collider.x,
+            collider.y,
+            impactSpeed,
+            sim.combo,
+            collider.id,
+          );
+        } else if (collider.tag === 'rune-gate' && collider.kind === 'circle') {
+          if (!triggered) return;
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 10);
+          addTableRankEnergy(sim, 8);
+          sim.eventBus.push('rollover-lit', collider.x, collider.y, 1, 2, collider.id);
+
+          if (sim.runeGates.length > 0 && sim.runeGates.every((g) => g.isLit())) {
+            for (const g of sim.runeGates) g.resetLit();
+            sim.combo += 3;
+            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addSquadEnergy(sim, 16);
+            addTableRankEnergy(sim, 20);
+            const active = sim.enemies[sim.activeEnemyIndex];
+            const target =
+              (active?.alive && active.deck === 'upper' ? active : undefined) ??
+              sim.enemies.find((e) => e.alive && e.deck === 'upper') ??
+              sim.enemies.find((e) => e.alive);
+            let dmg = 0;
+            let interrupted = false;
+            if (target) {
+              interrupted = interruptOrStaggerEnemy(sim, target, 0.4, true, false);
+              dmg = Math.max(1, Math.round(sim.baseAtk * 1.4));
+              applyEnemyDamage(sim, target, dmg, interrupted);
+              sim.myceliumBeam = {
+                startX: collider.x,
+                startY: collider.y,
+                endX: target.x,
+                endY: target.y,
+                elapsed: 0,
+                duration: 0.34,
+              };
+            }
+            sim.eventBus.push(
+              'mycelium-burst',
+              target ? target.x : collider.x,
+              target ? target.y : collider.y,
+              dmg,
+              interrupted ? 1 : 0,
+              'rune-resonance',
+            );
           }
         } else if (collider.tag === 'rollover' && collider.kind === 'circle') {
           if (!triggered) return;
@@ -1499,9 +1630,16 @@ export function stepRoomFrame(
 
           if (sim.myceliumRing.consumeFullCharge()) {
             addTableRankEnergy(sim, RANK_ENERGY_REWARDS.myceliumBurst);
-            if (sim.tableNumber === 3 && !hitBall.inLaunchLane && hitBall.respawnTimer <= 0) {
-              hitBall.vy = Math.min(hitBall.vy, -840);
-              hitBall.vx *= 0.65;
+            if (
+              sim.myceliumRing.warpToUpper &&
+              !hitBall.inLaunchLane &&
+              hitBall.respawnTimer <= 0
+            ) {
+              // True Starlight Warp Vortex: teleport ball from lower vortex cleanly into upper ruins open air
+              hitBall.x = sim.layout.playfieldCenterX;
+              hitBall.y = 468;
+              hitBall.vx = (sim.combatRng.next() - 0.5) * 180;
+              hitBall.vy = -560;
             }
             const active = sim.enemies[sim.activeEnemyIndex];
             const upperAlive = sim.enemies.filter((e) => e.alive && e.deck === 'upper');
@@ -1626,6 +1764,7 @@ export function stepRoomFrame(
   // Prune exited balls from sensor presence sets after physics step
   for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
   sim.myceliumRing?.syncBallPresence(sim.world.balls);
+  for (const g of sim.runeGates) g.syncBallPresence(sim.world.balls);
 
   const simDt = steps * SUB_DT;
   sim.elapsedSeconds += simDt;

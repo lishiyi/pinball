@@ -2,8 +2,8 @@ import { ELEMENT_META } from '../../data/creatures';
 import type { CaptureRingMechanic } from '../mechanics/builtInMechanics';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { BallState, FlipperState, PlungerState } from '../physics';
-import type { ActiveCaptureProjectile, ActiveMyceliumBeam, SimEnemy } from '../roomSimulation';
 import type { LaunchLaneConfig } from '../tableBuilder';
+import type { ActiveCaptureProjectile, ActiveMyceliumBeam, SimEnemy } from '../tableSimulation';
 import type { OffscreenGlowCache } from './offscreenCache';
 
 const OUTLINE = '#462c49';
@@ -30,13 +30,15 @@ export function renderRollover(
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
 ): void {
+  const label = visual.label ?? '★';
+  const accent = label === '💎' ? '#6ec8ff' : label === '✦' ? '#cfa3ff' : '#ffbe55';
   if (visual.lit || visual.pulse > 0.05) {
     drawGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
-      '#ffbe55',
+      accent,
       visual.radius * 2.1,
       0.55 + visual.pulse * 0.35,
     );
@@ -49,17 +51,17 @@ export function renderRollover(
 
   ctx.beginPath();
   ctx.arc(0, 0, visual.radius, 0, Math.PI * 2);
-  ctx.fillStyle = visual.lit ? '#ffbe55' : 'rgba(255, 248, 236, 0.14)';
+  ctx.fillStyle = visual.lit ? accent : 'rgba(255, 248, 236, 0.14)';
   ctx.fill();
   ctx.lineWidth = 2;
   ctx.strokeStyle = visual.lit ? '#fff8ec' : 'rgba(255, 248, 236, 0.35)';
   ctx.stroke();
 
   ctx.fillStyle = visual.lit ? OUTLINE : '#f7ebd4';
-  ctx.font = 'bold 11px sans-serif';
+  ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('★', 0, 0.5);
+  ctx.fillText(label, 0, 0.5);
   ctx.restore();
 }
 
@@ -159,15 +161,26 @@ export function renderMushroomBumper(
   const r = visual.radius;
   const scale = 1 + visual.pulse * 0.22;
   const isGolden = visual.golden === true;
+  const isCrystal = visual.label === '💎';
+  const isStar = visual.label === '✦';
+  const baseGlow = isGolden
+    ? '#ffbe55'
+    : isCrystal
+      ? '#6ec8ff'
+      : isStar
+        ? '#b58cff'
+        : visual.pulse > 0.2
+          ? '#ffbe55'
+          : '#ff7b6b';
 
   drawGlow(
     ctx,
     glowCache,
     visual.x,
     visual.y,
-    isGolden || visual.pulse > 0.2 ? '#ffbe55' : '#ff7b6b',
+    baseGlow,
     r * (isGolden ? 2.45 : 2.15),
-    (isGolden ? 0.5 : 0.32) + visual.pulse * 0.48,
+    (isGolden ? 0.5 : 0.34) + visual.pulse * 0.48,
   );
 
   ctx.save();
@@ -193,9 +206,17 @@ export function renderMushroomBumper(
     ? visual.pulse > 0.25
       ? '#fff2a6'
       : '#ffbe55'
-    : visual.pulse > 0.25
-      ? '#ffbe55'
-      : '#ff7b6b';
+    : isCrystal
+      ? visual.pulse > 0.25
+        ? '#d8f6ff'
+        : '#59c2ff'
+      : isStar
+        ? visual.pulse > 0.25
+          ? '#ffe599'
+          : '#9b7aff'
+        : visual.pulse > 0.25
+          ? '#ffbe55'
+          : '#ff7b6b';
   ctx.fill();
 
   if (isGolden) {
@@ -210,6 +231,22 @@ export function renderMushroomBumper(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('★', 0, 0.5);
+  } else if (isCrystal) {
+    // Faceted crystal diamond highlight
+    ctx.beginPath();
+    ctx.moveTo(0, -(r - 6));
+    ctx.lineTo(r - 6.5, 0);
+    ctx.lineTo(0, r - 6);
+    ctx.lineTo(-(r - 6.5), 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.fill();
+  } else if (isStar) {
+    ctx.fillStyle = '#fff8ec';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✦', 0, 0.5);
   } else {
     ctx.fillStyle = '#fff8ec';
     ctx.beginPath();
@@ -801,15 +838,30 @@ export function renderMyceliumRing(
   const charge = visual.charge ?? 0;
   const maxCharge = Math.max(1, visual.maxCharge ?? 3);
   const r = visual.radius;
+  const theme = visual.theme ?? 'mycelium';
+  const primaryColor = theme === 'vortex' ? '#b58cff' : theme === 'crystal' ? '#6ec8ff' : '#5bd1a4';
+  const softFill =
+    theme === 'vortex'
+      ? 'rgba(181, 140, 255, 0.22)'
+      : theme === 'crystal'
+        ? 'rgba(110, 200, 255, 0.2)'
+        : 'rgba(91, 209, 164, 0.14)';
+  const idleFill =
+    theme === 'vortex'
+      ? 'rgba(181, 140, 255, 0.1)'
+      : theme === 'crystal'
+        ? 'rgba(110, 200, 255, 0.08)'
+        : 'rgba(91, 209, 164, 0.06)';
+  const icon = theme === 'vortex' ? '🌀' : theme === 'crystal' ? '💎' : '🍄';
 
-  if (charge > 0 || visual.pulse > 0.05) {
+  if (charge > 0 || visual.pulse > 0.05 || theme === 'vortex') {
     drawGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
-      '#5bd1a4',
-      r * 2.1,
+      primaryColor,
+      r * 2.15,
       0.2 + (charge / maxCharge) * 0.35 + visual.pulse * 0.35,
     );
   }
@@ -821,26 +873,22 @@ export function renderMyceliumRing(
   ctx.beginPath();
   ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
   ctx.fillStyle =
-    visual.pulse > 0.2
-      ? 'rgba(91, 209, 164, 0.28)'
-      : charge > 0
-        ? 'rgba(91, 209, 164, 0.14)'
-        : 'rgba(91, 209, 164, 0.06)';
+    visual.pulse > 0.2 ? 'rgba(255, 224, 130, 0.3)' : charge > 0 ? softFill : idleFill;
   ctx.fill();
 
-  // Subtle rotating inner dashed guide
+  // Rotating inner dashed guide (faster spin for Starlight Warp Vortex)
   ctx.save();
-  ctx.rotate(elapsedSeconds * 0.45);
+  ctx.rotate(elapsedSeconds * (theme === 'vortex' ? 1.6 : 0.45));
   ctx.beginPath();
   ctx.arc(0, 0, r - 7, 0, Math.PI * 2);
   ctx.setLineDash([4, 5]);
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = charge > 0 ? 'rgba(255, 190, 85, 0.55)' : 'rgba(91, 209, 164, 0.24)';
+  ctx.lineWidth = theme === 'vortex' ? 1.8 : 1.2;
+  ctx.strokeStyle = charge > 0 ? 'rgba(255, 190, 85, 0.7)' : primaryColor;
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 3-segment rune charge ring
+  // Segmented charge ring
   const segSpan = (Math.PI * 2) / maxCharge;
   const gap = 0.22;
   for (let i = 0; i < maxCharge; i += 1) {
@@ -854,21 +902,158 @@ export function renderMyceliumRing(
     ctx.strokeStyle = isLit
       ? charge >= maxCharge - 1
         ? '#ffbe55'
-        : '#5bd1a4'
-      : 'rgba(91, 209, 164, 0.28)';
+        : primaryColor
+      : 'rgba(255, 248, 236, 0.24)';
     ctx.stroke();
   }
 
-  // Center emblem + rune charge counter
+  // Center emblem + charge counter
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 11px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.55)';
-  ctx.fillText('🍄', 0, -4);
+  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.65)';
+  ctx.fillText(icon, 0, -4);
   ctx.font = 'bold 8px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#5bd1a4' : 'rgba(91, 209, 164, 0.52)';
-  ctx.fillText(`${charge}/${maxCharge}`, 0, 9);
+  ctx.fillStyle = charge > 0 ? primaryColor : 'rgba(255, 248, 236, 0.58)';
+  ctx.fillText(theme === 'vortex' ? `传送 ${charge}/${maxCharge}` : `${charge}/${maxCharge}`, 0, 9);
 
+  ctx.restore();
+}
+
+export function renderPrismReflector(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  const pts = visual.points;
+  if (!pts || pts.length < 3) return;
+
+  drawGlow(ctx, glowCache, visual.x, visual.y, '#7fe2ff', 30, 0.26 + visual.pulse * 0.62);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, pts[0]!.y);
+  ctx.lineTo(pts[1]!.x, pts[1]!.y);
+  ctx.lineTo(pts[2]!.x, pts[2]!.y);
+  ctx.closePath();
+
+  ctx.fillStyle = visual.pulse > 0.2 ? '#e3fbff' : '#4fbdf5';
+  ctx.fill();
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#fff8ec';
+  ctx.stroke();
+
+  // Inner prism sheen line
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, (pts[0]!.y + pts[2]!.y) * 0.5);
+  ctx.lineTo(pts[1]!.x, pts[1]!.y);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(255, 190, 235, 0.85)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderStarWheel(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+): void {
+  const r = visual.radius;
+  const isGolden = visual.golden === true;
+  const angle = visual.angle ?? 0;
+
+  drawGlow(
+    ctx,
+    glowCache,
+    visual.x,
+    visual.y,
+    isGolden ? '#ffbe55' : '#b58cff',
+    r * 2.35,
+    (isGolden ? 0.5 : 0.36) + visual.pulse * 0.45,
+  );
+
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+  const scale = 1 + visual.pulse * 0.18;
+  ctx.scale(scale, scale);
+
+  // Rotating 6-blade star diverter spokes
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.strokeStyle = isGolden ? '#ffe599' : '#e0c7ff';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i += 1) {
+    const a = (Math.PI * 2 * i) / 6;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+    ctx.lineTo(Math.cos(a) * (r + 1.5), Math.sin(a) * (r + 1.5));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Core star hub
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 4, 0, Math.PI * 2);
+  ctx.fillStyle = isGolden ? '#ffbe55' : visual.pulse > 0.25 ? '#ffe599' : '#7f5af0';
+  ctx.fill();
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#fff8ec';
+  ctx.stroke();
+
+  ctx.fillStyle = '#fff8ec';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('✦', 0, 0.5);
+  ctx.restore();
+}
+
+export function renderRuneGate(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+): void {
+  const r = visual.radius;
+  const color = visual.lit ? '#ffbe55' : '#b58cff';
+
+  drawGlow(
+    ctx,
+    glowCache,
+    visual.x,
+    visual.y,
+    color,
+    r * 2.1,
+    (visual.lit ? 0.5 : 0.22) + visual.pulse * 0.4,
+  );
+
+  ctx.save();
+  ctx.translate(visual.x, visual.y);
+  ctx.scale(1 + visual.pulse * 0.2, 1 + visual.pulse * 0.2);
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = visual.lit ? 'rgba(255, 190, 85, 0.26)' : 'rgba(181, 140, 255, 0.12)';
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(elapsedSeconds * (visual.lit ? 1.5 : 0.6));
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = visual.lit ? 2.8 : 2;
+  ctx.strokeStyle = visual.lit ? '#ffbe55' : 'rgba(207, 163, 255, 0.72)';
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  ctx.fillStyle = visual.lit ? '#fff8ec' : '#e0c7ff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(visual.label ?? '◈', 0, 0.5);
   ctx.restore();
 }
 

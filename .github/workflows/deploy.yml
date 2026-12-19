@@ -114,7 +114,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request'
-    needs: verify-and-build
+    needs: [verify-and-build, e2e]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

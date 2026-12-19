@@ -5,8 +5,11 @@ import type {
   GuardPostMechanicConfig,
   KickbackMechanicConfig,
   MyceliumRingMechanicConfig,
+  PrismReflectorMechanicConfig,
   RolloverMechanicConfig,
+  RuneGateMechanicConfig,
   SlingshotMechanicConfig,
+  StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { SegmentCollider } from './mechanics/types';
 import type { Vec2 } from './vector';
@@ -103,6 +106,9 @@ export interface TwinDeckPresetData {
   readonly campHole: CampHoleConfig;
   readonly myceliumRing: MyceliumRingMechanicConfig;
   readonly guardPost: GuardPostMechanicConfig;
+  readonly prismReflectors: readonly PrismReflectorMechanicConfig[];
+  readonly starWheel?: StarWheelMechanicConfig;
+  readonly runeGates: readonly RuneGateMechanicConfig[];
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -178,7 +184,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       active: true,
     });
     postCaps.push(
-      { id: `top-lane-cap-top-${i}`, x: dx, y: topLaneTopY, radius: postCapR, kickSpeed: 150 },
+      { id: `top-lane-cap-top-${i}`, x: dx, y: topLaneTopY, radius: postCapR, kickSpeed: 0 },
       { id: `top-lane-cap-bot-${i}`, x: dx, y: topLaneBottomY, radius: postCapR, kickSpeed: 120 },
     );
   }
@@ -844,6 +850,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     campHole,
     myceliumRing,
     guardPost,
+    prismReflectors: [],
+    runeGates: [],
     metrics,
   };
 }
@@ -851,8 +859,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
 /**
  * Builds the M3 Table 2 (糖果水晶矿洞) 360x1280 twin-deck preset:
  * - Top 3 prism rollover channels (💎)
- * - Upper crystal refraction bumper array (higher crisp bounce)
- * - Lower high-speed one-way crystal acceleration return rails & 10s crystal guard post
+ * - Upper faceted Crystal Prism Reflector walls (left & right flanks) that refract shots & fire prism bolts
+ * - High-speed one-way crystal acceleration return rails & 10s crystal guard post
  */
 export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
   const base = buildMushroomGrottoTwinDeckPreset();
@@ -886,6 +894,28 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-lower-left', x: 114, y: 774, radius: 14, kickSpeed: 560, label: '💎' },
       { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 560, label: '💎' },
     ],
+    prismReflectors: [
+      {
+        id: 'prism-reflector-left',
+        p0: { x: base.left, y: 286 },
+        p1: { x: base.left + 14, y: 316 },
+        p2: { x: base.left, y: 346 },
+        kickSpeed: 660,
+      },
+      {
+        id: 'prism-reflector-right',
+        p0: { x: base.dividerX, y: 286 },
+        p1: { x: base.dividerX - 14, y: 316 },
+        p2: { x: base.dividerX, y: 346 },
+        kickSpeed: 660,
+      },
+    ],
+    myceliumRing: {
+      ...base.myceliumRing,
+      theme: 'crystal',
+      requiredCharges: 3,
+      cooldownSeconds: 0.58,
+    },
     slingshots: base.slingshots.map((s) => ({
       ...s,
       kickSpeed: 650,
@@ -908,8 +938,9 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
 /**
  * Builds the M3 Table 3 (星光古堡遗迹) 360x1280 twin-deck preset:
  * - Top 3 starlight rune channels (✦)
- * - Upper star-wheel diverter cluster with energized center star hub
- * - Lower 2-charge Starlight Warp Vortex (fires cosmic beam & warps ball upward) + star-rail tracks
+ * - Upper Rotating Star-Wheel diverter (replaces upper center bumper) with tangential spin deflection
+ * - Dual Rune Switch Gates (left & right upper orbits) triggering Twin Rune Resonance
+ * - Lower 2-charge Starlight Warp Vortex (fires cosmic beam & warps ball directly to upper deck)
  */
 export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
   const base = buildMushroomGrottoTwinDeckPreset();
@@ -936,17 +967,31 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '✦' },
     ],
     bumpers: [
-      { id: 'bumper-upper-left', x: 88, y: 282, radius: 16, kickSpeed: 620, label: '✦' },
-      { id: 'bumper-upper-right', x: 244, y: 282, radius: 16, kickSpeed: 620, label: '✦' },
-      { id: 'bumper-upper-center', x: cx, y: 330, radius: 18, kickSpeed: 615, label: '✦' },
+      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 620, label: '✦' },
+      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 620, label: '✦' },
       { id: 'bumper-lower-center', x: cx, y: 722, radius: 15, kickSpeed: 560, label: '✦' },
       { id: 'bumper-lower-left', x: 112, y: 780, radius: 14, kickSpeed: 545, label: '✦' },
       { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 545, label: '✦' },
     ],
+    starWheel: {
+      id: 'star-wheel-upper-center',
+      x: cx,
+      y: 332,
+      radius: 18,
+      kickSpeed: 600,
+      spinImpulse: 220,
+      angularVelocity: 2.4,
+    },
+    runeGates: [
+      { id: 'rune-gate-left', side: 'left', x: 64, y: 332, radius: 15, cooldownSeconds: 0.45 },
+      { id: 'rune-gate-right', side: 'right', x: 268, y: 332, radius: 15, cooldownSeconds: 0.45 },
+    ],
     myceliumRing: {
       ...base.myceliumRing,
+      theme: 'vortex',
       requiredCharges: 2,
       cooldownSeconds: 0.55,
+      warpToUpper: true,
     },
     slingshots: base.slingshots.map((s) => ({
       ...s,

@@ -1,6 +1,6 @@
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
-import type { RoomSimulation } from '../roomSimulation';
+import type { RoomSimulation } from '../tableSimulation';
 
 interface ParticleSlot {
   active: boolean;

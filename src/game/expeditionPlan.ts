@@ -102,13 +102,6 @@ export function buildExpeditionItinerary(
 ): ExpeditionTableStatus[] {
   const clearedSet = new Set(clearedTables);
   return EXPEDITION_TABLES.map((config) => {
-    if (!config.playableInM25) {
-      return {
-        config,
-        state: 'locked',
-        currentStage: null,
-      };
-    }
     if (clearedSet.has(config.tableNumber)) {
       return {
         config,
@@ -133,7 +126,5 @@ export function buildExpeditionItinerary(
 
 export function getNextPlayableTable(tableNumber: TableNumber): TableNumber | null {
   const nextNum = (tableNumber + 1) as TableNumber;
-  if (nextNum > 3) return null;
-  const cfg = getExpeditionTable(nextNum);
-  return cfg.playableInM25 ? nextNum : null;
+  return nextNum <= 3 ? nextNum : null;
 }

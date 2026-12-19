@@ -583,4 +583,113 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.baseAtk).toBeCloseTo(atkAt3Pets * 1.16, 4);
     expect(baseAtkBefore).toBeGreaterThan(0);
   });
+
+  it('triggers Table 2 Prism Reflector refraction bolt damage and respects 10s crystal guard post duration', () => {
+    const sim = createTableSimulation(640, 8201, {
+      mode: 'dungeon',
+      tableNumber: 2,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    expect(sim.prismReflectors.length).toBe(2);
+    expect(sim.guardPost?.getDefaultDuration()).toBe(10);
+
+    const upperEnemy = sim.enemies.find((e) => e.deck === 'upper')!;
+    const hpBefore = upperEnemy.hp;
+    const leftPrism = sim.prismReflectors[0]!.getVisualState();
+
+    // Shoot ball directly into left prism reflector apex at (28, 316)
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = leftPrism.points![1]!.x + 12;
+    ball.y = leftPrism.points![1]!.y;
+    ball.vx = -450;
+    ball.vy = 0;
+
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(upperEnemy.hp).toBeLessThan(hpBefore);
+    expect(sim.myceliumBeam).not.toBeNull();
+
+    // Clearing right target bank raises the Table 2 guard post for its configured 10s
+    const rightTargets = sim.dropTargets.filter((t) => t.bank === 'right');
+    for (const t of rightTargets) {
+      const vis = t.getVisualState();
+      ball.x = vis.x - 10;
+      ball.y = vis.y;
+      ball.vx = 360;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(sim.guardPost?.isActive()).toBe(true);
+    expect(sim.guardPost?.getRemainingSeconds()).toBeGreaterThan(9.5);
+  });
+
+  it('runs Table 3 Rotating Star-Wheel deflection, Dual Rune Gate resonance, and 2-charge Starlight Warp Vortex teleport', () => {
+    const sim = createTableSimulation(640, 8202, {
+      mode: 'dungeon',
+      tableNumber: 3,
+      stage: 2,
+      squadIds: ['ember_fox'],
+    });
+    expect(sim.starWheel).not.toBeNull();
+    expect(sim.runeGates.length).toBe(2);
+    expect(sim.myceliumRing?.warpToUpper).toBe(true);
+    expect(sim.myceliumRing?.requiredCharges).toBe(2);
+
+    // 1. Star-Wheel rotates over time and deflects impacting balls tangentially
+    const wheel = sim.starWheel!;
+    const initialAngle = wheel.getVisualState().angle ?? 0;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = wheel.getVisualState().x;
+    ball.y = wheel.getVisualState().y + wheel.getVisualState().radius + 10;
+    ball.vx = 0;
+    ball.vy = -500;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(wheel.getVisualState().angle).not.toBe(initialAngle);
+    expect(Math.abs(ball.vx)).toBeGreaterThan(50);
+
+    // 2. Dual Rune Gates: lighting left then right triggers Twin Rune Resonance damage & resets gates
+    const upperTarget = sim.enemies.find((e) => e.deck === 'upper')!;
+    const hpBeforeRune = upperTarget.hp;
+    for (const gate of sim.runeGates) {
+      const gVis = gate.getVisualState();
+      ball.x = gVis.x;
+      ball.y = gVis.y;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(upperTarget.hp).toBeLessThan(hpBeforeRune);
+    expect(sim.runeGates.every((g) => !g.isLit())).toBe(true);
+
+    // 3. Starlight Warp Vortex: 2 passes fire cosmic beam and warp ball straight into upper deck (y < 640)
+    const ringVis = sim.myceliumRing!.getVisualState();
+    for (let pass = 0; pass < 2; pass += 1) {
+      ball.x = ringVis.x;
+      ball.y = ringVis.y;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      if (pass === 0) {
+        for (let f = 0; f < 40; f += 1) {
+          ball.x = 166;
+          ball.y = 1040;
+          ball.vx = 0;
+          ball.vy = 0;
+          stepRoomFrame(sim, 1 / 60, IDLE);
+        }
+      }
+    }
+    expect(ball.y).toBeLessThan(640);
+    expect(sim.myceliumRing!.getCharges()).toBe(0);
+  });
 });

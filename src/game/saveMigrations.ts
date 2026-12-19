@@ -1,5 +1,7 @@
 import type { TableNumber, TableStageNumber } from '../data/biomes';
-import type { ControlMode } from '../engine/roomSimulation';
+import { MAX_CREATURE_STARS, MAX_SKILL_LEVEL } from '../data/creatures';
+import { MAX_RANK_LEVEL, MAX_TABLE_BOND_STACKS } from '../engine/rankSystem';
+import type { ControlMode } from '../engine/tableSimulation';
 
 export const CURRENT_SAVE_VERSION = 2;
 
@@ -50,6 +52,7 @@ export interface ActiveRunState {
   readonly relicIds: readonly string[];
   readonly coinsEarned: number;
   readonly capturedInRun: readonly string[];
+  readonly bossBabiesUnlockedInRun?: readonly string[];
   readonly stagesCleared: number;
   /** M2.5c in-table Rank 1->5 progression (resets on next table). */
   readonly rankLevel: number;
@@ -60,6 +63,10 @@ export interface ActiveRunState {
   readonly carryMultiball?: boolean;
   /** Remaining free relic rerolls granted by Stardust Pocket camp upgrade (Lv.2-5). */
   readonly relicRerollsLeft?: number;
+  /** Run-start snapshots of meta camp/star multipliers so mid-run home edits stay consistent. */
+  readonly waxMultiplier?: number;
+  readonly campCaptureBonus?: number;
+  readonly creatureStars?: Readonly<Record<string, number>>;
   readonly pendingStageRest: PendingStageRestState | null;
 }
 
@@ -109,6 +116,18 @@ function parseCampLevels(raw: unknown): CampLevels {
   };
 }
 
+function parseCreatureStars(raw: unknown): Record<string, number> {
+  const creatureStars: Record<string, number> = {};
+  if (isObject(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+        creatureStars[k] = Math.min(MAX_CREATURE_STARS, Math.floor(v));
+      }
+    }
+  }
+  return creatureStars;
+}
+
 function parseTableNumber(value: unknown): TableNumber | null {
   return value === 1 || value === 2 || value === 3 ? value : null;
 }
@@ -136,9 +155,9 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
     clearedStage,
     coinsEarned: parseNonNegInt(raw.coinsEarned, 0),
     chestBonusCoins: parseNonNegInt(raw.chestBonusCoins, 0),
-    rankLevel: Math.max(1, Math.min(5, parseNonNegInt(raw.rankLevel, 1))),
+    rankLevel: Math.max(1, Math.min(MAX_RANK_LEVEL, parseNonNegInt(raw.rankLevel, 1))),
     rankBonusCoins: parseNonNegInt(raw.rankBonusCoins, 0),
-    bondStacksGained: Math.min(3, parseNonNegInt(raw.bondStacksGained, 0)),
+    bondStacksGained: Math.min(MAX_TABLE_BOND_STACKS, parseNonNegInt(raw.bondStacksGained, 0)),
     hpHealed: parseNonNegInt(raw.hpHealed, 0),
     capturedIds: Array.isArray(raw.capturedIds)
       ? raw.capturedIds.filter((id): id is string => typeof id === 'string')
@@ -187,14 +206,7 @@ export function migrateSave(raw: unknown): SaveData | null {
     }
   }
 
-  const creatureStars: Record<string, number> = {};
-  if (isObject(metaRaw.creatureStars)) {
-    for (const [k, v] of Object.entries(metaRaw.creatureStars)) {
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
-        creatureStars[k] = Math.min(5, Math.floor(v));
-      }
-    }
-  }
+  const creatureStars = parseCreatureStars(metaRaw.creatureStars);
 
   const firstClearFloors = Array.isArray(metaRaw.firstClearFloors)
     ? metaRaw.firstClearFloors.filter((n): n is number => typeof n === 'number' && n >= 1)
@@ -241,7 +253,7 @@ export function migrateSave(raw: unknown): SaveData | null {
       if (isObject(run.skillLevels)) {
         for (const [k, v] of Object.entries(run.skillLevels)) {
           if (typeof v === 'number' && Number.isFinite(v)) {
-            skillLevels[k] = Math.max(1, Math.min(4, Math.floor(v)));
+            skillLevels[k] = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(v)));
           }
         }
       }
@@ -250,6 +262,25 @@ export function migrateSave(raw: unknown): SaveData | null {
       }
 
       if (runSquad.length > 0) {
+        const waxMultiplier =
+          typeof run.waxMultiplier === 'number' &&
+          Number.isFinite(run.waxMultiplier) &&
+          run.waxMultiplier >= 1
+            ? Math.min(2, run.waxMultiplier)
+            : undefined;
+        const campCaptureBonus =
+          typeof run.campCaptureBonus === 'number' &&
+          Number.isFinite(run.campCaptureBonus) &&
+          run.campCaptureBonus >= 0
+            ? Math.min(0.5, run.campCaptureBonus)
+            : undefined;
+        const runStars = isObject(run.creatureStars)
+          ? parseCreatureStars(run.creatureStars)
+          : undefined;
+        const bossBabiesUnlockedInRun = Array.isArray(run.bossBabiesUnlockedInRun)
+          ? run.bossBabiesUnlockedInRun.filter((id): id is string => typeof id === 'string')
+          : undefined;
+
         activeRun = {
           runSeed: run.runSeed >>> 0,
           tableNumber,
@@ -268,12 +299,16 @@ export function migrateSave(raw: unknown): SaveData | null {
           capturedInRun: Array.isArray(run.capturedInRun)
             ? run.capturedInRun.filter((id): id is string => typeof id === 'string')
             : [],
+          ...(bossBabiesUnlockedInRun ? { bossBabiesUnlockedInRun } : {}),
           stagesCleared: parseNonNegInt(run.stagesCleared, 0),
-          rankLevel: Math.max(1, Math.min(5, parseNonNegInt(run.rankLevel, 1))),
+          rankLevel: Math.max(1, Math.min(MAX_RANK_LEVEL, parseNonNegInt(run.rankLevel, 1))),
           rankEnergy: parseNonNegInt(run.rankEnergy, 0),
-          tableBondStacks: Math.min(3, parseNonNegInt(run.tableBondStacks, 0)),
+          tableBondStacks: Math.min(MAX_TABLE_BOND_STACKS, parseNonNegInt(run.tableBondStacks, 0)),
           carryMultiball: Boolean(run.carryMultiball),
           relicRerollsLeft: Math.min(4, parseNonNegInt(run.relicRerollsLeft, 0)),
+          ...(waxMultiplier !== undefined ? { waxMultiplier } : {}),
+          ...(campCaptureBonus !== undefined ? { campCaptureBonus } : {}),
+          ...(runStars !== undefined ? { creatureStars: runStars } : {}),
           pendingStageRest: parsePendingStageRest(run.pendingStageRest),
         };
       }

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { ActiveDeck, CameraMode } from '../engine/cameraController';
-import type { ControlMode } from '../engine/roomSimulation';
+import type { ControlMode } from '../engine/tableSimulation';
 import { zhCN } from '../locales/zh-CN';
 
 export interface StandalonePerfSummary {

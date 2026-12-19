@@ -11,7 +11,10 @@ export type ColliderTag =
   | 'target'
   | 'camp-hole'
   | 'mycelium-ring'
-  | 'guard-post';
+  | 'guard-post'
+  | 'prism-reflector'
+  | 'star-wheel'
+  | 'rune-gate';
 
 export interface CircleCollider {
   readonly kind: 'circle';
@@ -84,6 +87,8 @@ export interface MechanicVisualState {
   readonly charge?: number;
   readonly maxCharge?: number;
   readonly remainingFraction?: number;
+  readonly angle?: number;
+  readonly theme?: 'mycelium' | 'crystal' | 'vortex';
 }
 
 export type MechanicFactory<TConfig = unknown> = (config: TConfig) => TableMechanic;

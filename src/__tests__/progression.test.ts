@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_MAX_HP,
   BONFIRE_DUPLICATE_EGG_CANDIES,
+  buildTableStageEncounter,
   CHEST_BONUS_COINS,
   DUPLICATE_CAPTURE_CANDIES,
+  EXPEDITION_TABLES,
   getExpeditionTable,
   STAGE_REST_HEAL_PERCENT,
   STARTER_BONUS_COINS,
@@ -14,10 +16,13 @@ import { CAMP_UPGRADES } from '../data/campUpgrades';
 import {
   ALL_SPRITE_CREATURE_IDS,
   COLLECTIBLE_CREATURE_IDS,
+  EGG_COMMON_POOL,
+  EGG_RARE_POOL,
   FLOOR1_EGG_POOL,
   getCreature,
   MAX_CREATURE_STARS,
   MAX_SKILL_LEVEL,
+  STARTER_IDS,
 } from '../data/creatures';
 import { ALL_RELICS } from '../data/relics';
 import { buildExpeditionItinerary, deriveStageSeed } from '../game/expeditionPlan';
@@ -26,10 +31,12 @@ import {
   createInitialSaveWithStarter,
   evolveCreature,
   markTutorialSeen,
+  promoteSquadLeader,
   rerollStageRelics,
   resolveStageCleared,
   startNewRun,
   starUpCreature,
+  toggleSquadMember,
   upgradeCampFacility,
 } from '../game/progression';
 import { SaveManager } from '../game/saveManager';
@@ -379,5 +386,109 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.relicRerollsLeft).toBe(0);
     expect(save.activeRun!.pendingStageRest!.relicChoices).toHaveLength(3);
     expect(save.activeRun!.pendingStageRest!.relicChoices).not.toEqual(beforeChoices);
+  });
+
+  it('guarantees every one of the 21 collectible creatures and every candy line is reachable from any chosen starter', () => {
+    const eggSet = new Set<string>([...EGG_COMMON_POOL, ...EGG_RARE_POOL]);
+    const bossBabySet = new Set<string>(EXPEDITION_TABLES.map((t) => t.bossBabyId));
+
+    // Collect every creature that actually spawns as capturable on Tables 1-3 across all variants
+    const wildCapturableSet = new Set<string>();
+    for (const tableNumber of [1, 2, 3] as const) {
+      for (const stage of [1, 2, 3] as const) {
+        for (let v = 0; v < 6; v += 1) {
+          for (const spawn of buildTableStageEncounter(tableNumber, stage, v)) {
+            if (spawn.capturable && getCreature(spawn.creatureId).capturable) {
+              wildCapturableSet.add(spawn.creatureId);
+            }
+          }
+        }
+      }
+    }
+
+    // Repeatable candy sources: wild capture (with capturable: true), egg hatch, or repeat Boss clear
+    const hasRepeatableCandySource = (id: string): boolean => {
+      const c = getCreature(id);
+      if (wildCapturableSet.has(id) || eggSet.has(id) || bossBabySet.has(id)) return true;
+      if (c.evolvedFrom) return hasRepeatableCandySource(c.evolvedFrom);
+      return false;
+    };
+
+    for (const chosenStarter of STARTER_IDS) {
+      const reachable = new Set<string>([
+        chosenStarter,
+        ...eggSet,
+        ...wildCapturableSet,
+        ...bossBabySet,
+      ]);
+      // Expand evolutions only when pre-form is reachable AND has a repeatable candy source
+      for (const id of COLLECTIBLE_CREATURE_IDS) {
+        const c = getCreature(id);
+        if (
+          c.evolvedFrom &&
+          reachable.has(c.evolvedFrom) &&
+          hasRepeatableCandySource(c.evolvedFrom)
+        ) {
+          reachable.add(id);
+        }
+      }
+
+      for (const id of COLLECTIBLE_CREATURE_IDS) {
+        expect(
+          reachable.has(id),
+          `Creature "${id}" is unreachable starting from "${chosenStarter}"`,
+        ).toBe(true);
+        expect(
+          hasRepeatableCandySource(id),
+          `Creature "${id}" lacks any repeatable candy source for evolution/star-up`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('guards resolveStageCleared against duplicate re-entry, tracks bossBabiesUnlockedInRun, snapshots run meta, and handles squad helpers', () => {
+    let save = createInitialSaveWithStarter('ember_fox');
+    save = {
+      ...save,
+      meta: {
+        ...save.meta,
+        starCoins: 500,
+        unlockedCreatures: ['ember_fox', 'bubble_otter', 'leaf_hedgehog', 'slime_drop'],
+        squad: ['ember_fox'],
+      },
+    };
+    save = upgradeCampFacility(save, 'wax');
+    save = upgradeCampFacility(save, 'cookie');
+    save = startNewRun(save, 4242);
+
+    // Run snapshots wax/cookie at start
+    expect(save.activeRun!.waxMultiplier).toBeCloseTo(1.05, 5);
+    expect(save.activeRun!.campCaptureBonus).toBeCloseTo(0.04, 5);
+
+    // Re-entry guard: calling resolveStageCleared twice while pendingStageRest is set must be a no-op
+    const once = resolveStageCleared(save, { endingHp: 85, capturedIds: ['ember_fox'] });
+    const twice = resolveStageCleared(once, { endingHp: 85, capturedIds: ['ember_fox'] });
+    expect(twice).toBe(once);
+    expect(twice.meta.starCoins).toBe(once.meta.starCoins);
+    expect(twice.meta.candies.ember_fox).toBe(DUPLICATE_CAPTURE_CANDIES);
+
+    // Boss clear records unlocked Boss baby on activeRun.bossBabiesUnlockedInRun for defeat/victory summary
+    let bossSave = startNewRun(createInitialSaveWithStarter('leaf_hedgehog'), 5151);
+    bossSave = {
+      ...bossSave,
+      activeRun: { ...bossSave.activeRun!, stage: 3 },
+    };
+    bossSave = resolveStageCleared(bossSave, { endingHp: 75, capturedIds: [] });
+    expect(bossSave.activeRun!.bossBabiesUnlockedInRun).toEqual(['shroom_baby']);
+
+    // Shared squad helpers
+    expect(toggleSquadMember(['ember_fox'], 'ember_fox')).toEqual(['ember_fox']);
+    expect(toggleSquadMember(['ember_fox'], 'bubble_otter')).toEqual(['ember_fox', 'bubble_otter']);
+    expect(toggleSquadMember(['ember_fox', 'bubble_otter', 'leaf_hedgehog'], 'slime_drop')).toEqual(
+      ['ember_fox', 'bubble_otter', 'slime_drop'],
+    );
+    expect(
+      promoteSquadLeader(['ember_fox', 'bubble_otter', 'leaf_hedgehog'], 'leaf_hedgehog'),
+    ).toEqual(['leaf_hedgehog', 'ember_fox', 'bubble_otter']);
   });
 });
