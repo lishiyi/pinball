@@ -3,8 +3,8 @@
 ## 1. Token & Scope Guardrails (Mandatory)
 - **Never scan or read**: `package-lock.json`, `dist/`, `coverage/`, `public/assets/`.
 - **Large-file rule (> 30 KB)**: Never whole-file read; use `rg`/`grep` + targeted line ranges (±60 lines):
-  - `src/engine/tableSimulation.ts` (~49 KB), `src/components/PinballCanvas.tsx` (~33 KB), and `src/App.tsx` (~31 KB) — grep function/section names before targeted line reads.
-  - Keep `src/engine/physics.ts` and `PLAN.md` modular; add any file crossing 30 KB here.
+  - `src/engine/tableSimulation.ts` (~64 KB), `src/components/PinballCanvas.tsx` (~35 KB), `src/App.tsx` (~32 KB), and `src/engine/physics.ts` (~31 KB) — grep function/section names before targeted line reads.
+  - Keep `src/engine/rankSystem.ts` and `PLAN.md` modular; add any file crossing 30 KB here.
 - **Surgical edits & concise output**: Touch only files in task scope; never reformat untouched files; summarize changes in <= 8 bullets without pasting long raw logs.
 - **Sandbox reuse**: Reuse the pre-started `http://127.0.0.1:5173/pinball/` dev server from `.agents/environment.json`; skip `npm ci` unless `package.json` changed.
 - **Media & QA hygiene**: Never inspect dozens of `.webp` sprites individually; delegate multi-viewport screenshots or Pillow contact-sheet reviews to a read-only subagent returning text-only findings.

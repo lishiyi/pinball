@@ -35,7 +35,12 @@ export type CombatEventKind =
   | 'deck-drop-safe'
   | 'mycelium-charge'
   | 'mycelium-burst'
-  | 'guard-post-up';
+  | 'guard-post-up'
+  | 'rank-up'
+  | 'multiball-start'
+  | 'multiball-overflow'
+  | 'squad-joined'
+  | 'bond-stack-up';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

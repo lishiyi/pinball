@@ -1,4 +1,5 @@
 import type { CombatEventSlot } from '../combatEvents';
+import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../roomSimulation';
 
 interface ParticleSlot {
@@ -199,7 +200,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           event.y - 14,
-          `🎁 宝箱破开！+${Math.round(event.value)}星币 +${Math.round(event.secondaryValue)}s护盾`,
+          `🎁 宝箱破开！+${Math.round(event.value)}星币 · 双球出击!`,
           '#ffbe55',
           1.0,
           1.2,
@@ -361,6 +362,52 @@ export class HudEffectsRenderer {
       case 'guard-post-up':
         this.spawnBurst(event.x, event.y, 8, '#ffbe55', 135);
         this.spawnText(event.x, event.y - 18, '🍄 护球中柱 8s!', '#ffbe55', 0.96, 0.85);
+        break;
+      case 'rank-up': {
+        const lv = Math.round(event.value);
+        const unlock = getRankUnlockLabel(lv);
+        this.skillFlash = Math.max(this.skillFlash, 0.65);
+        this.spawnBurst(event.x, event.y, 16, '#ffbe55', 210);
+        this.spawnScreenText(
+          180,
+          176,
+          unlock ? `⭐ 台面 Rank Lv.${lv}！${unlock}` : `⭐ 台面 Rank Lv.${lv}！`,
+          '#ffbe55',
+          1.08,
+          -14,
+        );
+        break;
+      }
+      case 'multiball-start':
+        this.skillFlash = Math.max(this.skillFlash, 0.75);
+        this.spawnBurst(event.x, event.y, 18, '#6ec8ff', 220);
+        this.spawnScreenText(180, 214, '✨ 双球狂欢！8s底部护盾', '#6ec8ff', 1.15, -16);
+        break;
+      case 'multiball-overflow':
+        this.spawnBurst(event.x, event.y, 14, '#ffbe55', 195);
+        this.spawnScreenText(
+          180,
+          214,
+          `⚡ 双球满载！+${Math.round(event.value)}能量 +${Math.round(event.secondaryValue)}s护盾`,
+          '#ffbe55',
+          1.04,
+          -14,
+        );
+        break;
+      case 'squad-joined':
+        this.spawnBurst(event.x, event.y, 14, '#5bd1a4', 190);
+        this.spawnText(event.x, event.y - 34, '✨ 当场入队！技能已就位', '#5bd1a4', 1.06, 1.1);
+        break;
+      case 'bond-stack-up':
+        this.spawnBurst(event.x, event.y, 12, '#ff99c8', 175);
+        this.spawnText(
+          event.x,
+          event.y - 34,
+          `💞 羁绊增伤 +${Math.round(event.secondaryValue)}% (${Math.round(event.value)}/3)`,
+          '#ff99c8',
+          1.04,
+          1.1,
+        );
         break;
       default:
         break;

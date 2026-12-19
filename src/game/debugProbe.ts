@@ -58,6 +58,9 @@ export interface PinballPhysicsDebugSnapshot {
   ball: DebugBallSnapshot | null;
   balls?: readonly DebugBallSnapshot[];
   ballCount?: number;
+  rankLevel?: number;
+  rankEnergy?: number;
+  tableBondStacks?: number;
   enemiesRemaining?: number;
   activeEnemyHp?: number | null;
 }
@@ -115,6 +118,8 @@ export interface PinballDebugActions {
   resetBall?: () => void;
   startQuickBattle?: () => void;
   completeRoomForDebug?: (capturedIds?: string[]) => void;
+  grantRankEnergyForDebug?: (amount: number) => void;
+  triggerMultiballForDebug?: () => void;
 }
 
 export interface PinballDebugHandle {

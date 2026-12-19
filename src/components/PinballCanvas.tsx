@@ -4,6 +4,7 @@ import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { OffscreenGlowCache } from '../engine/renderer/offscreenCache';
 import {
+  addTableRankEnergy,
   type ControlMode,
   createRoomSimulation,
   getRoomHudSnapshot,
@@ -13,6 +14,7 @@ import {
   resetRoomBall,
   setRoomCameraConfig,
   stepRoomFrame,
+  triggerMultiball,
   triggerSkillPulse,
   triggerSquadSkill,
 } from '../engine/roomSimulation';
@@ -33,6 +35,9 @@ export interface RoomFinishedOutcome {
   readonly capturedIds: readonly string[];
   readonly chestBonusCoins: number;
   readonly damageTaken: number;
+  readonly rankLevel: number;
+  readonly rankEnergy: number;
+  readonly activeBallCount: number;
 }
 
 export interface PerfSnapshot {
@@ -48,6 +53,8 @@ export interface PinballCanvasHandle {
   triggerSkill: () => boolean;
   triggerSquadSkill: (slotIndex: number) => boolean;
   forceRoomClearForDebug: (capturedIds?: string[]) => void;
+  grantRankEnergyForDebug: (amount: number) => void;
+  triggerMultiballForDebug: () => void;
 }
 
 interface PinballCanvasProps {
@@ -256,6 +263,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'stage-cleared':
           case 'room-cleared':
           case 'skill-pulse':
+          case 'rank-up':
+          case 'multiball-start':
+          case 'multiball-overflow':
+          case 'squad-joined':
+          case 'bond-stack-up':
             audioEngine.playCaptureHeart();
             break;
           case 'ball-launched':
@@ -464,6 +476,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               capturedIds: [...sim.capturedCreatureIds],
               chestBonusCoins: sim.chestBonusCoins,
               damageTaken: sim.damageTaken,
+              rankLevel: sim.rankLevel,
+              rankEnergy: sim.rankEnergy,
+              activeBallCount: sim.world.balls.length,
             });
           }
         }
@@ -538,6 +553,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               ball: null,
               balls: [],
               ballCount: 0,
+              rankLevel: 1,
+              rankEnergy: 0,
+              tableBondStacks: 0,
             };
           }
           const hud = getRoomHudSnapshot(sim);
@@ -596,6 +614,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                   },
             balls: liveBalls,
             ballCount: liveBalls.length,
+            rankLevel: hud.rankLevel,
+            rankEnergy: hud.rankEnergy,
+            tableBondStacks: hud.tableBondStacks,
             enemiesRemaining: hud.enemiesRemaining,
             activeEnemyHp: hud.activeEnemyHp,
           };
@@ -654,7 +675,28 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             capturedIds: [...sim.capturedCreatureIds],
             chestBonusCoins: sim.chestBonusCoins,
             damageTaken: sim.damageTaken,
+            rankLevel: sim.rankLevel,
+            rankEnergy: sim.rankEnergy,
+            activeBallCount: sim.world.balls.length,
           });
+        },
+        grantRankEnergyForDebug: (amount: number) => {
+          const sim = simRef.current;
+          if (!sim) return;
+          addTableRankEnergy(sim, amount);
+          sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdate(snap);
+        },
+        triggerMultiballForDebug: () => {
+          const sim = simRef.current;
+          if (!sim) return;
+          triggerMultiball(sim, sim.layout.playfieldCenterX, 278, 'chest');
+          sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdate(snap);
         },
       }),
       [autoFlipperBot, cameraMode, controlMode, onHudUpdate, seed, tableHeight, wireframe],
@@ -823,21 +865,27 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               >
                 <div className="flex items-center gap-1.5">
                   <span
-                    className={localPerf.frameWorkP95Ms <= 8 ? 'text-[#5bd1a4]' : 'text-[#ff7b6b]'}
+                    className={
+                      localPerf.frameWorkP95Ms <= (localHud.ballCount >= 2 ? 11 : 8)
+                        ? 'text-[#5bd1a4]'
+                        : 'text-[#ff7b6b]'
+                    }
                   >
                     W95:{localPerf.frameWorkP95Ms.toFixed(1)}ms
                   </span>
                   <span
                     className={
-                      localPerf.frameDeltaP95Ms <= 18 ? 'text-[#5bd1a4]' : 'text-[#ff7b6b]'
+                      localPerf.frameDeltaP95Ms <= (localHud.ballCount >= 2 ? 22 : 18)
+                        ? 'text-[#5bd1a4]'
+                        : 'text-[#ff7b6b]'
                     }
                   >
                     Δ95:{localPerf.frameDeltaP95Ms.toFixed(1)}ms
                   </span>
                 </div>
                 <div className="text-[8px] text-[#f7ebd4]/85">
-                  sub:{localHud.substeps} · nudge:{localHud.breezeCount} · cam:
-                  {Math.round(localHud.cameraY)} · vp{localHud.viewportHeight}
+                  sub:{localHud.substeps} · b:{localHud.ballCount} · nudge:{localHud.breezeCount} ·
+                  cam:{Math.round(localHud.cameraY)}
                 </div>
               </div>
             )}
@@ -875,7 +923,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Subtle room & active deck tag inside top-left of playfield */}
+            {/* Subtle room, active deck & bond tag inside top-left of playfield */}
             <div className="pointer-events-none absolute top-2 left-4 flex items-center gap-1.5 text-[10px] font-extrabold text-[#fff8ec]/85">
               <span
                 className={`rounded px-1 py-0.2 ${
@@ -887,6 +935,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                 {localHud.activeDeck === 'upper' ? '上层' : '下层'}
               </span>
               <span>{roomLabel ?? `W${localHud.wave}`}</span>
+              {localHud.tableBondStacks > 0 && (
+                <span className="rounded bg-[#ff99c8]/25 px-1 text-[#ff99c8]">
+                  💞+{localHud.tableBondStacks * 8}%
+                </span>
+              )}
               <span className="opacity-65">
                 {TABLE_WIDTH}×{localHud.viewportHeight}
               </span>

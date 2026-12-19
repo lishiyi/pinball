@@ -7,10 +7,18 @@ import {
   SKILL_MULT_HARD_CAP,
 } from '../engine/combatPipeline';
 import {
+  MAX_ACTIVE_BALLS,
+  MULTIBALL_SHIELD_SECONDS,
+  RANK_GOLDEN_BUMPER_KICK_MULT,
+  RANK_THRESHOLDS,
+} from '../engine/rankSystem';
+import {
+  addTableRankEnergy,
   createTableSimulation,
   DANGER_CHARGE_THRESHOLD,
   getRoomHudSnapshot,
   stepRoomFrame,
+  triggerMultiball,
   triggerSquadSkill,
 } from '../engine/tableSimulation';
 
@@ -420,5 +428,159 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     stepRoomFrame(sim, 0.1, IDLE);
     sim.eventBus.flush();
     expect(sim.enemies.filter((e) => e.alive && !e.isBoss).length).toBe(2);
+  });
+
+  it('evolves Rank Lv.1 -> Lv.5 mechanics (Lv.2 +10% energy, Lv.3 Golden bumpers, Lv.4 dual kickbacks + 2x arc, Lv.5 1.15x dmg + Starlight Multiball) and survives drains', () => {
+    const sim = createTableSimulation(640, 8101, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 2,
+      squadIds: ['ember_fox'],
+      hp: 100,
+      maxHp: 100,
+    });
+    const upperBumper = sim.mechanics.find((m) => m.id === 'bumper-upper-left')!;
+    const baseKick = upperBumper.getColliders()[0]!.kickSpeed!;
+    const rightKb = sim.kickbacks.find((k) => k.id === 'kickback-right')!;
+    expect(rightKb.isArmed()).toBe(false);
+    expect(sim.rankLevel).toBe(1);
+
+    // Rank 1 -> 2 (+10% energy efficiency)
+    addTableRankEnergy(sim, RANK_THRESHOLDS[1]);
+    expect(sim.rankLevel).toBe(2);
+    expect(upperBumper.getVisualState().golden).toBe(false);
+
+    // Drain sole ball -> Rank MUST NOT reset on drain!
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.bubbleShieldTimer = 0;
+    sim.world.ball.y = sim.layout.height + 30;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.rankLevel).toBe(2);
+
+    // Respawn back to active play for Rank 3 -> 5 checks
+    sim.world.ball.respawnTimer = 0;
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = 166;
+    sim.world.ball.y = 460;
+
+    // Rank 2 -> 3: upper core bumpers evolve into Golden Super State (+12% kickSpeed, 6->10 energy)
+    addTableRankEnergy(sim, RANK_THRESHOLDS[2] - sim.rankEnergy);
+    expect(sim.rankLevel).toBe(3);
+    expect(upperBumper.getVisualState().golden).toBe(true);
+    expect(upperBumper.getColliders()[0]!.kickSpeed).toBe(
+      Math.round(baseKick * RANK_GOLDEN_BUMPER_KICK_MULT),
+    );
+
+    // Rank 3 -> 4: both outlane kickbacks arm simultaneously
+    addTableRankEnergy(sim, RANK_THRESHOLDS[3] - sim.rankEnergy);
+    expect(sim.rankLevel).toBe(4);
+    expect(sim.kickbacks.every((k) => k.isArmed())).toBe(true);
+
+    // Rank 4 -> 5: Starlight Max triggers 1x 2-ball Multiball from upper core spout + 8s bottom shield
+    addTableRankEnergy(sim, RANK_THRESHOLDS[4] - sim.rankEnergy);
+    expect(sim.rankLevel).toBe(5);
+    expect(sim.world.balls.length).toBe(MAX_ACTIVE_BALLS);
+    expect(sim.world.ball.bubbleShieldTimer).toBeGreaterThanOrEqual(MULTIBALL_SHIELD_SECONDS);
+
+    // Overflow Multiball trigger while already at 2 balls: keeps 2-ball cap and pulses +25 energy + 8s shield
+    const energyBeforeOverflow = sim.squad[0]!.energy;
+    const spawned = triggerMultiball(sim, 166, 278, 'chest');
+    expect(spawned).toBe(false);
+    expect(sim.world.balls.length).toBe(MAX_ACTIVE_BALLS);
+    expect(sim.squad[0]!.energy).toBeGreaterThan(energyBeforeOverflow);
+  });
+
+  it('destroys drained secondary ball cleanly (0 HP, preserves shield, bubble_charm, and Combo), and carries Multiball into next stage', () => {
+    const sim = createTableSimulation(640, 8102, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 2,
+      squadIds: ['ember_fox'],
+      relicIds: ['bubble_charm'],
+      hp: 90,
+      maxHp: 100,
+    });
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = 166;
+    sim.world.ball.y = 400;
+    sim.combo = 12;
+
+    expect(triggerMultiball(sim, 166, 278, 'chest')).toBe(true);
+    expect(sim.world.balls.length).toBe(2);
+    const savesBefore = sim.freeDrainSavesLeft;
+    expect(savesBefore).toBeGreaterThan(0);
+
+    // Drop the 2nd ball past bottom drain threshold while 8s shield is active
+    const secondBall = sim.world.balls[1]!;
+    secondBall.x = 166;
+    secondBall.y = sim.layout.height + 30;
+    secondBall.vy = 200;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+
+    // Secondary ball destroyed cleanly: 1 ball remains, 0 HP lost, shield preserved, bubble_charm untouched, Combo intact!
+    expect(sim.world.balls.length).toBe(1);
+    expect(sim.hp).toBe(90);
+    expect(sim.combo).toBe(12);
+    expect(sim.freeDrainSavesLeft).toBe(savesBefore);
+    expect(sim.world.drainCount).toBe(0);
+    expect(sim.world.ball.bubbleShieldTimer).toBeGreaterThan(7);
+
+    // Carryover Multiball into Stage 3 starts immediately with 2 active balls + 8s bottom shield
+    const stage3Carry = createTableSimulation(640, 8103, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3,
+      squadIds: ['ember_fox'],
+      rankLevel: 4,
+      rankEnergy: 380,
+      carryMultiball: true,
+    });
+    expect(stage3Carry.world.balls.length).toBe(2);
+    expect(stage3Carry.world.ball.bubbleShieldTimer).toBeGreaterThanOrEqual(
+      MULTIBALL_SHIELD_SECONDS,
+    );
+    expect(stage3Carry.kickbacks.every((k) => k.isArmed())).toBe(true);
+  });
+
+  it('joins captured creature into empty squad slot live mid-battle and stacks +8% in-table bond (up to +24%) on full/duplicate capture', () => {
+    const sim = createTableSimulation(640, 8104, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 2,
+      squadIds: ['ember_fox', 'bubble_otter'],
+      unlockedCreatureIds: ['ember_fox', 'bubble_otter', 'clover_cat'],
+    });
+    const baseAtkBefore = sim.baseAtk;
+    const elite = sim.enemies[0]!; // clover_cat (already unlocked in meta, not in squad yet)
+    const guard1 = sim.enemies[1]!;
+    const guard2 = sim.enemies[2]!;
+
+    // 1st capture: clover_cat -> even though already unlocked in meta, joins 3rd squad slot live!
+    elite.captureShakeTimer = 0.01;
+    elite.pendingCaptureSuccess = true;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.squad.length).toBe(3);
+    expect(sim.squad[2]!.creatureId).toBe(elite.creatureId);
+    expect(sim.tableBondStacks).toBe(0);
+
+    // 2nd capture: squad is now full (3) -> stacks +1 in-table bond (+8% ATK)
+    const atkAt3Pets = sim.baseAtk;
+    guard1.captureShakeTimer = 0.01;
+    guard1.pendingCaptureSuccess = true;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.squad.length).toBe(3);
+    expect(sim.tableBondStacks).toBe(1);
+    expect(sim.baseAtk).toBeCloseTo(atkAt3Pets * 1.08, 4);
+
+    // 3rd capture: stacks +2 in-table bond (+16% ATK)
+    guard2.captureShakeTimer = 0.01;
+    guard2.pendingCaptureSuccess = true;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.tableBondStacks).toBe(2);
+    expect(sim.baseAtk).toBeCloseTo(atkAt3Pets * 1.16, 4);
+    expect(baseAtkBefore).toBeGreaterThan(0);
   });
 });

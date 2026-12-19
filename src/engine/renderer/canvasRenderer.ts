@@ -1,4 +1,5 @@
 import { DECK_SPLIT_Y } from '../cameraController';
+import { getRankProgressFraction } from '../rankSystem';
 import type { RoomSimulation } from '../roomSimulation';
 import {
   renderBall,
@@ -14,6 +15,7 @@ import {
   renderMyceliumBeam,
   renderMyceliumRing,
   renderPlunger,
+  renderRankFloorEmblem,
   renderRollover,
   renderSlingshot,
 } from './entityRenderer';
@@ -291,6 +293,18 @@ export function renderPinballFrame(
       ctx.fillText('▲', 29.5, cy);
       ctx.fillText('▲', 302.5, cy);
     }
+
+    // Space-Cadet-style lower-deck center Rank Star Emblem (open floor between slingshots)
+    renderRankFloorEmblem(
+      ctx,
+      layout.playfieldCenterX,
+      1130,
+      sim.rankLevel,
+      getRankProgressFraction(sim.rankLevel, sim.rankEnergy),
+      sim.tableBondStacks,
+      sim.elapsedSeconds,
+      glowCache,
+    );
   }
 
   // Launch lane floor shading & upward chevrons
@@ -311,8 +325,8 @@ export function renderPinballFrame(
     }
   }
 
-  // Bottom bubble shield visual bar when active
-  if (world.ball.bubbleShieldTimer > 0) {
+  // Bottom bubble shield visual bar when active on any ball
+  if (world.balls.some((b) => b.bubbleShieldTimer > 0)) {
     ctx.save();
     ctx.strokeStyle = 'rgba(110, 200, 255, 0.78)';
     ctx.lineWidth = 4;
@@ -458,9 +472,11 @@ export function renderPinballFrame(
   if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft);
   if (world.flippers.upperRight) renderFlipper(ctx, world.flippers.upperRight);
 
-  // 6. Pinball(s)
+  // 6. Pinball(s) with per-ball Rank-upgraded trails
   for (let i = 0; i < world.balls.length; i += 1) {
-    renderBall(ctx, world.balls[i]!, i === 0 ? sim.ballTrail : [], glowCache, sim.leaderColor);
+    const b = world.balls[i]!;
+    const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
+    renderBall(ctx, b, trail, glowCache, sim.leaderColor, sim.rankLevel, sim.elapsedSeconds, i > 0);
   }
 
   // 7. World-space particles, floating damage text & debug wireframe

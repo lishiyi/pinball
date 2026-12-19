@@ -230,4 +230,47 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(migrateSave(null)).toBeNull();
     expect(migrateSave({ saveVersion: 999, meta: {} })).toBeNull();
   });
+
+  it('resolves M2.5c orthogonal Pokedex unlocks, in-table bond stacks (cap 3), Rank coin bonus (+5%/Rank), and Multiball carryover', () => {
+    let save = createInitialSaveWithStarter('ember_fox');
+    save = {
+      ...save,
+      meta: {
+        ...save.meta,
+        unlockedCreatures: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+        squad: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+      },
+    };
+    save = startNewRun(save, 9090);
+    expect(save.activeRun!.squad).toHaveLength(3);
+
+    // Capture a NEW unowned creature (clover_cat) while squad is ALREADY full (3) + duplicate ember_fox
+    // With Rank Lv.5 (+20% coins) and 2 active balls (Multiball carryover)
+    const table1 = getExpeditionTable(1);
+    save = resolveStageCleared(save, {
+      endingHp: 82,
+      capturedIds: ['clover_cat', 'ember_fox', 'ember_fox', 'ember_fox'],
+      chestBonusCoins: CHEST_BONUS_COINS,
+      rankLevel: 5,
+      rankEnergy: 600,
+      activeBallCount: 2,
+    });
+
+    // 1. Out-of-run Pokedex STILL unlocks clover_cat even though squad was full!
+    expect(save.meta.unlockedCreatures).toContain('clover_cat');
+    expect(save.activeRun!.pendingStageRest!.newUnlocks).toContain('clover_cat');
+    // Duplicate ember_fox captures award +3 candies each
+    expect(save.meta.candies.ember_fox).toBe(DUPLICATE_CAPTURE_CANDIES * 3);
+
+    // 2. In-run squad remains 3 unique pets, and bond stacks cap strictly at 3 (+24%)
+    expect(save.activeRun!.squad).toEqual(['ember_fox', 'bubble_otter', 'leaf_hedgehog']);
+    expect(save.activeRun!.tableBondStacks).toBe(3);
+
+    // 3. Rank Lv.5 grants +20% coin bonus & persists Rank + carryMultiball into next stage
+    const expectedCoins = Math.round((table1.stageCoins[1] + CHEST_BONUS_COINS) * 1.2);
+    expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(expectedCoins);
+    expect(save.activeRun!.rankLevel).toBe(5);
+    expect(save.activeRun!.rankEnergy).toBe(600);
+    expect(save.activeRun!.carryMultiball).toBe(true);
+  });
 });

@@ -24,6 +24,9 @@ export interface PendingStageRestState {
   readonly clearedStage: TableStageNumber;
   readonly coinsEarned: number;
   readonly chestBonusCoins: number;
+  readonly rankLevel?: number;
+  readonly rankBonusCoins?: number;
+  readonly bondStacksGained?: number;
   readonly hpHealed: number;
   readonly capturedIds: readonly string[];
   readonly newUnlocks: readonly string[];
@@ -47,11 +50,13 @@ export interface ActiveRunState {
   readonly coinsEarned: number;
   readonly capturedInRun: readonly string[];
   readonly stagesCleared: number;
-  /** Reserved for M2.5c in-table Rank 1->5 progression. */
+  /** M2.5c in-table Rank 1->5 progression (resets on next table). */
   readonly rankLevel: number;
   readonly rankEnergy: number;
-  /** Reserved for M2.5c full-squad / duplicate-ID in-table bond stacks (+8%/stack, max 3). */
+  /** M2.5c full-squad / duplicate-ID in-table bond stacks (+8%/stack, max 3, resets on next table). */
   readonly tableBondStacks: number;
+  /** True when clearing a non-boss stage with 2-ball Multiball active, carrying both balls into next stage. */
+  readonly carryMultiball?: boolean;
   readonly pendingStageRest: PendingStageRestState | null;
 }
 
@@ -128,6 +133,9 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
     clearedStage,
     coinsEarned: parseNonNegInt(raw.coinsEarned, 0),
     chestBonusCoins: parseNonNegInt(raw.chestBonusCoins, 0),
+    rankLevel: Math.max(1, Math.min(5, parseNonNegInt(raw.rankLevel, 1))),
+    rankBonusCoins: parseNonNegInt(raw.rankBonusCoins, 0),
+    bondStacksGained: Math.min(3, parseNonNegInt(raw.bondStacksGained, 0)),
     hpHealed: parseNonNegInt(raw.hpHealed, 0),
     capturedIds: Array.isArray(raw.capturedIds)
       ? raw.capturedIds.filter((id): id is string => typeof id === 'string')
@@ -260,6 +268,7 @@ export function migrateSave(raw: unknown): SaveData | null {
           rankLevel: Math.max(1, Math.min(5, parseNonNegInt(run.rankLevel, 1))),
           rankEnergy: parseNonNegInt(run.rankEnergy, 0),
           tableBondStacks: Math.min(3, parseNonNegInt(run.tableBondStacks, 0)),
+          carryMultiball: Boolean(run.carryMultiball),
           pendingStageRest: parsePendingStageRest(run.pendingStageRest),
         };
       }

@@ -74,7 +74,8 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
       expect(battleMeta.snap?.physics?.stage).toBe(1);
       expect(battleMeta.scrollWidth).toBeLessThanOrEqual(battleMeta.innerWidth);
 
-      // Run auto-flipper bot briefly to confirm live physics, then clear Stage 1 with capture
+      // Run auto-flipper bot briefly to confirm live physics, then test Rank Lv.1 -> Lv.3 progression
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.1');
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.setAutoFlipperBot?.(true);
       });
@@ -85,21 +86,28 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
         .toBeGreaterThan(0);
 
       await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.grantRankEnergyForDebug?.(210);
+      });
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
+
+      await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.(['slime_drop']);
       });
 
-      // 5. Stage 1 Unified Rest Modal (Relic 3-choice + Camp Supply 3-choice in ONE pause)
+      // 5. Stage 1 Unified Rest Modal (Relic 3-choice + Camp Supply 3-choice + Rank coin bonus)
       await expect(page.getByTestId('reward-modal')).toBeVisible();
       await expect(page.getByTestId('reward-modal')).toContainText('水滴史莱姆');
+      await expect(page.getByTestId('reward-modal')).toContainText('★Lv.3');
       await page.locator('[data-testid^="relic-choice-"]').first().click();
       await page.getByTestId('rest-camp-skill').click();
       await page.getByTestId('reward-continue-btn').click();
 
-      // Immediately advances into Stage 2 without bouncing back to map!
+      // Immediately advances into Stage 2 with Rank Lv.3 persisted!
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
 
-      // 6. Reload page -> verify Stage 2 checkpoint recovery (and BattleGuideModal does NOT re-open!)
+      // 6. Reload page -> verify Stage 2 checkpoint & Rank Lv.3 recovery (and BattleGuideModal does NOT re-open!)
       await page.reload();
       await expect(page.getByTestId('home-view')).toBeVisible();
       await expect(page.getByTestId('home-continue-btn')).toBeVisible();
@@ -110,18 +118,35 @@ test.describe('M2.5b 3-Stage Table 1 Loop (Guide -> Expedition -> Stages 1-3 -> 
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
 
-      // 7. Clear Stage 2 -> Unified Rest Modal -> Advance directly to Stage 3 Boss
+      // 7. Push Rank to Lv.5 MAX -> Starlight Multiball (2-ball hard cap) & Stage 2->3 carryover
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.grantRankEnergyForDebug?.(400);
+        // Second trigger must respect global 2-ball hard cap
+        window.__PINBALL_DEBUG__?.actions?.triggerMultiballForDebug?.();
+      });
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★MAX');
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('×2');
+      const multiSnap = await page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics);
+      expect(multiSnap?.rankLevel).toBe(5);
+      expect(multiSnap?.ballCount).toBe(2);
+
+      // Clear Stage 2 while 2-ball Multiball is active -> Unified Rest Modal carries Multiball into Stage 3 Boss
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
       });
       await expect(page.getByTestId('reward-modal')).toBeVisible();
+      await expect(page.getByTestId('reward-modal')).toContainText('双球将带入下一阶段');
       await page.getByTestId('rest-camp-heal').click();
       await page.getByTestId('reward-continue-btn').click();
 
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段3/3');
       await expect(page.getByTestId('battle-objective-pill')).toContainText('👑');
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★MAX');
+      const s3Snap = await page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics);
+      expect(s3Snap?.ballCount).toBe(2);
 
       // 8. Clear Stage 3 Boss -> Boss First Clear Baby 小菇宝 -> Run Result -> Home
       await page.evaluate(() => {

@@ -12,6 +12,12 @@ import {
 import { FLOOR1_EGG_POOL, MAX_SKILL_LEVEL, type StarterId } from '../data/creatures';
 import { M2_RELICS } from '../data/relics';
 import { CombatPipeline } from '../engine/combatPipeline';
+import {
+  computeRankLevelFromEnergy,
+  getRankCoinMultiplier,
+  MAX_RANK_LEVEL,
+  MAX_TABLE_BOND_STACKS,
+} from '../engine/rankSystem';
 import { deriveStageSeed, getNextPlayableTable } from './expeditionPlan';
 import { createSeededRng } from './prng';
 import {
@@ -143,15 +149,18 @@ export interface StageClearInput {
   readonly endingHp: number;
   readonly capturedIds: readonly string[];
   readonly chestBonusCoins?: number;
+  readonly rankLevel?: number;
+  readonly rankEnergy?: number;
+  readonly activeBallCount?: number;
 }
 
 /**
  * Resolves clearing Stage 1, 2, or 3 (Boss) of the active table:
- * - Orthogonal meta Pokedex unlock / duplicate candies (+3) and in-run squad auto-join (< 3, no duplicate ID)
- * - Stage star coins + optional Stage 2 chest bonus coins
+ * - Orthogonal meta Pokedex unlock / duplicate candies (+3)
+ * - Orthogonal in-run squad auto-join (< 3, no duplicate ID) OR in-table +8% bond stack (max 3)
+ * - Stage star coins + optional Stage 2 chest bonus coins × Rank coin multiplier (+5%/Rank)
  * - Stage base heal (+10 HP + star_clover)
- * - 3-choice relic roll for Stages 1 & 2, or Boss first-clear baby / repeat candies for Stage 3
- * Checkpoints immediately to activeRun.pendingStageRest.
+ * - Preserves Rank Lv.1-5, tableBondStacks, and active 2-ball Multiball across stages of the same table
  */
 export function resolveStageCleared(save: SaveData, input: StageClearInput): SaveData {
   const run = save.activeRun;
@@ -165,11 +174,13 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const candies: Record<string, number> = { ...save.meta.candies };
   const squad = [...run.squad];
   const skillLevels: Record<string, number> = { ...run.skillLevels };
+  let tableBondStacks = Math.max(0, Math.min(MAX_TABLE_BOND_STACKS, run.tableBondStacks));
+  let bondStacksGained = 0;
   const newUnlocks: string[] = [];
   const candiesEarned: Record<string, number> = {};
 
   for (const creatureId of input.capturedIds) {
-    // 1. Out-of-run Pokedex & candies
+    // 1. Out-of-run Pokedex & candies (always unlocks new Pokedex entry even if squad is full)
     if (!unlocked.has(creatureId)) {
       unlocked.add(creatureId);
       newUnlocks.push(creatureId);
@@ -178,10 +189,13 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       candiesEarned[creatureId] = (candiesEarned[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
     }
 
-    // 2. In-run squad auto-join (< 3 & unique ID)
+    // 2. In-run squad auto-join (< 3 & unique ID) OR in-table +8% bond stack (max 3)
     if (squad.length < 3 && !squad.includes(creatureId)) {
       squad.push(creatureId);
       skillLevels[creatureId] = 1;
+    } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
+      tableBondStacks += 1;
+      bondStacksGained += 1;
     }
   }
 
@@ -211,9 +225,21 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const healedHp = Math.min(run.maxHp, safeEndingHp + baseHeal);
   const actualHealed = Math.max(0, healedHp - safeEndingHp);
 
+  const nextRankEnergy = Math.max(run.rankEnergy, Math.floor(input.rankEnergy ?? run.rankEnergy));
+  const nextRankLevel = Math.max(
+    run.rankLevel,
+    Math.min(
+      MAX_RANK_LEVEL,
+      Math.floor(input.rankLevel ?? computeRankLevelFromEnergy(nextRankEnergy)),
+    ),
+  );
+
   const chestBonusCoins = Math.max(0, Math.floor(input.chestBonusCoins ?? 0));
   const stageBaseCoins = tableCfg.stageCoins[clearedStage] ?? 20;
-  const coinsEarned = stageBaseCoins + chestBonusCoins;
+  const rawCoins = stageBaseCoins + chestBonusCoins;
+  const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
+  const coinsEarned = Math.round(rawCoins * rankCoinMult);
+  const rankBonusCoins = Math.max(0, coinsEarned - rawCoins);
 
   const relicChoices = isTableBoss
     ? []
@@ -224,6 +250,9 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     clearedStage,
     coinsEarned,
     chestBonusCoins,
+    rankLevel: nextRankLevel,
+    rankBonusCoins,
+    bondStacksGained,
     hpHealed: actualHealed,
     capturedIds: [...input.capturedIds],
     newUnlocks,
@@ -268,6 +297,10 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       coinsEarned: run.coinsEarned + coinsEarned,
       capturedInRun: [...run.capturedInRun, ...input.capturedIds],
       stagesCleared: run.stagesCleared + 1,
+      rankLevel: nextRankLevel,
+      rankEnergy: nextRankEnergy,
+      tableBondStacks,
+      carryMultiball: !isTableBoss && (input.activeBallCount ?? 1) >= 2,
       pendingStageRest,
     },
   };
@@ -304,7 +337,7 @@ export function completeStageRestAndAdvance(
     return { save, runCompleted: false, campSummary: '', hatchedCreatureId: null };
   }
 
-  // Boss clear finishes the table (and finishes run when no next playable table is unlocked in M2.5b)
+  // Boss clear finishes the table (and finishes run when no next playable table is unlocked in M2.5)
   if (pending.isTableBoss) {
     const nextTable = getNextPlayableTable(run.tableNumber);
     if (!nextTable) {
@@ -333,6 +366,7 @@ export function completeStageRestAndAdvance(
           rankLevel: 1,
           rankEnergy: 0,
           tableBondStacks: 0,
+          carryMultiball: false,
           pendingStageRest: null,
         },
       },
@@ -354,6 +388,7 @@ export function completeStageRestAndAdvance(
   let hp = run.hp;
   const squad = [...run.squad];
   const skillLevels: Record<string, number> = { ...run.skillLevels };
+  let tableBondStacks = Math.max(0, Math.min(MAX_TABLE_BOND_STACKS, run.tableBondStacks));
   const unlocked = new Set(save.meta.unlockedCreatures);
   const candies: Record<string, number> = { ...save.meta.candies };
   const metaSquad = [...save.meta.squad];
@@ -382,6 +417,9 @@ export function completeStageRestAndAdvance(
     if (squad.length < 3 && !squad.includes(hatchedId)) {
       squad.push(hatchedId);
       skillLevels[hatchedId] = 1;
+    } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
+      tableBondStacks += 1;
+      campSummary += ` · 羁绊 +8% (${tableBondStacks}/${MAX_TABLE_BOND_STACKS})`;
     }
     if (metaSquad.length < 3 && !metaSquad.includes(hatchedId)) {
       metaSquad.push(hatchedId);
@@ -412,6 +450,7 @@ export function completeStageRestAndAdvance(
       squad,
       skillLevels,
       relicIds: nextRelics,
+      tableBondStacks,
       pendingStageRest: null,
     },
   };

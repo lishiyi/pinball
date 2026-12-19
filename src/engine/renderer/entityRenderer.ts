@@ -158,15 +158,16 @@ export function renderMushroomBumper(
 ): void {
   const r = visual.radius;
   const scale = 1 + visual.pulse * 0.22;
+  const isGolden = visual.golden === true;
 
   drawGlow(
     ctx,
     glowCache,
     visual.x,
     visual.y,
-    visual.pulse > 0.2 ? '#ffbe55' : '#ff7b6b',
-    r * 2.15,
-    0.32 + visual.pulse * 0.5,
+    isGolden || visual.pulse > 0.2 ? '#ffbe55' : '#ff7b6b',
+    r * (isGolden ? 2.45 : 2.15),
+    (isGolden ? 0.5 : 0.32) + visual.pulse * 0.48,
   );
 
   ctx.save();
@@ -180,23 +181,43 @@ export function renderMushroomBumper(
 
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff8ec';
+  ctx.fillStyle = isGolden ? '#fff3c4' : '#fff8ec';
   ctx.fill();
   ctx.lineWidth = 2.6;
-  ctx.strokeStyle = OUTLINE;
+  ctx.strokeStyle = isGolden ? '#7a4b00' : OUTLINE;
   ctx.stroke();
 
   ctx.beginPath();
   ctx.arc(0, 0, r - 3.2, 0, Math.PI * 2);
-  ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : '#ff7b6b';
+  ctx.fillStyle = isGolden
+    ? visual.pulse > 0.25
+      ? '#fff2a6'
+      : '#ffbe55'
+    : visual.pulse > 0.25
+      ? '#ffbe55'
+      : '#ff7b6b';
   ctx.fill();
 
-  ctx.fillStyle = '#fff8ec';
-  ctx.beginPath();
-  ctx.arc(-5, -4, 3.2, 0, Math.PI * 2);
-  ctx.arc(5.5, -2.5, 2.4, 0, Math.PI * 2);
-  ctx.arc(-1, 5, 2.6, 0, Math.PI * 2);
-  ctx.fill();
+  if (isGolden) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 6.5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff8ec';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★', 0, 0.5);
+  } else {
+    ctx.fillStyle = '#fff8ec';
+    ctx.beginPath();
+    ctx.arc(-5, -4, 3.2, 0, Math.PI * 2);
+    ctx.arc(5.5, -2.5, 2.4, 0, Math.PI * 2);
+    ctx.arc(-1, 5, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 }
@@ -564,28 +585,58 @@ export function renderPlunger(
   ctx.restore();
 }
 
+const PRISMATIC_TRAIL_COLORS = ['#ff7eb6', '#ffbe55', '#5bd1a4', '#6ec8ff', '#c084fc'] as const;
+
 export function renderBall(
   ctx: CanvasRenderingContext2D,
   ball: BallState,
   trail: readonly { x: number; y: number }[],
   glowCache: OffscreenGlowCache,
   leaderColor = '#ffbe55',
+  rankLevel = 1,
+  elapsedSeconds = 0,
+  isExtraBall = false,
 ): void {
   if (ball.respawnTimer > 0) return;
+
+  const isPrismatic = rankLevel >= 5;
+  const isUpgradedTrail = rankLevel >= 2;
+  const ballCoreColor = isExtraBall ? '#6ec8ff' : leaderColor;
 
   for (let i = 0; i < trail.length; i += 1) {
     const pt = trail[i]!;
     const frac = (i + 1) / (trail.length + 1);
+    const trailColor = isPrismatic
+      ? PRISMATIC_TRAIL_COLORS[
+          (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
+        ]!
+      : isUpgradedTrail && i % 2 === 1
+        ? '#ffbe55'
+        : ballCoreColor;
     ctx.save();
-    ctx.globalAlpha = frac * 0.28;
+    ctx.globalAlpha = frac * (isPrismatic ? 0.44 : isUpgradedTrail ? 0.36 : 0.25);
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, ball.radius * frac * 0.72, 0, Math.PI * 2);
-    ctx.fillStyle = leaderColor;
+    ctx.arc(
+      pt.x,
+      pt.y,
+      ball.radius * frac * (isPrismatic ? 0.86 : isUpgradedTrail ? 0.78 : 0.68),
+      0,
+      Math.PI * 2,
+    );
+    ctx.fillStyle = trailColor;
     ctx.fill();
     ctx.restore();
   }
 
-  drawGlow(ctx, glowCache, ball.x, ball.y, leaderColor, ball.radius * 2.2, 0.48);
+  drawGlow(
+    ctx,
+    glowCache,
+    ball.x,
+    ball.y,
+    isPrismatic ? '#ffbe55' : ballCoreColor,
+    ball.radius * (isPrismatic ? 2.6 : 2.2),
+    isPrismatic ? 0.62 : 0.48,
+  );
 
   ctx.save();
   ctx.translate(ball.x, ball.y);
@@ -596,11 +647,17 @@ export function renderBall(
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
     ctx.stroke();
+  } else if (isPrismatic) {
+    ctx.beginPath();
+    ctx.arc(0, 0, ball.radius + 3, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 212, 71, 0.78)';
+    ctx.stroke();
   }
 
   ctx.beginPath();
   ctx.arc(0, 0, ball.radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff8ec';
+  ctx.fillStyle = isExtraBall ? '#e8f9ff' : '#fff8ec';
   ctx.fill();
   ctx.lineWidth = 2.4;
   ctx.strokeStyle = OUTLINE;
@@ -608,7 +665,7 @@ export function renderBall(
 
   ctx.beginPath();
   ctx.arc(0, 0, ball.radius - 2.6, 0, Math.PI * 2);
-  ctx.fillStyle = leaderColor;
+  ctx.fillStyle = ballCoreColor;
   ctx.fill();
 
   ctx.beginPath();
@@ -894,6 +951,84 @@ export function renderGuardPost(
   ctx.arc(-1.8, -1.8, 1.5, 0, Math.PI * 2);
   ctx.fillStyle = '#fff8ec';
   ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Renders the Space-Cadet-style lower-deck floor center Rank Star Emblem (Lv.1-5),
+ * progress ring to next Rank, and active in-table bond badge (zero shadowBlur).
+ */
+export function renderRankFloorEmblem(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rankLevel: number,
+  rankProgress: number,
+  tableBondStacks: number,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+): void {
+  const r = 30;
+  const isMax = rankLevel >= 5;
+  const ringColor = isMax ? '#ffbe55' : rankLevel >= 3 ? '#ffd447' : '#5bd1a4';
+
+  if (rankLevel >= 2) {
+    const pulse = isMax ? 0.3 + Math.sin(elapsedSeconds * 5) * 0.08 : 0.16 + rankLevel * 0.03;
+    drawGlow(ctx, glowCache, x, y, ringColor, r * 1.9, pulse);
+  }
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Medallion base painted onto floor
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20, 11, 28, 0.42)';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(255, 190, 85, 0.25)';
+  ctx.stroke();
+
+  // Progress arc toward next Rank level
+  const frac = Math.max(0, Math.min(1, rankProgress));
+  if (frac > 0.01) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ringColor;
+    ctx.stroke();
+  }
+
+  // 5 Rank star pips arranged in a gentle arc along top half
+  for (let i = 0; i < 5; i += 1) {
+    const angle = -Math.PI * 0.82 + (Math.PI * 0.64 * i) / 4;
+    const px = Math.cos(angle) * (r - 10);
+    const py = Math.sin(angle) * (r - 10) + 1;
+    const lit = i < rankLevel;
+    ctx.beginPath();
+    ctx.arc(px, py, lit ? 3.0 : 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = lit ? '#ffbe55' : 'rgba(255, 248, 236, 0.22)';
+    ctx.fill();
+  }
+
+  // Center Rank label
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = isMax ? '#ffbe55' : '#fff8ec';
+  ctx.font = '900 10px sans-serif';
+  ctx.fillText(isMax ? '★ MAX' : `★ Lv.${rankLevel}`, 0, 2);
+
+  if (tableBondStacks > 0) {
+    ctx.fillStyle = '#ff99c8';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.fillText(`💞+${tableBondStacks * 8}%`, 0, 14);
+  } else {
+    ctx.fillStyle = 'rgba(255, 248, 236, 0.45)';
+    ctx.font = 'bold 7.5px sans-serif';
+    ctx.fillText('RANK', 0, 13.5);
+  }
 
   ctx.restore();
 }

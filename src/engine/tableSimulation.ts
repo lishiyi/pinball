@@ -58,6 +58,7 @@ import {
   type DropTargetMechanic,
   type GuardPostMechanic,
   type KickbackMechanic,
+  MushroomBumperMechanic,
   type MyceliumRingMechanic,
   StarRolloverMechanic,
 } from './mechanics/builtInMechanics';
@@ -66,11 +67,32 @@ import {
   advancePhysicsFrame,
   createPhysicsWorld,
   type FlipperInput,
+  grantBottomShield,
   type PhysicsWorld,
   resetBallToLaunchLane,
   type ShotZone,
   SUB_DT,
+  spawnExtraBall,
 } from './physics';
+import {
+  computeRankLevelFromEnergy,
+  getRankChargeMultiplier,
+  getRankDmgMultiplier,
+  getRankProgressFraction,
+  getTableBondMultiplier,
+  LOWER_BUMPER_BASE_ENERGY,
+  MAX_ACTIVE_BALLS,
+  MAX_RANK_LEVEL,
+  MAX_TABLE_BOND_STACKS,
+  MULTIBALL_OVERFLOW_ENERGY,
+  MULTIBALL_SHIELD_SECONDS,
+  RANK_ENERGY_REWARDS,
+  RANK_KICKBACK_ARC_LEVEL,
+  RANK_MAX_DMG_LEVEL,
+  RANK_RAIL_ARC_DAMAGE_MULT,
+  UPPER_BUMPER_BASE_ENERGY,
+  UPPER_BUMPER_GOLDEN_ENERGY,
+} from './rankSystem';
 import { buildTwinDeckTableLayout, type TableLayout } from './tableBuilder';
 import { clamp } from './vector';
 
@@ -174,6 +196,11 @@ export interface RoomBattleConfig {
   readonly roomsClearedThisRun?: number;
   readonly waxMultiplier?: number;
   readonly campCaptureBonus?: number;
+  readonly rankLevel?: number;
+  readonly rankEnergy?: number;
+  readonly tableBondStacks?: number;
+  readonly carryMultiball?: boolean;
+  readonly carryShieldSeconds?: number;
   readonly autoFlipperBot?: boolean;
   readonly botProfile?: BotSkillProfile;
   readonly autoSkill?: boolean;
@@ -233,6 +260,10 @@ export interface RoomHudSnapshot {
   cameraMode: CameraMode;
   skillShotLaneIndex: number;
   ballCount: number;
+  rankLevel: number;
+  rankEnergy: number;
+  rankProgress: number;
+  tableBondStacks: number;
 }
 
 export interface ActiveMyceliumBeam {
@@ -271,12 +302,17 @@ export interface RoomSimulation extends BotTimerState {
   readonly squad: SquadMemberSim[];
   readonly unlockedSet: Set<string>;
   readonly capturedCreatureIds: string[];
-  readonly baseAtk: number;
+  readonly waxMultiplier: number;
+  baseAtk: number;
   readonly leaderElement: ElementType;
   readonly leaderColor: string;
   readonly leaderAccentColor: string;
-  readonly starChargeMult: number;
+  starChargeMult: number;
   readonly campCaptureBonus: number;
+  rankLevel: number;
+  rankEnergy: number;
+  rank5MultiballTriggered: boolean;
+  tableBondStacks: number;
   viewportHeight: number;
   autoFlipperBot: boolean;
   botProfile: BotSkillProfile;
@@ -315,6 +351,7 @@ export interface RoomSimulation extends BotTimerState {
   prevBallDeck: ActiveDeck;
   safeDropEmitted: boolean;
   ballTrail: { x: number; y: number }[];
+  ballTrails: Map<number, { x: number; y: number }[]>;
   fpsEstimate: number;
 }
 
@@ -571,15 +608,45 @@ export function createRoomSimulation(
   const world = createPhysicsWorld(layout, seed, dynamicColliders, {
     disableBreezeNudge: options?.disableBreezeNudge,
   });
-  if (pipeline.relicSummary.startShieldSeconds > 0) {
-    world.ball.bubbleShieldTimer = Math.max(
-      world.ball.bubbleShieldTimer,
-      pipeline.relicSummary.startShieldSeconds,
-    );
+
+  const initialRankEnergy = Math.max(0, Math.floor(options?.rankEnergy ?? 0));
+  const initialRankLevel = Math.max(
+    1,
+    Math.min(MAX_RANK_LEVEL, options?.rankLevel ?? computeRankLevelFromEnergy(initialRankEnergy)),
+  );
+  for (const mech of mechanics) {
+    mech.onRankChange?.(initialRankLevel);
+  }
+
+  const initialBondStacks = Math.max(
+    0,
+    Math.min(MAX_TABLE_BOND_STACKS, Math.floor(options?.tableBondStacks ?? 0)),
+  );
+  const waxMultiplier = options?.waxMultiplier ?? 1;
+
+  const startShield = Math.max(
+    pipeline.relicSummary.startShieldSeconds,
+    options?.carryShieldSeconds ?? 0,
+    options?.carryMultiball ? MULTIBALL_SHIELD_SECONDS : 0,
+  );
+  if (startShield > 0) {
+    grantBottomShield(world, startShield);
   }
 
   const cameraMode: CameraMode = options?.cameraMode ?? 'discrete-640';
   const camera = createCameraState(layout.worldHeight, viewportHeight, cameraMode);
+
+  // Carryover active 2-ball Multiball from the previous stage of the same table
+  if (options?.carryMultiball) {
+    world.ball.x = 128;
+    world.ball.y = 286;
+    world.ball.vx = -150;
+    world.ball.vy = -220;
+    world.ball.inLaunchLane = false;
+    world.ball.atPlungerRest = false;
+    spawnExtraBall(world, 204, 286, 150, -220, Math.max(startShield, MULTIBALL_SHIELD_SECONDS));
+    updateCameraState(camera, world.balls, 0);
+  }
 
   const eventBus = new CombatEventBus(128);
   const combatRng = createSeededRng(deriveStageSeed(seed, tableNumber, stage, 'combat'));
@@ -613,12 +680,20 @@ export function createRoomSimulation(
     squad,
     unlockedSet: new Set(options?.unlockedCreatureIds ?? squadIds),
     capturedCreatureIds: [],
-    baseAtk: getSquadBaseAttack(squadIds, options?.waxMultiplier ?? 1),
+    waxMultiplier,
+    baseAtk: getSquadBaseAttack(
+      squadIds,
+      waxMultiplier * getTableBondMultiplier(initialBondStacks),
+    ),
     leaderElement: leaderCfg.element,
     leaderColor: leaderCfg.color,
     leaderAccentColor: leaderCfg.accentColor,
     starChargeMult: hasStarElementBonus(squadIds) ? STAR_ELEMENT_ENERGY_BONUS : 1,
     campCaptureBonus: options?.campCaptureBonus ?? 0,
+    rankLevel: initialRankLevel,
+    rankEnergy: initialRankEnergy,
+    rank5MultiballTriggered: initialRankLevel >= RANK_MAX_DMG_LEVEL,
+    tableBondStacks: initialBondStacks,
     viewportHeight,
     autoFlipperBot: options?.autoFlipperBot ?? false,
     botProfile: options?.botProfile ?? 'skilled',
@@ -653,9 +728,10 @@ export function createRoomSimulation(
     prevRightPressed: false,
     ballInReturnRailIds: new Set<number>(),
     railArcCooldown: 0,
-    prevBallDeck: 'lower',
+    prevBallDeck: options?.carryMultiball ? 'upper' : 'lower',
     safeDropEmitted: false,
     ballTrail: [],
+    ballTrails: new Map<number, { x: number; y: number }[]>(),
     fpsEstimate: 60,
     botLeftHoldTimer: 0,
     botRightHoldTimer: 0,
@@ -668,6 +744,15 @@ export function createRoomSimulation(
 
 export const createTableSimulation = createRoomSimulation;
 
+function recomputeSquadStats(sim: RoomSimulation): void {
+  const ids = sim.squad.map((m) => m.creatureId);
+  sim.baseAtk = getSquadBaseAttack(
+    ids,
+    sim.waxMultiplier * getTableBondMultiplier(sim.tableBondStacks),
+  );
+  sim.starChargeMult = hasStarElementBonus(ids) ? STAR_ELEMENT_ENERGY_BONUS : 1;
+}
+
 function findNextAliveEnemyIndex(enemies: readonly SimEnemy[], startAfter: number): number {
   const len = enemies.length;
   for (let offset = 1; offset <= len; offset += 1) {
@@ -678,13 +763,90 @@ function findNextAliveEnemyIndex(enemies: readonly SimEnemy[], startAfter: numbe
 }
 
 function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
-  const gain = (baseGain + sim.pipeline.relicSummary.extraEnergyOnCombo) * sim.starChargeMult;
+  const gain =
+    (baseGain + sim.pipeline.relicSummary.extraEnergyOnCombo) *
+    sim.starChargeMult *
+    getRankChargeMultiplier(sim.rankLevel);
   for (let i = 0; i < sim.squad.length; i += 1) {
     const member = sim.squad[i]!;
     member.energy = Math.min(member.maxEnergy, member.energy + gain);
   }
   const leader = sim.squad[0];
   sim.energy = leader ? Math.min(100, Math.round((leader.energy / leader.maxEnergy) * 100)) : 0;
+}
+
+/**
+ * Triggers 2-ball Multiball from the specified playfield position (never entering launch lane).
+ * Enforces the global MAX_ACTIVE_BALLS (2) hard cap: if already at 2 balls, refreshes the 8s
+ * bottom shield and pulses +25 full-squad energy instead.
+ */
+export function triggerMultiball(
+  sim: RoomSimulation,
+  spawnX: number,
+  spawnY: number,
+  source: 'chest' | 'rank5' = 'chest',
+): boolean {
+  if (sim.world.balls.length >= MAX_ACTIVE_BALLS) {
+    grantBottomShield(sim.world, MULTIBALL_SHIELD_SECONDS);
+    addSquadEnergy(sim, MULTIBALL_OVERFLOW_ENERGY);
+    sim.eventBus.push(
+      'multiball-overflow',
+      spawnX,
+      spawnY,
+      MULTIBALL_OVERFLOW_ENERGY,
+      MULTIBALL_SHIELD_SECONDS,
+      source,
+    );
+    return false;
+  }
+
+  const dir = sim.combatRng.next() < 0.5 ? -1 : 1;
+  const vx = dir * sim.combatRng.range(160, 260);
+  const vy = -sim.combatRng.range(520, 680);
+  const spawned = spawnExtraBall(sim.world, spawnX, spawnY, vx, vy, MULTIBALL_SHIELD_SECONDS);
+  if (!spawned) return false;
+
+  sim.eventBus.push(
+    'multiball-start',
+    spawnX,
+    spawnY,
+    sim.world.balls.length,
+    MULTIBALL_SHIELD_SECONDS,
+    source,
+  );
+  return true;
+}
+
+/**
+ * Adds table Rank energy and triggers Rank Lv.2 -> Lv.5 mechanic evolutions without ever
+ * resetting on ball drain.
+ */
+export function addTableRankEnergy(sim: RoomSimulation, amount: number): void {
+  if (amount <= 0 || sim.status !== 'playing') return;
+  sim.rankEnergy += amount;
+  const nextLevel = computeRankLevelFromEnergy(sim.rankEnergy);
+  if (nextLevel <= sim.rankLevel) return;
+
+  for (let lv = sim.rankLevel + 1; lv <= nextLevel; lv += 1) {
+    sim.rankLevel = lv;
+    for (const mech of sim.mechanics) {
+      mech.onRankChange?.(lv);
+    }
+    sim.eventBus.push(
+      'rank-up',
+      sim.layout.playfieldCenterX,
+      sim.camera.cameraY + sim.camera.viewportHeight * 0.35,
+      lv,
+      sim.rankEnergy,
+      'rank',
+    );
+
+    if (lv >= RANK_MAX_DMG_LEVEL && !sim.rank5MultiballTriggered) {
+      sim.rank5MultiballTriggered = true;
+      // Upper-deck core spout (166, 278): verified zero-overlap clear point
+      triggerMultiball(sim, sim.layout.playfieldCenterX, 278, 'rank5');
+    }
+  }
 }
 
 function applyTeamDamage(sim: RoomSimulation, amount: number): void {
@@ -742,9 +904,7 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
 function triggerChestBreakBonus(sim: RoomSimulation, chest: SimEnemy): void {
   sim.chestBonusCoins += CHEST_BONUS_COINS;
   addSquadEnergy(sim, CHEST_BONUS_ENERGY);
-  for (const b of sim.world.balls) {
-    b.bubbleShieldTimer = Math.max(b.bubbleShieldTimer, CHEST_SHIELD_SECONDS);
-  }
+  grantBottomShield(sim.world, CHEST_SHIELD_SECONDS);
   sim.eventBus.push(
     'chest-opened',
     chest.x,
@@ -753,6 +913,8 @@ function triggerChestBreakBonus(sim: RoomSimulation, chest: SimEnemy): void {
     CHEST_SHIELD_SECONDS,
     chest.id,
   );
+  // M2.5c: breaking the Stage 2 chest immediately ejects a 2nd ball in place (capped at 2)
+  triggerMultiball(sim, chest.x, chest.y, 'chest');
 }
 
 function applyEnemyDamage(
@@ -783,7 +945,14 @@ function applyEnemyDamage(
     sim.eventBus.push('enemy-defeated', enemy.x, enemy.y, mercy.finalDamage, 0, enemy.id);
 
     if (enemy.isChest) {
+      addTableRankEnergy(sim, RANK_ENERGY_REWARDS.eliteOrChest);
       triggerChestBreakBonus(sim, enemy);
+    } else if (enemy.isElite) {
+      addTableRankEnergy(sim, RANK_ENERGY_REWARDS.eliteOrChest);
+    } else if (enemy.creatureId.startsWith('summon_')) {
+      addTableRankEnergy(sim, RANK_ENERGY_REWARDS.bossSummon);
+    } else if (!enemy.isBoss) {
+      addTableRankEnergy(sim, RANK_ENERGY_REWARDS.normalEnemy);
     }
 
     // Stage 3 Boss defeat immediately clears any remaining summons and completes the table
@@ -921,9 +1090,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
 
   if (skill.shieldDuration > 0) {
     const shieldSec = skill.shieldDuration * scaleFactor;
-    for (const b of sim.world.balls) {
-      b.bubbleShieldTimer = Math.max(b.bubbleShieldTimer, shieldSec);
-    }
+    grantBottomShield(sim.world, shieldSec);
   }
 
   // Force break on active charging enemy if skill supports it
@@ -936,6 +1103,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   }
 
   let totalSkillDmg = 0;
+  const rankDmgMult = getRankDmgMultiplier(sim.rankLevel);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
     if (!enemy.alive) continue;
@@ -950,21 +1118,20 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
       isBroken: enemy.broken,
       isSkill: true,
       skillPowerMult: scaledMult,
+      rankDmgMult,
     });
     totalSkillDmg += breakdown.damage;
     applyEnemyDamage(sim, enemy, breakdown.damage, breakdown.elementMult > 1);
   }
 
   // Upward playful boost for fire/star skills only when ball is descending in mid/lower playfield
-  const { ball } = sim.world;
-  if (
-    (skill.kind === 'aoe_scorch' || skill.kind === 'star_burst') &&
-    !ball.inLaunchLane &&
-    ball.respawnTimer <= 0 &&
-    ball.y > 240 &&
-    ball.vy > 0
-  ) {
-    ball.vy = Math.min(ball.vy - 360, -540);
+  if (skill.kind === 'aoe_scorch' || skill.kind === 'star_burst') {
+    for (let i = 0; i < sim.world.balls.length; i += 1) {
+      const b = sim.world.balls[i]!;
+      if (!b.inLaunchLane && b.respawnTimer <= 0 && b.y > 240 && b.vy > 0) {
+        b.vy = Math.min(b.vy - 360, -540);
+      }
+    }
   }
 
   sim.eventBus.push(
@@ -1052,6 +1219,7 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
   sim.combo += 2;
   sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
   addSquadEnergy(sim, 10);
+  addTableRankEnergy(sim, RANK_ENERGY_REWARDS.railArc);
 
   const active = sim.enemies[sim.activeEnemyIndex];
   const target = active?.alive ? active : sim.enemies.find((e) => e.alive);
@@ -1060,7 +1228,11 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
 
   if (target) {
     interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
-    arcDmg = Math.max(1, Math.round(sim.baseAtk * 1.15));
+    const arcMult = sim.rankLevel >= RANK_KICKBACK_ARC_LEVEL ? RANK_RAIL_ARC_DAMAGE_MULT : 1;
+    arcDmg = Math.max(
+      1,
+      Math.round(sim.baseAtk * 1.15 * arcMult * getRankDmgMultiplier(sim.rankLevel)),
+    );
     applyEnemyDamage(sim, target, arcDmg, interrupted);
   }
 
@@ -1158,7 +1330,14 @@ export function stepRoomFrame(
           sim.combo += 1;
           sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
           sim.totalHits += 1;
-          addSquadEnergy(sim, 4);
+          const bumperEnergy =
+            mech instanceof MushroomBumperMechanic && mech.isUpperCore
+              ? mech.isGolden()
+                ? UPPER_BUMPER_GOLDEN_ENERGY
+                : UPPER_BUMPER_BASE_ENERGY
+              : LOWER_BUMPER_BASE_ENERGY;
+          addSquadEnergy(sim, bumperEnergy);
+          addTableRankEnergy(sim, RANK_ENERGY_REWARDS.bumper);
           sim.eventBus.push(
             'bumper-hit',
             collider.x,
@@ -1230,6 +1409,7 @@ export function stepRoomFrame(
               sim.combo += 2;
               sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
               addSquadEnergy(sim, 12);
+              addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
               sim.eventBus.push(
                 'target-bank-cleared',
                 hitBall.x,
@@ -1246,6 +1426,7 @@ export function stepRoomFrame(
               sim.combo += 2;
               sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
               addSquadEnergy(sim, 10);
+              addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
               sim.eventBus.push(
                 'target-bank-cleared',
                 hitBall.x,
@@ -1266,6 +1447,10 @@ export function stepRoomFrame(
           const laneIdx = sim.rollovers.findIndex((r) => r.id === collider.id);
           sim.totalHits += 1;
           addSquadEnergy(sim, wasRolloverLit ? 2 : 8);
+          addTableRankEnergy(
+            sim,
+            wasRolloverLit ? RANK_ENERGY_REWARDS.rolloverRepeat : RANK_ENERGY_REWARDS.rolloverLit,
+          );
           const litCount = sim.rollovers.filter((r) => r.isLit()).length;
           sim.eventBus.push('rollover-lit', collider.x, collider.y, litCount, 3, collider.id);
 
@@ -1281,6 +1466,7 @@ export function stepRoomFrame(
             sim.combo += 3;
             sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
             addSquadEnergy(sim, 20);
+            addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
             const active = sim.enemies[sim.activeEnemyIndex];
             const target = active?.alive ? active : sim.enemies.find((e) => e.alive);
             if (target) {
@@ -1304,6 +1490,7 @@ export function stepRoomFrame(
           addSquadEnergy(sim, 4);
 
           if (sim.myceliumRing.consumeFullCharge()) {
+            addTableRankEnergy(sim, RANK_ENERGY_REWARDS.myceliumBurst);
             const active = sim.enemies[sim.activeEnemyIndex];
             const upperAlive = sim.enemies.filter((e) => e.alive && e.deck === 'upper');
             const target =
@@ -1409,6 +1596,7 @@ export function stepRoomFrame(
             defenderElement: enemy.element,
             combo: sim.combo,
             isBroken: enemy.broken,
+            rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
           });
 
           applyEnemyDamage(
@@ -1523,7 +1711,52 @@ export function stepRoomFrame(
           enemy.collider.active = false;
           sim.capturedCreatureIds.push(enemy.creatureId);
           sim.unlockedSet.add(enemy.creatureId);
+          addTableRankEnergy(
+            sim,
+            enemy.isElite ? RANK_ENERGY_REWARDS.eliteOrChest : RANK_ENERGY_REWARDS.normalEnemy,
+          );
           sim.eventBus.push('capture-success', enemy.x, enemy.y, 1, 0, enemy.creatureId);
+
+          // M2.5c orthogonal in-run squad auto-join (< 3 & unique ID) or in-table +8% bond stack (max 3)
+          const alreadyInSquad = sim.squad.some((m) => m.creatureId === enemy.creatureId);
+          if (sim.squad.length < 3 && !alreadyInSquad) {
+            const cfg = getCreature(enemy.creatureId);
+            sim.squad.push({
+              slotIndex: sim.squad.length,
+              creatureId: enemy.creatureId,
+              name: cfg.name,
+              element: cfg.element,
+              color: cfg.color,
+              accentColor: cfg.accentColor,
+              shape: cfg.shape,
+              skillName: cfg.skill.name,
+              skillLevel: 1,
+              maxEnergy: getScaledSkillEnergyCost(cfg.maxEnergy, 1),
+              energy: 0,
+            });
+            recomputeSquadStats(sim);
+            sim.eventBus.push(
+              'squad-joined',
+              enemy.x,
+              enemy.y,
+              sim.squad.length,
+              0,
+              enemy.creatureId,
+            );
+          } else {
+            if (sim.tableBondStacks < MAX_TABLE_BOND_STACKS) {
+              sim.tableBondStacks += 1;
+              recomputeSquadStats(sim);
+            }
+            sim.eventBus.push(
+              'bond-stack-up',
+              enemy.x,
+              enemy.y,
+              sim.tableBondStacks,
+              Math.round((getTableBondMultiplier(sim.tableBondStacks) - 1) * 100),
+              enemy.creatureId,
+            );
+          }
 
           const nextAlive = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
           if (nextAlive === -1) {
@@ -1540,13 +1773,10 @@ export function stepRoomFrame(
     }
   }
 
+  const hasBallInPlay = sim.world.balls.some((b) => !b.inLaunchLane && b.respawnTimer <= 0);
+
   // Auto-skill trigger when enabled (0.35s global throttle prevents same-frame multi-casts)
-  if (
-    sim.autoSkill &&
-    sim.autoSkillCooldown <= 0 &&
-    sim.status === 'playing' &&
-    !sim.world.ball.inLaunchLane
-  ) {
+  if (sim.autoSkill && sim.autoSkillCooldown <= 0 && sim.status === 'playing' && hasBallInPlay) {
     for (let i = 0; i < sim.squad.length; i += 1) {
       const m = sim.squad[i]!;
       if (m.energy >= m.maxEnergy) {
@@ -1565,7 +1795,7 @@ export function stepRoomFrame(
       if (sim.waveRespawnTimer === 0) {
         respawnWave(sim);
       }
-    } else if (!sim.world.ball.inLaunchLane) {
+    } else if (hasBallInPlay) {
       let active = sim.enemies[sim.activeEnemyIndex];
       if (!active?.alive || active.broken) {
         const nextIdx = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
@@ -1628,15 +1858,32 @@ export function stepRoomFrame(
   // Update twin-deck camera with hysteresis & one-way launch climb
   updateCameraState(sim.camera, sim.world.balls, simDt);
 
-  // Record smooth ball trail
-  if (sim.world.ball.respawnTimer <= 0) {
-    sim.ballTrail.push({ x: sim.world.ball.x, y: sim.world.ball.y });
-    if (sim.ballTrail.length > 10) {
-      sim.ballTrail.shift();
+  // Record smooth per-ball trails scaled by Rank (Lv.1: 6, Lv.2-4: 10, Lv.5: 12)
+  const maxTrailLen = sim.rankLevel >= RANK_MAX_DMG_LEVEL ? 12 : sim.rankLevel >= 2 ? 10 : 6;
+  const activeBallIds = new Set<number>();
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    activeBallIds.add(b.id);
+    let trail = sim.ballTrails.get(b.id);
+    if (!trail) {
+      trail = [];
+      sim.ballTrails.set(b.id, trail);
     }
-  } else if (sim.ballTrail.length > 0) {
-    sim.ballTrail.length = 0;
+    if (b.respawnTimer <= 0) {
+      trail.push({ x: b.x, y: b.y });
+      while (trail.length > maxTrailLen) {
+        trail.shift();
+      }
+    } else if (trail.length > 0) {
+      trail.length = 0;
+    }
   }
+  for (const id of sim.ballTrails.keys()) {
+    if (!activeBallIds.has(id)) {
+      sim.ballTrails.delete(id);
+    }
+  }
+  sim.ballTrail = sim.ballTrails.get(sim.world.ball.id) ?? [];
 
   return steps;
 }
@@ -1688,7 +1935,7 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     inLaunchLane: sim.world.ball.inLaunchLane,
     atPlungerRest: sim.world.ball.atPlungerRest,
     plungerCharge: sim.world.plunger.charge,
-    bubbleShieldActive: sim.world.ball.bubbleShieldTimer > 0,
+    bubbleShieldActive: sim.world.balls.some((b) => b.bubbleShieldTimer > 0),
     freeDrainSavesLeft: sim.freeDrainSavesLeft,
     lastShotSpeed: Math.round(sim.world.lastShotSpeed),
     lastShotZone: sim.world.lastShotZone,
@@ -1721,5 +1968,9 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     cameraMode: sim.camera.mode,
     skillShotLaneIndex: sim.skillShotLaneIndex,
     ballCount: sim.world.balls.length,
+    rankLevel: sim.rankLevel,
+    rankEnergy: sim.rankEnergy,
+    rankProgress: getRankProgressFraction(sim.rankLevel, sim.rankEnergy),
+    tableBondStacks: sim.tableBondStacks,
   };
 }

@@ -18,10 +18,13 @@ interface ProfileStats {
   totalCaptures: number;
   totalDamageTaken: number;
   totalBreezeNudges: number;
+  totalBondStacks: number;
+  totalMultiballs: number;
+  finalRankCounts: Record<number, number>;
   durationsSec: number[];
 }
 
-const MAX_STAGE_SECONDS = 260;
+const MAX_STAGE_SECONDS = 320;
 const FRAME_DT = 1 / 60;
 const IDLE_INPUT = { leftPressed: false, rightPressed: false, plungerHeld: false };
 
@@ -34,6 +37,9 @@ function simulateTable1Run(seed: number, profile: BotSkillProfile) {
   let totalDurationSec = 0;
   let totalDamageTaken = 0;
   let totalBreezeNudges = 0;
+  let totalMultiballs = 0;
+  let finalRankLevel = 1;
+  let finalBondStacks = 0;
   let cleared = false;
 
   while (save.activeRun) {
@@ -51,9 +57,17 @@ function simulateTable1Run(seed: number, profile: BotSkillProfile) {
       unlockedCreatureIds: save.meta.unlockedCreatures,
       hp: run.hp,
       maxHp: run.maxHp,
+      rankLevel: run.rankLevel,
+      rankEnergy: run.rankEnergy,
+      tableBondStacks: run.tableBondStacks,
+      carryMultiball: run.carryMultiball,
       autoFlipperBot: true,
       botProfile: profile,
       autoSkill: true,
+    });
+
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'multiball-start') totalMultiballs += 1;
     });
 
     const maxFrames = MAX_STAGE_SECONDS * 60;
@@ -65,6 +79,8 @@ function simulateTable1Run(seed: number, profile: BotSkillProfile) {
     totalDurationSec += sim.elapsedSeconds;
     totalDamageTaken += sim.damageTaken;
     totalBreezeNudges += sim.world.breezeCount;
+    finalRankLevel = sim.rankLevel;
+    finalBondStacks = sim.tableBondStacks;
 
     if (sim.status !== 'victory') {
       break;
@@ -75,6 +91,9 @@ function simulateTable1Run(seed: number, profile: BotSkillProfile) {
       endingHp: sim.hp,
       capturedIds: sim.capturedCreatureIds,
       chestBonusCoins: sim.chestBonusCoins,
+      rankLevel: sim.rankLevel,
+      rankEnergy: sim.rankEnergy,
+      activeBallCount: sim.world.balls.length,
     });
 
     const pending = save.activeRun!.pendingStageRest!;
@@ -91,6 +110,9 @@ function simulateTable1Run(seed: number, profile: BotSkillProfile) {
       campAction: pending.isTableBoss ? null : campAction,
     });
     save = advanced.save;
+    if (save.activeRun) {
+      finalBondStacks = save.activeRun.tableBondStacks;
+    }
     if (advanced.runCompleted) {
       cleared = true;
       break;
@@ -103,6 +125,9 @@ function simulateTable1Run(seed: number, profile: BotSkillProfile) {
     totalDurationSec,
     totalDamageTaken,
     totalBreezeNudges,
+    totalMultiballs,
+    finalRankLevel,
+    finalBondStacks,
   };
 }
 
@@ -121,6 +146,9 @@ function runBatch(profile: BotSkillProfile, runs: number): ProfileStats {
     totalCaptures: 0,
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
+    totalBondStacks: 0,
+    totalMultiballs: 0,
+    finalRankCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
     durationsSec: [],
   };
 
@@ -130,6 +158,10 @@ function runBatch(profile: BotSkillProfile, runs: number): ProfileStats {
     stats.totalCaptures += res.totalCaptures;
     stats.totalDamageTaken += res.totalDamageTaken;
     stats.totalBreezeNudges += res.totalBreezeNudges;
+    stats.totalBondStacks += res.finalBondStacks;
+    stats.totalMultiballs += res.totalMultiballs;
+    stats.finalRankCounts[res.finalRankLevel] =
+      (stats.finalRankCounts[res.finalRankLevel] ?? 0) + 1;
     stats.durationsSec.push(res.totalDurationSec);
   }
 
@@ -138,7 +170,7 @@ function runBatch(profile: BotSkillProfile, runs: number): ProfileStats {
 
 const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 50);
 console.log(
-  `\n=== Poko Pinball Dungeon M2.5b Balance Simulation (${RUNS_PER_PROFILE * 2} Table-1 3-Stage runs, 360x1280) ===`,
+  `\n=== Poko Pinball Dungeon M2.5c Balance Simulation (${RUNS_PER_PROFILE * 2} Table-1 3-Stage runs, 360x1280) ===`,
 );
 
 for (const profile of ['normal', 'skilled'] as const) {
@@ -147,9 +179,12 @@ for (const profile of ['normal', 'skilled'] as const) {
   const avgDmgTaken = (s.totalDamageTaken / s.runs).toFixed(1);
   const avgCaptures = (s.totalCaptures / s.runs).toFixed(2);
   const avgNudges = (s.totalBreezeNudges / s.runs).toFixed(2);
+  const avgMulti = (s.totalMultiballs / s.runs).toFixed(2);
+  const avgBond = (s.totalBondStacks / s.runs).toFixed(2);
   const medMin = (median(s.durationsSec) / 60).toFixed(2);
+  const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
 
   console.log(
-    `[${profile.padEnd(7)}] runs=${s.runs} | Table1 clear=${clearRate}% | medianTime=${medMin}m | avgDmgTaken=${avgDmgTaken} | avgCaptures=${avgCaptures}/run | avgBreezeNudge=${avgNudges}/table`,
+    `[${profile.padEnd(7)}] runs=${s.runs} | clear=${clearRate}% | medTime=${medMin}m | avgDmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}/tbl | ranks=[${rankDist}]`,
   );
 }

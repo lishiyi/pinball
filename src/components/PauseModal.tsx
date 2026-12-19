@@ -72,8 +72,9 @@ export function PauseModal({
     }
   };
 
-  const workOk = perfSummary.frameWorkP95Ms <= 8;
-  const deltaOk = perfSummary.frameDeltaP95Ms <= 18;
+  const isMultiball = perfSummary.ballCount >= 2;
+  const workOk = perfSummary.frameWorkP95Ms <= (isMultiball ? 11 : 8);
+  const deltaOk = perfSummary.frameDeltaP95Ms <= (isMultiball ? 22 : 18);
 
   return (
     <div

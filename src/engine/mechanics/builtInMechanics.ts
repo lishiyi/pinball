@@ -1,4 +1,9 @@
 import {
+  RANK_GOLDEN_BUMPER_KICK_MULT,
+  RANK_GOLDEN_BUMPER_LEVEL,
+  RANK_KICKBACK_ARC_LEVEL,
+} from '../rankSystem';
+import {
   type BallInteractionContext,
   type CircleCollider,
   MechanicRegistry,
@@ -51,13 +56,18 @@ function pruneExitedSensorBalls(
 export class MushroomBumperMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'bumper';
+  readonly isUpperCore: boolean;
+  private readonly baseKickSpeed: number;
   private readonly collider: CircleCollider;
+  private golden = false;
   private pulse = 0;
   private readonly label?: string;
 
   constructor(config: BumperMechanicConfig) {
     this.id = config.id;
     this.label = config.label;
+    this.baseKickSpeed = config.kickSpeed;
+    this.isUpperCore = config.y < 640 || config.id.startsWith('bumper-upper-');
     this.collider = {
       kind: 'circle',
       id: config.id,
@@ -73,6 +83,24 @@ export class MushroomBumperMechanic implements TableMechanic {
 
   getColliders(): readonly PhysicsCollider[] {
     return [this.collider];
+  }
+
+  isGolden(): boolean {
+    return this.golden;
+  }
+
+  onRankChange(rankLevel: number): void {
+    if (!this.isUpperCore) return;
+    const nextGolden = rankLevel >= RANK_GOLDEN_BUMPER_LEVEL;
+    if (nextGolden !== this.golden) {
+      this.golden = nextGolden;
+      this.collider.kickSpeed = this.golden
+        ? Math.round(this.baseKickSpeed * RANK_GOLDEN_BUMPER_KICK_MULT)
+        : this.baseKickSpeed;
+      if (this.golden) {
+        this.pulse = 1;
+      }
+    }
   }
 
   update(dt: number): void {
@@ -95,6 +123,7 @@ export class MushroomBumperMechanic implements TableMechanic {
       radius: this.collider.radius,
       pulse: this.pulse,
       lit: this.pulse > 0.15,
+      golden: this.golden,
       label: this.label,
     };
   }
@@ -424,6 +453,12 @@ export class KickbackMechanic implements TableMechanic {
     this.armed = false;
     this.collider.active = false;
     this.pulse = 1;
+  }
+
+  onRankChange(rankLevel: number): void {
+    if (rankLevel >= RANK_KICKBACK_ARC_LEVEL && !this.armed) {
+      this.arm();
+    }
   }
 
   update(dt: number): void {

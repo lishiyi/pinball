@@ -117,6 +117,10 @@ const INITIAL_HUD: RoomHudSnapshot = {
   cameraMode: 'discrete-640',
   skillShotLaneIndex: 1,
   ballCount: 1,
+  rankLevel: 1,
+  rankEnergy: 0,
+  rankProgress: 0,
+  tableBondStacks: 0,
 };
 
 export function App() {
@@ -233,6 +237,10 @@ export function App() {
       maxHp: run.maxHp,
       waxMultiplier: 1 + save.meta.campLevels.wax * 0.05,
       campCaptureBonus: save.meta.campLevels.cookie * 0.04,
+      rankLevel: run.rankLevel,
+      rankEnergy: run.rankEnergy,
+      tableBondStacks: run.tableBondStacks,
+      carryMultiball: run.carryMultiball,
     };
   }, [quickSandboxBattle, save]);
 
@@ -323,6 +331,9 @@ export function App() {
           endingHp: outcome.hp,
           capturedIds: outcome.capturedIds,
           chestBonusCoins: outcome.chestBonusCoins,
+          rankLevel: outcome.rankLevel,
+          rankEnergy: outcome.rankEnergy,
+          activeBallCount: outcome.activeBallCount,
         });
         commitSave(next);
         setPhase('reward');
@@ -529,6 +540,12 @@ export function App() {
       completeRoomForDebug: (capturedIds) => {
         canvasHandleRef.current?.forceRoomClearForDebug(capturedIds);
       },
+      grantRankEnergyForDebug: (amount) => {
+        canvasHandleRef.current?.grantRankEnergyForDebug(amount);
+      },
+      triggerMultiballForDebug: () => {
+        canvasHandleRef.current?.triggerMultiballForDebug();
+      },
       setAutoFlipperBot: (enabled) => setAutoFlipperBot(enabled),
       setWireframe: (enabled) => setWireframe(enabled),
       setControlMode: (mode) => {
@@ -589,11 +606,11 @@ export function App() {
       <header className="top-bar-solid shrink-0 border-b border-white/10">
         <div className="flex h-[42px] items-center justify-between gap-1.5 px-2.5">
           {phase === 'battle' ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
               {/* Zero-collision 🛡️/🩸 HP pill + mini bar + damage shake */}
               <div
                 data-testid="battle-hp-badge"
-                className={`flex shrink-0 flex-col justify-center rounded-xl border px-2 py-0.5 ${
+                className={`flex shrink-0 flex-col justify-center rounded-xl border px-1.5 py-0.5 ${
                   hpShaking
                     ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
                     : lowHp
@@ -604,7 +621,7 @@ export function App() {
                 <div className="text-[10px] leading-tight font-extrabold text-[#fff8ec]">
                   {lowHp ? '🩸' : '🛡️'} {displayHp}/{displayMaxHp}
                 </div>
-                <div className="mt-0.5 h-1 w-14 overflow-hidden rounded-full bg-black/45">
+                <div className="mt-0.5 h-1 w-12 overflow-hidden rounded-full bg-black/45">
                   <div
                     className="h-full rounded-full transition-all duration-150"
                     style={{
@@ -621,6 +638,19 @@ export function App() {
                 className="min-w-0 truncate rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-2 py-0.5 text-[10px] font-extrabold text-[#ffbe55]"
               >
                 {objectiveLabel}
+              </span>
+
+              {/* Compact Rank ★ & Multiball ×2 pill (zero overflow on iPhone SE 375px) */}
+              <span
+                data-testid="battle-rank-pill"
+                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${
+                  hud.rankLevel >= 5
+                    ? 'border-[#ffbe55] bg-[#ffbe55] text-[#23152a]'
+                    : 'border-[#ffbe55]/40 bg-[#3b2747] text-[#ffbe55]'
+                }`}
+              >
+                ★{hud.rankLevel >= 5 ? 'MAX' : `Lv.${hud.rankLevel}`}
+                {hud.ballCount >= 2 ? ' · ×2' : ''}
               </span>
             </div>
           ) : (

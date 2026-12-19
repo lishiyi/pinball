@@ -58,11 +58,24 @@ export function RewardModal({ reward, run, onClaim }: RewardModalProps) {
         <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-xs font-extrabold">
           <span className="rounded-full bg-[#ffbe55]/35 px-2.5 py-0.5 text-[#462c49]">
             ⭐ +{reward.coinsEarned} 星币
-            {reward.chestBonusCoins > 0 ? `（含宝箱 +${reward.chestBonusCoins}）` : ''}
+            {reward.chestBonusCoins > 0 ? `（宝箱 +${reward.chestBonusCoins}）` : ''}
+            {(reward.rankBonusCoins ?? 0) > 0
+              ? `（★Lv.${reward.rankLevel ?? run.rankLevel} +${reward.rankBonusCoins}）`
+              : ''}
           </span>
           {!reward.isTableBoss && (
             <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
               🛡️ 阶段回血 +{reward.hpHealed} HP
+            </span>
+          )}
+          {run.tableBondStacks > 0 && (
+            <span className="rounded-full bg-[#ff99c8]/30 px-2.5 py-0.5 text-[#5a2240]">
+              💞 本台羁绊 +{run.tableBondStacks * 8}%（{run.tableBondStacks}/3）
+            </span>
+          )}
+          {!reward.isTableBoss && run.carryMultiball && (
+            <span className="rounded-full bg-[#6ec8ff]/35 px-2.5 py-0.5 text-[#182e46]">
+              ✨ 双球将带入下一阶段！
             </span>
           )}
         </div>

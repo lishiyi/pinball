@@ -203,6 +203,62 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   world.stuckTimer = 0;
 }
 
+/**
+ * Grants or refreshes the lower-deck bottom bubble shield across all active balls
+ * using unified Math.max semantics across relics, skills, chest, and Multiball.
+ */
+export function grantBottomShield(world: PhysicsWorld, durationSeconds: number): void {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return;
+  for (let i = 0; i < world.balls.length; i += 1) {
+    const b = world.balls[i]!;
+    b.bubbleShieldTimer = Math.max(b.bubbleShieldTimer, durationSeconds);
+  }
+}
+
+/**
+ * Spawns an extra pinball directly onto the playfield (never entering the launch lane),
+ * strictly enforcing the global MAX_ACTIVE_BALLS (2) hard cap.
+ */
+export function spawnExtraBall(
+  world: PhysicsWorld,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  shieldSeconds = 0,
+): BallState | null {
+  if (world.balls.length >= 2) {
+    if (shieldSeconds > 0) {
+      grantBottomShield(world, shieldSeconds);
+    }
+    return null;
+  }
+
+  const inheritedShield = Math.max(world.ball.bubbleShieldTimer, shieldSeconds);
+  const extra: BallState = {
+    id: world.nextBallId,
+    x,
+    y,
+    vx,
+    vy,
+    radius: BALL_RADIUS,
+    inLaunchLane: false,
+    atPlungerRest: false,
+    respawnTimer: 0,
+    bubbleShieldTimer: inheritedShield,
+    campHoldTimer: 0,
+    campHoleCooldown: 0,
+    stuckTimer: 0,
+  };
+  world.nextBallId += 1;
+  clampBallSpeed(extra);
+  world.balls.push(extra);
+  if (inheritedShield > 0) {
+    grantBottomShield(world, inheritedShield);
+  }
+  return extra;
+}
+
 function clampBallSpeed(ball: BallState): number {
   const speedSq = ball.vx * ball.vx + ball.vy * ball.vy;
   if (speedSq > MAX_BALL_SPEED * MAX_BALL_SPEED) {
@@ -581,7 +637,7 @@ function updatePlunger(
     plunger.charge = 0;
     plunger.wasHeld = false;
     plunger.lastLaunchSpeed = launchSpeed;
-    ball.bubbleShieldTimer = BUBBLE_SHIELD_DURATION;
+    ball.bubbleShieldTimer = Math.max(ball.bubbleShieldTimer, BUBBLE_SHIELD_DURATION);
     eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     return;
   }
@@ -603,7 +659,7 @@ function updatePlunger(
       ball.vx = 0;
       ball.atPlungerRest = false;
       plunger.lastLaunchSpeed = launchSpeed;
-      ball.bubbleShieldTimer = BUBBLE_SHIELD_DURATION;
+      ball.bubbleShieldTimer = Math.max(ball.bubbleShieldTimer, BUBBLE_SHIELD_DURATION);
       eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     }
   } else if (restingNearPlunger && ball.y >= plungerHeadBallY && ball.vy >= 0) {
@@ -867,7 +923,21 @@ export function stepPhysics(
     }
 
     // Bottom bubble shield save & drain check
-    if (
+    // M2.5c Multiball rule: while >=2 balls are in play, draining one ball destroys it cleanly
+    // (no respawn, 0 HP penalty, does NOT consume bottom shield / bubble_charm, keeps Combo intact).
+    // Only the final sole ball triggers bottom shield bounce -> bubble_charm -> -8 HP + Combo reset.
+    if (!ball.inLaunchLane && world.balls.length > 1) {
+      if (ball.y > drainThresholdY) {
+        const carryShield = ball.bubbleShieldTimer;
+        world.balls.splice(bIdx, 1);
+        bIdx -= 1;
+        world.ball = world.balls[0]!;
+        if (carryShield > 0) {
+          grantBottomShield(world, carryShield);
+        }
+        continue;
+      }
+    } else if (
       !ball.inLaunchLane &&
       ball.y > layout.height - 16 &&
       ball.bubbleShieldTimer > 0 &&
@@ -880,13 +950,6 @@ export function stepPhysics(
       ball.bubbleShieldTimer = 0;
       eventBus?.push('bubble-saved', ball.x, ball.y, 1);
     } else if (!ball.inLaunchLane && ball.y > drainThresholdY) {
-      if (world.balls.length > 1) {
-        // Multi-ball: draining a secondary ball destroys it with 0 HP penalty & no respawn
-        world.balls.splice(bIdx, 1);
-        bIdx -= 1;
-        world.ball = world.balls[0]!;
-        continue;
-      }
       world.drainCount += 1;
       ball.respawnTimer = RESPAWN_DELAY_SECONDS;
       ball.vx = 0;

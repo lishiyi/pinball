@@ -66,6 +66,8 @@ export interface TableMechanic {
   onBallInteract(ctx: BallInteractionContext): boolean;
   /** Visual state snapshot for the renderer (pulse intensity, lit state, etc.). */
   getVisualState(): MechanicVisualState;
+  /** Optional M2.5c table Rank Lv.1-5 evolution hook. */
+  onRankChange?(rankLevel: number): void;
 }
 
 export interface MechanicVisualState {
@@ -76,6 +78,7 @@ export interface MechanicVisualState {
   readonly radius: number;
   readonly pulse: number;
   readonly lit: boolean;
+  readonly golden?: boolean;
   readonly label?: string;
   readonly points?: readonly { x: number; y: number }[];
   readonly charge?: number;
