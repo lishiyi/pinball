@@ -41,7 +41,7 @@ test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Bos
       await expect(step1Selectable).toBeVisible();
       await step1Selectable.click();
 
-      // 4. Active Battle (360x600 aspect-fit canvas, squad skill footer visible)
+      // 4. Active Battle (360x640 aspect-fit canvas, squad skill footer visible)
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('squad-skill-slot-0')).toBeVisible();
 
@@ -53,7 +53,7 @@ test.describe('M2 Core Gameplay Loop (Starter -> Map -> Battle -> Bonfire -> Bos
       expect(battleMeta.snap?.milestone).toBe('M2');
       expect(battleMeta.snap?.phase).toBe('battle');
       expect(battleMeta.snap?.stage.tableWidth).toBe(360);
-      expect(battleMeta.snap?.stage.tableHeight).toBe(600);
+      expect(battleMeta.snap?.stage.tableHeight).toBe(640);
       expect(battleMeta.scrollWidth).toBeLessThanOrEqual(battleMeta.innerWidth);
 
       // Run auto-flipper bot briefly to confirm live physics, then resolve room with a captured creature

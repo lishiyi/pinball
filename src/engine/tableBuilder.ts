@@ -9,8 +9,8 @@ import type { SegmentCollider } from './mechanics/types';
 import type { Vec2 } from './vector';
 
 export const TABLE_WIDTH = 360;
-export const DEFAULT_TABLE_HEIGHT: TableHeightOption = 600;
-export const TABLE_HEIGHT_OPTIONS: readonly TableHeightOption[] = [540, 600, 620];
+export const DEFAULT_TABLE_HEIGHT: TableHeightOption = 640;
+export const TABLE_HEIGHT_OPTIONS: readonly TableHeightOption[] = [540, 600, 640, 660];
 
 export interface FlipperGeometryConfig {
   readonly side: 'left' | 'right';
@@ -71,7 +71,7 @@ export interface TableLayout {
 }
 
 /**
- * Builds a closed, wedge-free pinball table layout parameterized by configurable height (540 / 600 / 620).
+ * Builds a closed, wedge-free pinball table layout parameterized by configurable height (540 / 600 / 640 / 660).
  */
 export function buildTableLayout(height: TableHeightOption): TableLayout {
   const left = 12;

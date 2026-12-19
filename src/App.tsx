@@ -80,7 +80,7 @@ export function App() {
   const [runSummary, setRunSummary] = useState<RunSummaryInfo | null>(null);
   const [manualPause, setManualPause] = useState(false);
 
-  // Locked 360x600 table height (adjustable only via ?debug=1 probe)
+  // Locked 360x640 table height (adjustable only via ?debug=1 probe)
   const [tableHeight, setTableHeight] = useState<TableHeightOption>(DEFAULT_TABLE_HEIGHT);
   const [seed, setSeed] = useState<number>(1337);
   const [autoFlipperBot, setAutoFlipperBot] = useState<boolean>(false);
@@ -452,16 +452,21 @@ export function App() {
 
   return (
     <div className="app-shell">
+      <div
+        className="ios-status-edge-sentinel"
+        data-testid="ios-status-edge-sentinel"
+        aria-hidden="true"
+      />
       <div ref={safeProbeRef} className="safe-area-probe" aria-hidden="true" />
 
-      {/* Solid Opaque Top Safe Area + Compact 44px Header (Zero iOS standalone top blur) */}
+      {/* Solid Opaque Sticky Top Bar (Suppresses iOS 26/27 standalone top blur) */}
       <header className="top-bar-solid shrink-0 border-b border-white/10">
-        <div className="flex h-[44px] items-center justify-between gap-2 px-3">
+        <div className="flex h-[40px] items-center justify-between gap-2 px-3">
           <div className="flex min-w-0 items-center gap-2">
             <img
               src={iconUrl}
               alt={zhCN.app.name}
-              className="h-7 w-7 shrink-0 rounded-lg border border-[#ffbe55]/70 object-cover"
+              className="h-6 w-6 shrink-0 rounded-lg border border-[#ffbe55]/70 object-cover"
             />
             <div className="flex min-w-0 items-center gap-1.5">
               <h1 className="truncate text-sm font-extrabold tracking-wide text-[#fff8ec]">
@@ -618,10 +623,10 @@ export function App() {
         )}
       </main>
 
-      {/* Solid Battle Bottom Squad Skill Bar (76px + Safe Area Bottom) */}
+      {/* Solid Battle Bottom Squad Skill Bar (64px + compact safe area bottom) */}
       {phase === 'battle' && (
         <footer className="bottom-bar-solid shrink-0 border-t border-white/10">
-          <div className="flex h-[76px] items-center justify-between gap-2 px-2.5">
+          <div className="flex h-[64px] items-center justify-between gap-2 px-2.5">
             {/* Centered 1-3 Squad Member Skill Buttons */}
             <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
               {hud.squad.map((member) => {
@@ -636,13 +641,13 @@ export function App() {
                       void audioEngine.unlock();
                       canvasHandleRef.current?.triggerSquadSkill(member.slotIndex);
                     }}
-                    className={`sticker-btn flex h-[58px] min-w-0 flex-1 max-w-[104px] items-center gap-1.5 px-1.5 text-left ${
+                    className={`sticker-btn flex h-[52px] min-w-0 flex-1 max-w-[104px] items-center gap-1.5 px-1.5 text-left ${
                       member.ready
                         ? 'bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
                         : 'bg-[#3b2747] text-[#fff8ec]/90'
                     }`}
                   >
-                    <CreatureBadge creatureId={member.creatureId} size={30} />
+                    <CreatureBadge creatureId={member.creatureId} size={28} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[10px] font-extrabold leading-tight">
                         {member.ready ? '⚡释放!' : member.name}

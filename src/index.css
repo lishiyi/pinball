@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --poko-bg-bar: #24182c;
   --poko-bg-deep: #2d1f36;
   --poko-bg-plum: #3b2747;
@@ -17,15 +18,13 @@
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
+/* Keep html/body out of position:fixed + overflow:hidden so iOS 26/27 PWA viewport fills 100% height cleanly */
 html,
 body {
-  position: fixed;
-  inset: 0;
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
-  overflow: hidden;
   background-color: var(--poko-bg-bar);
   color: var(--poko-cream);
   font-family:
@@ -40,7 +39,8 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
+  min-height: 100%;
   overflow: hidden;
   background-color: var(--poko-bg-bar);
 }
@@ -51,6 +51,7 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background-color: var(--poko-bg-deep);
   background-image:
     radial-gradient(circle at 20% 18%, rgba(255, 190, 85, 0.12), transparent 42%),
@@ -61,19 +62,40 @@ body {
   padding-right: var(--safe-right);
 }
 
-/* Crisp opaque bars covering iOS standalone safe areas with zero backdrop-filter haze */
+/*
+ * Invisible WebKit top-edge sentinel (>10px tall, full-width fixed at top:0 with opaque color).
+ * Satisfies WebKit's fixedContainerEdges() hit-test to tint the iOS status bar #24182c and
+ * suppress the iOS 26/27 Liquid Glass progressive top blur without painting over header UI.
+ */
+.ios-status-edge-sentinel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  z-index: 60;
+  pointer-events: none;
+  background-color: var(--poko-bg-bar);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+/* Crisp opaque sticky top bar covering safe-area-top with zero backdrop-filter haze */
 .top-bar-solid {
-  position: relative;
+  position: sticky;
+  top: 0;
+  width: 100%;
   z-index: 30;
   background-color: var(--poko-bg-bar);
   padding-top: var(--safe-top);
 }
 
+/* Compact opaque bottom dock: preserves Home Indicator clearance without excess dead void */
 .bottom-bar-solid {
   position: relative;
   z-index: 30;
   background-color: var(--poko-bg-bar);
-  padding-bottom: var(--safe-bottom);
+  padding-bottom: max(6px, calc(var(--safe-bottom) - 10px));
 }
 
 /* Fine-grained touch-action: none ONLY on pinball canvas/playfield touch surface */

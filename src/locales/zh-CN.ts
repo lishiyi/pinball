@@ -36,7 +36,7 @@ export const zhCN = {
     btnBgmOff: '播放测试 BGM',
     envSectionTitle: 'PWA / 安全区 / 增量缓存自检',
     stagePreviewHint:
-      '以下画框严格按 min(availW/360, availH/600) 等比内接居中；轻触左右半区可试测无延迟触控与挡板音效。',
+      '以下画框严格按 min(availW/360, availH/640) 等比内接居中；轻触左右半区可试测无延迟触控与挡板音效。',
     leftZone: '左挡板触控区',
     rightZone: '右挡板 / 发射槽区',
   },

@@ -46,8 +46,8 @@ test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
       expect(touchActions.bodyTouchAction).not.toBe('none');
       expect(touchActions.scrollWidth).toBeLessThanOrEqual(touchActions.innerWidth);
 
-      // Verify aspect-fit zero clipping across all configurable heights: 540 / 600 / 620
-      for (const h of [540, 600, 620] as const) {
+      // Verify aspect-fit zero clipping across all configurable heights: 540 / 600 / 640 / 660
+      for (const h of [540, 600, 640, 660] as const) {
         await page.evaluate((height) => {
           window.__PINBALL_DEBUG__?.actions?.setTableHeight?.(height);
         }, h);

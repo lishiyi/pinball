@@ -29,7 +29,13 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
         const probe = window.__PINBALL_DEBUG__;
         const header = document.querySelector('header');
         const headerStyle = header ? getComputedStyle(header) : null;
+        const sentinel = document.querySelector('[data-testid="ios-status-edge-sentinel"]');
+        const sentinelStyle = sentinel ? getComputedStyle(sentinel) : null;
+        const bodyStyle = getComputedStyle(document.body);
         const themeMeta = document.querySelector('meta[name="theme-color"]');
+        const statusBarMeta = document.querySelector(
+          'meta[name="apple-mobile-web-app-status-bar-style"]',
+        );
         return {
           hasProbe: Boolean(probe),
           debugEnabled: probe?.debugEnabled ?? null,
@@ -39,7 +45,14 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
           innerWidth: window.innerWidth,
           headerBg: headerStyle?.backgroundColor ?? null,
           headerBackdrop: headerStyle?.backdropFilter ?? null,
+          headerPosition: headerStyle?.position ?? null,
+          sentinelPosition: sentinelStyle?.position ?? null,
+          sentinelBg: sentinelStyle?.backgroundColor ?? null,
+          sentinelHeight: sentinelStyle ? parseFloat(sentinelStyle.height) : 0,
+          bodyPosition: bodyStyle.position,
+          bodyOverflow: bodyStyle.overflow,
           themeColor: themeMeta?.getAttribute('content') ?? null,
+          statusBarStyle: statusBarMeta?.getAttribute('content') ?? null,
         };
       });
 
@@ -49,9 +62,16 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
       expect(snapshot.scrollWidth).toBeLessThanOrEqual(snapshot.innerWidth);
       expect(snapshot.headerBg).toBe('rgb(36, 24, 44)');
       expect(snapshot.headerBackdrop).toBe('none');
+      expect(snapshot.headerPosition).toBe('sticky');
+      expect(snapshot.sentinelPosition).toBe('fixed');
+      expect(snapshot.sentinelBg).toBe('rgb(36, 24, 44)');
+      expect(snapshot.sentinelHeight).toBeGreaterThanOrEqual(11);
+      expect(snapshot.bodyPosition).not.toBe('fixed');
+      expect(snapshot.bodyOverflow).not.toBe('hidden');
+      expect(snapshot.statusBarStyle).not.toBe('black-translucent');
       expect(snapshot.themeColor).toBe('#24182c');
       expect(snapshot.snap?.stage.tableWidth).toBe(360);
-      expect(snapshot.snap?.stage.tableHeight).toBe(600);
+      expect(snapshot.snap?.stage.tableHeight).toBe(640);
       expect(snapshot.snap?.viewport.width).toBe(vp.width);
       expect(snapshot.snap?.viewport.height).toBe(vp.height);
       expect(snapshot.snap?.viewport.dpr).toBeLessThanOrEqual(2);
@@ -84,7 +104,7 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
 
     expect(initial.debugEnabled).toBe(true);
     expect(initial.hasActions).toBe(true);
-    expect(initial.height).toBe(600);
+    expect(initial.height).toBe(640);
 
     await page.evaluate(() => {
       window.__PINBALL_DEBUG__?.actions?.setTableHeight?.(540);

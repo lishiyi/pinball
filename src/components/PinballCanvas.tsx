@@ -615,10 +615,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           </div>
         )}
 
-        {/* Aspect-fit 360x600 playfield container */}
+        {/* Aspect-fit 360x640 playfield container */}
         <div
           ref={stageContainerRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1.5"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1"
         >
           <div
             className="relative overflow-hidden rounded-[22px] border-[3px] border-[#ffbe55]/85 bg-[#271931] shadow-[0_8px_24px_rgba(0,0,0,0.48)]"

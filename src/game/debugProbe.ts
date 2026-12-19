@@ -10,7 +10,7 @@ export type PinballPhase =
   | 'reward'
   | 'result';
 
-export type TableHeightOption = 540 | 600 | 620;
+export type TableHeightOption = 540 | 600 | 620 | 640 | 660;
 
 export interface PinballPhysicsDebugSnapshot {
   fps: number;

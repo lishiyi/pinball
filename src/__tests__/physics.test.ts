@@ -311,7 +311,7 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
     expect(Math.hypot(world.ball.vx, world.ball.vy)).toBeGreaterThan(150);
   });
 
-  it('builds valid closed table layouts for all configurable heights (540 / 600 / 620)', () => {
+  it('builds valid closed table layouts and clears launch arch for all heights (540 / 600 / 640 / 660)', () => {
     for (const height of TABLE_HEIGHT_OPTIONS) {
       const layout = buildTableLayout(height);
       expect(layout.width).toBe(TABLE_WIDTH);
@@ -324,6 +324,22 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
       const world = createPhysicsWorld(layout, 7070 + height);
       expect(Number.isFinite(world.ball.x)).toBe(true);
       expect(Number.isFinite(world.ball.y)).toBe(true);
+
+      // Quick-launch must cleanly clear the top arch and enter playfield even on taller 640/660 tables
+      let exitedLane = false;
+      for (let i = 0; i < 90; i += 1) {
+        advancePhysicsFrame(world, 1 / 60, {
+          leftPressed: false,
+          rightPressed: false,
+          plungerHeld: false,
+          plungerQuickLaunch: i === 0,
+        });
+        if (!world.ball.inLaunchLane) {
+          exitedLane = true;
+          break;
+        }
+      }
+      expect(exitedLane).toBe(true);
     }
   });
 });

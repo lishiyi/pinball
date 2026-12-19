@@ -4,7 +4,7 @@ import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 
 export const TABLE_WIDTH = 360;
-const HEIGHT_OPTIONS: readonly TableHeightOption[] = [540, 600, 620];
+const HEIGHT_OPTIONS: readonly TableHeightOption[] = [540, 600, 640, 660];
 
 export interface StageBox {
   width: number;
