@@ -158,4 +158,61 @@ test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
       .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused))
       .toBe(false);
   });
+
+  test('prevents text selection during long-press plunger launch', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('./?debug=1');
+
+    await page.evaluate(() => {
+      window.__PINBALL_DEBUG__?.actions?.startQuickBattle?.();
+    });
+
+    const canvas = page.getByTestId('pinball-canvas');
+    await expect(canvas).toBeVisible();
+
+    const styleCheck = await page.evaluate(() => {
+      const bodyStyle = getComputedStyle(document.body);
+      const topBar = document.querySelector('.top-bar-solid');
+      const topBarStyle = topBar ? getComputedStyle(topBar) : null;
+      const canvasEl = document.querySelector('[data-testid="pinball-canvas"]');
+      const touchEvent = new Event('touchstart', { bubbles: true, cancelable: true });
+      canvasEl?.dispatchEvent(touchEvent);
+      return {
+        bodyUserSelect: bodyStyle.userSelect || bodyStyle.webkitUserSelect,
+        topBarUserSelect: topBarStyle
+          ? topBarStyle.userSelect || topBarStyle.webkitUserSelect
+          : 'none',
+        touchDefaultPrevented: touchEvent.defaultPrevented,
+      };
+    });
+
+    expect(styleCheck.bodyUserSelect).toBe('none');
+    expect(styleCheck.topBarUserSelect).toBe('none');
+    expect(styleCheck.touchDefaultPrevented).toBe(true);
+
+    // Long-press right side of canvas to charge plunger and release
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    const pressX = box.x + box.width * 0.78;
+    const pressY = box.y + box.height * 0.78;
+    await page.mouse.move(pressX, pressY);
+    await page.mouse.down();
+    await page.waitForTimeout(450);
+    await page.mouse.up();
+
+    const selectedText = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+    expect(selectedText).toBe('');
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.__PINBALL_DEBUG__?.getSnapshot().physics?.inLaunchLane ?? true,
+          ),
+        { timeout: 5000 },
+      )
+      .toBe(false);
+  });
 });

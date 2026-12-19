@@ -243,6 +243,25 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       return () => observer.disconnect();
     }, [onStageBoxChange]);
 
+    // Prevent iOS Safari / Standalone PWA long-press text selection & loupe on playfield canvas
+    useEffect(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const preventNativeTouch = (e: TouchEvent) => {
+        if (pausedRef.current) return;
+        e.preventDefault();
+      };
+      const preventSelect = (e: Event) => {
+        e.preventDefault();
+      };
+      canvas.addEventListener('touchstart', preventNativeTouch, { passive: false });
+      canvas.addEventListener('selectstart', preventSelect);
+      return () => {
+        canvas.removeEventListener('touchstart', preventNativeTouch);
+        canvas.removeEventListener('selectstart', preventSelect);
+      };
+    }, []);
+
     // Desktop keyboard support
     useEffect(() => {
       const handleKeyDown = (e: KeyboardEvent) => {
@@ -491,6 +510,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (pausedRef.current) return;
+      e.preventDefault();
       void audioEngine.unlock();
       e.currentTarget.setPointerCapture(e.pointerId);
       const sim = simRef.current;
@@ -632,6 +652,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUpOrCancel}
               onPointerCancel={handlePointerUpOrCancel}
+              onContextMenu={(e) => e.preventDefault()}
             />
 
             {/* Capture Ring active callout pill */}
