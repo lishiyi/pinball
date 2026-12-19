@@ -7,7 +7,8 @@ export type PinballPhase =
   | 'map'
   | 'battle'
   | 'bonfire'
-  | 'reward';
+  | 'reward'
+  | 'result';
 
 export type TableHeightOption = 540 | 600 | 620;
 
@@ -26,6 +27,9 @@ export interface PinballPhysicsDebugSnapshot {
   wave?: number;
   lastShotSpeed?: number;
   lastShotZone?: 'root' | 'mid' | 'tip' | null;
+  captureRingActive?: boolean;
+  capturedCount?: number;
+  status?: 'playing' | 'victory' | 'defeat';
   ball: {
     x: number;
     y: number;
@@ -87,6 +91,8 @@ export interface PinballDebugActions {
   setSeed?: (seed: number) => void;
   launchBall?: () => void;
   resetBall?: () => void;
+  startQuickBattle?: () => void;
+  completeRoomForDebug?: (capturedIds?: string[]) => void;
 }
 
 export interface PinballDebugHandle {

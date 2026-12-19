@@ -6,11 +6,13 @@ import {
   type ControlMode,
   createRoomSimulation,
   getRoomHudSnapshot,
+  type RoomBattleConfig,
   type RoomHudSnapshot,
   type RoomSimulation,
   resetRoomBall,
   stepRoomFrame,
   triggerSkillPulse,
+  triggerSquadSkill,
 } from '../engine/roomSimulation';
 import { TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
 import type { PinballPhysicsDebugSnapshot, TableHeightOption } from '../game/debugProbe';
@@ -18,18 +20,31 @@ import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { computeAspectFit, type StageBox } from './M0StagePreview';
 
+export interface RoomFinishedOutcome {
+  readonly status: 'victory' | 'defeat';
+  readonly hp: number;
+  readonly capturedIds: readonly string[];
+  readonly damageTaken: number;
+}
+
 export interface PinballCanvasHandle {
   getPhysicsDebugSnapshot: () => PinballPhysicsDebugSnapshot;
   getPressedState: () => { leftPressed: boolean; rightPressed: boolean };
   launchBall: () => void;
   resetBall: () => void;
   triggerSkill: () => boolean;
+  triggerSquadSkill: (slotIndex: number) => boolean;
+  forceRoomClearForDebug: (capturedIds?: string[]) => void;
 }
 
 interface PinballCanvasProps {
   tableHeight: TableHeightOption;
   seed: number;
+  roomKey: string;
+  roomLabel?: string;
+  battleConfig?: RoomBattleConfig;
   controlMode: ControlMode;
+  autoSkill: boolean;
   autoFlipperBot: boolean;
   wireframe: boolean;
   debugEnabled: boolean;
@@ -37,6 +52,7 @@ interface PinballCanvasProps {
   stageBox: StageBox;
   onStageBoxChange: (box: StageBox) => void;
   onHudUpdate: (hud: RoomHudSnapshot) => void;
+  onRoomFinished?: (outcome: RoomFinishedOutcome) => void;
   onSelectTableHeight: (height: TableHeightOption) => void;
   onToggleAutoFlipperBot: (enabled: boolean) => void;
   onToggleWireframe: (enabled: boolean) => void;
@@ -56,7 +72,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     {
       tableHeight,
       seed,
+      roomKey,
+      roomLabel,
+      battleConfig,
       controlMode,
+      autoSkill,
       autoFlipperBot,
       wireframe,
       debugEnabled,
@@ -64,6 +84,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       stageBox,
       onStageBoxChange,
       onHudUpdate,
+      onRoomFinished,
       onSelectTableHeight,
       onToggleAutoFlipperBot,
       onToggleWireframe,
@@ -77,23 +98,29 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const simRef = useRef<RoomSimulation | null>(null);
     const effectsRef = useRef<HudEffectsRenderer>(new HudEffectsRenderer());
     const glowCacheRef = useRef<OffscreenGlowCache | null>(null);
+    const finishedNotifiedRef = useRef<boolean>(false);
 
-    // Input state stored in refs for 0-latency 480Hz reading without React re-renders
     const leftPointersRef = useRef<Set<number>>(new Set());
     const rightPointersRef = useRef<Set<number>>(new Set());
     const oneHandPointersRef = useRef<Map<number, { startY: number; swiped: boolean }>>(new Map());
     const plungerPointerRef = useRef<{ id: number; downAt: number } | null>(null);
     const keyboardRef = useRef({ left: false, right: false, plunger: false });
     const quickLaunchRef = useRef(false);
+
     const controlModeRef = useRef<ControlMode>(controlMode);
+    const autoSkillRef = useRef<boolean>(autoSkill);
     const autoFlipperBotRef = useRef<boolean>(autoFlipperBot);
     const wireframeRef = useRef<boolean>(wireframe);
     const onHudUpdateRef = useRef(onHudUpdate);
+    const onRoomFinishedRef = useRef(onRoomFinished);
+    const battleConfigRef = useRef(battleConfig);
     const pausedRef = useRef(paused);
 
     const [localHud, setLocalHud] = useState<RoomHudSnapshot>(() => {
       const initial = createRoomSimulation(tableHeight, seed, {
+        ...battleConfig,
         autoFlipperBot,
+        autoSkill,
         wireframe,
         controlMode,
       });
@@ -101,20 +128,26 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     });
 
     controlModeRef.current = controlMode;
+    autoSkillRef.current = autoSkill;
     autoFlipperBotRef.current = autoFlipperBot;
     wireframeRef.current = wireframe;
     onHudUpdateRef.current = onHudUpdate;
+    onRoomFinishedRef.current = onRoomFinished;
+    battleConfigRef.current = battleConfig;
     pausedRef.current = paused;
 
-    // Ensure offscreen glow cache exists once
     if (!glowCacheRef.current) {
       glowCacheRef.current = new OffscreenGlowCache(createHtmlOffscreenCanvas);
     }
 
-    // Recreate room simulation when tableHeight or seed changes
+    // Recreate room simulation when roomKey, tableHeight, or seed changes
     useEffect(() => {
+      void roomKey;
+      finishedNotifiedRef.current = false;
       const sim = createRoomSimulation(tableHeight, seed, {
+        ...battleConfigRef.current,
         autoFlipperBot: autoFlipperBotRef.current,
+        autoSkill: autoSkillRef.current,
         wireframe: wireframeRef.current,
         controlMode: controlModeRef.current,
       });
@@ -122,7 +155,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       effectsRef.current = effects;
       simRef.current = sim;
 
-      // Wire 60Hz flushed events to visual effects and Web Audio SFX
       const unsubEvents = sim.eventBus.subscribe((event) => {
         effects.onCombatEvent(event);
         switch (event.kind) {
@@ -134,23 +166,28 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playBumperPop();
             break;
           case 'rollover-lit':
+          case 'capture-throw':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
             audioEngine.playEnemyHit(event.secondaryValue > 0);
             break;
+          case 'mercy-break':
+          case 'enemy-break':
           case 'enemy-defeated':
+          case 'capture-success':
           case 'wave-cleared':
+          case 'room-cleared':
+          case 'skill-pulse':
             audioEngine.playCaptureHeart();
             break;
           case 'ball-launched':
             audioEngine.playPlungerLaunch();
             break;
           case 'ball-drained':
+          case 'enemy-attack':
+          case 'capture-fail':
             audioEngine.playDrainDrop();
-            break;
-          case 'skill-pulse':
-            audioEngine.playCaptureHeart();
             break;
           default:
             break;
@@ -164,25 +201,22 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       return () => {
         unsubEvents();
       };
-    }, [tableHeight, seed]);
+    }, [tableHeight, seed, roomKey]);
 
-    // Sync live debug/control flags into the active simulation without resetting ball state
     useEffect(() => {
-      const sim = simRef.current;
-      if (!sim) return;
-      sim.autoFlipperBot = autoFlipperBot;
+      if (simRef.current) simRef.current.autoFlipperBot = autoFlipperBot;
     }, [autoFlipperBot]);
 
     useEffect(() => {
-      const sim = simRef.current;
-      if (!sim) return;
-      sim.wireframe = wireframe;
+      if (simRef.current) simRef.current.autoSkill = autoSkill;
+    }, [autoSkill]);
+
+    useEffect(() => {
+      if (simRef.current) simRef.current.wireframe = wireframe;
     }, [wireframe]);
 
     useEffect(() => {
-      const sim = simRef.current;
-      if (!sim) return;
-      sim.controlMode = controlMode;
+      if (simRef.current) simRef.current.controlMode = controlMode;
     }, [controlMode]);
 
     // Measure available stage container box
@@ -209,7 +243,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       return () => observer.disconnect();
     }, [onStageBoxChange]);
 
-    // Desktop keyboard support for fast testing
+    // Desktop keyboard support
     useEffect(() => {
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyZ') {
@@ -237,7 +271,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       };
     }, []);
 
-    // Clear active touches when paused (landscape guard or app backgrounded)
     useEffect(() => {
       if (paused) {
         leftPointersRef.current.clear();
@@ -254,7 +287,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const fittedRef = useRef({ fittedW, fittedH });
     fittedRef.current = { fittedW, fittedH };
 
-    // Keep canvas backing store synced with CSS size * min(dpr, 2)
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -267,7 +299,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       }
     }, [fittedW, fittedH]);
 
-    // Main requestAnimationFrame loop: real dt -> 480Hz accumulator -> 60Hz event flush -> Canvas draw -> 10Hz HUD sync
+    // Main RAF loop
     useEffect(() => {
       let rafId = 0;
       let lastTime = performance.now();
@@ -303,6 +335,19 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           });
           sim.eventBus.flush();
           effectsRef.current.update(Math.min(rawDt, 1 / 20));
+
+          if (sim.mode === 'dungeon' && sim.status !== 'playing' && !finishedNotifiedRef.current) {
+            finishedNotifiedRef.current = true;
+            const snap = getRoomHudSnapshot(sim);
+            setLocalHud(snap);
+            onHudUpdateRef.current(snap);
+            onRoomFinishedRef.current?.({
+              status: sim.status,
+              hp: sim.hp,
+              capturedIds: [...sim.capturedCreatureIds],
+              damageTaken: sim.damageTaken,
+            });
+          }
         }
 
         const ctx = canvas.getContext('2d');
@@ -319,7 +364,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           );
         }
 
-        // Throttle React HUD sync to 10Hz (every 100ms)
         if (now - lastHudSyncTime >= 100) {
           lastHudSyncTime = now;
           const snapshot = getRoomHudSnapshot(sim);
@@ -369,6 +413,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             wave: hud.wave,
             lastShotSpeed: hud.lastShotSpeed,
             lastShotZone: hud.lastShotZone,
+            captureRingActive: hud.captureRingActive,
+            capturedCount: hud.capturedCreatureIds.length,
+            status: hud.status,
             ball:
               ball.respawnTimer > 0
                 ? null
@@ -408,12 +455,43 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           }
           return ok;
         },
+        triggerSquadSkill: (slotIndex: number) => {
+          if (!simRef.current) return false;
+          const ok = triggerSquadSkill(simRef.current, slotIndex);
+          if (ok) {
+            const snap = getRoomHudSnapshot(simRef.current);
+            setLocalHud(snap);
+            onHudUpdate(snap);
+          }
+          return ok;
+        },
+        forceRoomClearForDebug: (capturedIds?: string[]) => {
+          const sim = simRef.current;
+          if (sim?.mode !== 'dungeon' || finishedNotifiedRef.current) return;
+          if (capturedIds) {
+            for (const id of capturedIds) sim.capturedCreatureIds.push(id);
+          }
+          for (const e of sim.enemies) {
+            e.alive = false;
+            e.hp = 0;
+            e.collider.active = false;
+          }
+          sim.status = 'victory';
+          finishedNotifiedRef.current = true;
+          onRoomFinishedRef.current?.({
+            status: 'victory',
+            hp: sim.hp,
+            capturedIds: [...sim.capturedCreatureIds],
+            damageTaken: sim.damageTaken,
+          });
+        },
       }),
       [autoFlipperBot, controlMode, onHudUpdate, seed, tableHeight, wireframe],
     );
 
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (pausedRef.current) return;
+      void audioEngine.unlock();
       e.currentTarget.setPointerCapture(e.pointerId);
       const sim = simRef.current;
       if (!sim) return;
@@ -431,7 +509,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         return;
       }
 
-      // Dual-thumb mode: right side auto-switches to plunger when ball is inside the launch lane
       if (isRightHalf) {
         if (sim.world.ball.inLaunchLane && plungerPointerRef.current === null) {
           plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
@@ -481,11 +558,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     return (
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Compact ?debug=1 floating HUD strip (never steals Canvas height on iPhone SE) */}
+        {/* Compact ?debug=1 floating HUD strip */}
         {debugEnabled && (
           <div
             data-testid="m1-debug-panel"
-            className="pointer-events-auto absolute top-1.5 right-1.5 left-1.5 z-20 flex flex-wrap items-center justify-between gap-1 rounded-xl border border-[#ffbe55]/50 bg-[#23152a]/88 px-2 py-1 text-[10px] font-bold text-[#fff8ec] shadow-md backdrop-blur-sm"
+            className="pointer-events-auto absolute top-1.5 right-1.5 left-1.5 z-20 flex flex-wrap items-center justify-between gap-1 rounded-xl border border-[#ffbe55]/50 bg-[#23152a]/95 px-2 py-1 text-[10px] font-bold text-[#fff8ec] shadow-md"
           >
             <div className="flex items-center gap-1.5">
               <span className="rounded bg-white/10 px-1.5 py-0.5 text-[#5bd1a4]">
@@ -538,7 +615,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           </div>
         )}
 
-        {/* Aspect-fit playfield container */}
+        {/* Aspect-fit 360x600 playfield container */}
         <div
           ref={stageContainerRef}
           className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1.5"
@@ -557,18 +634,27 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               onPointerCancel={handlePointerUpOrCancel}
             />
 
+            {/* Capture Ring active callout pill */}
+            {localHud.captureRingActive && !localHud.inLaunchLane && (
+              <div className="pointer-events-none absolute top-2 right-2 flex justify-end">
+                <span className="rounded-full border border-[#ff99c8]/80 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8]">
+                  ♥ {zhCN.m2.captureHint}
+                </span>
+              </div>
+            )}
+
             {/* Non-blocking launch lane instruction pill */}
             {localHud.inLaunchLane && !autoFlipperBot && (
               <div className="pointer-events-none absolute right-2 bottom-16 left-2 flex justify-center">
-                <span className="rounded-full border border-[#ffbe55]/70 bg-[#23152a]/85 px-3 py-1 text-[11px] font-extrabold text-[#ffbe55] shadow">
+                <span className="rounded-full border border-[#ffbe55]/70 bg-[#23152a]/90 px-3 py-1 text-[11px] font-extrabold text-[#ffbe55] shadow">
                   {controlMode === 'one-hand' ? zhCN.m1.launchHintOneHand : zhCN.m1.launchHintDual}
                 </span>
               </div>
             )}
 
-            {/* Subtle wave & height tag inside top-left of playfield */}
-            <div className="pointer-events-none absolute top-2 left-2.5 flex items-center gap-1.5 text-[10px] font-extrabold text-[#fff8ec]/75">
-              <span>W{localHud.wave}</span>
+            {/* Subtle room tag inside top-left of playfield */}
+            <div className="pointer-events-none absolute top-2 left-2.5 flex items-center gap-1.5 text-[10px] font-extrabold text-[#fff8ec]/80">
+              <span>{roomLabel ?? `W${localHud.wave}`}</span>
               <span>·</span>
               <span>
                 {TABLE_WIDTH}×{tableHeight}

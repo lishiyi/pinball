@@ -1,6 +1,8 @@
+import { ELEMENT_META } from '../../data/creatures';
+import type { CaptureRingMechanic } from '../mechanics/builtInMechanics';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { BallState, FlipperState, PlungerState } from '../physics';
-import type { SimEnemy } from '../roomSimulation';
+import type { ActiveCaptureProjectile, SimEnemy } from '../roomSimulation';
 import type { LaunchLaneConfig } from '../tableBuilder';
 import type { OffscreenGlowCache } from './offscreenCache';
 
@@ -61,6 +63,94 @@ export function renderRollover(
   ctx.restore();
 }
 
+export function renderCaptureRing(
+  ctx: CanvasRenderingContext2D,
+  ring: CaptureRingMechanic,
+  hasTarget: boolean,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+): void {
+  const vis = ring.getVisualState();
+  if (!hasTarget && vis.pulse <= 0.02) return;
+
+  const ready = ring.isReady();
+  const cdFrac = ring.getCooldownFraction();
+  const bob = ready ? 1 + Math.sin(elapsedSeconds * 7.5) * 0.08 : 1;
+  const r = vis.radius * bob;
+
+  drawGlow(
+    ctx,
+    glowCache,
+    vis.x,
+    vis.y,
+    '#ff7eb6',
+    r * 2.4,
+    ready ? 0.58 + Math.sin(elapsedSeconds * 7.5) * 0.14 : 0.25,
+  );
+
+  ctx.save();
+  ctx.translate(vis.x, vis.y);
+
+  // Soft translucent interior
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = ready ? 'rgba(255, 126, 182, 0.26)' : 'rgba(255, 126, 182, 0.1)';
+  ctx.fill();
+
+  // Outer dashed/glowing ring
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.lineWidth = ready ? 3 : 2;
+  ctx.strokeStyle = ready ? '#ff99c8' : 'rgba(255, 153, 200, 0.45)';
+  ctx.stroke();
+
+  // Cooldown recovery arc
+  if (cdFrac > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - cdFrac));
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#ffbe55';
+    ctx.stroke();
+  }
+
+  // Heart emblem
+  ctx.fillStyle = ready ? '#fff8ec' : 'rgba(255, 248, 236, 0.5)';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('♥', 0, 1);
+
+  ctx.restore();
+}
+
+export function renderCaptureProjectile(
+  ctx: CanvasRenderingContext2D,
+  proj: ActiveCaptureProjectile | null,
+  glowCache: OffscreenGlowCache,
+): void {
+  if (!proj) return;
+  const t = Math.max(0, Math.min(1, proj.elapsed / proj.duration));
+  const x = proj.startX + (proj.endX - proj.startX) * t;
+  const y = proj.startY + (proj.endY - proj.startY) * t - Math.sin(t * Math.PI) * 18;
+
+  drawGlow(ctx, glowCache, x, y, '#ff7eb6', 22, 0.7);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff7eb6';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#fff8ec';
+  ctx.stroke();
+  ctx.fillStyle = '#fff8ec';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('♥', 0, 0.5);
+  ctx.restore();
+}
+
 export function renderMushroomBumper(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
@@ -83,13 +173,11 @@ export function renderMushroomBumper(
   ctx.translate(visual.x, visual.y);
   ctx.scale(scale, scale);
 
-  // Drop sticker shadow (flat offset, zero shadowBlur)
   ctx.beginPath();
   ctx.arc(0, 3, r, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(25, 13, 33, 0.45)';
   ctx.fill();
 
-  // Outer cream rim
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fillStyle = '#fff8ec';
@@ -98,13 +186,11 @@ export function renderMushroomBumper(
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
 
-  // Coral mushroom cap
   ctx.beginPath();
   ctx.arc(0, 0, r - 3.2, 0, Math.PI * 2);
   ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : '#ff7b6b';
   ctx.fill();
 
-  // Cute cream spots
   ctx.fillStyle = '#fff8ec';
   ctx.beginPath();
   ctx.arc(-5, -4, 3.2, 0, Math.PI * 2);
@@ -141,7 +227,6 @@ export function renderSlingshot(
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
 
-  // Highlight active rubber kicker edge (p0 -> p2)
   ctx.beginPath();
   ctx.moveTo(pts[0]!.x, pts[0]!.y);
   ctx.lineTo(pts[2]!.x, pts[2]!.y);
@@ -156,6 +241,8 @@ export function renderEnemy(
   ctx: CanvasRenderingContext2D,
   enemy: SimEnemy,
   isActiveQueue: boolean,
+  isLockedCaptureTarget: boolean,
+  elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
 ): void {
   if (!enemy.alive) return;
@@ -163,30 +250,48 @@ export function renderEnemy(
   const r = enemy.radius;
   const sx = 1 + enemy.squash * 0.22;
   const sy = 1 - enemy.squash * 0.18;
+  const wobbleX =
+    enemy.captureShakeTimer > 0 ? Math.sin(enemy.captureShakeTimer * Math.PI * 5) * 4.5 : 0;
 
-  if (isActiveQueue || enemy.hitFlash > 0.1) {
+  if (isLockedCaptureTarget) {
+    drawGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.25, 0.52);
+  } else if (isActiveQueue || enemy.hitFlash > 0.1 || enemy.broken) {
     drawGlow(
       ctx,
       glowCache,
       enemy.x,
       enemy.y,
-      enemy.hitFlash > 0.1 ? '#fff8ec' : '#ffbe55',
+      enemy.hitFlash > 0.1 ? '#fff8ec' : enemy.broken ? '#6ec8ff' : '#ffbe55',
       r * 2.1,
       enemy.hitFlash > 0.1 ? 0.6 : 0.38,
     );
   }
 
   ctx.save();
-  ctx.translate(enemy.x, enemy.y);
+  ctx.translate(enemy.x + wobbleX, enemy.y);
 
-  // Active shared-queue charge ring around the currently charging monster
-  if (isActiveQueue) {
+  // Active shared-queue charge ring around currently charging monster
+  if (isActiveQueue && !enemy.broken) {
     ctx.beginPath();
     ctx.arc(0, 0, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * enemy.chargeProgress);
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.strokeStyle = enemy.chargeProgress > 0.72 ? '#ff6464' : '#ffbe55';
     ctx.stroke();
+  }
+
+  // Golden capture target reticle when locked by Capture Ring
+  if (isLockedCaptureTarget) {
+    ctx.save();
+    ctx.rotate(elapsedSeconds * 1.6);
+    ctx.strokeStyle = '#ffbe55';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   ctx.scale(sx, sy);
@@ -199,8 +304,8 @@ export function renderEnemy(
 
   // Cream sticker border
   ctx.beginPath();
-  ctx.arc(0, 0, r + 1.8, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff8ec';
+  ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
+  ctx.fillStyle = enemy.isBoss ? '#ffbe55' : '#fff8ec';
   ctx.fill();
 
   // Monster body
@@ -212,61 +317,139 @@ export function renderEnemy(
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
 
-  // Cute ears/crown silhouette hint by shape
+  // Cute silhouette accents by shape
   ctx.fillStyle = enemy.hitFlash > 0.35 ? '#ffbe55' : enemy.accentColor;
-  if (enemy.shape === 'ember') {
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.8;
+
+  if (enemy.shape === 'boss_shroom' || enemy.shape === 'shroom' || enemy.shape === 'sporeling') {
+    // Mushroom cap dome on top
     ctx.beginPath();
-    ctx.moveTo(-6, -r + 3);
-    ctx.lineTo(0, -r - 7);
-    ctx.lineTo(6, -r + 3);
+    ctx.arc(0, -r * 0.28, r * 0.85, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = enemy.isBoss ? '#ff7b6b' : enemy.accentColor;
+    ctx.fill();
+    ctx.stroke();
+    // Cap spots
+    ctx.fillStyle = '#fff8ec';
+    ctx.beginPath();
+    ctx.arc(-r * 0.32, -r * 0.56, r * 0.14, 0, Math.PI * 2);
+    ctx.arc(r * 0.28, -r * 0.5, r * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+    if (enemy.isBoss) {
+      // Tiny golden Boss crown
+      ctx.fillStyle = '#ffbe55';
+      ctx.beginPath();
+      ctx.moveTo(-8, -r - 1);
+      ctx.lineTo(-5, -r - 9);
+      ctx.lineTo(0, -r - 4);
+      ctx.lineTo(5, -r - 9);
+      ctx.lineTo(8, -r - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (enemy.shape === 'dragon' || enemy.shape === 'fox') {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, -r * 0.45);
+    ctx.lineTo(-r * 0.25, -r - 5);
+    ctx.lineTo(0, -r * 0.65);
+    ctx.lineTo(r * 0.25, -r - 5);
+    ctx.lineTo(r * 0.55, -r * 0.45);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (enemy.shape === 'shroom') {
+  } else if (enemy.shape === 'cat' || enemy.shape === 'hamster') {
     ctx.beginPath();
-    ctx.arc(-6, -6, 3.4, 0, Math.PI * 2);
-    ctx.arc(6, -5, 2.8, 0, Math.PI * 2);
+    ctx.arc(-r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
+    ctx.arc(r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+  } else if (enemy.shape === 'chest') {
+    ctx.fillStyle = '#fff8ec';
+    ctx.fillRect(-r * 0.55, -3, r * 1.1, 6);
+    ctx.strokeRect(-r * 0.55, -3, r * 1.1, 6);
   } else {
     ctx.beginPath();
     ctx.arc(-5, -5, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Expressive eyes
+  // Expressive eyes (X_X when broken/dazed)
   ctx.fillStyle = OUTLINE;
-  ctx.beginPath();
-  ctx.arc(-5.5, 1, 2.4, 0, Math.PI * 2);
-  ctx.arc(5.5, 1, 2.4, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.8;
+  if (enemy.broken) {
+    for (const ex of [-5.5, 5.5]) {
+      ctx.beginPath();
+      ctx.moveTo(ex - 2.4, -1.2);
+      ctx.lineTo(ex + 2.4, 3.2);
+      ctx.moveTo(ex + 2.4, -1.2);
+      ctx.lineTo(ex - 2.4, 3.2);
+      ctx.stroke();
+    }
+  } else {
+    ctx.beginPath();
+    ctx.arc(-5.5, 1.5, 2.4, 0, Math.PI * 2);
+    ctx.arc(5.5, 1.5, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Cheek blush
   ctx.fillStyle = 'rgba(255, 123, 107, 0.45)';
   ctx.beginPath();
-  ctx.arc(-9.5, 4.5, 2.3, 0, Math.PI * 2);
-  ctx.arc(9.5, 4.5, 2.3, 0, Math.PI * 2);
+  ctx.arc(-9.5, 5, 2.3, 0, Math.PI * 2);
+  ctx.arc(9.5, 5, 2.3, 0, Math.PI * 2);
   ctx.fill();
 
   // Tiny cute mouth
   ctx.beginPath();
-  ctx.arc(0, 4.5, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
+  ctx.arc(0, 5, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
   ctx.lineWidth = 1.6;
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
 
   ctx.restore();
 
-  // Compact HP bar below monster
-  const barW = r * 1.9;
+  // Capture-eligible bouncing pink heart or Break stun stars above head
+  const eligible =
+    enemy.capturable &&
+    enemy.captureCooldown <= 0 &&
+    (enemy.hp / enemy.maxHp <= 0.35 || enemy.broken);
+  if (eligible) {
+    const heartBounce = Math.abs(Math.sin(elapsedSeconds * 6)) * 4;
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff7eb6';
+    ctx.fillText('♥', enemy.x, enemy.y - r - 8 - heartBounce);
+    ctx.restore();
+  } else if (enemy.broken) {
+    ctx.save();
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffbe55';
+    ctx.fillText('★ 破防 ★', enemy.x, enemy.y - r - 8);
+    ctx.restore();
+  }
+
+  // Compact HP bar + element dot below monster
+  const barW = Math.max(36, r * 1.9);
   const barH = 5;
   const barX = enemy.x - barW / 2;
   const barY = enemy.y + r + 5;
   const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
 
-  ctx.fillStyle = 'rgba(20, 10, 28, 0.72)';
+  ctx.fillStyle = 'rgba(20, 10, 28, 0.78)';
   ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
   ctx.fillStyle = hpRatio > 0.35 ? '#5bd1a4' : '#ff7b6b';
   ctx.fillRect(barX, barY, barW * hpRatio, barH);
+
+  // Small element pip at left of HP bar
+  ctx.beginPath();
+  ctx.arc(barX - 5, barY + barH / 2, 3, 0, Math.PI * 2);
+  ctx.fillStyle = ELEMENT_META[enemy.element].color;
+  ctx.fill();
 }
 
 export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperState): void {
@@ -274,7 +457,6 @@ export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperSta
   const tipY = flipper.pivot.y + Math.sin(flipper.angle) * flipper.length;
 
   ctx.save();
-  // Drop shadow
   ctx.beginPath();
   ctx.moveTo(flipper.pivot.x, flipper.pivot.y + 3);
   ctx.lineTo(tipX, tipY + 3);
@@ -283,7 +465,6 @@ export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperSta
   ctx.strokeStyle = 'rgba(18, 8, 26, 0.45)';
   ctx.stroke();
 
-  // Dark cocoa sticker outline
   ctx.beginPath();
   ctx.moveTo(flipper.pivot.x, flipper.pivot.y);
   ctx.lineTo(tipX, tipY);
@@ -292,7 +473,6 @@ export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperSta
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
 
-  // Warm cream/amber paddle core
   ctx.beginPath();
   ctx.moveTo(flipper.pivot.x, flipper.pivot.y);
   ctx.lineTo(tipX, tipY);
@@ -301,7 +481,6 @@ export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperSta
   ctx.strokeStyle = flipper.pressed ? '#ffbe55' : '#fff8ec';
   ctx.stroke();
 
-  // Tip power-zone accent marker (visual cue for tip rip zone!)
   const tipStartX = flipper.pivot.x + Math.cos(flipper.angle) * (flipper.length * 0.74);
   const tipStartY = flipper.pivot.y + Math.sin(flipper.angle) * (flipper.length * 0.74);
   ctx.beginPath();
@@ -312,7 +491,6 @@ export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperSta
   ctx.strokeStyle = '#ff7b6b';
   ctx.stroke();
 
-  // Pivot rivet
   ctx.beginPath();
   ctx.arc(flipper.pivot.x, flipper.pivot.y, 4.5, 0, Math.PI * 2);
   ctx.fillStyle = OUTLINE;
@@ -335,7 +513,6 @@ export function renderPlunger(
   const baseY = launchLane.floorY;
 
   ctx.save();
-  // Coiled spring zig-zag
   ctx.beginPath();
   const coils = 5;
   const span = Math.max(4, baseY - headY);
@@ -349,7 +526,6 @@ export function renderPlunger(
   ctx.strokeStyle = inLaunchLane ? '#ffbe55' : 'rgba(255, 248, 236, 0.38)';
   ctx.stroke();
 
-  // Plunger cap
   ctx.fillStyle = plunger.charge > 0.65 ? '#ff7b6b' : '#ffbe55';
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 2;
@@ -365,26 +541,27 @@ export function renderBall(
   ball: BallState,
   trail: readonly { x: number; y: number }[],
   glowCache: OffscreenGlowCache,
+  leaderColor = '#ffbe55',
 ): void {
   if (ball.respawnTimer > 0) return;
 
-  // Soft trail dots
   for (let i = 0; i < trail.length; i += 1) {
     const pt = trail[i]!;
     const frac = (i + 1) / (trail.length + 1);
+    ctx.save();
+    ctx.globalAlpha = frac * 0.28;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, ball.radius * frac * 0.72, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 190, 85, ${(frac * 0.28).toFixed(3)})`;
+    ctx.fillStyle = leaderColor;
     ctx.fill();
+    ctx.restore();
   }
 
-  // Offscreen aura
-  drawGlow(ctx, glowCache, ball.x, ball.y, '#ffbe55', ball.radius * 2.2, 0.45);
+  drawGlow(ctx, glowCache, ball.x, ball.y, leaderColor, ball.radius * 2.2, 0.48);
 
   ctx.save();
   ctx.translate(ball.x, ball.y);
 
-  // Bubble shield ring when grace saver is active
   if (ball.bubbleShieldTimer > 0) {
     ctx.beginPath();
     ctx.arc(0, 0, ball.radius + 4.5, 0, Math.PI * 2);
@@ -393,7 +570,6 @@ export function renderBall(
     ctx.stroke();
   }
 
-  // Cute leader-ball sticker sphere
   ctx.beginPath();
   ctx.arc(0, 0, ball.radius, 0, Math.PI * 2);
   ctx.fillStyle = '#fff8ec';
@@ -402,13 +578,11 @@ export function renderBall(
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
 
-  // Inner warm amber core
   ctx.beginPath();
   ctx.arc(0, 0, ball.radius - 2.6, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffbe55';
+  ctx.fillStyle = leaderColor;
   ctx.fill();
 
-  // Glossy specular highlight
   ctx.beginPath();
   ctx.arc(-3.5, -3.5, 3, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff';

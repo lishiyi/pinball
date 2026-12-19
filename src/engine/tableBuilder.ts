@@ -1,6 +1,7 @@
 import type { TableHeightOption } from '../game/debugProbe';
 import type {
   BumperMechanicConfig,
+  CaptureRingMechanicConfig,
   RolloverMechanicConfig,
   SlingshotMechanicConfig,
 } from './mechanics/builtInMechanics';
@@ -8,6 +9,7 @@ import type { SegmentCollider } from './mechanics/types';
 import type { Vec2 } from './vector';
 
 export const TABLE_WIDTH = 360;
+export const DEFAULT_TABLE_HEIGHT: TableHeightOption = 600;
 export const TABLE_HEIGHT_OPTIONS: readonly TableHeightOption[] = [540, 600, 620];
 
 export interface FlipperGeometryConfig {
@@ -63,6 +65,7 @@ export interface TableLayout {
   readonly bumpers: readonly BumperMechanicConfig[];
   readonly slingshots: readonly SlingshotMechanicConfig[];
   readonly rollovers: readonly RolloverMechanicConfig[];
+  readonly captureRing: CaptureRingMechanicConfig;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
 }
@@ -363,6 +366,13 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
     },
   ];
 
+  const captureRing: CaptureRingMechanicConfig = {
+    id: 'capture-ring',
+    x: playfieldCenterX,
+    y: Math.round(height * 0.33),
+    radius: 22,
+  };
+
   return {
     width: TABLE_WIDTH,
     height,
@@ -383,6 +393,7 @@ export function buildTableLayout(height: TableHeightOption): TableLayout {
     bumpers,
     slingshots,
     rollovers,
+    captureRing,
     enemyAnchors,
     archPoints,
   };

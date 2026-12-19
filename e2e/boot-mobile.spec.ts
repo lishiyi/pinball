@@ -27,6 +27,9 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
 
       const snapshot = await page.evaluate(() => {
         const probe = window.__PINBALL_DEBUG__;
+        const header = document.querySelector('header');
+        const headerStyle = header ? getComputedStyle(header) : null;
+        const themeMeta = document.querySelector('meta[name="theme-color"]');
         return {
           hasProbe: Boolean(probe),
           debugEnabled: probe?.debugEnabled ?? null,
@@ -34,6 +37,9 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
           snap: probe?.getSnapshot() ?? null,
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
+          headerBg: headerStyle?.backgroundColor ?? null,
+          headerBackdrop: headerStyle?.backdropFilter ?? null,
+          themeColor: themeMeta?.getAttribute('content') ?? null,
         };
       });
 
@@ -41,6 +47,11 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
       expect(snapshot.debugEnabled).toBe(false);
       expect(snapshot.hasActions).toBe(false);
       expect(snapshot.scrollWidth).toBeLessThanOrEqual(snapshot.innerWidth);
+      expect(snapshot.headerBg).toBe('rgb(36, 24, 44)');
+      expect(snapshot.headerBackdrop).toBe('none');
+      expect(snapshot.themeColor).toBe('#24182c');
+      expect(snapshot.snap?.stage.tableWidth).toBe(360);
+      expect(snapshot.snap?.stage.tableHeight).toBe(600);
       expect(snapshot.snap?.viewport.width).toBe(vp.width);
       expect(snapshot.snap?.viewport.height).toBe(vp.height);
       expect(snapshot.snap?.viewport.dpr).toBeLessThanOrEqual(2);

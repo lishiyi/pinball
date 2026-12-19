@@ -1,6 +1,8 @@
 import type { RoomSimulation } from '../roomSimulation';
 import {
   renderBall,
+  renderCaptureProjectile,
+  renderCaptureRing,
   renderEnemy,
   renderFlipper,
   renderMushroomBumper,
@@ -92,7 +94,6 @@ export function renderPinballFrame(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Arch and wall bevel stroke
   ctx.strokeStyle = '#ffbe55';
   ctx.lineWidth = 4;
   for (const wall of layout.walls) {
@@ -103,7 +104,6 @@ export function renderPinballFrame(
     ctx.stroke();
   }
 
-  // Inner cream trim on walls
   ctx.strokeStyle = 'rgba(255, 248, 236, 0.42)';
   ctx.lineWidth = 1.4;
   for (const wall of layout.walls) {
@@ -114,7 +114,6 @@ export function renderPinballFrame(
     ctx.stroke();
   }
 
-  // One-way gate indicator (open glow when ball in lane, solid amber bar when closed)
   ctx.strokeStyle = world.ball.inLaunchLane ? 'rgba(91, 209, 164, 0.5)' : '#ff7b6b';
   ctx.lineWidth = 2.5;
   ctx.setLineDash(world.ball.inLaunchLane ? [5, 5] : []);
@@ -125,7 +124,7 @@ export function renderPinballFrame(
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 3. Built-in mechanics (rollovers, bumpers, slingshots)
+  // 3. Built-in mechanics (rollovers, bumpers, slingshots, capture ring)
   for (const mech of sim.mechanics) {
     const vis = mech.getVisualState();
     if (vis.type === 'rollover') {
@@ -136,19 +135,37 @@ export function renderPinballFrame(
       renderSlingshot(ctx, vis, glowCache);
     }
   }
+  renderCaptureRing(
+    ctx,
+    sim.captureRing,
+    sim.lockedCaptureTargetId !== null,
+    sim.elapsedSeconds,
+    glowCache,
+  );
 
-  // 4. Placeholder dungeon enemies
+  // 4. Dungeon enemies
   for (let i = 0; i < sim.enemies.length; i += 1) {
-    renderEnemy(ctx, sim.enemies[i]!, i === sim.activeEnemyIndex, glowCache);
+    const enemy = sim.enemies[i]!;
+    renderEnemy(
+      ctx,
+      enemy,
+      i === sim.activeEnemyIndex,
+      enemy.id === sim.lockedCaptureTargetId,
+      sim.elapsedSeconds,
+      glowCache,
+    );
   }
+
+  // 4b. Flying heart capture ball
+  renderCaptureProjectile(ctx, sim.captureProjectile, glowCache);
 
   // 5. Plunger & Flippers
   renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.inLaunchLane);
   renderFlipper(ctx, world.flippers.left);
   renderFlipper(ctx, world.flippers.right);
 
-  // 6. Main Pinball
-  renderBall(ctx, world.ball, sim.ballTrail, glowCache);
+  // 6. Main Pinball (tinted by squad leader element)
+  renderBall(ctx, world.ball, sim.ballTrail, glowCache, sim.leaderColor);
 
   // 7. Particles, floating damage text & optional debug wireframe
   effects.render(ctx, sim);

@@ -6,8 +6,8 @@
   "scope": "/pinball/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#2d1f36",
-  "theme_color": "#2d1f36",
+  "background_color": "#24182c",
+  "theme_color": "#24182c",
   "lang": "zh-CN",
   "icons": [
     {

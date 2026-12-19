@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "build": "vite build && node scripts/generate-version.mjs",
+    "sim:balance": "esbuild scripts/simulate-balance.ts --bundle --platform=node --format=esm | node --input-type=module",
     "verify": "tsc --noEmit && biome check src scripts e2e playwright.config.ts && vitest run --reporter=dot && vite build --logLevel warn && node scripts/generate-version.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 4173"
   },

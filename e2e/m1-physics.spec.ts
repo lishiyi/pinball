@@ -24,6 +24,9 @@ test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
 
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('./?debug=1');
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.startQuickBattle?.();
+      });
 
       const canvas = page.getByTestId('pinball-canvas');
       await expect(canvas).toBeVisible();
@@ -121,6 +124,7 @@ test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
     await page.goto('./?debug=1');
 
     await page.evaluate(() => {
+      window.__PINBALL_DEBUG__?.actions?.startQuickBattle?.();
       window.__PINBALL_DEBUG__?.actions?.setAutoFlipperBot?.(true);
     });
 

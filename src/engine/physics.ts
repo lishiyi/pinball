@@ -66,7 +66,7 @@ export interface PhysicsWorld {
     right: FlipperState;
   };
   plunger: PlungerState;
-  dynamicColliders: readonly PhysicsCollider[];
+  dynamicColliders: PhysicsCollider[];
   accumulator: number;
   tickIndex: number;
   elapsedTime: number;
@@ -119,7 +119,7 @@ export function createPhysicsWorld(
       wasHeld: false,
       lastLaunchSpeed: 0,
     },
-    dynamicColliders,
+    dynamicColliders: [...dynamicColliders],
     accumulator: 0,
     tickIndex: 0,
     elapsedTime: 0,

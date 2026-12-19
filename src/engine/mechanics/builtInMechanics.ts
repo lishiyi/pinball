@@ -237,10 +237,98 @@ export class StarRolloverMechanic implements TableMechanic {
   }
 }
 
+export interface CaptureRingMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export class CaptureRingMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'capture-ring';
+  private readonly collider: CircleCollider;
+  private available = false;
+  private pulse = 0;
+  private cooldown = 0;
+  private maxCooldown = 1.2;
+
+  constructor(config: CaptureRingMechanicConfig) {
+    this.id = config.id;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'capture-ring',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0,
+      isSensor: true,
+      active: false,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  setAvailable(available: boolean): void {
+    this.available = available;
+    this.collider.active = available && this.cooldown <= 0;
+  }
+
+  isReady(): boolean {
+    return this.available && this.cooldown <= 0;
+  }
+
+  triggerThrow(cooldownSec: number): void {
+    this.maxCooldown = Math.max(0.3, cooldownSec);
+    this.cooldown = this.maxCooldown;
+    this.pulse = 1;
+    this.collider.active = false;
+  }
+
+  getCooldownFraction(): number {
+    if (this.maxCooldown <= 0) return 0;
+    return Math.max(0, Math.min(1, this.cooldown / this.maxCooldown));
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) {
+      this.cooldown = Math.max(0, this.cooldown - dt);
+    }
+    if (this.pulse > 0) {
+      this.pulse = Math.max(0, this.pulse - dt * 3.8);
+    }
+    this.collider.active = this.available && this.cooldown <= 0;
+  }
+
+  onBallInteract(_ctx: BallInteractionContext): void {
+    this.pulse = 1;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.available && this.cooldown <= 0,
+      label: this.available ? '♥' : '',
+    };
+  }
+}
+
 export function createBuiltInMechanicRegistry(): MechanicRegistry {
   const registry = new MechanicRegistry();
   registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
   registry.register<SlingshotMechanicConfig>('slingshot', (cfg) => new SlingshotMechanic(cfg));
   registry.register<RolloverMechanicConfig>('rollover', (cfg) => new StarRolloverMechanic(cfg));
+  registry.register<CaptureRingMechanicConfig>(
+    'capture-ring',
+    (cfg) => new CaptureRingMechanic(cfg),
+  );
   return registry;
 }

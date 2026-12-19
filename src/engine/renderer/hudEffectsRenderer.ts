@@ -131,6 +131,46 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
         this.spawnText(event.x, event.y - 18, 'KO!', '#5bd1a4', 1.3);
         break;
+      case 'mercy-break':
+        this.spawnBurst(event.x, event.y, 10, '#ff7eb6', 165);
+        this.spawnText(event.x, event.y - 24, '防误杀破防 ♥', '#ff7eb6', 1.15);
+        break;
+      case 'enemy-break':
+        this.spawnBurst(event.x, event.y, 9, '#6ec8ff', 155);
+        this.spawnText(event.x, event.y - 22, '破防眩晕!', '#6ec8ff', 1.12);
+        break;
+      case 'enemy-attack':
+        this.spawnBurst(event.x, event.y, 8, '#ff6464', 140);
+        this.spawnText(
+          event.x,
+          event.y + 18,
+          `小队 -${Math.round(event.value)}HP`,
+          '#ff7b6b',
+          1.05,
+        );
+        break;
+      case 'capture-throw':
+        this.spawnBurst(event.x, event.y, 8, '#ff7eb6', 130);
+        this.spawnText(
+          event.x,
+          event.y - 22,
+          `♥ 捕获 ${Math.round(event.value)}%`,
+          '#ff99c8',
+          1.05,
+        );
+        break;
+      case 'capture-success':
+        this.spawnBurst(event.x, event.y, 16, '#ff7eb6', 210);
+        this.spawnText(event.x, event.y - 20, '♥ 收服成功!', '#ffbe55', 1.32);
+        break;
+      case 'capture-fail':
+        this.spawnBurst(event.x, event.y, 7, '#f7ebd4', 120);
+        this.spawnText(event.x, event.y - 20, '挣脱了!', '#f7ebd4', 1.05);
+        break;
+      case 'boss-summon':
+        this.spawnBurst(event.x, event.y, 10, '#5bd1a4', 150);
+        this.spawnText(event.x, event.y - 18, '召唤小孢子!', '#5bd1a4', 1.08);
+        break;
       case 'flipper-hit':
         if (event.secondaryValue === 2) {
           this.spawnBurst(event.x, event.y, 6, '#ff7b6b', 120);
@@ -148,10 +188,14 @@ export class HudEffectsRenderer {
       case 'skill-pulse':
         this.skillFlash = 1;
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 220);
-        this.spawnText(event.x, event.y - 12, '星光爆发!', '#ffbe55', 1.3);
+        this.spawnText(event.x, event.y - 12, '萌宠必杀!', '#ffbe55', 1.3);
         break;
       case 'wave-cleared':
         this.spawnText(event.x, event.y, '波次清空 +8HP', '#5bd1a4', 1.2);
+        break;
+      case 'room-cleared':
+        this.spawnBurst(event.x, event.y, 18, '#ffbe55', 230);
+        this.spawnText(event.x, event.y, '房间通关!', '#5bd1a4', 1.35);
         break;
       default:
         break;

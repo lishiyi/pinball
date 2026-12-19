@@ -4,7 +4,8 @@
 - **Never scan or read**: `package-lock.json`, `dist/`, `coverage/`, `public/assets/`.
 - **Large-file rule (> 30 KB)**: Never whole-file read; use `rg`/`grep` + targeted line ranges (±60 lines):
   - `PLAN.md` (32.7 KB) — grep `^#` headings and read only the active milestone section (`M0`–`M4`).
-  - Keep `src/App.tsx` and upcoming `src/engine/physics.ts` modular; add any file crossing 30 KB here.
+  - `src/engine/roomSimulation.ts` (~36 KB) — grep function/section names before targeted line reads.
+  - Keep `src/App.tsx` and `src/engine/physics.ts` modular; add any file crossing 30 KB here.
 - **Surgical edits & concise output**: Touch only files in task scope; never reformat untouched files; summarize changes in <= 8 bullets without pasting long raw logs.
 - **Sandbox reuse**: Reuse the pre-started `http://127.0.0.1:5173/pinball/` dev server from `.agents/environment.json`; skip `npm ci` unless `package.json` changed.
 - **Media & QA hygiene**: Never inspect dozens of `.webp` sprites individually; delegate multi-viewport screenshots or Pillow contact-sheet reviews to a read-only subagent returning text-only findings.
