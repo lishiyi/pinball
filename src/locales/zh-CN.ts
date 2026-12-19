@@ -24,7 +24,8 @@ export const zhCN = {
     tabChecklist: '真机验收',
     tabStagePreview: '台面安全区',
     audioSectionTitle: 'Web Audio 音频解锁与合成试听',
-    audioHint: '首次触摸任意按钮解锁音频；切后台返回后再次触摸会自动恢复（支持 interrupted / ambient）。',
+    audioHint:
+      '首次触摸任意按钮解锁音频；切后台返回后再次触摸会自动恢复（支持 interrupted / ambient）。',
     btnUnlock: '点此解锁音频',
     btnUnlocked: '音频已解锁',
     btnBumper: '蘑菇弹跳',
@@ -34,7 +35,8 @@ export const zhCN = {
     btnBgmOn: '停止测试 BGM',
     btnBgmOff: '播放测试 BGM',
     envSectionTitle: 'PWA / 安全区 / 增量缓存自检',
-    stagePreviewHint: '以下画框严格按 min(availW/360, availH/tableH) 等比内接居中；轻触左右半区可试测无延迟触控与挡板音效。',
+    stagePreviewHint:
+      '以下画框严格按 min(availW/360, availH/tableH) 等比内接居中；轻触左右半区可试测无延迟触控与挡板音效。',
     leftZone: '左挡板触控区',
     rightZone: '右挡板 / 发射槽区',
   },

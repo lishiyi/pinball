@@ -1,0 +1,9 @@
+{
+  "install": "npm ci --prefer-offline --no-audit --no-fund --loglevel=error; if ! command -v rtk >/dev/null 2>&1; then (curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/master/install.sh | sh) || true; fi; if [ -x \"$HOME/.local/bin/rtk\" ]; then \"$HOME/.local/bin/rtk\" init -g --agent antigravity || true; fi",
+  "terminals": [
+    {
+      "name": "vite-dev",
+      "command": "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort"
+    }
+  ]
+}

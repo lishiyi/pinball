@@ -60,10 +60,7 @@ export function diffAssetHashes(
  * Formats a media asset path with its ?v=<8-char-hash> query parameter
  * to bypass GitHub Pages 10-minute CDN caching on content changes.
  */
-export function buildVersionedMediaPath(
-  relPath: string,
-  hash?: string,
-): string {
+export function buildVersionedMediaPath(relPath: string, hash?: string): string {
   const clean = normalizeRelativeAssetPath(relPath);
   if (!hash) return clean;
   return `${clean}?v=${encodeURIComponent(hash)}`;

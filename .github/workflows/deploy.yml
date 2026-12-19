@@ -35,8 +35,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Lint (Biome)
+        run: npm run lint
+
       - name: Unit tests
-        run: npm run test
+        run: npm run test -- --reporter=dot
 
       - name: Build production bundle & version.json
         run: npm run build

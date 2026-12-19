@@ -3,3 +3,8 @@ dist/
 coverage/
 .DS_Store
 *.local
+.env
+.env.*
+test-results/
+playwright-report/
+.playwright/

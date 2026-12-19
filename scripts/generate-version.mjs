@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -51,7 +51,9 @@ export function buildVersionManifest({
 }) {
   const manifestPath = join(distDir, '.vite', 'manifest.json');
   if (!existsSync(manifestPath)) {
-    throw new Error(`Vite manifest not found at ${manifestPath}. Run vite build with build.manifest = true.`);
+    throw new Error(
+      `Vite manifest not found at ${manifestPath}. Run vite build with build.manifest = true.`,
+    );
   }
 
   const viteManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -107,9 +109,7 @@ export function buildVersionManifest({
   );
 
   const resolvedBuildId =
-    buildId ||
-    process.env.BUILD_ID ||
-    `${getGitShortSha(cwd)}-${fingerprint}`;
+    buildId || process.env.BUILD_ID || `${getGitShortSha(cwd)}-${fingerprint}`;
 
   return {
     buildId: resolvedBuildId,

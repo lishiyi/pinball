@@ -1,5 +1,5 @@
-import { zhCN } from '../locales/zh-CN';
 import type { UpdateState } from '../game/updateManager';
+import { zhCN } from '../locales/zh-CN';
 
 interface UpdateBannerProps {
   state: UpdateState;
@@ -9,10 +9,7 @@ interface UpdateBannerProps {
 export function UpdateBanner({ state, onApply }: UpdateBannerProps) {
   if (!state.bannerVisible) return null;
 
-  const title =
-    state.updatePath === 'sw-waiting'
-      ? zhCN.update.titleSw
-      : zhCN.update.titleDelta;
+  const title = state.updatePath === 'sw-waiting' ? zhCN.update.titleSw : zhCN.update.titleDelta;
 
   return (
     <div
@@ -23,9 +20,7 @@ export function UpdateBanner({ state, onApply }: UpdateBannerProps) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-extrabold">{title}</p>
         {state.remoteBuildId && (
-          <p className="truncate text-[11px] opacity-75">
-            目标版本: {state.remoteBuildId}
-          </p>
+          <p className="truncate text-[11px] opacity-75">目标版本: {state.remoteBuildId}</p>
         )}
       </div>
       <button

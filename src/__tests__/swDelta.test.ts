@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -40,9 +40,7 @@ describe('swDelta utilities', () => {
     expect(buildVersionedMediaPath('/assets/creatures/fox.webp', '12345678')).toBe(
       'assets/creatures/fox.webp?v=12345678',
     );
-    expect(buildVersionedMediaPath('assets/icons/icon-192.png')).toBe(
-      'assets/icons/icon-192.png',
-    );
+    expect(buildVersionedMediaPath('assets/icons/icon-192.png')).toBe('assets/icons/icon-192.png');
   });
 
   it('computes stale chunks strictly within the /pinball/ scope whitelist', () => {
@@ -53,11 +51,7 @@ describe('swDelta utilities', () => {
       'https://lishiyi.github.io/pinball/assets/index-new.js',
       'https://lishiyi.github.io/pinball/assets/index-new.css',
     ];
-    const active = [
-      'assets/vendor-react-v1.js',
-      'assets/index-new.js',
-      'assets/index-new.css',
-    ];
+    const active = ['assets/vendor-react-v1.js', 'assets/index-new.js', 'assets/index-new.css'];
 
     expect(computeStaleChunks(cached, active, scope)).toEqual([
       'https://lishiyi.github.io/pinball/assets/index-old.js',

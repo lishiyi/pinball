@@ -41,7 +41,7 @@ export class LocalStorageAdapter implements StorageAdapter {
       const result: string[] = [];
       for (let i = 0; i < window.localStorage.length; i += 1) {
         const k = window.localStorage.key(i);
-        if (k && k.startsWith(STORAGE_PREFIX)) {
+        if (k?.startsWith(STORAGE_PREFIX)) {
           result.push(k.slice(STORAGE_PREFIX.length));
         }
       }

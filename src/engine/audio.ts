@@ -88,8 +88,7 @@ class AudioEngine {
     if (this.ctx) return this.ctx;
 
     const audioSessionType = this.configureAudioSession();
-    const AudioCtor =
-      window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
+    const AudioCtor = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
     if (!AudioCtor) {
       this.emit({
         audioSessionType,
@@ -378,11 +377,16 @@ class AudioEngine {
 
   private startBgmTimer(): void {
     if (this.bgmTimer !== null || typeof window === 'undefined') return;
-    this.playSoftBgmNote(BGM_NOTES_HZ[this.bgmStep % BGM_NOTES_HZ.length]);
+    const firstNote = BGM_NOTES_HZ[this.bgmStep % BGM_NOTES_HZ.length];
+    if (firstNote !== undefined) {
+      this.playSoftBgmNote(firstNote);
+    }
     this.bgmStep += 1;
     this.bgmTimer = window.setInterval(() => {
       const note = BGM_NOTES_HZ[this.bgmStep % BGM_NOTES_HZ.length];
-      this.playSoftBgmNote(note);
+      if (note !== undefined) {
+        this.playSoftBgmNote(note);
+      }
       this.bgmStep += 1;
     }, 420);
   }

@@ -1,0 +1,39 @@
+# AGENTS.md — Poko Pinball Dungeon (`lishiyi/pinball`)
+
+## 1. Token & Scope Guardrails (Mandatory)
+- **Never scan or read**: `package-lock.json`, `dist/`, `coverage/`, `public/assets/`.
+- **Large-file rule (> 30 KB)**: Never whole-file read; use `rg`/`grep` + targeted line ranges (±60 lines):
+  - `PLAN.md` (32.7 KB) — grep `^#` headings and read only the active milestone section (`M0`–`M4`).
+  - Keep `src/App.tsx` (22 KB) and upcoming `src/engine/physics.ts` modular; add any file crossing 30 KB here.
+- **Surgical edits & concise output**: Touch only files in task scope; never reformat untouched files; summarize changes in <= 8 bullets without pasting long raw logs.
+- **Sandbox reuse**: Reuse the pre-started `http://127.0.0.1:5173/pinball/` dev server from `.agents/environment.json`; skip `npm ci` unless `package.json` changed.
+- **Media & QA hygiene**: Never inspect dozens of `.webp` sprites individually; delegate multi-viewport screenshots or Pillow contact-sheet reviews to a read-only subagent returning text-only findings.
+
+## 2. Architecture Map & On-Demand Skills
+- `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css` — iOS 16.4+ Standalone PWA shell, state machine, safe-area layout, lazy modal routes.
+- `src/engine/` — Pure 480Hz deterministic physics, combat pipeline/events, pluggable mechanics, offscreen-cached Canvas 2D renderer, Web Audio (`audio.ts`).
+- `src/game/` — Split PRNG, 3×5 map generator, async `storageAdapter.ts`, `saveMigrations.ts`, `PKP1.` codec, `swDelta.ts`, `updateManager.ts`.
+- `src/data/` & `src/locales/zh-CN.ts` — Tunable balance tables (creatures, relics, biomes, camp upgrades) and Simplified Chinese UI copy.
+- `src/components/` & `src/components/lazy/` — `PinballCanvas`, views, `UpdateBanner.tsx`, and `React.lazy` modals (`< 15 KB` gzip each).
+- `public/sw.js`, `public/manifest.webmanifest`, `scripts/generate-version.mjs` — Isolated 3-tier delta SW & SHA-256 `version.json` builder.
+- **Project skills (load only when needed)**:
+  - `.agents/skills/iphone-pinball-qa/SKILL.md` — Multi-viewport iPhone/standalone visual & debug-probe QA.
+  - `.agents/skills/pinball-art-direction/SKILL.md` — M3 27-sprite storybook sticker WebP pipeline.
+
+## 3. Critical Invariants & Test Hygiene (Mandatory)
+- **Pure deterministic engine**: `src/engine/` must never access `window`, `localStorage`, or unseeded `Math.random()`. Use `deriveSeed` streams or mock RNG/clocks in tests.
+- **60fps iOS Canvas rules**: Never use per-frame `shadowBlur` or `ctx.filter` (use offscreen glow cache); cap DPR at `2`; keep physics/render in `useRef` and throttle HUD sync to 10Hz.
+- **iPhone PWA & touch**: Apply `touch-action: none` ONLY on the pinball Canvas/playfield layer (`pan-y` on maps/modals); aspect-fit scaling must not clip on iPhone SE (`375×667`); preserve landscape pause overlay (`max-height: 520px`).
+- **Dual-path incremental SW**: Preserve `pokopinball-` cache prefix, `self.registration.scope`, `version.json` `no-store`, `resolveMediaUrl(?v=hash)`, and deferred post-boot `PRUNE_CACHE`.
+- **Structural guardrails vs balance tuning**: Never hardcode tunable numbers in tests (import from `src/data/*`). Keep `npm run test` focused on structural/physics invariants (30/60/120fps parity, anti-tunneling, map rules, anti-NaN); run headless balance simulations (`sim:balance`) separately without failing CI on tuning targets.
+- **Language**: Write code, identifiers, comments, and commit messages in English; keep user-facing Simplified Chinese copy in `src/locales/zh-CN.ts`.
+
+## 4. Verification & Auto-Delivery Ladder
+1. **Sync**: Run `git pull --rebase origin main` before starting edits and again before pushing.
+2. **Local gate**: Run `npm run verify` (`tsc --noEmit` + `biome check src scripts` + `vitest run --reporter=dot` + quiet `vite build` + `generate-version.mjs`). Always run the full unit suite before committing.
+3. **UI / Canvas changes**: Run `.agents/skills/iphone-pinball-qa/SKILL.md` (and matching E2E specs once `e2e/` exists).
+4. **Auto-commit, push & CI watch**: Commit and push verified changes to `origin/main` by default unless asked not to; monitor CI (`gh run list -L 3` / `gh run watch <run-id> --exit-status`). On failure, inspect `--log-failed`, fix, re-verify, and re-push.
+5. **Live Pages confirmation**: Verify `https://lishiyi.github.io/pinball/version.json?t=$(date +%s)` returns HTTP 200 and `buildId` starts with the pushed 7-char commit SHA.
+
+## 5. Self-Maintenance
+- Update `AGENTS.md` only when adding/splitting files > 30 KB, changing core directories, or changing verification commands; keep strictly <= 100 lines.

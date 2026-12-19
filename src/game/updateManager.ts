@@ -233,8 +233,7 @@ class UpdateManager {
   };
 
   private postToActiveSw(message: Record<string, unknown>): boolean {
-    const target =
-      navigator.serviceWorker?.controller || this.registration?.active || null;
+    const target = navigator.serviceWorker?.controller || this.registration?.active || null;
     if (!target) return false;
     target.postMessage(message);
     return true;
