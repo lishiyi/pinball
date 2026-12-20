@@ -464,9 +464,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const stageBaseCoins = tableCfg.stageCoins[clearedStage] ?? 20;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
+  const coinsAfterRank = Math.round(rawCoins * rankCoinMult);
+  const rankBonusCoins = Math.max(0, coinsAfterRank - rawCoins);
   const coinMult = rankCoinMult * pipeline.relicSummary.coinRewardMult;
   const coinsEarned = Math.round(rawCoins * coinMult);
-  const rankBonusCoins = Math.max(0, coinsEarned - rawCoins);
+  const relicBonusCoins = Math.max(0, coinsEarned - coinsAfterRank);
 
   const relicChoices = isTableBoss
     ? []
@@ -485,6 +487,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     chestBonusCoins,
     rankLevel: nextRankLevel,
     rankBonusCoins,
+    relicBonusCoins,
     bondStacksGained,
     hpHealed: actualHealed,
     capturedIds: [...input.capturedIds],

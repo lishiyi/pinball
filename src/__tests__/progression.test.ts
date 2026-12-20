@@ -491,4 +491,30 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       promoteSquadLeader(['ember_fox', 'bubble_otter', 'leaf_hedgehog'], 'leaf_hedgehog'),
     ).toEqual(['leaf_hedgehog', 'ember_fox', 'bubble_otter']);
   });
+
+  it('attributes lucky_coin bonus to relicBonusCoins separately from rankBonusCoins at Rank Lv.1', () => {
+    let save = startNewRun(createInitialSaveWithStarter('ember_fox'), 7777);
+    save = {
+      ...save,
+      activeRun: {
+        ...save.activeRun!,
+        relicIds: ['lucky_coin'],
+        rankLevel: 1,
+        rankEnergy: 0,
+      },
+    };
+    const table1 = getExpeditionTable(1);
+    const baseCoins = table1.stageCoins[1];
+    save = resolveStageCleared(save, {
+      endingHp: 85,
+      capturedIds: [],
+      rankLevel: 1,
+      rankEnergy: 0,
+    });
+
+    const pending = save.activeRun!.pendingStageRest!;
+    expect(pending.rankBonusCoins).toBe(0);
+    expect(pending.coinsEarned).toBe(Math.round(baseCoins * 1.2));
+    expect(pending.relicBonusCoins).toBe(pending.coinsEarned - baseCoins);
+  });
 });

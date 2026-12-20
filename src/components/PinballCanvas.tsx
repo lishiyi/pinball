@@ -92,7 +92,11 @@ function createHtmlOffscreenCanvas(width: number, height: number) {
   return c;
 }
 
-const SKILL_SHOT_LABELS = ['左★', '中★', '右★'] as const;
+const SKILL_SHOT_LABELS_BY_TABLE: Record<1 | 2 | 3, readonly [string, string, string]> = {
+  1: ['左★', '中★', '右★'],
+  2: ['左💎', '中💎', '右💎'],
+  3: ['左✦', '中✦', '右✦'],
+};
 
 type BeginnerToastKey = 'launch' | 'safe-drop' | 'mechanic' | 'capture' | 'skill';
 
@@ -226,7 +230,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       ]);
 
       const unsubEvents = sim.eventBus.subscribe((event) => {
-        effects.onCombatEvent(event);
+        effects.onCombatEvent(event, sim.tableNumber);
         switch (event.kind) {
           case 'flipper-press':
             audioEngine.playFlipperClick();
@@ -786,7 +790,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             ? zhCN.m1.shotZoneRoot
             : '--';
 
-    const skillShotLabel = SKILL_SHOT_LABELS[localHud.skillShotLaneIndex] ?? '中★';
+    const skillShotLabels =
+      SKILL_SHOT_LABELS_BY_TABLE[localHud.tableNumber] ?? SKILL_SHOT_LABELS_BY_TABLE[1];
+    const skillShotLabel = skillShotLabels[localHud.skillShotLaneIndex] ?? skillShotLabels[1];
 
     return (
       <div className="relative flex min-h-0 flex-1 flex-col">

@@ -4,38 +4,81 @@ import { audioEngine } from '../platform/audio';
 interface BattleGuideModalProps {
   visible: boolean;
   isFirstVisit: boolean;
+  tableNumber?: 1 | 2 | 3;
   onClose: () => void;
 }
 
-const GUIDE_CARDS = [
-  {
-    icon: '🎯',
-    accent: 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
-    title: '怎么赢 · 3 阶段大台',
-    body: '跟随顶栏进度推进：阶段1 清空 4 怪 → 阶段2 精英+护卫+宝箱 → 阶段3 击败上层呆萌大菇王即通关！阶段达成自动休整（遗物 + 营地补给）。',
-  },
-  {
-    icon: '⬆️',
-    accent: 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
-    title: '双层舞台 · 跌回下层不扣血',
-    body: '上层秘境与下层防线各有一对挡板（左右同侧联动）。上层漏球会安全跌回下层且 0 扣血；从下层射进左右绿色轨道可重返上层并触发破防电弧！',
-  },
-  {
-    icon: '✨',
-    accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
-    title: '台面机关 · 全是正收益',
-    body: '蘑菇充能、顶部 3 ★ 全亮充能+破防、左侧 3 靶牌全破点亮外道救球柱、下层 🔥 暖心营地洞每阶段首次滚入即时回 +12 HP 与能量。',
-  },
-  {
-    icon: '🛡️',
-    accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
-    title: '扣血来源 & 💖 怎么抓宠',
-    body: '仅两件事扣血：① 单球下层漏底 (-8 HP)；② 敌怪红圈蓄力转满出手（撞击可击退蓄力，最后 30% 红圈危险窗撞击/轨道电弧/放技能直接打断破防）。上层怪残血或破防冒粉色 💖 时，撞击上层发光粉色捕获环即可收服！',
-  },
-] as const;
+interface GuideCard {
+  readonly icon: string;
+  readonly accent: string;
+  readonly title: string;
+  readonly body: string;
+}
 
-export function BattleGuideModal({ visible, isFirstVisit, onClose }: BattleGuideModalProps) {
+function getGuideCards(tableNumber: 1 | 2 | 3): readonly GuideCard[] {
+  const tableSpec =
+    tableNumber === 2
+      ? {
+          bossName: '棱镜水母王',
+          railDesc: '冰蓝上行轨',
+          topIcon: '💎',
+          mechanics:
+            '上层棱镜反射器折射光束、顶部 3 💎 全亮充能+破防、中心水晶充能阵满 3 次发射棱镜射线、右靶牌点亮 10s 晶石护柱；累积台面 Rank Lv.1–5 可解锁双球与高额倍率。',
+        }
+      : tableNumber === 3
+        ? {
+            bossName: '星冠幼龙王',
+            railDesc: '紫金上行轨',
+            topIcon: '✦',
+            mechanics:
+              '上层旋转星轮加速充能、双符文门 ◈ 共鸣爆发、顶部 3 ✦ 全亮充能+破防、中心星光涡流满 2 次瞬移回上层并轰击敌怪、右靶牌点亮 8s 星光护柱；累积台面 Rank Lv.1–5 可解锁双球。',
+          }
+        : {
+            bossName: '呆萌大菇王',
+            railDesc: '绿色上行轨',
+            topIcon: '★',
+            mechanics:
+              '蘑菇充能、顶部 3 ★ 全亮充能+破防、中心菌丝阵满 3 次发射孢子光束、左侧 3 靶牌点亮救球柱、右侧 3 靶牌升起 8s 护球中柱；累积台面 Rank Lv.1–5 可解锁双球与护盾。',
+          };
+
+  return [
+    {
+      icon: '🎯',
+      accent: 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
+      title: `怎么赢 · 第 ${tableNumber} 台 3 阶段`,
+      body: `跟随顶栏进度推进：阶段1 清空 4 怪 → 阶段2 精英+护卫+宝箱 → 阶段3 击败上层「${tableSpec.bossName}」即通关！阶段达成自动休整（遗物 + 营地补给）。`,
+    },
+    {
+      icon: '⬆️',
+      accent: 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
+      title: '双层舞台 · 跌回下层不扣血',
+      body: `上层秘境与下层防线各有一对挡板（左右同侧联动）。上层漏球会安全跌回下层且 0 扣血；从下层射进左右${tableSpec.railDesc}可重返上层并触发破防电弧！`,
+    },
+    {
+      icon: '✨',
+      accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
+      title: '台面机关 · 全是正收益',
+      body: `${tableSpec.mechanics} 下层 🔥 暖心营地洞每阶段首次滚入即时回 +12 HP 与能量。`,
+    },
+    {
+      icon: '🛡️',
+      accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
+      title: '扣血来源 & 💖 怎么抓宠',
+      body: '仅两件事扣血：① 单球下层漏底 (-8 HP)；② 敌怪红圈蓄力转满出手（撞击可击退蓄力，最后 30% 红圈危险窗撞击/轨道电弧/放技能直接打断破防）。上层怪残血或破防冒粉色 💖 时，撞击上层发光粉色捕获环即可收服！',
+    },
+  ];
+}
+
+export function BattleGuideModal({
+  visible,
+  isFirstVisit,
+  tableNumber = 1,
+  onClose,
+}: BattleGuideModalProps) {
   if (!visible) return null;
+
+  const cards = getGuideCards(tableNumber);
+  const topIcon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
 
   const handleClose = () => {
     void audioEngine.unlock();
@@ -69,7 +112,7 @@ export function BattleGuideModal({ visible, isFirstVisit, onClose }: BattleGuide
         </div>
 
         <div className="mt-2.5 flex flex-col gap-2">
-          {GUIDE_CARDS.map((card) => (
+          {cards.map((card) => (
             <div key={card.title} className={`rounded-xl border-2 px-2.5 py-2 ${card.accent}`}>
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#462c49]">
                 <span className="text-base leading-none">{card.icon}</span>
@@ -89,9 +132,9 @@ export function BattleGuideModal({ visible, isFirstVisit, onClose }: BattleGuide
           <span>·</span>
           <span>🎯/👑 目标</span>
           <span>·</span>
-          <span>★ 顶部通道</span>
+          <span>{topIcon} 顶部通道</span>
           <span>·</span>
-          <span>⚡ 技能</span>
+          <span>⭐ Rank双球</span>
           <span>·</span>
           <span>🔥 营地回血</span>
         </div>

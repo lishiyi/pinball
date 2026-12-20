@@ -8,7 +8,6 @@ import {
   CHEST_BONUS_ENERGY,
   CHEST_SHIELD_SECONDS,
   DRAIN_DAMAGE_HP,
-  FLOOR1_BIOME,
   getExpeditionTable,
   type MapNodeType,
   type RoomEnemySpawn,
@@ -1066,6 +1065,8 @@ function spawnBossSporeling(sim: RoomSimulation): void {
     slotPositions[0]!;
 
   sim.bossSummonCounter += 1;
+  const summonAttack = sim.tableNumber === 3 ? 8 : sim.tableNumber === 2 ? 6 : 5;
+  const summonChargeDuration = sim.tableNumber === 3 ? 8.8 : sim.tableNumber === 2 ? 9.0 : 9.4;
   const spawned = buildEnemyFromStageSpawn(
     {
       creatureId: tableCfg.summonId,
@@ -1074,8 +1075,8 @@ function spawnBossSporeling(sim: RoomSimulation): void {
       deck: slot.deck,
       radius: 17,
       maxHp: tableCfg.summonHp,
-      attackDamage: FLOOR1_BIOME.enemyAttackByRoom.normal,
-      chargeDuration: 9.4,
+      attackDamage: summonAttack,
+      chargeDuration: summonChargeDuration,
       capturable: false,
     },
     100 + sim.bossSummonCounter,
@@ -1219,6 +1220,8 @@ function respawnWave(sim: RoomSimulation): void {
 
 export function resetRoomBall(sim: RoomSimulation): void {
   resetBallToLaunchLane(sim.world);
+  sim.ballTrail.length = 0;
+  sim.ballTrails.clear();
 }
 
 export function setRoomCameraConfig(
@@ -1295,11 +1298,20 @@ export function stepRoomFrame(
 
   // Lane Change: rising edge of left/right input rotates top ★ rollovers & Skill Shot target
   if (!sim.autoFlipperBot && !sim.world.ball.atPlungerRest) {
-    if (manualInput.leftPressed && !sim.prevLeftPressed) {
-      rotateRollovers(sim, -1);
-    }
-    if (manualInput.rightPressed && !sim.prevRightPressed) {
-      rotateRollovers(sim, 1);
+    if (sim.controlMode === 'one-hand') {
+      if (
+        (manualInput.leftPressed && !sim.prevLeftPressed) ||
+        (manualInput.rightPressed && !sim.prevRightPressed)
+      ) {
+        rotateRollovers(sim, 1);
+      }
+    } else {
+      if (manualInput.leftPressed && !sim.prevLeftPressed) {
+        rotateRollovers(sim, -1);
+      }
+      if (manualInput.rightPressed && !sim.prevRightPressed) {
+        rotateRollovers(sim, 1);
+      }
     }
   }
   sim.prevLeftPressed = manualInput.leftPressed;
@@ -1544,7 +1556,15 @@ export function stepRoomFrame(
           sim.totalHits += 1;
           addSquadEnergy(sim, 10);
           addTableRankEnergy(sim, 8);
-          sim.eventBus.push('rollover-lit', collider.x, collider.y, 1, 2, collider.id);
+          const litGates = sim.runeGates.filter((g) => g.isLit()).length;
+          sim.eventBus.push(
+            'rollover-lit',
+            collider.x,
+            collider.y,
+            litGates,
+            sim.runeGates.length || 2,
+            collider.id,
+          );
 
           if (sim.runeGates.length > 0 && sim.runeGates.every((g) => g.isLit())) {
             for (const g of sim.runeGates) g.resetLit();
@@ -1640,6 +1660,11 @@ export function stepRoomFrame(
               hitBall.y = 468;
               hitBall.vx = (sim.combatRng.next() - 0.5) * 180;
               hitBall.vy = -560;
+              const trail = sim.ballTrails.get(hitBall.id);
+              if (trail) trail.length = 0;
+              if (hitBall.id === sim.world.ball.id) {
+                sim.ballTrail.length = 0;
+              }
             }
             const active = sim.enemies[sim.activeEnemyIndex];
             const upperAlive = sim.enemies.filter((e) => e.alive && e.deck === 'upper');

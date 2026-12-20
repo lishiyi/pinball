@@ -11,7 +11,12 @@ import {
   upgradeCampFacility,
 } from '../game/progression';
 import { computeCrc32, decodeSaveCode, encodeSaveCode, SAVE_CODE_PREFIX } from '../game/saveCodec';
-import { DUNGEON_BGM_TRACKS, getBgmThemeForTable, getBgmTrackSpec } from '../platform/audio';
+import {
+  AudioEngine,
+  DUNGEON_BGM_TRACKS,
+  getBgmThemeForTable,
+  getBgmTrackSpec,
+} from '../platform/audio';
 
 function createMockCanvasFactory() {
   let created = 0;
@@ -177,5 +182,28 @@ describe('M4 offscreen glow cache, jelly motion, and 3 dungeon BGM tracks', () =
       expect(track.stepMs).toBeGreaterThan(150);
       expect(getBgmTrackSpec(track.id).name).toBe(track.name);
     }
+  });
+
+  it('stops BGM and clears bgmPlaying when AudioEngine is muted', () => {
+    const engine = new AudioEngine();
+    // Simulate an active playing BGM state before muting
+    const internal = engine as unknown as {
+      status: { bgmPlaying: boolean; muted: boolean };
+      battleBgmWanted: boolean;
+      manualPreviewActive: boolean;
+    };
+    internal.battleBgmWanted = true;
+    internal.manualPreviewActive = true;
+    internal.status = { ...engine.getStatus(), bgmPlaying: true, muted: false };
+
+    engine.setMuted(true);
+    expect(engine.getStatus().muted).toBe(true);
+    expect(engine.getStatus().bgmPlaying).toBe(false);
+
+    // stopPreviewBgm only clears preview state when manualPreviewActive is true
+    internal.manualPreviewActive = true;
+    internal.status = { ...engine.getStatus(), bgmPlaying: true, muted: false };
+    engine.stopPreviewBgm();
+    expect(engine.getStatus().bgmPlaying).toBe(false);
   });
 });

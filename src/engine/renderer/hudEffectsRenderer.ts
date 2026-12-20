@@ -199,7 +199,7 @@ export class HudEffectsRenderer {
     }
   }
 
-  onCombatEvent(event: Readonly<CombatEventSlot>): void {
+  onCombatEvent(event: Readonly<CombatEventSlot>, tableNumber: 1 | 2 | 3 = 1): void {
     switch (event.kind) {
       case 'bumper-hit':
         this.spawnBurst(event.x, event.y, 7, '#ffbe55', 145);
@@ -212,12 +212,24 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 6, '#5bd1a4', 150);
         this.spawnRing(event.x, event.y, 8, 28, '#5bd1a4', 0.22, 2.2);
         break;
-      case 'rollover-lit':
-        this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
-        if (event.value >= 1 && event.value < 3) {
-          this.spawnText(event.x, event.y + 16, `★ ${Math.round(event.value)}/3`, '#ffbe55', 0.96);
+      case 'rollover-lit': {
+        const isRuneGate = event.targetId.startsWith('rune-gate') || event.secondaryValue === 2;
+        const total = Math.max(2, Math.round(event.secondaryValue) || 3);
+        const lit = Math.round(event.value);
+        if (isRuneGate) {
+          this.spawnBurst(event.x, event.y, 6, '#c490ff', 120);
+          if (lit >= 1 && lit < total) {
+            this.spawnText(event.x, event.y + 16, `◈ 符文门 ${lit}/${total}`, '#c490ff', 0.96);
+          }
+        } else {
+          this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
+          if (lit >= 1 && lit < total) {
+            const icon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
+            this.spawnText(event.x, event.y + 16, `${icon} ${lit}/${total}`, '#ffbe55', 0.96);
+          }
         }
         break;
+      }
       case 'rollover-all-lit':
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 195);
         this.spawnRing(event.x, event.y, 14, 52, '#ffbe55', 0.36, 3);
@@ -411,35 +423,68 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 12, 44, '#ffbe55', 0.32, 2.8);
         this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.16);
         break;
-      case 'mycelium-charge':
-        this.spawnBurst(event.x, event.y, 6, '#5bd1a4', 120);
+      case 'mycelium-charge': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const label = tableNumber === 2 ? '💎 晶阵' : tableNumber === 3 ? '🌀 涡流' : '🍄 菌丝';
+        this.spawnBurst(event.x, event.y, 6, color, 120);
         this.spawnText(
           event.x,
           event.y - 26,
-          `🍄 菌丝 ${Math.round(event.value)}/${Math.round(event.secondaryValue)}`,
-          '#5bd1a4',
+          `${label} ${Math.round(event.value)}/${Math.round(event.secondaryValue)}`,
+          color,
           0.92,
           0.65,
         );
         break;
-      case 'mycelium-burst':
-        this.spawnBurst(event.x, event.y, 16, '#5bd1a4', 210);
-        this.spawnRing(event.x, event.y, 14, 56, '#5bd1a4', 0.36, 3.2);
-        this.spawnText(
-          event.x,
-          Math.max(96, event.y - 18),
-          event.secondaryValue > 0
-            ? '⚡ 孢子光束！打断破防'
-            : `⚡ 孢子光束 -${Math.round(event.value)}`,
-          '#5bd1a4',
-          1.08,
-          1.0,
-        );
+      }
+      case 'mycelium-burst': {
+        const isRuneResonance = event.targetId === 'rune-resonance';
+        const color = isRuneResonance
+          ? '#d9a7ff'
+          : tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, 16, color, 210);
+        this.spawnRing(event.x, event.y, 14, 56, color, 0.36, 3.2);
+        const dmgVal = Math.round(event.value);
+        let text: string;
+        if (isRuneResonance) {
+          text =
+            event.secondaryValue > 0
+              ? '✦ 双符文共鸣！打断破防'
+              : dmgVal > 0
+                ? `✦ 双符文共鸣！-${dmgVal}`
+                : '✦ 双符文共鸣！';
+        } else if (tableNumber === 2) {
+          text = event.secondaryValue > 0 ? '💎 棱镜射线！打断破防' : `💎 棱镜射线 -${dmgVal}`;
+        } else if (tableNumber === 3) {
+          text =
+            event.secondaryValue > 0
+              ? '🌀 星光传送！打断破防'
+              : dmgVal > 0
+                ? `🌀 星光传送！-${dmgVal}`
+                : '🌀 星光传送！';
+        } else {
+          text = event.secondaryValue > 0 ? '⚡ 孢子光束！打断破防' : `⚡ 孢子光束 -${dmgVal}`;
+        }
+        this.spawnText(event.x, Math.max(96, event.y - 18), text, color, 1.08, 1.0);
         break;
-      case 'guard-post-up':
-        this.spawnBurst(event.x, event.y, 8, '#ffbe55', 135);
-        this.spawnText(event.x, event.y - 18, '🍄 护球中柱 8s!', '#ffbe55', 0.96, 0.85);
+      }
+      case 'guard-post-up': {
+        const sec = Math.max(1, Math.round(event.value));
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const label =
+          tableNumber === 2
+            ? `💎 晶石护柱 ${sec}s!`
+            : tableNumber === 3
+              ? `✨ 星光护柱 ${sec}s!`
+              : `🍄 护球中柱 ${sec}s!`;
+        this.spawnBurst(event.x, event.y, 8, color, 135);
+        this.spawnText(event.x, event.y - 18, label, color, 0.96, 0.85);
         break;
+      }
       case 'rank-up': {
         const lv = Math.round(event.value);
         const unlock = getRankUnlockLabel(lv);

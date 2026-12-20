@@ -21,12 +21,15 @@ interface RewardModalProps {
 }
 
 export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModalProps) {
+  const upgradableSquadIds = run.squad.filter((id) => (run.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL);
+  const allSkillsMaxed = upgradableSquadIds.length === 0;
+
   const [selectedRelicId, setSelectedRelicId] = useState<string | null>(
     reward.relicChoices[0] ?? null,
   );
   const [campKind, setCampKind] = useState<'heal' | 'egg' | 'upgrade_skill'>('heal');
   const [selectedSkillCreatureId, setSelectedSkillCreatureId] = useState<string>(
-    run.squad[0] ?? 'ember_fox',
+    upgradableSquadIds[0] ?? run.squad[0] ?? 'ember_fox',
   );
 
   // Sync default selected relic whenever choices are rerolled
@@ -35,6 +38,22 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
       prev && reward.relicChoices.includes(prev) ? prev : (reward.relicChoices[0] ?? null),
     );
   }, [reward.relicChoices]);
+
+  // Sync default upgradable skill target and fall back to heal if all squad skills are maxed
+  useEffect(() => {
+    if (reward.isTableBoss) return;
+    const firstUpgradable = run.squad.find((id) => (run.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL);
+    if (!firstUpgradable) {
+      setCampKind((prev) => (prev === 'upgrade_skill' ? 'heal' : prev));
+      setSelectedSkillCreatureId(run.squad[0] ?? 'ember_fox');
+      return;
+    }
+    setSelectedSkillCreatureId((prev) =>
+      run.squad.includes(prev) && (run.skillLevels[prev] ?? 1) < MAX_SKILL_LEVEL
+        ? prev
+        : firstUpgradable,
+    );
+  }, [reward.isTableBoss, run.squad, run.skillLevels]);
 
   const tableCfg = getExpeditionTable(reward.tableNumber);
   const nextTableNum = reward.isTableBoss ? getNextPlayableTable(reward.tableNumber) : null;
@@ -53,10 +72,11 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
       onClaim(null, null);
       return;
     }
+    const effectiveCampKind = campKind === 'upgrade_skill' && allSkillsMaxed ? 'heal' : campKind;
     const campAction: CampSupplyAction =
-      campKind === 'upgrade_skill'
+      effectiveCampKind === 'upgrade_skill'
         ? { kind: 'upgrade_skill', creatureId: selectedSkillCreatureId }
-        : { kind: campKind };
+        : { kind: effectiveCampKind };
     onClaim(selectedRelicId, campAction);
   };
 
@@ -81,6 +101,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
             {(reward.rankBonusCoins ?? 0) > 0
               ? `（★Lv.${reward.rankLevel ?? run.rankLevel} +${reward.rankBonusCoins}）`
               : ''}
+            {(reward.relicBonusCoins ?? 0) > 0 ? `（遗物 +${reward.relicBonusCoins}）` : ''}
           </span>
           {!reward.isTableBoss && (
             <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
@@ -275,20 +296,25 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
             <button
               type="button"
               data-testid="rest-camp-skill"
+              disabled={allSkillsMaxed}
               onClick={() => setCampKind('upgrade_skill')}
               className={`rounded-xl border-2 p-2 text-center transition-all ${
-                campKind === 'upgrade_skill'
-                  ? 'border-[#462c49] bg-[#6ec8ff] text-[#182e46] ring-2 ring-[#fff8ec]'
-                  : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
+                allSkillsMaxed
+                  ? 'cursor-not-allowed border-white/10 bg-[#3b2747]/50 text-[#fff8ec]/50'
+                  : campKind === 'upgrade_skill'
+                    ? 'border-[#462c49] bg-[#6ec8ff] text-[#182e46] ring-2 ring-[#fff8ec]'
+                    : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
               }`}
             >
               <div className="text-lg">⚡</div>
               <div className="mt-0.5 text-[11px] font-extrabold">技能 +1 级</div>
-              <div className="text-[9px] font-bold opacity-85">威力+20%</div>
+              <div className="text-[9px] font-bold opacity-85">
+                {allSkillsMaxed ? '全队已满级' : '威力+20%'}
+              </div>
             </button>
           </div>
 
-          {campKind === 'upgrade_skill' && (
+          {campKind === 'upgrade_skill' && !allSkillsMaxed && (
             <div className="flex flex-wrap justify-center gap-1.5 rounded-xl bg-[#24182c] p-2">
               {run.squad.map((id) => {
                 const lv = run.skillLevels[id] ?? 1;

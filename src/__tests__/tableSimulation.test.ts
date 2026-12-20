@@ -17,6 +17,7 @@ import {
   createTableSimulation,
   DANGER_CHARGE_THRESHOLD,
   getRoomHudSnapshot,
+  resetRoomBall,
   stepRoomFrame,
   triggerMultiball,
   triggerSquadSkill,
@@ -691,5 +692,88 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     }
     expect(ball.y).toBeLessThan(640);
     expect(sim.myceliumRing!.getCharges()).toBe(0);
+    const warpedTrail = sim.ballTrails.get(ball.id) ?? [];
+    expect(warpedTrail.every((pt) => pt.y < 640)).toBe(true);
+  });
+
+  it('rotates top rollover skillShotLaneIndex in one-hand mode when both flippers press together', () => {
+    const sim = createTableSimulation(640, 8301, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      controlMode: 'one-hand',
+    });
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = 166;
+    ball.y = 820;
+
+    const beforeIdx = sim.skillShotLaneIndex;
+    stepRoomFrame(sim, 1 / 60, { leftPressed: true, rightPressed: true, plungerHeld: false });
+    expect(sim.skillShotLaneIndex).toBe((beforeIdx + 1) % sim.rollovers.length);
+
+    // Holding does not rotate again until release + next press
+    stepRoomFrame(sim, 1 / 60, { leftPressed: true, rightPressed: true, plungerHeld: false });
+    expect(sim.skillShotLaneIndex).toBe((beforeIdx + 1) % sim.rollovers.length);
+  });
+
+  it('scales Table 2 and Table 3 boss summon attack damage to 6 and 8 respectively', () => {
+    for (const [tableNumber, expectedAtk] of [
+      [2, 6],
+      [3, 8],
+    ] as const) {
+      const sim = createTableSimulation(640, 8400 + tableNumber, {
+        mode: 'dungeon',
+        tableNumber,
+        stage: 3,
+        squadIds: ['ember_fox'],
+      });
+      const ball = sim.world.ball;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = 166;
+      ball.y = 920;
+
+      const boss = sim.enemies.find((e) => e.isBoss)!;
+      boss.chargeProgress = 0.995;
+      const initialCount = sim.enemies.length;
+
+      for (let i = 0; i < 10 && sim.enemies.length === initialCount; i += 1) {
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+
+      const summon = sim.enemies.find((e) => !e.isBoss && e.alive);
+      expect(summon).toBeDefined();
+      expect(summon?.attackDamage).toBe(expectedAtk);
+    }
+  });
+
+  it('clears ballTrail and ballTrails when resetRoomBall is called', () => {
+    const sim = createTableSimulation(640, 8501, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = 166;
+    ball.y = 780;
+    ball.vx = 180;
+    ball.vy = -220;
+
+    for (let i = 0; i < 6; i += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+    }
+    expect(sim.ballTrail.length).toBeGreaterThan(0);
+    expect(sim.ballTrails.size).toBeGreaterThan(0);
+
+    resetRoomBall(sim);
+    expect(sim.ballTrail.length).toBe(0);
+    expect(sim.ballTrails.size).toBe(0);
   });
 });

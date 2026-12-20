@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import {
   COLLECTIBLE_CREATURE_IDS,
   ELEMENT_META,
   getCreature,
   getCreatureStarLevel,
+  getLineCandyCount,
   isFinalFormCreature,
 } from '../data/creatures';
 import { promoteSquadLeader, toggleSquadMember } from '../game/progression';
@@ -35,6 +37,7 @@ export function HomeView({
   onOpenSettings,
 }: HomeViewProps) {
   const { meta, activeRun } = save;
+  const [confirmNewRun, setConfirmNewRun] = useState(false);
   const squad = meta.squad;
   const totalCampLv =
     meta.campLevels.tent +
@@ -92,6 +95,7 @@ export function HomeView({
               onClick={() => {
                 void audioEngine.unlock();
                 audioEngine.playCoinChime();
+                setConfirmNewRun(false);
                 onContinueRun();
               }}
               className="sticker-btn flex w-full items-center justify-between bg-[#5bd1a4] px-3.5 py-2.5 text-left text-[#1d3a2f]"
@@ -108,18 +112,61 @@ export function HomeView({
             </button>
           )}
 
-          <button
-            type="button"
-            data-testid="home-new-run-btn"
-            onClick={() => {
-              void audioEngine.unlock();
-              audioEngine.playCaptureHeart();
-              onStartNewRun();
-            }}
-            className="sticker-btn w-full bg-[#ffbe55] py-2.5 text-sm font-extrabold text-[#23152a]"
-          >
-            ⚔️ {zhCN.m2.homeNewRun}
-          </button>
+          {activeRun && confirmNewRun ? (
+            <div
+              data-testid="home-new-run-confirm"
+              className="rounded-xl border-2 border-[#ff7b6b] bg-[#fff4e6] p-2 text-center"
+            >
+              <p className="text-[11px] font-extrabold text-[#7a2320]">
+                当前探险进度将被覆盖，确认开始新探险？
+              </p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  data-testid="home-confirm-new-run-btn"
+                  onClick={() => {
+                    void audioEngine.unlock();
+                    audioEngine.playCaptureHeart();
+                    setConfirmNewRun(false);
+                    onStartNewRun();
+                  }}
+                  className="sticker-btn bg-[#ff7b6b] py-1.5 text-xs font-extrabold text-white"
+                >
+                  确认开始新探险
+                </button>
+                <button
+                  type="button"
+                  data-testid="home-cancel-new-run-btn"
+                  onClick={() => {
+                    void audioEngine.unlock();
+                    audioEngine.playFlipperClick();
+                    setConfirmNewRun(false);
+                  }}
+                  className="sticker-btn bg-[#f7ebd4] py-1.5 text-xs font-extrabold text-[#462c49]"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="home-new-run-btn"
+              onClick={() => {
+                void audioEngine.unlock();
+                if (activeRun) {
+                  audioEngine.playFlipperClick();
+                  setConfirmNewRun(true);
+                } else {
+                  audioEngine.playCaptureHeart();
+                  onStartNewRun();
+                }
+              }}
+              className="sticker-btn w-full bg-[#ffbe55] py-2.5 text-sm font-extrabold text-[#23152a]"
+            >
+              ⚔️ {zhCN.m2.homeNewRun}
+            </button>
+          )}
         </div>
 
         {/* 3 Lazy Meta Progression Modal Triggers (Pokedex / Squad / Camp) */}
@@ -194,6 +241,11 @@ export function HomeView({
           <span className="text-[10px] font-bold text-[#5a385e]">已编成 {squad.length}/3</span>
         </div>
         <p className="mt-0.5 text-[10px] text-[#5a385e]/80">{zhCN.m2.homeSquadHint}</p>
+        {activeRun && (
+          <p className="mt-1 rounded-lg bg-[#ffbe55]/25 px-2 py-1 text-[10px] font-bold text-[#6e4500]">
+            ℹ️ 当前有进行中探险，换阵将在下次新探险生效
+          </p>
+        )}
 
         <div className="mt-2 grid grid-cols-3 gap-2">
           {[0, 1, 2].map((slotIdx) => {
@@ -253,7 +305,7 @@ export function HomeView({
           {meta.unlockedCreatures.map((id) => {
             const c = getCreature(id);
             const inSquad = squad.includes(id);
-            const candyCount = meta.candies[id] ?? 0;
+            const candyCount = getLineCandyCount(meta.candies, id);
             return (
               <button
                 key={id}

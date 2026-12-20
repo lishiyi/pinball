@@ -483,7 +483,7 @@ export function renderPinballFrame(
     } else if (vis.type === 'mycelium-ring') {
       renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache);
     } else if (vis.type === 'guard-post') {
-      renderGuardPost(ctx, vis, glowCache);
+      renderGuardPost(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'prism-reflector') {
       renderPrismReflector(ctx, vis, glowCache);
     } else if (vis.type === 'star-wheel') {
@@ -528,7 +528,7 @@ export function renderPinballFrame(
 
   // 4b. Flying heart capture ball & lower-deck remote mycelium spore beam
   renderCaptureProjectile(ctx, sim.captureProjectile, glowCache);
-  renderMyceliumBeam(ctx, sim.myceliumBeam, glowCache);
+  renderMyceliumBeam(ctx, sim.myceliumBeam, glowCache, sim.tableNumber);
 
   // 5. Plunger & Lower + Upper Flippers
   renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.atPlungerRest);

@@ -1184,14 +1184,16 @@ export function renderMyceliumBeam(
   ctx: CanvasRenderingContext2D,
   beam: ActiveMyceliumBeam | null,
   glowCache: OffscreenGlowCache,
+  tableNumber: 1 | 2 | 3 = 1,
 ): void {
   if (!beam) return;
   const t = Math.max(0, Math.min(1, beam.elapsed / beam.duration));
   const alpha = 1 - t;
   const outerW = 8 * (1 - t * 0.55);
   const innerW = 3.2 * (1 - t * 0.5);
+  const beamColor = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
 
-  drawGlow(ctx, glowCache, beam.startX, beam.startY, '#5bd1a4', 34, alpha * 0.65);
+  drawGlow(ctx, glowCache, beam.startX, beam.startY, beamColor, 34, alpha * 0.65);
   drawGlow(ctx, glowCache, beam.endX, beam.endY, '#ffbe55', 42, alpha * 0.8);
 
   ctx.save();
@@ -1202,7 +1204,7 @@ export function renderMyceliumBeam(
   ctx.moveTo(beam.startX, beam.startY);
   ctx.lineTo(beam.endX, beam.endY);
   ctx.lineWidth = outerW;
-  ctx.strokeStyle = '#5bd1a4';
+  ctx.strokeStyle = beamColor;
   ctx.stroke();
 
   ctx.beginPath();
@@ -1219,9 +1221,11 @@ export function renderGuardPost(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  tableNumber: 1 | 2 | 3 = 1,
 ): void {
   const r = visual.radius;
   const remaining = visual.remainingFraction ?? 0;
+  const themeColor = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
 
   if (!visual.lit) {
     // Retracted dashed base socket
@@ -1245,7 +1249,7 @@ export function renderGuardPost(
   }
 
   const postJelly = computeBumperJellyScale(visual.pulse, 0.25);
-  drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', r * 2.8, 0.45 + visual.pulse * 0.4);
+  drawGlow(ctx, glowCache, visual.x, visual.y, themeColor, r * 2.8, 0.45 + visual.pulse * 0.4);
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
@@ -1262,7 +1266,7 @@ export function renderGuardPost(
 
   ctx.scale(postJelly.sx, postJelly.sy);
 
-  // Raised glowing mushroom guard post
+  // Raised glowing guard post
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fillStyle = '#fff8ec';
@@ -1273,7 +1277,7 @@ export function renderGuardPost(
 
   ctx.beginPath();
   ctx.arc(0, 0, Math.max(2, r - 2.2), 0, Math.PI * 2);
-  ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : '#5bd1a4';
+  ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : themeColor;
   ctx.fill();
 
   ctx.beginPath();

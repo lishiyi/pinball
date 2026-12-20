@@ -230,7 +230,7 @@ function saveAudioPrefs(prefs: { muted: boolean; bgmEnabled: boolean; sfxEnabled
   }
 }
 
-class AudioEngine {
+export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
@@ -470,6 +470,31 @@ class AudioEngine {
           unlocked: false,
           lastEvent: `待下次触摸恢复 (${reason})`,
         });
+        return;
+      }
+    }
+
+    if (this.ctx.state === 'running') {
+      if (
+        this.bgmPausedByVisibility &&
+        this.status.bgmPlaying &&
+        !this.status.muted &&
+        this.status.bgmEnabled
+      ) {
+        this.bgmPausedByVisibility = false;
+        this.startBgmTimer();
+      } else if (
+        this.battleBgmWanted &&
+        this.status.bgmEnabled &&
+        !this.status.muted &&
+        !this.status.bgmPlaying
+      ) {
+        this.bgmPausedByVisibility = false;
+        this.emit({
+          bgmPlaying: true,
+          lastEvent: `恢复播放 ${getBgmTrackSpec(this.status.bgmTheme).name} BGM`,
+        });
+        this.startBgmTimer();
       }
     }
   }
@@ -480,12 +505,25 @@ class AudioEngine {
       bgmEnabled: this.status.bgmEnabled,
       sfxEnabled: this.status.sfxEnabled,
     });
+    if (muted) {
+      this.manualPreviewActive = false;
+      this.bgmPausedByVisibility = false;
+      this.stopBgmTimer();
+      this.emit({
+        muted: true,
+        bgmPlaying: false,
+        lastEvent: '已静音',
+      });
+      this.syncGainNodes();
+      return;
+    }
+
     this.emit({
-      muted,
-      lastEvent: muted ? '已静音' : '已取消静音',
+      muted: false,
+      lastEvent: '已取消静音',
     });
     this.syncGainNodes();
-    if (!muted && this.battleBgmWanted && this.status.bgmEnabled && this.status.unlocked) {
+    if (this.battleBgmWanted && this.status.bgmEnabled && this.status.unlocked) {
       if (!this.status.bgmPlaying) {
         this.emit({ bgmPlaying: true });
         this.startBgmTimer();
@@ -902,6 +940,16 @@ class AudioEngine {
     this.bgmPausedByVisibility = false;
     if (this.status.bgmPlaying) {
       this.emit({ bgmPlaying: false, lastEvent: '停止 BGM' });
+    }
+  }
+
+  stopPreviewBgm(): void {
+    if (!this.manualPreviewActive) return;
+    this.manualPreviewActive = false;
+    this.stopBgmTimer();
+    this.bgmPausedByVisibility = false;
+    if (this.status.bgmPlaying) {
+      this.emit({ bgmPlaying: false, lastEvent: '停止试听 BGM' });
     }
   }
 

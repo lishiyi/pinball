@@ -28,6 +28,7 @@ export interface PendingStageRestState {
   readonly chestBonusCoins: number;
   readonly rankLevel?: number;
   readonly rankBonusCoins?: number;
+  readonly relicBonusCoins?: number;
   readonly bondStacksGained?: number;
   readonly hpHealed: number;
   readonly capturedIds: readonly string[];
@@ -157,6 +158,7 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
     chestBonusCoins: parseNonNegInt(raw.chestBonusCoins, 0),
     rankLevel: Math.max(1, Math.min(MAX_RANK_LEVEL, parseNonNegInt(raw.rankLevel, 1))),
     rankBonusCoins: parseNonNegInt(raw.rankBonusCoins, 0),
+    relicBonusCoins: parseNonNegInt(raw.relicBonusCoins, 0),
     bondStacksGained: Math.min(MAX_TABLE_BOND_STACKS, parseNonNegInt(raw.bondStacksGained, 0)),
     hpHealed: parseNonNegInt(raw.hpHealed, 0),
     capturedIds: Array.isArray(raw.capturedIds)

@@ -166,6 +166,18 @@ export function App() {
   const [documentHidden, setDocumentHidden] = useState<boolean>(
     typeof document !== 'undefined' ? document.hidden : false,
   );
+  const [restOutcomeToast, setRestOutcomeToast] = useState<{
+    summary: string;
+    hatchedCreatureId: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!restOutcomeToast) return;
+    const timer = window.setTimeout(() => {
+      setRestOutcomeToast(null);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [restOutcomeToast]);
 
   const canvasHandleRef = useRef<PinballCanvasHandle | null>(null);
   const { safeProbeRef, metrics, isLandscapeBlocked } = useViewportMetrics();
@@ -318,11 +330,13 @@ export function App() {
   );
 
   const handleResetSave = useCallback(() => {
+    audioEngine.stopPreviewBgm();
     setQuickSandboxBattle(false);
     setManualPause(false);
     setGuideOpen(false);
     setActiveMetaModal(null);
     setRunSummary(null);
+    setRestOutcomeToast(null);
     setSettingsOpen(false);
     setSave(null);
     void saveManager.clear();
@@ -443,11 +457,19 @@ export function App() {
       const pending = run?.pendingStageRest;
       if (!save || !run || !pending) return;
 
-      const { save: next, runCompleted } = completeStageRestAndAdvance(save, {
+      const {
+        save: next,
+        runCompleted,
+        campSummary,
+        hatchedCreatureId,
+      } = completeStageRestAndAdvance(save, {
         chosenRelicId,
         campAction,
       });
       commitSave(next);
+      if (campSummary) {
+        setRestOutcomeToast({ summary: campSummary, hatchedCreatureId });
+      }
 
       if (runCompleted) {
         const unlockedBabies = [...(run.bossBabiesUnlockedInRun ?? [])];
@@ -934,6 +956,19 @@ export function App() {
         {phase !== 'battle' && (
           <UpdateBanner state={updateState} onApply={() => void updateManager.applyUpdate()} />
         )}
+
+        {/* Non-blocking 3.5s stage rest outcome banner (egg hatch / skill / heal summary) */}
+        {restOutcomeToast && (
+          <div
+            data-testid="rest-outcome-toast"
+            className="pointer-events-none fixed top-14 left-1/2 z-40 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-[#ffbe55] bg-[#2a1935]/95 px-3.5 py-2 text-xs font-extrabold text-[#fff8ec] shadow-lg"
+          >
+            {restOutcomeToast.hatchedCreatureId && (
+              <CreatureBadge creatureId={restOutcomeToast.hatchedCreatureId} size={22} />
+            )}
+            <span>{restOutcomeToast.summary}</span>
+          </div>
+        )}
       </main>
 
       {/* Solid Battle Bottom Squad Skill Bar (64px + compact safe area bottom) */}
@@ -983,7 +1018,7 @@ export function App() {
               })}
             </div>
 
-            {/* Compact Mode Switch + Reset */}
+            {/* Compact Mode Switch (+ Reset only in sandbox/debug) */}
             <div className="flex shrink-0 flex-col gap-1">
               <button
                 type="button"
@@ -996,13 +1031,15 @@ export function App() {
               >
                 {controlMode === 'one-hand' ? `☝️${zhCN.m1.modeOneHand}` : `🙌${zhCN.m1.modeDual}`}
               </button>
-              <button
-                type="button"
-                onClick={() => canvasHandleRef.current?.resetBall()}
-                className="rounded-lg border border-white/20 bg-[#3b2747] px-2 py-1 text-[10px] font-extrabold text-[#fff8ec]"
-              >
-                🔄{zhCN.m1.resetBall}
-              </button>
+              {(quickSandboxBattle || debugEnabled) && (
+                <button
+                  type="button"
+                  onClick={() => canvasHandleRef.current?.resetBall()}
+                  className="rounded-lg border border-white/20 bg-[#3b2747] px-2 py-1 text-[10px] font-extrabold text-[#fff8ec]"
+                >
+                  🔄{zhCN.m1.resetBall}
+                </button>
+              )}
             </div>
           </div>
         </footer>
@@ -1011,6 +1048,7 @@ export function App() {
       <BattleGuideModal
         visible={guideOpen && phase === 'battle'}
         isFirstVisit={guideFirstVisit}
+        tableNumber={battleConfig?.tableNumber ?? 1}
         onClose={handleCloseGuide}
       />
 
@@ -1058,7 +1096,10 @@ export function App() {
             onImportSave={handleImportSave}
             onResetSave={handleResetSave}
             onOpenChecklist={() => setPhase('m0-checklist')}
-            onClose={() => setSettingsOpen(false)}
+            onClose={() => {
+              audioEngine.stopPreviewBgm();
+              setSettingsOpen(false);
+            }}
           />
         </Suspense>
       )}
