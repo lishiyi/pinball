@@ -330,9 +330,10 @@ export function renderPinballFrame(
   ctx.save();
   ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
-  // --- WORLD-SPACE PASS (translated by -camera.cameraY) ---
+  // --- WORLD-SPACE PASS (translated by -camera.cameraY + damped table-nudge shake) ---
   ctx.save();
-  ctx.translate(0, -camera.cameraY);
+  const shake = effects.getShakeOffset();
+  ctx.translate(shake.x, -camera.cameraY + shake.y);
 
   // 1. Static baked offscreen backdrop (table wood/geode/nebula material, cabinet frame,
   //    sculpted divider eaves, wireform return rails, beveled apron, launch lane, and 4-layer 3D walls)

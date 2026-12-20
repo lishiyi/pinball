@@ -34,6 +34,9 @@ export interface PinballPhysicsDebugSnapshot {
   frameWorkP95Ms?: number;
   frameDeltaP95Ms?: number;
   breezeNudgeCount?: number;
+  loopBreakCount?: number;
+  nudgeCount?: number;
+  nudgeCooldown?: number;
   atPlungerRest?: boolean;
   autoFlipperBot: boolean;
   wireframe?: boolean;
@@ -120,6 +123,7 @@ export interface PinballDebugActions {
   setSeed?: (seed: number) => void;
   launchBall?: () => void;
   resetBall?: () => void;
+  nudgeTable?: () => boolean;
   startQuickBattle?: () => void;
   completeRoomForDebug?: (capturedIds?: string[]) => void;
   grantRankEnergyForDebug?: (amount: number) => void;

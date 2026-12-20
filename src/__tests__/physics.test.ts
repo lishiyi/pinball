@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { CombatEventBus } from '../engine/combatEvents';
 import {
   advancePhysicsFrame,
+  applyTableNudge,
   BALL_RADIUS,
   BREEZE_STUCK_SECONDS,
   createPhysicsWorld,
@@ -9,8 +11,10 @@ import {
   MAX_SUBSTEPS,
   SUB_DT,
   stepPhysics,
+  TABLE_NUDGE_COOLDOWN_SECONDS,
 } from '../engine/physics';
 import { buildTableLayout, TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
+import { createRoomSimulation, stepRoomFrame, triggerTableNudge } from '../engine/tableSimulation';
 import type { TableHeightOption } from '../game/debugProbe';
 
 const IDLE_INPUT: FlipperInput = {
@@ -341,5 +345,166 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
       }
       expect(exitedLane).toBe(true);
     }
+  });
+
+  it('breaks lower-deck slingshot-slingshot-target infinite loops across Tables 1-3 and escapes micro-traps', () => {
+    const cases: {
+      tableNumber: 1 | 2 | 3;
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      left: boolean;
+    }[] = [
+      // Exact Table 1 lower-deck right-slingshot -> left-slingshot -> right-target limit cycle
+      { tableNumber: 1, x: 226.06, y: 1138, vx: -532.88, vy: -202.48, left: true },
+      // Table 2 & 3 lower-deck slingshot-target limit cycle
+      { tableNumber: 2, x: 100, y: 1100, vx: 400, vy: -100, left: false },
+      { tableNumber: 3, x: 100, y: 1100, vx: 400, vy: -100, left: false },
+      // Synthetic micro-trap inside right slingshot polygon pocket
+      { tableNumber: 1, x: 240, y: 1150, vx: -500, vy: -150, left: false },
+    ];
+
+    for (const c of cases) {
+      const sim = createRoomSimulation(640, 361, { tableNumber: c.tableNumber });
+      sim.enemies.length = 0;
+      const b = sim.world.ball;
+      b.inLaunchLane = false;
+      b.atPlungerRest = false;
+      b.x = c.x;
+      b.y = c.y;
+      b.vx = c.vx;
+      b.vy = c.vy;
+
+      let lateSlingshotOrTargetHits = 0;
+      sim.eventBus.subscribe((ev) => {
+        if (
+          sim.world.elapsedTime >= 8 &&
+          (ev.kind === 'slingshot-hit' || ev.kind === 'target-hit')
+        ) {
+          lateSlingshotOrTargetHits += 1;
+        }
+      });
+
+      for (let f = 0; f < 1080; f += 1) {
+        stepRoomFrame(sim, 1 / 60, {
+          leftPressed: c.left,
+          rightPressed: false,
+          plungerHeld: false,
+        });
+        sim.eventBus.flush();
+      }
+
+      // Ball must escape the repetitive slingshot-target band well before 8..18s
+      expect(lateSlingshotOrTargetHits).toBeLessThan(6);
+      expect(Number.isFinite(b.x)).toBe(true);
+      expect(Number.isFinite(b.y)).toBe(true);
+    }
+  });
+
+  it('auto-breaks synthetic high-speed periodic kicker loops with an upward drain-safe impulse', () => {
+    const layout = buildTableLayout(600);
+    const leftKicker = {
+      kind: 'segment' as const,
+      id: 'test-kicker-left',
+      tag: 'slingshot' as const,
+      ax: 130,
+      ay: 240,
+      bx: 130,
+      by: 340,
+      restitution: 1,
+      kickSpeed: 280,
+      active: true,
+    };
+    const rightKicker = {
+      kind: 'segment' as const,
+      id: 'test-kicker-right',
+      tag: 'slingshot' as const,
+      ax: 202,
+      ay: 240,
+      bx: 202,
+      by: 340,
+      restitution: 1,
+      kickSpeed: 280,
+      active: true,
+    };
+    const floorKicker = {
+      kind: 'segment' as const,
+      id: 'test-kicker-floor',
+      tag: 'target' as const,
+      ax: 130,
+      ay: 340,
+      bx: 202,
+      by: 340,
+      restitution: 1,
+      kickSpeed: 260,
+      active: true,
+    };
+    const world = createPhysicsWorld(layout, 8080, [leftKicker, rightKicker, floorKicker]);
+    const bus = new CombatEventBus();
+    let loopBreakEvents = 0;
+    bus.subscribe((ev) => {
+      if (ev.kind === 'breeze-nudge' && ev.secondaryValue === 1) {
+        loopBreakEvents += 1;
+      }
+    });
+
+    world.ball.inLaunchLane = false;
+    world.ball.atPlungerRest = false;
+    world.ball.x = 166;
+    world.ball.y = 290;
+    world.ball.vx = 280;
+    world.ball.vy = 0;
+
+    for (let f = 0; f < 300; f += 1) {
+      advancePhysicsFrame(world, 1 / 60, IDLE_INPUT, bus);
+      bus.flush();
+      if (world.loopBreakCount > 0) break;
+    }
+
+    expect(world.loopBreakCount).toBeGreaterThanOrEqual(1);
+    expect(loopBreakEvents).toBeGreaterThanOrEqual(1);
+    expect(world.ball.vy).toBeLessThan(-350);
+  });
+
+  it('supports player-triggered table nudge with cooldown, launch-lane guard, and table-nudge event', () => {
+    const sim = createRoomSimulation(640, 9090, { tableNumber: 1 });
+    let nudgeEvents = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'table-nudge') nudgeEvents += 1;
+    });
+
+    // Cannot nudge while ball is still resting in launch lane
+    expect(triggerTableNudge(sim)).toBe(false);
+    expect(sim.world.nudgeCount).toBe(0);
+
+    // Move ball into playfield and nudge
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = 260;
+    sim.world.ball.y = 1080;
+    sim.world.ball.vx = 100;
+    sim.world.ball.vy = 180;
+
+    expect(triggerTableNudge(sim)).toBe(true);
+    sim.eventBus.flush();
+    expect(sim.world.nudgeCount).toBe(1);
+    expect(nudgeEvents).toBe(1);
+    expect(sim.world.ball.vy).toBeLessThanOrEqual(-340);
+    expect(sim.world.nudgeCooldown).toBeCloseTo(TABLE_NUDGE_COOLDOWN_SECONDS, 4);
+
+    // Blocked while on cooldown
+    expect(applyTableNudge(sim.world, sim.eventBus)).toBe(false);
+
+    // Advance past cooldown and confirm it works again
+    for (let f = 0; f < Math.ceil((TABLE_NUDGE_COOLDOWN_SECONDS + 0.15) * 60); f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      sim.eventBus.flush();
+    }
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.respawnTimer = 0;
+    sim.world.ball.campHoldTimer = 0;
+    expect(triggerTableNudge(sim)).toBe(true);
+    expect(sim.world.nudgeCount).toBe(2);
   });
 });

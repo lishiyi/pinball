@@ -864,6 +864,40 @@ export class AudioEngine {
     });
   }
 
+  /** Tactile low cabinet thump + metallic spring rattle when nudging the table. */
+  playTableNudge(): void {
+    this.withReadySfxContext((ctx, dest) => {
+      const now = ctx.currentTime;
+      // 1) Low cabinet thump
+      const thump = ctx.createOscillator();
+      const thumpGain = ctx.createGain();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(145, now);
+      thump.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+      thumpGain.gain.setValueAtTime(0.001, now);
+      thumpGain.gain.linearRampToValueAtTime(0.34, now + 0.008);
+      thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      thump.connect(thumpGain);
+      thumpGain.connect(dest);
+      thump.start(now);
+      thump.stop(now + 0.17);
+
+      // 2) Short metallic spring shimmer
+      const rattle = ctx.createOscillator();
+      const rattleGain = ctx.createGain();
+      rattle.type = 'sine';
+      rattle.frequency.setValueAtTime(420, now + 0.02);
+      rattle.frequency.exponentialRampToValueAtTime(260, now + 0.13);
+      rattleGain.gain.setValueAtTime(0.001, now + 0.02);
+      rattleGain.gain.linearRampToValueAtTime(0.14, now + 0.035);
+      rattleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      rattle.connect(rattleGain);
+      rattleGain.connect(dest);
+      rattle.start(now + 0.02);
+      rattle.stop(now + 0.16);
+    });
+  }
+
   private scheduleMelodicVoice(
     ctx: AudioContext,
     dest: AudioNode,

@@ -31,20 +31,26 @@ test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
       const canvas = page.getByTestId('pinball-canvas');
       await expect(canvas).toBeVisible();
       await expect(page.getByTestId('m1-debug-panel')).toBeVisible();
+      const nudgeBtn = page.getByTestId('nudge-table-btn');
+      await expect(nudgeBtn).toBeVisible();
+      await expect(nudgeBtn).toBeDisabled();
 
       // Verify fine-grained touch-action: none on Canvas only, not on document body
       const touchActions = await page.evaluate(() => {
         const c = document.querySelector('[data-testid="pinball-canvas"]');
+        const nb = document.querySelector('[data-testid="nudge-table-btn"]');
         return {
           canvasTouchAction: c ? getComputedStyle(c).touchAction : null,
           bodyTouchAction: getComputedStyle(document.body).touchAction,
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
+          nudgeRight: nb ? nb.getBoundingClientRect().right : 0,
         };
       });
       expect(touchActions.canvasTouchAction).toBe('none');
       expect(touchActions.bodyTouchAction).not.toBe('none');
       expect(touchActions.scrollWidth).toBeLessThanOrEqual(touchActions.innerWidth);
+      expect(touchActions.nudgeRight).toBeLessThanOrEqual(vp.width + 1);
 
       // Verify aspect-fit zero clipping across all configurable heights: 540 / 600 / 640 / 660
       for (const h of [540, 600, 640, 660] as const) {
@@ -102,6 +108,18 @@ test.describe('M1 Physics Vertical Slice & Multi-Viewport QA', () => {
           inLaunchLane: false,
           validBall: true,
         });
+
+      // Verify table nudge button activates once ball is in play and triggers shake + cooldown
+      await expect(nudgeBtn).toBeEnabled({ timeout: 4000 });
+      await nudgeBtn.click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => ({
+            nudgeCount: window.__PINBALL_DEBUG__?.getSnapshot().physics?.nudgeCount ?? 0,
+            cooldown: window.__PINBALL_DEBUG__?.getSnapshot().physics?.nudgeCooldown ?? 0,
+          })),
+        )
+        .toMatchObject({ nudgeCount: 1 });
 
       await expect
         .poll(

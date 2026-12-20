@@ -19,6 +19,7 @@ import {
   triggerMultiball,
   triggerSkillPulse,
   triggerSquadSkill,
+  triggerTableNudge,
 } from '../engine/tableSimulation';
 import type {
   DebugBallSnapshot,
@@ -52,6 +53,7 @@ export interface PinballCanvasHandle {
   getPressedState: () => { leftPressed: boolean; rightPressed: boolean };
   launchBall: () => void;
   resetBall: () => void;
+  nudgeTable: () => boolean;
   triggerSkill: () => boolean;
   triggerSquadSkill: (slotIndex: number) => boolean;
   forceRoomClearForDebug: (capturedIds?: string[]) => void;
@@ -141,6 +143,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const finishedNotifiedRef = useRef<boolean>(false);
     const shownToastsRef = useRef<Set<BeginnerToastKey>>(new Set());
     const toastTimerRef = useRef<number | null>(null);
+    const nudgeShakeTimerRef = useRef<number | null>(null);
 
     const leftPointersRef = useRef<Set<number>>(new Set());
     const rightPointersRef = useRef<Set<number>>(new Set());
@@ -163,6 +166,21 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const pausedRef = useRef(paused);
 
     const [activeToast, setActiveToast] = useState<string | null>(null);
+    const [nudgeShakeActive, setNudgeShakeActive] = useState(false);
+
+    const triggerCabinetShake = useRef(() => {
+      setNudgeShakeActive(false);
+      if (nudgeShakeTimerRef.current !== null) {
+        window.clearTimeout(nudgeShakeTimerRef.current);
+      }
+      window.requestAnimationFrame(() => {
+        setNudgeShakeActive(true);
+      });
+      nudgeShakeTimerRef.current = window.setTimeout(() => {
+        setNudgeShakeActive(false);
+        nudgeShakeTimerRef.current = null;
+      }, 270);
+    });
 
     const showToastOnce = useRef((key: BeginnerToastKey, text: string) => {
       if (!enableToastsRef.current || shownToastsRef.current.has(key)) return;
@@ -300,6 +318,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'camp-hole-eject':
             audioEngine.playPlungerLaunch();
             break;
+          case 'table-nudge':
+            audioEngine.playTableNudge();
+            triggerCabinetShake.current();
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+              navigator.vibrate(35);
+            }
+            break;
           case 'ball-drained':
           case 'enemy-attack':
           case 'capture-fail':
@@ -322,6 +347,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         if (toastTimerRef.current !== null) {
           window.clearTimeout(toastTimerRef.current);
           toastTimerRef.current = null;
+        }
+        if (nudgeShakeTimerRef.current !== null) {
+          window.clearTimeout(nudgeShakeTimerRef.current);
+          nudgeShakeTimerRef.current = null;
         }
       };
     }, [seed, roomKey]);
@@ -401,6 +430,21 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           keyboardRef.current.right = true;
         } else if (e.code === 'Space' || e.code === 'ArrowDown') {
           keyboardRef.current.plunger = true;
+        } else if (
+          !e.repeat &&
+          !pausedRef.current &&
+          (e.code === 'ArrowUp' ||
+            e.code === 'KeyW' ||
+            e.code === 'ShiftLeft' ||
+            e.code === 'ShiftRight')
+        ) {
+          const sim = simRef.current;
+          if (sim && triggerTableNudge(sim)) {
+            sim.eventBus.flush();
+            const snap = getRoomHudSnapshot(sim);
+            setLocalHud(snap);
+            onHudUpdateRef.current(snap);
+          }
         }
       };
       const handleKeyUp = (e: KeyboardEvent) => {
@@ -572,6 +616,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               frameWorkP95Ms: 0,
               frameDeltaP95Ms: 0,
               breezeNudgeCount: 0,
+              loopBreakCount: 0,
+              nudgeCount: 0,
+              nudgeCooldown: 0,
               atPlungerRest: true,
               autoFlipperBot,
               wireframe,
@@ -609,6 +656,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             frameWorkP95Ms: perfTrackerRef.current.getWorkP95Ms(),
             frameDeltaP95Ms: perfTrackerRef.current.getDeltaP95Ms(),
             breezeNudgeCount: sim.world.breezeCount,
+            loopBreakCount: sim.world.loopBreakCount,
+            nudgeCount: sim.world.nudgeCount,
+            nudgeCooldown: hud.nudgeCooldown,
             atPlungerRest: ball.atPlungerRest,
             autoFlipperBot: sim.autoFlipperBot,
             wireframe: sim.wireframe,
@@ -663,6 +713,18 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           if (simRef.current) {
             resetRoomBall(simRef.current);
           }
+        },
+        nudgeTable: () => {
+          const sim = simRef.current;
+          if (!sim || pausedRef.current) return false;
+          const ok = triggerTableNudge(sim);
+          if (ok) {
+            sim.eventBus.flush();
+            const snap = getRoomHudSnapshot(sim);
+            setLocalHud(snap);
+            onHudUpdate(snap);
+          }
+          return ok;
         },
         triggerSkill: () => {
           if (!simRef.current) return false;
@@ -873,7 +935,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1"
         >
           <div
-            className="relative overflow-hidden rounded-[22px] border-[3px] border-[#ffbe55]/85 bg-[#271931] shadow-[0_8px_24px_rgba(0,0,0,0.48)]"
+            className={`relative overflow-hidden rounded-[22px] border-[3px] border-[#ffbe55]/85 bg-[#271931] shadow-[0_8px_24px_rgba(0,0,0,0.48)] ${
+              nudgeShakeActive ? 'animate-table-nudge' : ''
+            }`}
             style={{ width: `${fittedW}px`, height: `${fittedH}px` }}
           >
             <canvas

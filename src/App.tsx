@@ -125,6 +125,9 @@ const INITIAL_HUD: RoomHudSnapshot = {
   substeps: 8,
   drainCount: 0,
   breezeCount: 0,
+  loopBreakCount: 0,
+  nudgeCount: 0,
+  nudgeCooldown: 0,
   status: 'playing',
   captureRingActive: false,
   lockedCaptureTargetId: null,
@@ -714,6 +717,7 @@ export function App() {
       setSeed: (nextSeed) => setSeed(nextSeed >>> 0),
       launchBall: () => canvasHandleRef.current?.launchBall(),
       resetBall: () => canvasHandleRef.current?.resetBall(),
+      nudgeTable: () => canvasHandleRef.current?.nudgeTable() ?? false,
     });
   }, [handleSelectCameraMode]);
 
@@ -1052,28 +1056,50 @@ export function App() {
               })}
             </div>
 
-            {/* Compact Mode Switch (+ Reset only in sandbox/debug) */}
+            {/* Compact Mode Switch + Table Nudge (+ Reset in sandbox/debug) */}
             <div className="flex shrink-0 flex-col gap-1">
-              <button
-                type="button"
-                onClick={handleToggleControlMode}
-                className={`rounded-lg border border-white/20 px-2 py-1 text-[10px] font-extrabold ${
-                  controlMode === 'one-hand'
-                    ? 'bg-[#5bd1a4] text-[#23152a]'
-                    : 'bg-[#3b2747] text-[#fff8ec]'
-                }`}
-              >
-                {controlMode === 'one-hand' ? `☝️${zhCN.m1.modeOneHand}` : `🙌${zhCN.m1.modeDual}`}
-              </button>
-              {(quickSandboxBattle || debugEnabled) && (
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => canvasHandleRef.current?.resetBall()}
-                  className="rounded-lg border border-white/20 bg-[#3b2747] px-2 py-1 text-[10px] font-extrabold text-[#fff8ec]"
+                  onClick={handleToggleControlMode}
+                  className={`rounded-lg border border-white/20 px-2 py-1 text-[10px] font-extrabold ${
+                    controlMode === 'one-hand'
+                      ? 'bg-[#5bd1a4] text-[#23152a]'
+                      : 'bg-[#3b2747] text-[#fff8ec]'
+                  }`}
                 >
-                  🔄{zhCN.m1.resetBall}
+                  {controlMode === 'one-hand' ? `☝️${zhCN.m1.modeOneHand}` : `🙌${zhCN.m1.modeDual}`}
                 </button>
-              )}
+                {(quickSandboxBattle || debugEnabled) && (
+                  <button
+                    type="button"
+                    aria-label={zhCN.m1.resetBall}
+                    title={zhCN.m1.resetBall}
+                    onClick={() => canvasHandleRef.current?.resetBall()}
+                    className="rounded-lg border border-white/20 bg-[#3b2747] px-1.5 py-1 text-[10px] font-extrabold text-[#fff8ec]"
+                  >
+                    🔄
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="nudge-table-btn"
+                disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
+                onClick={() => {
+                  void audioEngine.unlock();
+                  canvasHandleRef.current?.nudgeTable();
+                }}
+                className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition-colors ${
+                  !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
+                    ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
+                    : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/45'
+                }`}
+              >
+                {hud.nudgeCooldown > 0.05
+                  ? `📳${Math.ceil(hud.nudgeCooldown)}s`
+                  : `📳${zhCN.m1.nudgeTable}`}
+              </button>
             </div>
           </div>
         </footer>

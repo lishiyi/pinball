@@ -24,6 +24,7 @@ export type CombatEventKind =
   | 'ball-drained'
   | 'bubble-saved'
   | 'breeze-nudge'
+  | 'table-nudge'
   | 'skill-pulse'
   | 'kickback-save'
   | 'target-hit'

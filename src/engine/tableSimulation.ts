@@ -70,6 +70,7 @@ import {
 import type { CircleCollider, PhysicsCollider, TableMechanic } from './mechanics/types';
 import {
   advancePhysicsFrame,
+  applyTableNudge,
   createPhysicsWorld,
   type FlipperInput,
   grantBottomShield,
@@ -254,6 +255,9 @@ export interface RoomHudSnapshot {
   substeps: number;
   drainCount: number;
   breezeCount: number;
+  loopBreakCount: number;
+  nudgeCount: number;
+  nudgeCooldown: number;
   status: RoomStatus;
   captureRingActive: boolean;
   lockedCaptureTargetId: string | null;
@@ -1702,6 +1706,14 @@ export function resetRoomBall(sim: RoomSimulation): void {
   sim.ballTrails.clear();
 }
 
+/**
+ * Triggers a player-initiated table nudge/shake to rescue stuck or looping balls.
+ */
+export function triggerTableNudge(sim: RoomSimulation): boolean {
+  if (sim.status !== 'playing') return false;
+  return applyTableNudge(sim.world, sim.eventBus);
+}
+
 export function setRoomCameraConfig(
   sim: RoomSimulation,
   cameraMode: CameraMode,
@@ -2817,6 +2829,9 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     substeps: sim.world.lastSubsteps,
     drainCount: sim.world.drainCount,
     breezeCount: sim.world.breezeCount,
+    loopBreakCount: sim.world.loopBreakCount,
+    nudgeCount: sim.world.nudgeCount,
+    nudgeCooldown: Number(sim.world.nudgeCooldown.toFixed(2)),
     status: sim.status,
     captureRingActive: sim.lockedCaptureTargetId !== null,
     lockedCaptureTargetId: sim.lockedCaptureTargetId,

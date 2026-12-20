@@ -120,9 +120,11 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     // Second entry in same stage -> instant eject (campHoldTimer === 0), NO repeat HP heal, +energy only
     const hpBeforeRepeat = sim.hp;
+    sim.squad[0]!.energy = 0;
     const energyBeforeRepeat = sim.squad[0]!.energy;
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
+    ball.respawnTimer = 0;
     ball.campHoleCooldown = 0;
     ball.x = hole.x;
     ball.y = hole.y;

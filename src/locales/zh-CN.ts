@@ -50,6 +50,7 @@ export const zhCN = {
     skillReady: '满能释放!',
     skillCharging: '充能',
     resetBall: '重发',
+    nudgeTable: '摇台',
     debugWireframe: '线框',
     debugBot: '自动挡板',
     debugSeed: '种子',

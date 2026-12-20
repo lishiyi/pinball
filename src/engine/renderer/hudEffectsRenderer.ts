@@ -51,6 +51,30 @@ export class HudEffectsRenderer {
   private skillFlash = 0;
   private damageEdgeFlash = 0;
   private drainBottomFlash = 0;
+  private shakeTimer = 0;
+  private shakeDuration = 0.28;
+  private shakeIntensity = 0;
+  private readonly shakeOffset = { x: 0, y: 0 };
+
+  getShakeOffset(): Readonly<{ x: number; y: number }> {
+    if (this.shakeTimer <= 0 || this.shakeIntensity <= 0) {
+      this.shakeOffset.x = 0;
+      this.shakeOffset.y = 0;
+      return this.shakeOffset;
+    }
+    const progress = 1 - this.shakeTimer / Math.max(0.01, this.shakeDuration);
+    const decay = (1 - progress) * (1 - progress);
+    const phase = progress * Math.PI * 7;
+    this.shakeOffset.x = Math.sin(phase) * this.shakeIntensity * decay;
+    this.shakeOffset.y = Math.cos(phase * 1.35) * this.shakeIntensity * 0.65 * decay;
+    return this.shakeOffset;
+  }
+
+  private triggerShake(intensity: number, duration = 0.28): void {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeDuration = Math.max(this.shakeDuration, duration);
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
+  }
 
   constructor(particleCapacity = 64, textCapacity = 24, screenTextCapacity = 8, ringCapacity = 16) {
     this.particles = Array.from({ length: particleCapacity }, () => ({
@@ -356,8 +380,20 @@ export class HudEffectsRenderer {
         }
         break;
       case 'breeze-nudge':
-        this.spawnBurst(event.x, event.y, 6, '#6ec8ff', 95);
-        this.spawnText(event.x, event.y - 14, '微风脱困', '#6ec8ff', 0.95);
+        this.spawnBurst(event.x, event.y, event.secondaryValue === 1 ? 10 : 6, '#6ec8ff', 120);
+        if (event.secondaryValue === 1) {
+          this.triggerShake(4.2, 0.18);
+          this.spawnRing(event.x, event.y, 10, 44, '#6ec8ff', 0.28, 2.6);
+          this.spawnText(event.x, event.y - 16, '🌪️ 气流破环', '#6ec8ff', 1.02);
+        } else {
+          this.spawnText(event.x, event.y - 14, '微风脱困', '#6ec8ff', 0.95);
+        }
+        break;
+      case 'table-nudge':
+        this.triggerShake(7.5, 0.28);
+        this.spawnBurst(event.x, event.y, 12, '#ffbe55', 165);
+        this.spawnRing(event.x, event.y, 12, 56, '#ffbe55', 0.3, 3.0);
+        this.spawnText(event.x, Math.max(88, event.y - 20), '📳 摇台震动!', '#ffbe55', 1.12);
         break;
       case 'bubble-saved':
         this.spawnBurst(event.x, event.y, 8, '#6ec8ff', 140);
@@ -624,6 +660,12 @@ export class HudEffectsRenderer {
     }
     if (this.drainBottomFlash > 0) {
       this.drainBottomFlash = Math.max(0, this.drainBottomFlash - dt * 3.2);
+    }
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      if (this.shakeTimer === 0) {
+        this.shakeIntensity = 0;
+      }
     }
     for (let i = 0; i < this.particles.length; i += 1) {
       const p = this.particles[i]!;

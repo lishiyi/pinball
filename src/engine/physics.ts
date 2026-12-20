@@ -14,6 +14,12 @@ export const BALL_RADIUS = 11;
 export const GRAVITY = 740;
 export const AIR_DRAG_PER_SEC = 0.13;
 export const BREEZE_STUCK_SECONDS = 2.5;
+export const TABLE_NUDGE_COOLDOWN_SECONDS = 2.5;
+export const LOOP_WINDOW_SECONDS = 4.2;
+export const LOOP_MIN_HITS = 8;
+export const LOOP_MIN_SPAN_SECONDS = 1.6;
+export const KICK_SPEED_JITTER = 0.035;
+export const KICK_ANGLE_JITTER_RAD = 0.045;
 export const BUBBLE_SHIELD_DURATION = 1.5;
 export const RESPAWN_DELAY_SECONDS = 0.6;
 
@@ -43,6 +49,15 @@ export interface BallState {
   campHoldTimer: number;
   campHoleCooldown: number;
   stuckTimer: number;
+  /** Recent active-kicker group keys used to detect high-speed infinite bounce loops. */
+  loopHitKeys: string[];
+  loopHitTimes: number[];
+  loopHitYs: number[];
+  loopLastHitTime: number;
+  rapidTrapCount: number;
+  rapidTrapLastX: number;
+  rapidTrapLastY: number;
+  rapidTrapLastTime: number;
 }
 
 export interface FlipperState extends FlipperGeometryConfig {
@@ -98,11 +113,23 @@ export interface PhysicsWorld {
   elapsedTime: number;
   stuckTimer: number;
   breezeCount: number;
+  loopBreakCount: number;
+  nudgeCount: number;
+  nudgeCooldown: number;
   drainCount: number;
   lastShotSpeed: number;
   lastShotZone: ShotZone;
   maxObservedSpeed: number;
   lastSubsteps: number;
+}
+
+function resetBallLoopTracker(ball: BallState): void {
+  ball.loopHitKeys.length = 0;
+  ball.loopHitTimes.length = 0;
+  ball.loopHitYs.length = 0;
+  ball.loopLastHitTime = -999;
+  ball.rapidTrapCount = 0;
+  ball.rapidTrapLastTime = -999;
 }
 
 function makeFlipperState(cfg: FlipperGeometryConfig): FlipperState {
@@ -135,6 +162,14 @@ export function createPhysicsWorld(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    loopHitKeys: [],
+    loopHitTimes: [],
+    loopHitYs: [],
+    loopLastHitTime: -999,
+    rapidTrapCount: 0,
+    rapidTrapLastX: 0,
+    rapidTrapLastY: 0,
+    rapidTrapLastTime: -999,
   };
 
   const left = makeFlipperState(layout.flippers.left);
@@ -177,6 +212,9 @@ export function createPhysicsWorld(
     elapsedTime: 0,
     stuckTimer: 0,
     breezeCount: 0,
+    loopBreakCount: 0,
+    nudgeCount: 0,
+    nudgeCooldown: 0,
     drainCount: 0,
     lastShotSpeed: 0,
     lastShotZone: null,
@@ -198,6 +236,7 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.campHoldTimer = 0;
   ball.campHoleCooldown = 0;
   ball.stuckTimer = 0;
+  resetBallLoopTracker(ball);
   world.balls = [ball];
   world.plunger.charge = 0;
   world.plunger.wasHeld = false;
@@ -250,6 +289,14 @@ export function spawnExtraBall(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    loopHitKeys: [],
+    loopHitTimes: [],
+    loopHitYs: [],
+    loopLastHitTime: -999,
+    rapidTrapCount: 0,
+    rapidTrapLastX: 0,
+    rapidTrapLastY: 0,
+    rapidTrapLastTime: -999,
   };
   world.nextBallId += 1;
   clampBallSpeed(extra);
@@ -258,6 +305,172 @@ export function spawnExtraBall(
     grantBottomShield(world, inheritedShield);
   }
   return extra;
+}
+
+/**
+ * Applies a player-triggered classic pinball table nudge/shake to all live balls in play.
+ * Enforces a short cooldown to prevent spam while reliably breaking repetitive bounce rhythms.
+ */
+export function applyTableNudge(world: PhysicsWorld, eventBus?: CombatEventBus): boolean {
+  if (world.nudgeCooldown > 0) return false;
+
+  const { layout } = world;
+  let nudgedAny = false;
+  let focusX = layout.playfieldCenterX;
+  let focusY = layout.height * 0.5;
+
+  for (let i = 0; i < world.balls.length; i += 1) {
+    const ball = world.balls[i]!;
+    if (ball.inLaunchLane || ball.respawnTimer > 0 || ball.campHoldTimer > 0) {
+      continue;
+    }
+    const inwardDir = ball.x >= layout.playfieldCenterX ? -1 : 1;
+    const lateralKick = inwardDir * world.rng.range(140, 220) + world.rng.range(-75, 75);
+    ball.vx += lateralKick;
+    ball.vy = Math.min(ball.vy - 240, -340);
+    clampBallSpeed(ball);
+    ball.stuckTimer = 0;
+    resetBallLoopTracker(ball);
+    if (!nudgedAny) {
+      focusX = ball.x;
+      focusY = ball.y;
+    }
+    nudgedAny = true;
+  }
+
+  if (!nudgedAny) return false;
+
+  world.stuckTimer = 0;
+  world.nudgeCount += 1;
+  world.nudgeCooldown = TABLE_NUDGE_COOLDOWN_SECONDS;
+  eventBus?.push('table-nudge', focusX, focusY, 1);
+  return true;
+}
+
+function normalizeLoopKey(colliderId: string): string {
+  if (colliderId.startsWith('target-right-')) return 'target-right';
+  if (colliderId.startsWith('target-left-')) return 'target-left';
+  if (colliderId.startsWith('target-upper-left-')) return 'target-upper-left';
+  if (colliderId.startsWith('target-upper-right-')) return 'target-upper-right';
+  return colliderId;
+}
+
+function recordKickerHit(world: PhysicsWorld, ball: BallState, colliderId: string): void {
+  const now = world.elapsedTime;
+  const dtRapid = now - ball.rapidTrapLastTime;
+  const distRapid = Math.hypot(ball.x - ball.rapidTrapLastX, ball.y - ball.rapidTrapLastY);
+  if (dtRapid < 0.04 && distRapid < 10) {
+    ball.rapidTrapCount += 1;
+  } else if (dtRapid > 0.12 || distRapid > 24) {
+    ball.rapidTrapCount = 0;
+  }
+  ball.rapidTrapLastX = ball.x;
+  ball.rapidTrapLastY = ball.y;
+  ball.rapidTrapLastTime = now;
+
+  const key = normalizeLoopKey(colliderId);
+  const lastIdx = ball.loopHitKeys.length - 1;
+  // Deduplicate same-contact substep chatter while still recording distinct bounces
+  if (
+    lastIdx >= 0 &&
+    ball.loopHitKeys[lastIdx] === key &&
+    now - ball.loopHitTimes[lastIdx]! < 0.045
+  ) {
+    return;
+  }
+
+  ball.loopHitKeys.push(key);
+  ball.loopHitTimes.push(now);
+  ball.loopHitYs.push(ball.y);
+  ball.loopLastHitTime = now;
+
+  // Keep only hits within the rolling loop interval (and cap length at 14)
+  while (
+    ball.loopHitTimes.length > 0 &&
+    (now - ball.loopHitTimes[0]! > LOOP_WINDOW_SECONDS || ball.loopHitTimes.length > 14)
+  ) {
+    ball.loopHitKeys.shift();
+    ball.loopHitTimes.shift();
+    ball.loopHitYs.shift();
+  }
+}
+
+function checkAndBreakBallLoop(
+  world: PhysicsWorld,
+  ball: BallState,
+  isActivelyCradling: boolean,
+  eventBus?: CombatEventBus,
+): boolean {
+  if (world.disableBreezeNudge || ball.inLaunchLane || isActivelyCradling) {
+    return false;
+  }
+
+  const now = world.elapsedTime;
+  if (ball.loopHitTimes.length > 0 && now - ball.loopLastHitTime > 2.2) {
+    resetBallLoopTracker(ball);
+    return false;
+  }
+
+  // Case 1: High-frequency micro-trap (e.g. wedged in a tight corner or polygon pocket)
+  const isRapidMicroTrap = ball.rapidTrapCount >= 18;
+
+  // Case 2: High-speed periodic bounce loop (e.g. slingshot-slingshot-target or bumper ping-pong)
+  let isPeriodicLoop = false;
+  const hitCount = ball.loopHitKeys.length;
+  if (hitCount >= LOOP_MIN_HITS) {
+    const spanSec = now - ball.loopHitTimes[0]!;
+    if (spanSec >= LOOP_MIN_SPAN_SECONDS) {
+      let distinctCount = 0;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < hitCount; i += 1) {
+        const k = ball.loopHitKeys[i]!;
+        let seen = false;
+        for (let j = 0; j < i; j += 1) {
+          if (ball.loopHitKeys[j] === k) {
+            seen = true;
+            break;
+          }
+        }
+        if (!seen) distinctCount += 1;
+        const hy = ball.loopHitYs[i]!;
+        if (hy < minY) minY = hy;
+        if (hy > maxY) maxY = hy;
+      }
+      if (distinctCount <= 3 || (hitCount >= 10 && distinctCount <= 4 && maxY - minY < 260)) {
+        isPeriodicLoop = true;
+      }
+    }
+  }
+
+  if (!isRapidMicroTrap && !isPeriodicLoop) {
+    return false;
+  }
+
+  const centerX = world.layout.playfieldCenterX;
+  if (isRapidMicroTrap) {
+    const pushDirX = ball.x >= centerX ? -1 : 1;
+    ball.x = clamp(
+      ball.x + pushDirX * 16,
+      world.layout.bounds.left + ball.radius + 4,
+      world.layout.launchLane.dividerX - ball.radius - 4,
+    );
+    ball.y = Math.max(world.layout.bounds.top + ball.radius + 8, ball.y - 18);
+  }
+
+  // Drain-safe escape impulse: lift cleanly upward & inward toward mid-playfield
+  const toCenterVx = clamp((centerX - ball.x) * 2.4, -260, 260);
+  ball.vx = toCenterVx + world.rng.range(-105, 105);
+  ball.vy = -560 - world.rng.range(0, 120);
+  clampBallSpeed(ball);
+
+  ball.stuckTimer = 0;
+  if (ball === world.ball) world.stuckTimer = 0;
+  resetBallLoopTracker(ball);
+  world.loopBreakCount += 1;
+  world.breezeCount += 1;
+  eventBus?.push('breeze-nudge', ball.x, ball.y, 600, 1);
+  return true;
 }
 
 function clampBallSpeed(ball: BallState): number {
@@ -276,6 +489,7 @@ function resolveSegmentCollision(
   ball: BallState,
   seg: SegmentCollider,
   callback?: PhysicsContactCallback,
+  rng?: SeededRng,
 ): boolean {
   if (seg.active === false) return false;
 
@@ -326,13 +540,25 @@ function resolveSegmentCollision(
     const vt = ball.vx * tx + ball.vy * ty;
 
     let outVn = -vn * seg.restitution;
-    if (seg.kickSpeed !== undefined && outVn < seg.kickSpeed) {
+    let outNx = nx;
+    let outNy = ny;
+    if (seg.kickSpeed !== undefined && seg.kickSpeed > 0 && outVn <= seg.kickSpeed) {
       outVn = seg.kickSpeed;
+      if (rng) {
+        outVn *= 1 + rng.range(-KICK_SPEED_JITTER, KICK_SPEED_JITTER);
+        const angleJitter = rng.range(-KICK_ANGLE_JITTER_RAD, KICK_ANGLE_JITTER_RAD);
+        const cosA = Math.cos(angleJitter);
+        const sinA = Math.sin(angleJitter);
+        outNx = nx * cosA - ny * sinA;
+        outNy = nx * sinA + ny * cosA;
+      }
     }
 
+    const outTx = -outNy;
+    const outTy = outNx;
     const dampedVt = vt * 0.985;
-    ball.vx = nx * outVn + tx * dampedVt;
-    ball.vy = ny * outVn + ty * dampedVt;
+    ball.vx = outNx * outVn + outTx * dampedVt;
+    ball.vy = outNy * outVn + outTy * dampedVt;
 
     callback?.onColliderHit?.(seg, impactSpeed, nx, ny, ball);
     return true;
@@ -345,6 +571,7 @@ function resolveCircleCollision(
   ball: BallState,
   circle: CircleCollider,
   callback?: PhysicsContactCallback,
+  rng?: SeededRng,
 ): boolean {
   if (circle.active === false) return false;
 
@@ -375,12 +602,24 @@ function resolveCircleCollision(
     const vt = ball.vx * tx + ball.vy * ty;
 
     let outVn = -vn * circle.restitution;
-    if (circle.kickSpeed !== undefined && outVn < circle.kickSpeed) {
+    let outNx = nx;
+    let outNy = ny;
+    if (circle.kickSpeed !== undefined && circle.kickSpeed > 0 && outVn <= circle.kickSpeed) {
       outVn = circle.kickSpeed;
+      if (rng) {
+        outVn *= 1 + rng.range(-KICK_SPEED_JITTER, KICK_SPEED_JITTER);
+        const angleJitter = rng.range(-KICK_ANGLE_JITTER_RAD, KICK_ANGLE_JITTER_RAD);
+        const cosA = Math.cos(angleJitter);
+        const sinA = Math.sin(angleJitter);
+        outNx = nx * cosA - ny * sinA;
+        outNy = nx * sinA + ny * cosA;
+      }
     }
 
-    ball.vx = nx * outVn + tx * vt;
-    ball.vy = ny * outVn + ty * vt;
+    const outTx = -outNy;
+    const outTy = outNx;
+    ball.vx = outNx * outVn + outTx * vt;
+    ball.vy = outNy * outVn + outTy * vt;
     callback?.onColliderHit?.(circle, impactSpeed, nx, ny, ball);
     return true;
   }
@@ -564,6 +803,7 @@ function collideBallWithFlipper(
 
   if (sweepingUp && !flipper.struckThisSweep) {
     flipper.struckThisSweep = true;
+    resetBallLoopTracker(ball);
     const surfVn = Math.max(0, surfVx * nx + surfVy * ny);
     const calibratedBase = 420 + contactFrac * 740;
     const bounceBonus = Math.min(110, Math.max(0, -relVn) * 0.1);
@@ -710,6 +950,9 @@ export function stepPhysics(
   const { layout } = world;
   world.tickIndex += 1;
   world.elapsedTime += dt;
+  if (world.nudgeCooldown > 0) {
+    world.nudgeCooldown = Math.max(0, world.nudgeCooldown - dt);
+  }
 
   if (world.stuckTimer > world.ball.stuckTimer) {
     world.ball.stuckTimer = world.stuckTimer;
@@ -785,6 +1028,7 @@ export function stepPhysics(
       ball.vx = 0;
       ball.vy = 0;
       ball.stuckTimer = 0;
+      resetBallLoopTracker(ball);
       if (ball.campHoldTimer === 0) {
         ball.vx = campHole.ejectVx + world.rng.range(-22, 22);
         ball.vy = campHole.ejectVy + world.rng.range(-25, 25);
@@ -850,11 +1094,19 @@ export function stepPhysics(
     // 2 solver passes for crisp corner & V-cradle stability
     for (let pass = 0; pass < 2; pass += 1) {
       const cb = pass === 0 ? callback : undefined;
+      const kickerRng = pass === 0 ? world.rng : undefined;
       for (let i = 0; i < layout.walls.length; i += 1) {
         resolveSegmentCollision(ball, layout.walls[i]!, cb);
       }
       for (let i = 0; i < layout.postCaps.length; i += 1) {
-        resolveCircleCollision(ball, layout.postCaps[i]!, cb);
+        const cap = layout.postCaps[i]!;
+        if (
+          resolveCircleCollision(ball, cap, cb, kickerRng) &&
+          pass === 0 &&
+          (cap.kickSpeed ?? 0) > 0
+        ) {
+          recordKickerHit(world, ball, cap.id);
+        }
       }
       if (!ball.inLaunchLane) {
         resolveSegmentCollision(ball, layout.oneWayGate, cb);
@@ -864,10 +1116,12 @@ export function stepPhysics(
       }
       for (let i = 0; i < world.dynamicColliders.length; i += 1) {
         const col = world.dynamicColliders[i]!;
-        if (col.kind === 'circle') {
-          resolveCircleCollision(ball, col, cb);
-        } else {
-          resolveSegmentCollision(ball, col, cb);
+        const hit =
+          col.kind === 'circle'
+            ? resolveCircleCollision(ball, col, cb, kickerRng)
+            : resolveSegmentCollision(ball, col, cb, kickerRng);
+        if (hit && pass === 0 && !col.isSensor && (col.kickSpeed ?? 0) > 0) {
+          recordKickerHit(world, ball, col.id);
         }
       }
     }
@@ -885,6 +1139,7 @@ export function stepPhysics(
           ball.vx = 0;
           ball.vy = 0;
           ball.campHoldTimer = campHole.holdSeconds;
+          resetBallLoopTracker(ball);
           eventBus?.push('camp-hole-enter', campHole.x, campHole.y, 12, 20, campHole.id);
         } else {
           ball.vx = campHole.ejectVx + world.rng.range(-22, 22);
@@ -892,6 +1147,7 @@ export function stepPhysics(
           clampBallSpeed(ball);
           ball.campHoldTimer = 0;
           ball.campHoleCooldown = campHole.cooldownSeconds;
+          recordKickerHit(world, ball, campHole.id);
           eventBus?.push('camp-hole-repeat', campHole.x, campHole.y, 5, 0, campHole.id);
         }
         callback?.onCampHoleTrigger?.(ball, isFirstHealMode);
@@ -949,6 +1205,7 @@ export function stepPhysics(
       ball.vx += (layout.playfieldCenterX - ball.x) * 1.5;
       clampBallSpeed(ball);
       ball.bubbleShieldTimer = 0;
+      resetBallLoopTracker(ball);
       eventBus?.push('bubble-saved', ball.x, ball.y, 1);
     } else if (!ball.inLaunchLane && ball.y > drainThresholdY) {
       world.drainCount += 1;
@@ -957,6 +1214,7 @@ export function stepPhysics(
       ball.vy = 0;
       ball.stuckTimer = 0;
       world.stuckTimer = 0;
+      resetBallLoopTracker(ball);
       eventBus?.push('ball-drained', ball.x, layout.height - 8, DRAIN_DAMAGE_HP);
       continue;
     }
@@ -979,6 +1237,7 @@ export function stepPhysics(
       if (ball.stuckTimer >= BREEZE_STUCK_SECONDS) {
         ball.stuckTimer = 0;
         if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
         world.breezeCount += 1;
         const angle = -Math.PI * 0.5 + world.rng.range(-0.65, 0.65);
         const impulse = 290;
@@ -990,6 +1249,7 @@ export function stepPhysics(
     } else {
       ball.stuckTimer = 0;
       if (ball === world.ball) world.stuckTimer = 0;
+      checkAndBreakBallLoop(world, ball, isActivelyCradling, eventBus);
     }
   }
 

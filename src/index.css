@@ -188,3 +188,26 @@ textarea,
 .animate-hp-shake {
   animation: poko-hp-shake 280ms ease-in-out;
 }
+
+@keyframes poko-table-nudge {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  18% {
+    transform: translate3d(-5px, -3px, 0);
+  }
+  38% {
+    transform: translate3d(5px, 2px, 0);
+  }
+  58% {
+    transform: translate3d(-3px, -2px, 0);
+  }
+  78% {
+    transform: translate3d(2px, 1px, 0);
+  }
+}
+
+.animate-table-nudge {
+  animation: poko-table-nudge 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
