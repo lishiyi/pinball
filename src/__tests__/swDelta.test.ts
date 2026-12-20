@@ -8,6 +8,7 @@ import {
   computeStaleMedia,
   diffAssetHashes,
 } from '../game/swDelta';
+import { PRELOAD_RELOAD_COOLDOWN_MS, tryConsumePreloadReloadGuard } from '../game/updateManager';
 
 const ROOT_DIR = resolve(process.cwd());
 
@@ -172,5 +173,100 @@ describe('public/sw.js isolation invariants', () => {
     expect(swSource).toContain('AbortController');
     expect(swSource).toContain('prewarmMissingChunks');
     expect(swSource).not.toContain('unchanged && existing');
+  });
+
+  it('supports offline version.json META_CACHE fallback, ignoreSearch media fallback, unversioned icon refresh, and safe multi-client PRUNE', () => {
+    const swSource = readFileSync(join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    expect(swSource).toContain('async function readStoredMeta()');
+    expect(swSource).toContain('X-Poko-Version-Fallback');
+    expect(swSource).toContain('ignoreSearch: true');
+    expect(swSource).toContain("if (clean.startsWith('assets/icons/'))");
+    expect(swSource).toContain('await mediaCache.put(resolveScoped(clean), res.clone())');
+    expect(swSource).toContain('hasOlderOrUnknownOtherClient');
+  });
+});
+
+describe('updateManager preload reload guard', () => {
+  it('allows one reload per cooldown window and blocks rapid reload loops', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+
+    expect(tryConsumePreloadReloadGuard(mockStorage, 10_000)).toBe(true);
+    expect(tryConsumePreloadReloadGuard(mockStorage, 15_000)).toBe(false);
+    expect(tryConsumePreloadReloadGuard(mockStorage, 10_000 + PRELOAD_RELOAD_COOLDOWN_MS + 1)).toBe(
+      true,
+    );
+    expect(tryConsumePreloadReloadGuard(null, 50_000)).toBe(false);
+  });
+});
+
+describe('generate-version.mjs bundle budget gate', () => {
+  it('enforces static entry gzip budget including non-vendor static imports', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'pokopinball-budget-'));
+    try {
+      const distDir = join(tempRoot, 'dist');
+      const viteMetaDir = join(distDir, '.vite');
+      const assetsDir = join(distDir, 'assets');
+      mkdirSync(viteMetaDir, { recursive: true });
+      mkdirSync(assetsDir, { recursive: true });
+
+      writeFileSync(join(assetsDir, 'index-abc.js'), 'console.log("small entry");');
+      writeFileSync(join(assetsDir, 'vendor-react-123.js'), 'x'.repeat(200_000));
+      writeFileSync(
+        join(assetsDir, 'heavy-static.js'),
+        Array.from(
+          { length: 4000 },
+          (_, i) => `export const v${i} = "${i.toString(36)}_${(i * 2654435761) >>> 0}";`,
+        ).join('\n'),
+      );
+      writeFileSync(
+        join(viteMetaDir, 'manifest.json'),
+        JSON.stringify({
+          'index.html': {
+            file: 'assets/index-abc.js',
+            isEntry: true,
+            imports: ['_vendor-react-123.js'],
+          },
+          '_vendor-react-123.js': {
+            file: 'assets/vendor-react-123.js',
+          },
+        }),
+      );
+
+      // @ts-expect-error ESM script without .d.ts declaration
+      const mod = await import('../../scripts/generate-version.mjs');
+      const ok = mod.assertBundleBudget({ distDir, maxEntryGzipBytes: 45 * 1024 });
+      expect(ok.staticEntryFiles).toEqual(['assets/index-abc.js']);
+      expect(ok.entryGzipBytes).toBeLessThan(45 * 1024);
+
+      // Adding a large non-vendor static import must fail the budget gate
+      writeFileSync(
+        join(viteMetaDir, 'manifest.json'),
+        JSON.stringify({
+          'index.html': {
+            file: 'assets/index-abc.js',
+            isEntry: true,
+            imports: ['_vendor-react-123.js', '_heavy-static.js'],
+          },
+          '_vendor-react-123.js': {
+            file: 'assets/vendor-react-123.js',
+          },
+          '_heavy-static.js': {
+            file: 'assets/heavy-static.js',
+          },
+        }),
+      );
+
+      expect(() => mod.assertBundleBudget({ distDir, maxEntryGzipBytes: 10 * 1024 })).toThrow(
+        /Entry static JS gzip budget exceeded/,
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

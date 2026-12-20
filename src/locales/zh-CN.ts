@@ -3,6 +3,7 @@ export const zhCN = {
     name: '地牢萌弹',
     subtitle: 'Poko Pinball Dungeon',
     milestoneBadge: 'M4 完整版',
+    loadingBattle: '正在准备弹珠台…',
   },
   landscape: {
     title: '请将手机转回竖屏',

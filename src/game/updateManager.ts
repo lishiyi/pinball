@@ -35,6 +35,33 @@ type Listener = (state: UpdateState) => void;
 
 const CHECK_THROTTLE_MS = 30_000;
 const CONTROLLER_CHANGE_TIMEOUT_MS = 1_200;
+export const PRELOAD_RELOAD_GUARD_KEY = 'pokopinball:preload-reload-at';
+export const PRELOAD_RELOAD_COOLDOWN_MS = 30_000;
+
+/**
+ * Prevents infinite reload loops when a lazy chunk persistently fails to load
+ * (e.g. offline cold start or stale CDN). Allows at most one automatic reload
+ * per cooldown window in the current tab session.
+ */
+export function tryConsumePreloadReloadGuard(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(PRELOAD_RELOAD_GUARD_KEY);
+    if (raw !== null) {
+      const last = Number(raw);
+      if (Number.isFinite(last) && now - last < PRELOAD_RELOAD_COOLDOWN_MS) {
+        return false;
+      }
+    }
+    storage.setItem(PRELOAD_RELOAD_GUARD_KEY, String(now));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 class UpdateManager {
   private state: UpdateState = {
@@ -122,10 +149,13 @@ class UpdateManager {
         .catch(() => this.setState({ storagePersisted: false }));
     }
 
-    // Fallback recovery if a lazily imported chunk fails to load on an old tab.
+    // Fallback recovery if a lazily imported chunk fails to load on an old tab,
+    // guarded against infinite reload loops when offline or persistently failing.
     window.addEventListener('vite:preloadError', (event) => {
       event.preventDefault();
-      window.location.reload();
+      if (tryConsumePreloadReloadGuard(window.sessionStorage)) {
+        window.location.reload();
+      }
     });
 
     const initialVersion = await this.fetchVersionManifest();

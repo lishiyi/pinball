@@ -95,6 +95,11 @@ async function writeStoredMeta(version) {
   await cache.put(resolveScoped(META_VERSION_KEY), res);
 }
 
+async function readStoredMeta() {
+  const cache = await caches.open(META_CACHE);
+  return cache.match(resolveScoped(META_VERSION_KEY));
+}
+
 async function prewarmMissingChunks(chunksCache, chunks) {
   let downloadedChunks = 0;
   let skippedChunks = 0;
@@ -176,9 +181,27 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (!isWithinScope(url)) return;
 
-  // Never cache version.json so updates are detected immediately.
+  // Always fetch version.json fresh from network; fall back to META_CACHE only when offline.
   if (isVersionJson(url)) {
-    event.respondWith(fetch(request, { cache: 'no-store' }));
+    event.respondWith(
+      (async () => {
+        try {
+          return await fetch(request, { cache: 'no-store' });
+        } catch {
+          const fallback = await readStoredMeta();
+          if (fallback) {
+            const headers = new Headers(fallback.headers);
+            headers.set('X-Poko-Version-Fallback', 'meta-cache');
+            return new Response(fallback.body, {
+              status: 200,
+              statusText: 'OK',
+              headers,
+            });
+          }
+          throw new Error('Offline and no cached version metadata available');
+        }
+      })(),
+    );
     return;
   }
 
@@ -222,18 +245,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Tier 3: Persistent Media Cache — Cache-First forever across code-only deploys.
+  // Tier 3: Persistent Media Cache — Cache-First forever across code-only deploys,
+  // with ignoreSearch fallback when offline so unversioned sprite URLs still hit cached ?v= entries.
   if (isMediaAsset(url)) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);
         const cached = await cache.match(request);
         if (cached) return cached;
-        const response = await fetch(request);
-        if (response.ok) {
-          await cache.put(request, response.clone());
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            await cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          const fallback = await cache.match(request, { ignoreSearch: true });
+          if (fallback) return fallback;
+          throw new Error('Offline and no cached media available');
         }
-        return response;
       })(),
     );
   }
@@ -277,6 +307,9 @@ async function handleSyncDelta(version) {
       }
       const res = await fetch(versionedUrl, { cache: 'reload' });
       if (res.ok) {
+        if (clean.startsWith('assets/icons/')) {
+          await mediaCache.put(resolveScoped(clean), res.clone());
+        }
         await mediaCache.put(versionedUrl, res);
         downloadedMedia += 1;
       }
@@ -314,12 +347,14 @@ async function handlePruneCache(payload, sourceClientId) {
     }
   }
 
-  // Defer pruning if another open window is still running an older buildId.
-  const hasOlderClient = windowClients.some((c) => {
+  // Defer pruning if another open window is still running an older buildId,
+  // or has an unknown buildId (e.g. after iOS recycled SW worker memory).
+  const hasOlderOrUnknownOtherClient = windowClients.some((c) => {
+    if (sourceClientId && c.id === sourceClientId) return false;
     const knownBuild = clientBuildIds.get(c.id);
-    return knownBuild && knownBuild !== payload.buildId;
+    return !knownBuild || knownBuild !== payload.buildId;
   });
-  if (hasOlderClient) {
+  if (hasOlderOrUnknownOtherClient) {
     return;
   }
 

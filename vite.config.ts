@@ -19,9 +19,6 @@ export default defineConfig({
           ) {
             return 'vendor-react';
           }
-          if (id.includes('/src/engine/')) {
-            return 'pinball-engine';
-          }
           return undefined;
         },
       },

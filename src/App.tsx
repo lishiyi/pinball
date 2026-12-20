@@ -1,26 +1,20 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BattleGuideModal } from './components/BattleGuideModal';
 import { CreatureBadge } from './components/CreatureBadge';
 import { ExpeditionView } from './components/ExpeditionView';
 import { HomeView } from './components/HomeView';
 import { LandscapeGuard } from './components/LandscapeGuard';
-import { M0ChecklistView } from './components/M0ChecklistView';
 import { computeAspectFit, type StageBox, TABLE_WIDTH } from './components/M0StagePreview';
-import { PauseModal } from './components/PauseModal';
-import {
-  type PerfSnapshot,
-  PinballCanvas,
-  type PinballCanvasHandle,
-  type RoomFinishedOutcome,
+import type {
+  PerfSnapshot,
+  PinballCanvasHandle,
+  RoomFinishedOutcome,
 } from './components/PinballCanvas';
-import { RewardModal } from './components/RewardModal';
 import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
-import { type CameraMode, resolveViewportHeight } from './engine/cameraController';
-import { WORLD_HEIGHT } from './engine/tableBuilder';
+import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraController';
 import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/tableSimulation';
 import {
   installPinballDebugProbe,
@@ -51,6 +45,21 @@ import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { zhCN } from './locales/zh-CN';
 import { type AudioStatus, audioEngine, type BgmIntensity } from './platform/audio';
 
+const PinballCanvas = lazy(() =>
+  import('./components/PinballCanvas').then((m) => ({ default: m.PinballCanvas })),
+);
+const BattleGuideModal = lazy(() =>
+  import('./components/BattleGuideModal').then((m) => ({ default: m.BattleGuideModal })),
+);
+const M0ChecklistView = lazy(() =>
+  import('./components/M0ChecklistView').then((m) => ({ default: m.M0ChecklistView })),
+);
+const PauseModal = lazy(() =>
+  import('./components/PauseModal').then((m) => ({ default: m.PauseModal })),
+);
+const RewardModal = lazy(() =>
+  import('./components/RewardModal').then((m) => ({ default: m.RewardModal })),
+);
 const PokedexModal = lazy(() => import('./components/lazy/PokedexModal'));
 const SquadModal = lazy(() => import('./components/lazy/SquadModal'));
 const CampModal = lazy(() => import('./components/lazy/CampModal'));
@@ -120,9 +129,9 @@ const INITIAL_HUD: RoomHudSnapshot = {
   squad: [],
   elapsedSeconds: 0,
   damageTaken: 0,
-  worldHeight: WORLD_HEIGHT,
-  viewportHeight: 640,
-  cameraY: 640,
+  worldHeight: DECK_SPLIT_Y * 2,
+  viewportHeight: DECK_SPLIT_Y,
+  cameraY: DECK_SPLIT_Y,
   activeDeck: 'lower',
   cameraMode: 'discrete-640',
   skillShotLaneIndex: 1,
@@ -918,12 +927,14 @@ export function App() {
         )}
 
         {phase === 'reward' && save?.activeRun?.pendingStageRest && (
-          <RewardModal
-            reward={save.activeRun.pendingStageRest}
-            run={save.activeRun}
-            onRerollRelics={handleRerollRelics}
-            onClaim={handleClaimStageRest}
-          />
+          <Suspense fallback={null}>
+            <RewardModal
+              reward={save.activeRun.pendingStageRest}
+              run={save.activeRun}
+              onRerollRelics={handleRerollRelics}
+              onClaim={handleClaimStageRest}
+            />
+          </Suspense>
         )}
 
         {phase === 'result' && runSummary && (
@@ -937,40 +948,54 @@ export function App() {
         )}
 
         {phase === 'battle' && (
-          <PinballCanvas
-            ref={canvasHandleRef}
-            tableHeight={tableHeight}
-            cameraMode={cameraMode}
-            showPerfOverlay={showPerfOverlay}
-            enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
-            seed={roomSeed}
-            roomKey={roomKey}
-            roomLabel={
-              !quickSandboxBattle && save?.activeRun
-                ? `台${save.activeRun.tableNumber}·阶段${save.activeRun.stage}`
-                : undefined
+          <Suspense
+            fallback={
+              <div className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#fff8ec]">
+                {zhCN.app.loadingBattle}
+              </div>
             }
-            battleConfig={battleConfig}
-            controlMode={controlMode}
-            autoSkill={autoSkill}
-            autoFlipperBot={autoFlipperBot}
-            wireframe={wireframe}
-            debugEnabled={debugEnabled}
-            paused={isPaused}
-            stageBox={stageBox}
-            onStageBoxChange={setStageBox}
-            onHudUpdate={setHud}
-            onPerfUpdate={setPerfMetrics}
-            onRoomFinished={handleRoomFinished}
-            onSelectTableHeight={(h) => setDebugHeightOverride(h)}
-            onToggleAutoFlipperBot={setAutoFlipperBot}
-            onToggleWireframe={setWireframe}
-            onRerollSeed={handleRerollSeed}
-          />
+          >
+            <PinballCanvas
+              ref={canvasHandleRef}
+              tableHeight={tableHeight}
+              cameraMode={cameraMode}
+              showPerfOverlay={showPerfOverlay}
+              enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
+              seed={roomSeed}
+              roomKey={roomKey}
+              roomLabel={
+                !quickSandboxBattle && save?.activeRun
+                  ? `台${save.activeRun.tableNumber}·阶段${save.activeRun.stage}`
+                  : undefined
+              }
+              battleConfig={battleConfig}
+              controlMode={controlMode}
+              autoSkill={autoSkill}
+              autoFlipperBot={autoFlipperBot}
+              wireframe={wireframe}
+              debugEnabled={debugEnabled}
+              paused={isPaused}
+              stageBox={stageBox}
+              onStageBoxChange={setStageBox}
+              onHudUpdate={setHud}
+              onPerfUpdate={setPerfMetrics}
+              onRoomFinished={handleRoomFinished}
+              onSelectTableHeight={(h) => setDebugHeightOverride(h)}
+              onToggleAutoFlipperBot={setAutoFlipperBot}
+              onToggleWireframe={setWireframe}
+              onRerollSeed={handleRerollSeed}
+            />
+          </Suspense>
         )}
 
         {phase === 'm0-checklist' && (
-          <M0ChecklistView metrics={metrics} audioStatus={audioStatus} updateState={updateState} />
+          <Suspense fallback={null}>
+            <M0ChecklistView
+              metrics={metrics}
+              audioStatus={audioStatus}
+              updateState={updateState}
+            />
+          </Suspense>
         )}
 
         {/* UpdateBanner strictly outside active battle */}
@@ -1066,12 +1091,16 @@ export function App() {
         </footer>
       )}
 
-      <BattleGuideModal
-        visible={guideOpen && phase === 'battle'}
-        isFirstVisit={guideFirstVisit}
-        tableNumber={battleConfig?.tableNumber ?? 1}
-        onClose={handleCloseGuide}
-      />
+      {guideOpen && phase === 'battle' && (
+        <Suspense fallback={null}>
+          <BattleGuideModal
+            visible={true}
+            isFirstVisit={guideFirstVisit}
+            tableNumber={battleConfig?.tableNumber ?? 1}
+            onClose={handleCloseGuide}
+          />
+        </Suspense>
+      )}
 
       {phase === 'home' && save && activeMetaModal !== null && (
         <Suspense fallback={null}>
@@ -1125,34 +1154,38 @@ export function App() {
         </Suspense>
       )}
 
-      <PauseModal
-        visible={manualPause && !guideOpen && phase === 'battle'}
-        muted={audioStatus.muted}
-        bgmEnabled={audioStatus.bgmEnabled}
-        controlMode={controlMode}
-        autoSkill={autoSkill}
-        cameraMode={cameraMode}
-        showPerfOverlay={showPerfOverlay}
-        perfSummary={{
-          frameWorkP95Ms: perfMetrics.frameWorkP95Ms,
-          frameDeltaP95Ms: perfMetrics.frameDeltaP95Ms,
-          substeps: hud.substeps,
-          breezeNudgeCount: hud.breezeCount,
-          cameraY: hud.cameraY,
-          activeDeck: hud.activeDeck,
-          viewportHeight: hud.viewportHeight,
-          ballCount: hud.ballCount,
-          buildId: updateState.currentBuildId,
-        }}
-        onResume={() => setManualPause(false)}
-        onToggleMute={() => audioEngine.toggleMuted()}
-        onToggleBgm={() => audioEngine.setBgmEnabled(!audioStatus.bgmEnabled)}
-        onToggleControlMode={handleToggleControlMode}
-        onToggleAutoSkill={handleToggleAutoSkill}
-        onSelectCameraMode={handleSelectCameraMode}
-        onTogglePerfOverlay={handleTogglePerfOverlay}
-        onAbandonRun={handleAbandonRun}
-      />
+      {manualPause && !guideOpen && phase === 'battle' && (
+        <Suspense fallback={null}>
+          <PauseModal
+            visible={true}
+            muted={audioStatus.muted}
+            bgmEnabled={audioStatus.bgmEnabled}
+            controlMode={controlMode}
+            autoSkill={autoSkill}
+            cameraMode={cameraMode}
+            showPerfOverlay={showPerfOverlay}
+            perfSummary={{
+              frameWorkP95Ms: perfMetrics.frameWorkP95Ms,
+              frameDeltaP95Ms: perfMetrics.frameDeltaP95Ms,
+              substeps: hud.substeps,
+              breezeNudgeCount: hud.breezeCount,
+              cameraY: hud.cameraY,
+              activeDeck: hud.activeDeck,
+              viewportHeight: hud.viewportHeight,
+              ballCount: hud.ballCount,
+              buildId: updateState.currentBuildId,
+            }}
+            onResume={() => setManualPause(false)}
+            onToggleMute={() => audioEngine.toggleMuted()}
+            onToggleBgm={() => audioEngine.setBgmEnabled(!audioStatus.bgmEnabled)}
+            onToggleControlMode={handleToggleControlMode}
+            onToggleAutoSkill={handleToggleAutoSkill}
+            onSelectCameraMode={handleSelectCameraMode}
+            onTogglePerfOverlay={handleTogglePerfOverlay}
+            onAbandonRun={handleAbandonRun}
+          />
+        </Suspense>
+      )}
 
       <LandscapeGuard visible={isLandscapeBlocked} />
     </div>

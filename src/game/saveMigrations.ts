@@ -1,7 +1,35 @@
 import type { TableNumber, TableStageNumber } from '../data/biomes';
-import { MAX_CREATURE_STARS, MAX_SKILL_LEVEL } from '../data/creatures';
+import { COLLECTIBLE_CREATURE_IDS, MAX_CREATURE_STARS, MAX_SKILL_LEVEL } from '../data/creatures';
+import { RELICS_BY_ID } from '../data/relics';
 import { MAX_RANK_LEVEL, MAX_TABLE_BOND_STACKS } from '../engine/rankSystem';
 import type { ControlMode } from '../engine/tableSimulation';
+
+const KNOWN_CREATURE_ID_SET = new Set<string>(COLLECTIBLE_CREATURE_IDS);
+
+function isKnownCreatureId(value: unknown): value is string {
+  return typeof value === 'string' && KNOWN_CREATURE_ID_SET.has(value);
+}
+
+function isKnownRelicId(value: unknown): value is string {
+  return typeof value === 'string' && Object.hasOwn(RELICS_BY_ID, value);
+}
+
+function parseUniqueKnownIds(
+  raw: unknown,
+  predicate: (value: unknown) => value is string,
+  limit?: number,
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (!predicate(item) || seen.has(item)) continue;
+    seen.add(item);
+    result.push(item);
+    if (limit !== undefined && result.length >= limit) break;
+  }
+  return result;
+}
 
 export const CURRENT_SAVE_VERSION = 2;
 
@@ -121,7 +149,7 @@ function parseCreatureStars(raw: unknown): Record<string, number> {
   const creatureStars: Record<string, number> = {};
   if (isObject(raw)) {
     for (const [k, v] of Object.entries(raw)) {
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+      if (isKnownCreatureId(k) && typeof v === 'number' && Number.isFinite(v) && v >= 1) {
         creatureStars[k] = Math.min(MAX_CREATURE_STARS, Math.floor(v));
       }
     }
@@ -146,6 +174,7 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
   const candiesEarned: Record<string, number> = {};
   if (isObject(raw.candiesEarned)) {
     for (const [k, v] of Object.entries(raw.candiesEarned)) {
+      if (!isKnownCreatureId(k)) continue;
       const n = parseNonNegInt(v, 0);
       if (n > 0) candiesEarned[k] = n;
     }
@@ -161,19 +190,14 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
     relicBonusCoins: parseNonNegInt(raw.relicBonusCoins, 0),
     bondStacksGained: Math.min(MAX_TABLE_BOND_STACKS, parseNonNegInt(raw.bondStacksGained, 0)),
     hpHealed: parseNonNegInt(raw.hpHealed, 0),
-    capturedIds: Array.isArray(raw.capturedIds)
-      ? raw.capturedIds.filter((id): id is string => typeof id === 'string')
-      : [],
-    newUnlocks: Array.isArray(raw.newUnlocks)
-      ? raw.newUnlocks.filter((id): id is string => typeof id === 'string')
-      : [],
+    capturedIds: parseUniqueKnownIds(raw.capturedIds, isKnownCreatureId),
+    newUnlocks: parseUniqueKnownIds(raw.newUnlocks, isKnownCreatureId),
     candiesEarned,
-    relicChoices: Array.isArray(raw.relicChoices)
-      ? raw.relicChoices.filter((id): id is string => typeof id === 'string')
-      : [],
-    bossFirstClearBabyId:
-      typeof raw.bossFirstClearBabyId === 'string' ? raw.bossFirstClearBabyId : null,
-    bossRepeatCandyId: typeof raw.bossRepeatCandyId === 'string' ? raw.bossRepeatCandyId : null,
+    relicChoices: parseUniqueKnownIds(raw.relicChoices, isKnownRelicId),
+    bossFirstClearBabyId: isKnownCreatureId(raw.bossFirstClearBabyId)
+      ? raw.bossFirstClearBabyId
+      : null,
+    bossRepeatCandyId: isKnownCreatureId(raw.bossRepeatCandyId) ? raw.bossRepeatCandyId : null,
     isTableBoss: Boolean(raw.isTableBoss),
     relicRerollCount: parseNonNegInt(raw.relicRerollCount, 0),
   };
@@ -192,17 +216,13 @@ export function migrateSave(raw: unknown): SaveData | null {
   const metaRaw = raw.meta;
   if (!isObject(metaRaw)) return null;
 
-  const unlockedCreatures = Array.isArray(metaRaw.unlockedCreatures)
-    ? metaRaw.unlockedCreatures.filter((id): id is string => typeof id === 'string')
-    : [];
-  const squad = Array.isArray(metaRaw.squad)
-    ? metaRaw.squad.filter((id): id is string => typeof id === 'string').slice(0, 3)
-    : [];
+  const unlockedCreatures = parseUniqueKnownIds(metaRaw.unlockedCreatures, isKnownCreatureId);
+  const squad = parseUniqueKnownIds(metaRaw.squad, isKnownCreatureId, 3);
 
   const candies: Record<string, number> = {};
   if (isObject(metaRaw.candies)) {
     for (const [k, v] of Object.entries(metaRaw.candies)) {
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      if (isKnownCreatureId(k) && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
         candies[k] = Math.floor(v);
       }
     }
@@ -250,11 +270,11 @@ export function migrateSave(raw: unknown): SaveData | null {
       typeof run.maxHp === 'number' &&
       Array.isArray(run.squad)
     ) {
-      const runSquad = run.squad.filter((id): id is string => typeof id === 'string').slice(0, 3);
+      const runSquad = parseUniqueKnownIds(run.squad, isKnownCreatureId, 3);
       const skillLevels: Record<string, number> = {};
       if (isObject(run.skillLevels)) {
         for (const [k, v] of Object.entries(run.skillLevels)) {
-          if (typeof v === 'number' && Number.isFinite(v)) {
+          if (isKnownCreatureId(k) && typeof v === 'number' && Number.isFinite(v)) {
             skillLevels[k] = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(v)));
           }
         }
@@ -280,7 +300,7 @@ export function migrateSave(raw: unknown): SaveData | null {
           ? parseCreatureStars(run.creatureStars)
           : undefined;
         const bossBabiesUnlockedInRun = Array.isArray(run.bossBabiesUnlockedInRun)
-          ? run.bossBabiesUnlockedInRun.filter((id): id is string => typeof id === 'string')
+          ? parseUniqueKnownIds(run.bossBabiesUnlockedInRun, isKnownCreatureId)
           : undefined;
 
         activeRun = {
@@ -294,13 +314,9 @@ export function migrateSave(raw: unknown): SaveData | null {
           maxHp: Math.max(1, Math.floor(run.maxHp)),
           squad: runSquad,
           skillLevels,
-          relicIds: Array.isArray(run.relicIds)
-            ? run.relicIds.filter((id): id is string => typeof id === 'string')
-            : [],
+          relicIds: parseUniqueKnownIds(run.relicIds, isKnownRelicId),
           coinsEarned: parseNonNegInt(run.coinsEarned, 0),
-          capturedInRun: Array.isArray(run.capturedInRun)
-            ? run.capturedInRun.filter((id): id is string => typeof id === 'string')
-            : [],
+          capturedInRun: parseUniqueKnownIds(run.capturedInRun, isKnownCreatureId),
           ...(bossBabiesUnlockedInRun ? { bossBabiesUnlockedInRun } : {}),
           stagesCleared: parseNonNegInt(run.stagesCleared, 0),
           rankLevel: Math.max(1, Math.min(MAX_RANK_LEVEL, parseNonNegInt(run.rankLevel, 1))),

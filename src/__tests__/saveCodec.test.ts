@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ALL_RELICS } from '../data/relics';
 import {
   computeBallVelocityStretch,
   computeBumperJellyScale,
@@ -122,6 +123,71 @@ describe('M4 PKP1. save code codec (deflate-raw + CRC32 + base64url)', () => {
     const tooLarge = await decodeSaveCode(`PKP1.${'A'.repeat(40_000)}`);
     expect(tooLarge.ok).toBe(false);
     if (!tooLarge.ok) expect(tooLarge.error).toBe('too-large');
+  });
+
+  it('strips unknown creature/relic IDs, non-collectible boss IDs, and duplicates during save migration', async () => {
+    const validRelicId = ALL_RELICS[0]!.id;
+    const base = createInitialSaveWithStarter('ember_fox');
+    const withRun = startNewRun(base, 77777);
+    const polluted = {
+      ...withRun,
+      meta: {
+        ...withRun.meta,
+        unlockedCreatures: [
+          'ember_fox',
+          'unknown_mon',
+          'boss_mushroom_king',
+          'ember_fox',
+          'bubble_otter',
+        ],
+        squad: ['unknown_mon', 'ember_fox', 'ember_fox', 'bubble_otter'],
+        candies: { ember_fox: 4, fake_pet: 99, boss_mushroom_king: 10 },
+        creatureStars: { ember_fox: 2, fake_pet: 5 },
+      },
+      activeRun: {
+        ...withRun.activeRun!,
+        squad: ['fake_pet', 'ember_fox', 'ember_fox', 'bubble_otter'],
+        skillLevels: { ember_fox: 3, fake_pet: 4 },
+        relicIds: ['bad_relic', validRelicId, validRelicId],
+        capturedInRun: ['slime_drop', 'fake_pet', 'slime_drop'],
+        bossBabiesUnlockedInRun: ['shroom_baby', 'boss_mushroom_king'],
+        pendingStageRest: {
+          tableNumber: 1 as const,
+          clearedStage: 1 as const,
+          coinsEarned: 20,
+          chestBonusCoins: 0,
+          hpHealed: 10,
+          capturedIds: ['slime_drop', 'fake_pet'],
+          newUnlocks: ['slime_drop', 'unknown_mon'],
+          candiesEarned: { slime_drop: 3, fake_pet: 9 },
+          relicChoices: [validRelicId, 'ghost_relic', validRelicId],
+          bossFirstClearBabyId: 'unknown_boss_baby',
+          bossRepeatCandyId: 'shroom_baby',
+          isTableBoss: false,
+        },
+      },
+    };
+
+    const code = await encodeSaveCode(polluted);
+    const decoded = await decodeSaveCode(code);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+
+    expect(decoded.save.meta.unlockedCreatures).toEqual(['ember_fox', 'bubble_otter']);
+    expect(decoded.save.meta.squad).toEqual(['ember_fox', 'bubble_otter']);
+    expect(decoded.save.meta.candies).toEqual({ ember_fox: 4 });
+    expect(decoded.save.meta.creatureStars).toEqual({ ember_fox: 2 });
+    expect(decoded.save.activeRun?.squad).toEqual(['ember_fox', 'bubble_otter']);
+    expect(decoded.save.activeRun?.skillLevels).toEqual({ ember_fox: 3, bubble_otter: 1 });
+    expect(decoded.save.activeRun?.relicIds).toEqual([validRelicId]);
+    expect(decoded.save.activeRun?.capturedInRun).toEqual(['slime_drop']);
+    expect(decoded.save.activeRun?.bossBabiesUnlockedInRun).toEqual(['shroom_baby']);
+    expect(decoded.save.activeRun?.pendingStageRest?.capturedIds).toEqual(['slime_drop']);
+    expect(decoded.save.activeRun?.pendingStageRest?.newUnlocks).toEqual(['slime_drop']);
+    expect(decoded.save.activeRun?.pendingStageRest?.candiesEarned).toEqual({ slime_drop: 3 });
+    expect(decoded.save.activeRun?.pendingStageRest?.relicChoices).toEqual([validRelicId]);
+    expect(decoded.save.activeRun?.pendingStageRest?.bossFirstClearBabyId).toBeNull();
+    expect(decoded.save.activeRun?.pendingStageRest?.bossRepeatCandyId).toBe('shroom_baby');
   });
 });
 

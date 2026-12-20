@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 function sha256Short(buffer) {
   return createHash('sha256').update(buffer).digest('hex').slice(0, 8);
@@ -124,6 +125,78 @@ export function buildVersionManifest({
   };
 }
 
+export const DEFAULT_MAX_ENTRY_GZIP_BYTES = 45 * 1024;
+export const DEFAULT_MAX_LAZY_MODAL_GZIP_BYTES = 15 * 1024;
+
+/**
+ * Enforces first-paint entry JS gzip budget (including all static non-vendor imports)
+ * and per-modal lazy chunk gzip budget from Vite's manifest.
+ */
+export function assertBundleBudget({
+  distDir,
+  maxEntryGzipBytes = DEFAULT_MAX_ENTRY_GZIP_BYTES,
+  maxLazyModalGzipBytes = DEFAULT_MAX_LAZY_MODAL_GZIP_BYTES,
+}) {
+  const manifestPath = join(distDir, '.vite', 'manifest.json');
+  const viteManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  const visited = new Set();
+  const staticEntryFiles = new Set();
+
+  function collectStaticImports(key) {
+    if (visited.has(key)) return;
+    visited.add(key);
+    const entry = viteManifest[key];
+    if (!entry || typeof entry.file !== 'string') return;
+    const normalized = toPosixPath(entry.file);
+    if (!normalized.includes('vendor-react')) {
+      staticEntryFiles.add(normalized);
+    }
+    if (Array.isArray(entry.imports)) {
+      for (const imp of entry.imports) {
+        collectStaticImports(imp);
+      }
+    }
+  }
+
+  for (const [key, item] of Object.entries(viteManifest)) {
+    if (item?.isEntry) {
+      collectStaticImports(key);
+    }
+  }
+
+  let entryGzipBytes = 0;
+  for (const relFile of staticEntryFiles) {
+    const fullPath = join(distDir, relFile);
+    if (existsSync(fullPath)) {
+      entryGzipBytes += gzipSync(readFileSync(fullPath)).length;
+    }
+  }
+
+  if (entryGzipBytes > maxEntryGzipBytes) {
+    throw new Error(
+      `Entry static JS gzip budget exceeded: ${(entryGzipBytes / 1024).toFixed(2)} KB > ${(maxEntryGzipBytes / 1024).toFixed(2)} KB (files: ${Array.from(staticEntryFiles).join(', ')})`,
+    );
+  }
+
+  for (const [key, item] of Object.entries(viteManifest)) {
+    if (!key.includes('src/components/lazy/') || !item?.file) continue;
+    const fullPath = join(distDir, toPosixPath(item.file));
+    if (!existsSync(fullPath)) continue;
+    const modalGzip = gzipSync(readFileSync(fullPath)).length;
+    if (modalGzip > maxLazyModalGzipBytes) {
+      throw new Error(
+        `Lazy modal gzip budget exceeded for ${key}: ${(modalGzip / 1024).toFixed(2)} KB > ${(maxLazyModalGzipBytes / 1024).toFixed(2)} KB`,
+      );
+    }
+  }
+
+  return {
+    entryGzipBytes,
+    staticEntryFiles: Array.from(staticEntryFiles).sort(),
+  };
+}
+
 export function writeVersionManifest(options) {
   const manifest = buildVersionManifest(options);
   mkdirSync(options.distDir, { recursive: true });
@@ -139,12 +212,13 @@ if (isDirectExecution) {
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const distDir = join(rootDir, 'dist');
   const publicAssetsDir = join(rootDir, 'public', 'assets');
+  const budget = assertBundleBudget({ distDir });
   const { outputPath, manifest } = writeVersionManifest({
     distDir,
     publicAssetsDir,
     cwd: rootDir,
   });
   console.log(
-    `[generate-version] wrote ${outputPath} (buildId=${manifest.buildId}, chunks=${manifest.chunks.length}, assets=${Object.keys(manifest.assetHashes).length})`,
+    `[generate-version] wrote ${outputPath} (buildId=${manifest.buildId}, chunks=${manifest.chunks.length}, assets=${Object.keys(manifest.assetHashes).length}, entryGzip=${(budget.entryGzipBytes / 1024).toFixed(2)}KB)`,
   );
 }
