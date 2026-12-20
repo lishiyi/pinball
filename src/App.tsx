@@ -49,7 +49,7 @@ import type { SaveData } from './game/saveMigrations';
 import { type UpdateState, updateManager } from './game/updateManager';
 import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { zhCN } from './locales/zh-CN';
-import { type AudioStatus, audioEngine } from './platform/audio';
+import { type AudioStatus, audioEngine, type BgmIntensity } from './platform/audio';
 
 const PokedexModal = lazy(() => import('./components/lazy/PokedexModal'));
 const SquadModal = lazy(() => import('./components/lazy/SquadModal'));
@@ -295,9 +295,29 @@ export function App() {
   const { scale, fittedW, fittedH } = computeAspectFit(stageBox, tableHeight);
 
   const activeBattleTable: 1 | 2 | 3 = battleConfig?.tableNumber ?? 1;
+  const isBossPhase =
+    phase === 'battle' &&
+    ((hud.bossHpRatio !== null && hud.bossHpRatio > 0) ||
+      ((battleConfig?.stage === 3 || hud.stage === 3) && hud.bossHpRatio === null));
+  const activeBattleIntensity: BgmIntensity =
+    phase !== 'battle'
+      ? 'normal'
+      : hud.ballCount > 1
+        ? 'multiball'
+        : isBossPhase
+          ? 'boss'
+          : 'normal';
+
   useEffect(() => {
-    audioEngine.setBattleBgmActive(phase === 'battle' && !isPaused, activeBattleTable);
-  }, [activeBattleTable, isPaused, phase]);
+    const battlePlaying = phase === 'battle' && !isPaused;
+    if (battlePlaying) {
+      audioEngine.setBgmContext({
+        tableNumber: activeBattleTable,
+        intensity: activeBattleIntensity,
+      });
+    }
+    audioEngine.setBattleBgmActive(battlePlaying, activeBattleTable, activeBattleIntensity);
+  }, [activeBattleIntensity, activeBattleTable, isPaused, phase]);
 
   // Handlers
   const handleSelectStarter = useCallback(
@@ -611,6 +631,7 @@ export function App() {
         unlocked: audioStatus.unlocked,
         bgmPlaying: audioStatus.bgmPlaying,
         bgmTheme: audioStatus.bgmTheme,
+        bgmIntensity: audioStatus.bgmIntensity,
         bgmEnabled: audioStatus.bgmEnabled,
         sfxEnabled: audioStatus.sfxEnabled,
         audioSessionType: audioStatus.audioSessionType,

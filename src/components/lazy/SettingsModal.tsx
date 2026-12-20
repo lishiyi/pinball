@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COLLECTIBLE_CREATURE_IDS } from '../../data/creatures';
 import type { CameraMode } from '../../engine/cameraController';
 import type { ControlMode } from '../../engine/tableSimulation';
@@ -6,7 +6,12 @@ import { decodeSaveCode, encodeSaveCode } from '../../game/saveCodec';
 import type { SaveData } from '../../game/saveMigrations';
 import { type UpdateState, updateManager } from '../../game/updateManager';
 import { zhCN } from '../../locales/zh-CN';
-import { type AudioStatus, audioEngine, DUNGEON_BGM_TRACKS } from '../../platform/audio';
+import {
+  type AudioStatus,
+  audioEngine,
+  DUNGEON_BGM_TRACKS,
+  getBgmTrackSpec,
+} from '../../platform/audio';
 
 export interface SettingsModalProps {
   save: SaveData | null;
@@ -84,6 +89,14 @@ export default function SettingsModal({
   const [importError, setImportError] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<SaveData | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stopPreviewBgm();
+    };
+  }, []);
+
+  const activeBgmTrack = getBgmTrackSpec(audioStatus.bgmTheme);
 
   const handleGenerateExport = async () => {
     if (!save) return;
@@ -170,7 +183,7 @@ export default function SettingsModal({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-extrabold text-[#462c49]">🎵 音频与 3 套地牢 BGM</h3>
               <span className="rounded-full bg-[#f7ebd4] px-2 py-0.5 text-[9px] font-extrabold text-[#5a385e]">
-                {audioStatus.bgmPlaying ? '播放中' : '已停止'}
+                {audioStatus.bgmPlaying ? `播放中 · ${activeBgmTrack.shortLabel}` : '已停止'}
               </span>
             </div>
 
@@ -217,7 +230,14 @@ export default function SettingsModal({
               </button>
             </div>
 
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold text-[#5a385e]">🎼 主题试听</span>
+              <span className="truncate text-[9px] font-bold text-[#5a385e]/75">
+                {activeBgmTrack.mood}
+              </span>
+            </div>
+
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
               {DUNGEON_BGM_TRACKS.map((track) => {
                 const isPlaying = audioStatus.bgmPlaying && audioStatus.bgmTheme === track.id;
                 return (
@@ -225,19 +245,18 @@ export default function SettingsModal({
                     key={track.id}
                     type="button"
                     data-testid={`settings-bgm-${track.id}`}
+                    aria-pressed={isPlaying}
                     onClick={() => void audioEngine.previewBgm(track.id)}
-                    className={`rounded-xl border-2 px-1.5 py-1.5 text-center transition-colors ${
+                    className={`rounded-full border-2 px-2 py-1.5 text-center text-[10px] font-extrabold transition-colors ${
                       isPlaying
-                        ? 'border-[#462c49] bg-[#b58cff]/40 text-[#23152a]'
-                        : 'border-[#462c49]/15 bg-[#f7ebd4]/80 text-[#462c49]'
+                        ? 'border-[#462c49] bg-[#b58cff]/45 text-[#23152a] shadow-[0_2px_0_#462c49]'
+                        : 'border-[#462c49]/18 bg-[#f7ebd4]/85 text-[#462c49]'
                     }`}
                   >
-                    <div className="text-[10px] font-extrabold">
-                      {isPlaying ? '⏹ ' : '▶ '}台 {track.tableNumber}
-                    </div>
-                    <div className="mt-0.5 truncate text-[9px] font-bold opacity-80">
-                      {track.name}
-                    </div>
+                    <span className="block truncate">
+                      {isPlaying ? '⏹ ' : '▶ '}
+                      {track.shortLabel}
+                    </span>
                   </button>
                 );
               })}

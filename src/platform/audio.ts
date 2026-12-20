@@ -1,18 +1,34 @@
+import {
+  type BgmIntensity,
+  type BgmPercHit,
+  type BgmSourceMode,
+  type BgmTheme,
+  type BgmTrackSpec,
+  type BgmVoiceTimbre,
+  DUNGEON_BGM_TRACKS,
+  getBgmThemeForTable,
+  getBgmTrackSpec,
+  getBusFilterCutoffHz,
+  getEffectiveStepDurationSec,
+} from './bgmTracks';
+
+export {
+  type BgmIntensity,
+  type BgmPercHit,
+  type BgmSourceMode,
+  type BgmTheme,
+  type BgmTrackSpec,
+  type BgmVoiceTimbre,
+  DUNGEON_BGM_TRACKS,
+  getBgmThemeForTable,
+  getBgmTrackSpec,
+};
+
 export type AudioLifecycleState = AudioContextState | 'interrupted' | 'uninitialized';
 
-export type BgmTheme = 'table1' | 'table2' | 'table3';
-
-export interface BgmTrackSpec {
-  readonly id: BgmTheme;
-  readonly tableNumber: 1 | 2 | 3;
-  readonly name: string;
-  readonly mood: string;
-  readonly stepMs: number;
-  readonly leadWave: OscillatorType;
-  readonly bassWave: OscillatorType;
-  readonly shimmerRatio: number;
-  readonly leadNotes: readonly (number | null)[];
-  readonly bassNotes: readonly (number | null)[];
+export interface BgmContext {
+  tableNumber: 1 | 2 | 3;
+  intensity: BgmIntensity;
 }
 
 export interface AudioStatus {
@@ -23,6 +39,8 @@ export interface AudioStatus {
   sfxEnabled: boolean;
   bgmPlaying: boolean;
   bgmTheme: BgmTheme;
+  bgmIntensity: BgmIntensity;
+  bgmSourceMode: BgmSourceMode;
   audioSessionType: string;
   sampleRate: number | null;
   lastEvent: string;
@@ -41,161 +59,12 @@ interface WindowWithWebkitAudio extends Window {
 }
 
 const AUDIO_PREFS_STORAGE_KEY = 'pokopinball:audio_prefs';
-
-/**
- * Three distinct procedural dungeon BGM themes (M4), one per twin-deck table:
- * - Table 1: Mushroom Grotto — warm bouncy pentatonic marimba groove
- * - Table 2: Candy Crystal Mine — sparkling Lydian celesta/music-box arpeggio
- * - Table 3: Starlight Citadel — whimsical fantasy harp-adventure in G minor / Bb major
- */
-export const DUNGEON_BGM_TRACKS: readonly BgmTrackSpec[] = [
-  {
-    id: 'table1',
-    tableNumber: 1,
-    name: '荧光蘑菇林窟',
-    mood: '轻快木琴 · 森林探险',
-    stepMs: 255,
-    leadWave: 'triangle',
-    bassWave: 'sine',
-    shimmerRatio: 0,
-    leadNotes: [
-      523.25, // C5
-      null,
-      659.25, // E5
-      783.99, // G5
-      659.25, // E5
-      587.33, // D5
-      523.25, // C5
-      null,
-      440.0, // A4
-      523.25, // C5
-      659.25, // E5
-      null,
-      783.99, // G5
-      880.0, // A5
-      783.99, // G5
-      659.25, // E5
-    ],
-    bassNotes: [
-      130.81, // C3
-      null,
-      null,
-      null,
-      196.0, // G3
-      null,
-      null,
-      null,
-      110.0, // A2
-      null,
-      null,
-      null,
-      146.83, // D3
-      null,
-      196.0, // G3
-      null,
-    ],
-  },
-  {
-    id: 'table2',
-    tableNumber: 2,
-    name: '糖果水晶矿洞',
-    mood: '晶莹八音盒 · 棱镜闪烁',
-    stepMs: 235,
-    leadWave: 'sine',
-    bassWave: 'triangle',
-    shimmerRatio: 2.0,
-    leadNotes: [
-      698.46, // F5
-      880.0, // A5
-      1046.5, // C6
-      987.77, // B5 (Lydian #4 shimmer)
-      880.0, // A5
-      null,
-      783.99, // G5
-      880.0, // A5
-      659.25, // E5
-      783.99, // G5
-      1046.5, // C6
-      null,
-      1174.66, // D6
-      1046.5, // C6
-      880.0, // A5
-      783.99, // G5
-    ],
-    bassNotes: [
-      174.61, // F3
-      null,
-      261.63, // C4
-      null,
-      196.0, // G3
-      null,
-      293.66, // D4
-      null,
-      164.81, // E3
-      null,
-      246.94, // B3
-      null,
-      146.83, // D3
-      null,
-      196.0, // G3
-      null,
-    ],
-  },
-  {
-    id: 'table3',
-    tableNumber: 3,
-    name: '星光古堡遗迹',
-    mood: '奇幻竖琴 · 星夜决战',
-    stepMs: 224,
-    leadWave: 'triangle',
-    bassWave: 'triangle',
-    shimmerRatio: 1.5,
-    leadNotes: [
-      587.33, // D5
-      783.99, // G5
-      932.33, // Bb5
-      880.0, // A5
-      783.99, // G5
-      698.46, // F5
-      659.25, // E5
-      null,
-      587.33, // D5
-      698.46, // F5
-      880.0, // A5
-      1046.5, // C6
-      932.33, // Bb5
-      880.0, // A5
-      783.99, // G5
-      null,
-    ],
-    bassNotes: [
-      196.0, // G3
-      null,
-      293.66, // D4
-      null,
-      174.61, // F3
-      null,
-      261.63, // C4
-      null,
-      155.56, // Eb3
-      null,
-      233.08, // Bb3
-      null,
-      146.83, // D3
-      null,
-      220.0, // A3
-      196.0, // G3
-    ],
-  },
-];
-
-export function getBgmThemeForTable(tableNumber: 1 | 2 | 3): BgmTheme {
-  return tableNumber === 2 ? 'table2' : tableNumber === 3 ? 'table3' : 'table1';
-}
-
-export function getBgmTrackSpec(theme: BgmTheme): BgmTrackSpec {
-  return DUNGEON_BGM_TRACKS.find((t) => t.id === theme) ?? DUNGEON_BGM_TRACKS[0]!;
-}
+/** Lightweight timer cadence for Web Audio lookahead scheduling (40-50ms). */
+const BGM_SCHEDULER_HEARTBEAT_MS = 45;
+/** Future Web Audio clock window queued on each heartbeat (120ms). */
+const BGM_SCHEDULE_AHEAD_SEC = 0.12;
+/** Keep BGM bus noticeably below SFX bus (1.0) so impacts and skills stay crisp. */
+const BGM_BUS_GAIN = 0.46;
 
 interface StoredAudioPrefs {
   muted?: boolean;
@@ -230,15 +99,31 @@ function saveAudioPrefs(prefs: { muted: boolean; bgmEnabled: boolean; sfxEnabled
   }
 }
 
+function createNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * 0.12));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const channel = buffer.getChannelData(0);
+  // Deterministic LCG white noise for crisp hi-hat / rimshot transients
+  let seed = 0x51a7c3d1;
+  for (let i = 0; i < length; i += 1) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    channel[i] = (seed / 0xffffffff) * 2 - 1;
+  }
+  return buffer;
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private bgmFilter: BiquadFilterNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private listeners = new Set<AudioListener>();
   private lifecycleBound = false;
-  private bgmTimer: number | null = null;
+  private bgmSchedulerTimer: number | null = null;
   private bgmStep = 0;
+  private bgmNextNoteTime = 0;
   private bgmPausedByVisibility = false;
   private battleBgmWanted = false;
   private manualPreviewActive = false;
@@ -255,6 +140,8 @@ export class AudioEngine {
       sfxEnabled: prefs.sfxEnabled,
       bgmPlaying: false,
       bgmTheme: 'table1',
+      bgmIntensity: 'normal',
+      bgmSourceMode: 'procedural',
       audioSessionType: 'unsupported',
       sampleRate: null,
       lastEvent: '尚未初始化',
@@ -290,8 +177,23 @@ export class AudioEngine {
       this.sfxGain.gain.setTargetAtTime(this.status.sfxEnabled ? 1.0 : 0, now, 0.015);
     }
     if (this.bgmGain) {
-      this.bgmGain.gain.setTargetAtTime(this.status.bgmEnabled ? 0.58 : 0, now, 0.025);
+      this.bgmGain.gain.setTargetAtTime(this.status.bgmEnabled ? BGM_BUS_GAIN : 0, now, 0.025);
     }
+  }
+
+  private syncBgmFilter(): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const track = getBgmTrackSpec(this.status.bgmTheme);
+    const cutoff = getBusFilterCutoffHz(track, this.status.bgmIntensity);
+    const q =
+      this.status.bgmIntensity === 'multiball'
+        ? 1.15
+        : this.status.bgmIntensity === 'boss'
+          ? 1.05
+          : 0.75;
+    const now = this.ctx.currentTime;
+    this.bgmFilter.frequency.setTargetAtTime(cutoff, now, 0.12);
+    this.bgmFilter.Q.setTargetAtTime(q, now, 0.12);
   }
 
   private configureAudioSession(): string {
@@ -330,13 +232,22 @@ export class AudioEngine {
     sfxGain.connect(masterGain);
 
     const bgmGain = ctx.createGain();
-    bgmGain.gain.value = this.status.bgmEnabled ? 0.58 : 0;
+    bgmGain.gain.value = this.status.bgmEnabled ? BGM_BUS_GAIN : 0;
     bgmGain.connect(masterGain);
+
+    const bgmFilter = ctx.createBiquadFilter();
+    bgmFilter.type = 'lowpass';
+    const initialTrack = getBgmTrackSpec(this.status.bgmTheme);
+    bgmFilter.frequency.value = getBusFilterCutoffHz(initialTrack, this.status.bgmIntensity);
+    bgmFilter.Q.value = 0.75;
+    bgmFilter.connect(bgmGain);
 
     this.ctx = ctx;
     this.masterGain = masterGain;
     this.sfxGain = sfxGain;
     this.bgmGain = bgmGain;
+    this.bgmFilter = bgmFilter;
+    this.noiseBuffer = createNoiseBuffer(ctx);
 
     ctx.addEventListener('statechange', () => {
       const currentState = ctx.state as AudioLifecycleState;
@@ -378,7 +289,7 @@ export class AudioEngine {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         if (this.status.bgmPlaying) {
-          this.stopBgmTimer();
+          this.stopBgmScheduler();
           this.bgmPausedByVisibility = true;
         }
         this.emit({
@@ -389,7 +300,7 @@ export class AudioEngine {
         void this.resumeFromLifecycle('visibilitychange').then(() => {
           if (this.bgmPausedByVisibility && this.status.bgmPlaying) {
             this.bgmPausedByVisibility = false;
-            this.startBgmTimer();
+            this.startBgmScheduler(false);
           }
         });
       }
@@ -443,11 +354,12 @@ export class AudioEngine {
       !this.status.bgmPlaying
     ) {
       this.bgmPausedByVisibility = false;
+      this.syncBgmFilter();
       this.emit({
         bgmPlaying: true,
         lastEvent: `自动播放 ${getBgmTrackSpec(this.status.bgmTheme).name} BGM`,
       });
-      this.startBgmTimer();
+      this.startBgmScheduler(false);
     }
 
     return running;
@@ -482,7 +394,8 @@ export class AudioEngine {
         this.status.bgmEnabled
       ) {
         this.bgmPausedByVisibility = false;
-        this.startBgmTimer();
+        this.syncBgmFilter();
+        this.startBgmScheduler(false);
       } else if (
         this.battleBgmWanted &&
         this.status.bgmEnabled &&
@@ -490,11 +403,12 @@ export class AudioEngine {
         !this.status.bgmPlaying
       ) {
         this.bgmPausedByVisibility = false;
+        this.syncBgmFilter();
         this.emit({
           bgmPlaying: true,
           lastEvent: `恢复播放 ${getBgmTrackSpec(this.status.bgmTheme).name} BGM`,
         });
-        this.startBgmTimer();
+        this.startBgmScheduler(false);
       }
     }
   }
@@ -508,7 +422,7 @@ export class AudioEngine {
     if (muted) {
       this.manualPreviewActive = false;
       this.bgmPausedByVisibility = false;
-      this.stopBgmTimer();
+      this.stopBgmScheduler();
       this.emit({
         muted: true,
         bgmPlaying: false,
@@ -525,8 +439,9 @@ export class AudioEngine {
     this.syncGainNodes();
     if (this.battleBgmWanted && this.status.bgmEnabled && this.status.unlocked) {
       if (!this.status.bgmPlaying) {
+        this.syncBgmFilter();
         this.emit({ bgmPlaying: true });
-        this.startBgmTimer();
+        this.startBgmScheduler(false);
       }
     }
   }
@@ -548,13 +463,14 @@ export class AudioEngine {
     this.syncGainNodes();
     if (!enabled) {
       this.manualPreviewActive = false;
-      this.stopBgmTimer();
+      this.stopBgmScheduler();
       if (this.status.bgmPlaying) {
         this.emit({ bgmPlaying: false });
       }
     } else if (this.battleBgmWanted && !this.status.muted && this.status.unlocked) {
+      this.syncBgmFilter();
       this.emit({ bgmPlaying: true });
-      this.startBgmTimer();
+      this.startBgmScheduler(false);
     }
   }
 
@@ -571,32 +487,74 @@ export class AudioEngine {
     this.syncGainNodes();
   }
 
+  /**
+   * Extension point for switching between built-in procedural synthesis and future external audio files.
+   */
+  setBgmSourceMode(mode: BgmSourceMode): void {
+    if (this.status.bgmSourceMode === mode) return;
+    this.emit({
+      bgmSourceMode: mode,
+      lastEvent: mode === 'procedural' ? 'BGM 音源：程序化四声部' : 'BGM 音源：外部音轨',
+    });
+  }
+
   setBgmTheme(theme: BgmTheme): void {
     const changed = this.status.bgmTheme !== theme;
     this.emit({
       bgmTheme: theme,
       lastEvent: `切换 BGM：${getBgmTrackSpec(theme).name}`,
     });
-    if (changed && this.status.bgmPlaying) {
-      this.bgmStep = 0;
-      this.stopBgmTimer();
-      this.startBgmTimer();
+    if (changed) {
+      this.syncBgmFilter();
+      if (this.status.bgmPlaying) {
+        this.stopBgmScheduler();
+        this.startBgmScheduler(true);
+      }
+    }
+  }
+
+  /**
+   * Updates active table theme and combat intensity seamlessly.
+   * Intensity transitions (`normal` / `boss` / `multiball`) smoothly adjust tempo,
+   * filter brightness, and voice layers without interrupting the current bar.
+   */
+  setBgmContext(context: BgmContext): void {
+    const theme = getBgmThemeForTable(context.tableNumber);
+    const themeChanged = this.status.bgmTheme !== theme;
+    const intensityChanged = this.status.bgmIntensity !== context.intensity;
+    if (!themeChanged && !intensityChanged) return;
+
+    this.emit({
+      bgmTheme: theme,
+      bgmIntensity: context.intensity,
+      lastEvent: themeChanged
+        ? `切换 BGM：${getBgmTrackSpec(theme).name} (${context.intensity})`
+        : `BGM 强度 -> ${context.intensity}`,
+    });
+    this.syncBgmFilter();
+
+    if (themeChanged && this.status.bgmPlaying) {
+      this.stopBgmScheduler();
+      this.startBgmScheduler(true);
     }
   }
 
   /**
    * Synchronizes automatic per-table dungeon BGM with battle play/pause state.
    */
-  setBattleBgmActive(active: boolean, tableNumber: 1 | 2 | 3): void {
+  setBattleBgmActive(active: boolean, tableNumber: 1 | 2 | 3, intensity?: BgmIntensity): void {
     const theme = getBgmThemeForTable(tableNumber);
     this.battleBgmWanted = active;
 
     if (active) {
       this.manualPreviewActive = false;
       const themeChanged = this.status.bgmTheme !== theme;
-      if (themeChanged) {
-        this.bgmStep = 0;
-        this.emit({ bgmTheme: theme });
+      const nextIntensity = intensity ?? this.status.bgmIntensity;
+      const intensityChanged = this.status.bgmIntensity !== nextIntensity;
+
+      if (themeChanged || intensityChanged) {
+        this.emit({ bgmTheme: theme, bgmIntensity: nextIntensity });
+        this.syncBgmFilter();
       }
       if (!this.status.bgmEnabled || this.status.muted) {
         return;
@@ -604,12 +562,13 @@ export class AudioEngine {
       if (this.status.unlocked && this.ctx?.state === 'running') {
         this.bgmPausedByVisibility = false;
         if (!this.status.bgmPlaying || themeChanged) {
-          this.stopBgmTimer();
+          this.stopBgmScheduler();
+          this.syncBgmFilter();
           this.emit({
             bgmPlaying: true,
             lastEvent: `播放 ${getBgmTrackSpec(theme).name} BGM`,
           });
-          this.startBgmTimer();
+          this.startBgmScheduler(themeChanged);
         }
       }
       return;
@@ -617,7 +576,7 @@ export class AudioEngine {
 
     // Leaving active battle or pausing: stop battle BGM unless user explicitly previewed a track.
     if (!this.manualPreviewActive && this.status.bgmPlaying) {
-      this.stopBgmTimer();
+      this.stopBgmScheduler();
       this.bgmPausedByVisibility = false;
       this.emit({ bgmPlaying: false, lastEvent: '暂停战斗 BGM' });
     }
@@ -625,7 +584,7 @@ export class AudioEngine {
 
   pauseAllForOverlay(): void {
     if (this.status.bgmPlaying) {
-      this.stopBgmTimer();
+      this.stopBgmScheduler();
       this.bgmPausedByVisibility = true;
     }
   }
@@ -633,7 +592,8 @@ export class AudioEngine {
   resumeAfterOverlay(): void {
     if (this.bgmPausedByVisibility && this.status.bgmPlaying) {
       this.bgmPausedByVisibility = false;
-      this.startBgmTimer();
+      this.syncBgmFilter();
+      this.startBgmScheduler(false);
     }
   }
 
@@ -856,87 +816,289 @@ export class AudioEngine {
     });
   }
 
-  private playBgmStep(track: BgmTrackSpec, stepIndex: number): void {
-    if (!this.ctx || !this.bgmGain || this.ctx.state !== 'running') return;
+  private scheduleMelodicVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    durationSec: number,
+    timbre: BgmVoiceTimbre,
+    gainScale = 1,
+  ): void {
+    const peakGain = timbre.gain * gainScale;
+    if (peakGain <= 0.0005 || !Number.isFinite(freq) || freq <= 0) return;
+
+    const attack = Math.min(timbre.attackSec, durationSec * 0.4);
+    const totalDur = Math.max(durationSec, attack + 0.04);
+
+    const osc = ctx.createOscillator();
+    osc.type = timbre.wave;
+    osc.frequency.setValueAtTime(freq, time);
+    if (timbre.detuneCents) {
+      osc.detune.setValueAtTime(timbre.detuneCents, time);
+    }
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(peakGain, time + attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + totalDur);
+
+    if (timbre.wave === 'sawtooth' || timbre.filterCutoffHz < 2200) {
+      const voiceFilter = ctx.createBiquadFilter();
+      voiceFilter.type = 'lowpass';
+      voiceFilter.frequency.setValueAtTime(timbre.filterCutoffHz, time);
+      voiceFilter.Q.setValueAtTime(timbre.filterQ ?? 0.9, time);
+      osc.connect(voiceFilter);
+      voiceFilter.connect(env);
+    } else {
+      osc.connect(env);
+    }
+
+    env.connect(dest);
+    osc.start(time);
+    osc.stop(time + totalDur + 0.02);
+
+    if (timbre.overtoneRatio && timbre.overtoneGain) {
+      const overtoneFreq = freq * timbre.overtoneRatio;
+      if (overtoneFreq > 20 && overtoneFreq < 12000) {
+        const overOsc = ctx.createOscillator();
+        const overEnv = ctx.createGain();
+        overOsc.type = 'sine';
+        overOsc.frequency.setValueAtTime(overtoneFreq, time);
+
+        const overDur = Math.max(0.05, totalDur * 0.78);
+        overEnv.gain.setValueAtTime(0.0001, time);
+        overEnv.gain.linearRampToValueAtTime(peakGain * timbre.overtoneGain, time + attack);
+        overEnv.gain.exponentialRampToValueAtTime(0.0001, time + overDur);
+
+        overOsc.connect(overEnv);
+        overEnv.connect(dest);
+        overOsc.start(time);
+        overOsc.stop(time + overDur + 0.02);
+      }
+    }
+  }
+
+  private scheduleKick(ctx: AudioContext, dest: AudioNode, time: number, level: number): void {
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(132, time);
+    osc.frequency.exponentialRampToValueAtTime(44, time + 0.085);
+
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(level, time + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.11);
+
+    osc.connect(env);
+    env.connect(dest);
+    osc.start(time);
+    osc.stop(time + 0.125);
+  }
+
+  private scheduleHat(ctx: AudioContext, dest: AudioNode, time: number, level: number): void {
+    if (!this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(6400, time);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(level, time + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.036);
+
+    src.connect(hp);
+    hp.connect(env);
+    env.connect(dest);
+    src.start(time);
+    src.stop(time + 0.045);
+  }
+
+  private scheduleRim(ctx: AudioContext, dest: AudioNode, time: number, level: number): void {
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(860, time);
+    osc.frequency.exponentialRampToValueAtTime(520, time + 0.028);
+
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(level, time + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.042);
+
+    osc.connect(env);
+    env.connect(dest);
+    osc.start(time);
+    osc.stop(time + 0.05);
+  }
+
+  private schedulePercussionStep(
+    ctx: AudioContext,
+    dest: AudioNode,
+    hit: BgmPercHit,
+    stepIdx: number,
+    time: number,
+    baseGain: number,
+    intensity: BgmIntensity,
+  ): void {
+    const elevated = intensity !== 'normal';
+    const effectiveHit: BgmPercHit = hit ?? (elevated && stepIdx % 2 === 1 ? 'hat' : null);
+    if (!effectiveHit) return;
+
+    if (effectiveHit === 'kick' || effectiveHit === 'kick+hat') {
+      const kickLevel = baseGain * (elevated ? 1.55 : 0.92);
+      this.scheduleKick(ctx, dest, time, kickLevel);
+    }
+    if (effectiveHit === 'rim') {
+      if (elevated || stepIdx % 4 === 2) {
+        const rimLevel = baseGain * (elevated ? 0.78 : 0.45);
+        this.scheduleRim(ctx, dest, time, rimLevel);
+      }
+    }
+    if (effectiveHit === 'hat' || effectiveHit === 'kick+hat') {
+      if (elevated || stepIdx % 4 === 3) {
+        const hatLevel = baseGain * (elevated ? 0.48 : 0.24);
+        this.scheduleHat(ctx, dest, time, hatLevel);
+      }
+    }
+  }
+
+  private scheduleBgmStep(
+    track: BgmTrackSpec,
+    stepIndex: number,
+    time: number,
+    stepDur: number,
+  ): void {
+    if (!this.ctx || !this.bgmFilter || !this.bgmGain || this.ctx.state !== 'running') return;
     if (!this.status.bgmEnabled || this.status.muted) return;
 
-    const now = this.ctx.currentTime;
-    const idx = stepIndex % track.leadNotes.length;
+    const ctx = this.ctx;
+    const dest = this.bgmFilter;
+    const intensity = this.status.bgmIntensity;
+    const totalSteps = track.leadNotes.length;
+    const idx = stepIndex % totalSteps;
+
     const leadFreq = track.leadNotes[idx];
+    const arpFreq = track.arpNotes[idx % track.arpNotes.length];
     const bassFreq = track.bassNotes[idx % track.bassNotes.length];
-    const noteDur = (track.stepMs / 1000) * 1.45;
+    const percHit = track.percSteps[idx % track.percSteps.length] ?? null;
 
+    // 1. Lead melody (+ octave shimmer layer during Multiball climax)
     if (leadFreq !== null && leadFreq !== undefined) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = track.leadWave;
-      osc.frequency.setValueAtTime(leadFreq, now);
+      const leadDur = Math.max(track.leadTimbre.releaseSec, stepDur * 1.18);
+      this.scheduleMelodicVoice(ctx, dest, leadFreq, time, leadDur, track.leadTimbre, 1.0);
 
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.095, now + 0.018);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + noteDur);
-
-      osc.connect(gain);
-      gain.connect(this.bgmGain);
-      osc.start(now);
-      osc.stop(now + noteDur + 0.02);
-
-      // Optional crystalline / starry overtone shimmer
-      if (track.shimmerRatio > 0 && idx % 2 === 0) {
-        const shim = this.ctx.createOscillator();
-        const shimGain = this.ctx.createGain();
-        shim.type = 'sine';
-        shim.frequency.setValueAtTime(leadFreq * track.shimmerRatio, now);
-        shimGain.gain.setValueAtTime(0.001, now);
-        shimGain.gain.linearRampToValueAtTime(0.028, now + 0.015);
-        shimGain.gain.exponentialRampToValueAtTime(0.001, now + noteDur * 0.85);
-
-        shim.connect(shimGain);
-        shimGain.connect(this.bgmGain);
-        shim.start(now);
-        shim.stop(now + noteDur);
+      if (intensity === 'multiball' && idx % 2 === 0 && leadFreq * 2 < 4200) {
+        this.scheduleMelodicVoice(
+          ctx,
+          dest,
+          leadFreq * 2,
+          time,
+          leadDur * 0.72,
+          {
+            wave: 'sine',
+            filterCutoffHz: 4800,
+            attackSec: 0.008,
+            releaseSec: 0.14,
+            gain: track.leadTimbre.gain * 0.34,
+          },
+          1.0,
+        );
       }
     }
 
+    // 2. Chord arpeggio bed (airy in normal, dense in boss, sparkling high echo in multiball)
+    if (arpFreq !== null && arpFreq !== undefined) {
+      const playArp = intensity !== 'normal' || idx % 2 === 0 || idx % 4 === 3;
+      if (playArp) {
+        const arpScale = intensity === 'multiball' ? 1.05 : intensity === 'boss' ? 0.92 : 0.68;
+        const arpDur = Math.max(track.arpTimbre.releaseSec, stepDur * 0.92);
+        this.scheduleMelodicVoice(ctx, dest, arpFreq, time, arpDur, track.arpTimbre, arpScale);
+
+        if (intensity === 'multiball' && arpFreq * 2 < 4600) {
+          this.scheduleMelodicVoice(
+            ctx,
+            dest,
+            arpFreq * 2,
+            time + stepDur * 0.5,
+            stepDur * 0.55,
+            {
+              wave: 'sine',
+              filterCutoffHz: 5200,
+              attackSec: 0.005,
+              releaseSec: 0.1,
+              gain: track.arpTimbre.gain * 0.45,
+            },
+            1.0,
+          );
+        }
+      }
+    }
+
+    // 3. Bassline foundation (+ driving offbeat pulse in boss / multiball)
+    const bassDur = Math.max(track.bassTimbre.releaseSec, stepDur * 1.25);
     if (bassFreq !== null && bassFreq !== undefined) {
-      const bassOsc = this.ctx.createOscillator();
-      const bassGain = this.ctx.createGain();
-      bassOsc.type = track.bassWave;
-      bassOsc.frequency.setValueAtTime(bassFreq, now);
+      const bassScale = intensity === 'normal' ? 0.92 : 1.15;
+      this.scheduleMelodicVoice(ctx, dest, bassFreq, time, bassDur, track.bassTimbre, bassScale);
+    } else if (intensity !== 'normal' && idx % 2 === 1) {
+      const prevIdx = (idx - 1 + track.bassNotes.length) % track.bassNotes.length;
+      const prevBass = track.bassNotes[prevIdx];
+      if (prevBass !== null && prevBass !== undefined) {
+        this.scheduleMelodicVoice(ctx, dest, prevBass, time, stepDur * 0.8, track.bassTimbre, 0.46);
+      }
+    }
 
-      bassGain.gain.setValueAtTime(0.001, now);
-      bassGain.gain.linearRampToValueAtTime(0.08, now + 0.02);
-      bassGain.gain.exponentialRampToValueAtTime(0.001, now + noteDur * 1.35);
+    // 4. Percussion kit (soft groove in normal, full kit unlocked in boss / multiball)
+    this.schedulePercussionStep(ctx, dest, percHit, idx, time, track.percGain, intensity);
+  }
 
-      bassOsc.connect(bassGain);
-      bassGain.connect(this.bgmGain);
-      bassOsc.start(now);
-      bassOsc.stop(now + noteDur * 1.4);
+  private scheduleBgmWindow(): void {
+    if (!this.ctx || !this.bgmFilter || !this.bgmGain || this.ctx.state !== 'running') return;
+    if (!this.status.bgmEnabled || this.status.muted) return;
+    if (this.status.bgmSourceMode !== 'procedural') return;
+
+    const now = this.ctx.currentTime;
+    // Guard against burst-scheduling if browser throttled timers while hidden or lagging
+    if (this.bgmNextNoteTime < now - 0.2) {
+      this.bgmNextNoteTime = now + 0.02;
+    }
+
+    const track = getBgmTrackSpec(this.status.bgmTheme);
+    const totalSteps = track.leadNotes.length;
+    while (this.bgmNextNoteTime < now + BGM_SCHEDULE_AHEAD_SEC) {
+      const stepDur = getEffectiveStepDurationSec(track, this.status.bgmIntensity);
+      this.scheduleBgmStep(track, this.bgmStep, this.bgmNextNoteTime, stepDur);
+      this.bgmNextNoteTime += stepDur;
+      this.bgmStep = (this.bgmStep + 1) % totalSteps;
     }
   }
 
-  private startBgmTimer(): void {
-    if (this.bgmTimer !== null || typeof window === 'undefined') return;
-    const track = getBgmTrackSpec(this.status.bgmTheme);
-    this.playBgmStep(track, this.bgmStep);
-    this.bgmStep += 1;
-    this.bgmTimer = window.setInterval(() => {
-      const activeTrack = getBgmTrackSpec(this.status.bgmTheme);
-      this.playBgmStep(activeTrack, this.bgmStep);
-      this.bgmStep += 1;
-    }, track.stepMs);
+  private startBgmScheduler(resetStep = false): void {
+    if (this.bgmSchedulerTimer !== null || typeof window === 'undefined') return;
+    if (resetStep) {
+      this.bgmStep = 0;
+    }
+    if (this.ctx) {
+      this.bgmNextNoteTime = this.ctx.currentTime + 0.025;
+    }
+    this.scheduleBgmWindow();
+    this.bgmSchedulerTimer = window.setInterval(() => {
+      this.scheduleBgmWindow();
+    }, BGM_SCHEDULER_HEARTBEAT_MS);
   }
 
-  private stopBgmTimer(): void {
-    if (this.bgmTimer !== null && typeof window !== 'undefined') {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
+  private stopBgmScheduler(): void {
+    if (this.bgmSchedulerTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.bgmSchedulerTimer);
+      this.bgmSchedulerTimer = null;
     }
   }
 
   stopBgm(): void {
     this.manualPreviewActive = false;
-    this.stopBgmTimer();
+    this.stopBgmScheduler();
     this.bgmPausedByVisibility = false;
     if (this.status.bgmPlaying) {
       this.emit({ bgmPlaying: false, lastEvent: '停止 BGM' });
@@ -946,14 +1108,14 @@ export class AudioEngine {
   stopPreviewBgm(): void {
     if (!this.manualPreviewActive) return;
     this.manualPreviewActive = false;
-    this.stopBgmTimer();
+    this.stopBgmScheduler();
     this.bgmPausedByVisibility = false;
     if (this.status.bgmPlaying) {
       this.emit({ bgmPlaying: false, lastEvent: '停止试听 BGM' });
     }
   }
 
-  async previewBgm(theme: BgmTheme): Promise<void> {
+  async previewBgm(theme: BgmTheme, intensity: BgmIntensity = 'normal'): Promise<void> {
     if (this.status.bgmPlaying && this.status.bgmTheme === theme && this.manualPreviewActive) {
       this.stopBgm();
       return;
@@ -968,14 +1130,15 @@ export class AudioEngine {
     if (!ok) return;
     this.manualPreviewActive = true;
     this.bgmPausedByVisibility = false;
-    this.bgmStep = 0;
-    this.stopBgmTimer();
+    this.stopBgmScheduler();
     this.emit({
       bgmTheme: theme,
+      bgmIntensity: intensity,
       bgmPlaying: true,
       lastEvent: `试听 BGM：${getBgmTrackSpec(theme).name}`,
     });
-    this.startBgmTimer();
+    this.syncBgmFilter();
+    this.startBgmScheduler(true);
   }
 
   async togglePreviewBgm(theme?: BgmTheme): Promise<void> {

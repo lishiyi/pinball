@@ -96,6 +96,7 @@ export interface PinballDebugSnapshot {
     unlocked: boolean;
     bgmPlaying: boolean;
     bgmTheme?: string;
+    bgmIntensity?: string;
     bgmEnabled?: boolean;
     sfxEnabled?: boolean;
     audioSessionType: string | null;
