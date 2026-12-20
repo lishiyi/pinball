@@ -3,6 +3,7 @@ import type { CameraMode } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { OffscreenGlowCache } from '../engine/renderer/offscreenCache';
+import { TableBackdropCache } from '../engine/renderer/tableBackdropCache';
 import { TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
 import {
   addTableRankEnergy,
@@ -135,6 +136,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const simRef = useRef<RoomSimulation | null>(null);
     const effectsRef = useRef<HudEffectsRenderer>(new HudEffectsRenderer());
     const glowCacheRef = useRef<OffscreenGlowCache | null>(null);
+    const backdropCacheRef = useRef<TableBackdropCache | null>(null);
     const perfTrackerRef = useRef<FramePerfTracker>(new FramePerfTracker(180));
     const finishedNotifiedRef = useRef<boolean>(false);
     const shownToastsRef = useRef<Set<BeginnerToastKey>>(new Set());
@@ -206,6 +208,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     if (!glowCacheRef.current) {
       glowCacheRef.current = new OffscreenGlowCache(createHtmlOffscreenCanvas);
+    }
+    if (!backdropCacheRef.current) {
+      backdropCacheRef.current = new TableBackdropCache(createHtmlOffscreenCanvas);
     }
 
     // Recreate room simulation only when roomKey or seed changes (camera/viewport changes are live!)
@@ -516,6 +521,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             fittedRef.current.fittedH,
             dpr,
             getCreatureSpriteImage,
+            backdropCacheRef.current ?? undefined,
           );
         }
 

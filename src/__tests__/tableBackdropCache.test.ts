@@ -1,0 +1,204 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { TableNumber } from '../data/biomes';
+import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
+import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
+import { type OffscreenCanvasLike, OffscreenGlowCache } from '../engine/renderer/offscreenCache';
+import {
+  renderStaticTableBackdrop,
+  TableBackdropCache,
+} from '../engine/renderer/tableBackdropCache';
+import { buildTwinDeckTableLayout } from '../engine/tableBuilder';
+import { createRoomSimulation } from '../engine/tableSimulation';
+
+function createMock2dContext(): {
+  ctx: CanvasRenderingContext2D;
+  calls: Record<string, number>;
+} {
+  const calls: Record<string, number> = {};
+  const count = (name: string) => {
+    calls[name] = (calls[name] ?? 0) + 1;
+  };
+  const noopGrad = {
+    addColorStop: () => {},
+  };
+
+  const ctx = {
+    save: () => count('save'),
+    restore: () => count('restore'),
+    translate: () => count('translate'),
+    rotate: () => count('rotate'),
+    scale: () => count('scale'),
+    setTransform: () => count('setTransform'),
+    beginPath: () => count('beginPath'),
+    closePath: () => count('closePath'),
+    moveTo: () => count('moveTo'),
+    lineTo: () => count('lineTo'),
+    quadraticCurveTo: () => count('quadraticCurveTo'),
+    bezierCurveTo: () => count('bezierCurveTo'),
+    arc: () => count('arc'),
+    ellipse: () => count('ellipse'),
+    rect: () => count('rect'),
+    roundRect: () => count('roundRect'),
+    clip: () => count('clip'),
+    fill: () => count('fill'),
+    stroke: () => count('stroke'),
+    fillRect: () => count('fillRect'),
+    strokeRect: () => count('strokeRect'),
+    clearRect: () => count('clearRect'),
+    fillText: () => count('fillText'),
+    strokeText: () => count('strokeText'),
+    drawImage: () => count('drawImage'),
+    setLineDash: () => count('setLineDash'),
+    createLinearGradient: () => {
+      count('createLinearGradient');
+      return noopGrad;
+    },
+    createRadialGradient: () => {
+      count('createRadialGradient');
+      return noopGrad;
+    },
+    globalAlpha: 1,
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    font: '10px sans-serif',
+    textAlign: 'start',
+    textBaseline: 'alphabetic',
+  } as unknown as CanvasRenderingContext2D;
+
+  return { ctx, calls };
+}
+
+describe('TableBackdropCache & 3-table canvas renderer', () => {
+  it('caches static backdrops by (tableNumber, dpr), clamps DPR at 2, and rebuilds on change', () => {
+    const allocated: { width: number; height: number }[] = [];
+    const factory = vi.fn((width: number, height: number): OffscreenCanvasLike => {
+      allocated.push({ width, height });
+      const { ctx } = createMock2dContext();
+      return {
+        width,
+        height,
+        getContext: () => ctx,
+      };
+    });
+
+    const cache = new TableBackdropCache(factory);
+    const layout1 = buildTwinDeckTableLayout(1);
+    const layout2 = buildTwinDeckTableLayout(2);
+    const layout3 = buildTwinDeckTableLayout(3);
+
+    // First bake for Table 1 @ DPR 1
+    const first = cache.getBackdrop(layout1, 1);
+    expect(first).not.toBeNull();
+    expect(allocated).toHaveLength(1);
+    expect(allocated[0]).toEqual({ width: layout1.width, height: layout1.worldHeight });
+    expect(cache.getMissCount()).toBe(1);
+    expect(cache.getHitCount()).toBe(0);
+
+    // Repeat call hits cache with zero extra allocation
+    const second = cache.getBackdrop(layout1, 1);
+    expect(second).toBe(first);
+    expect(allocated).toHaveLength(1);
+    expect(cache.getHitCount()).toBe(1);
+
+    // Switching DPR from 1 -> 2 rebuilds at 2x resolution
+    const hiDpr = cache.getBackdrop(layout1, 2);
+    expect(hiDpr).not.toBe(first);
+    expect(allocated).toHaveLength(2);
+    expect(allocated[1]).toEqual({ width: layout1.width * 2, height: layout1.worldHeight * 2 });
+
+    // DPR > 2 clamps cleanly to 2 and reuses cached DPR=2 backdrop
+    const clampedDpr = cache.getBackdrop(layout1, 3);
+    expect(clampedDpr).toBe(hiDpr);
+    expect(allocated).toHaveLength(2);
+
+    // Switching tableNumber 1 -> 2 -> 3 rebuilds distinct entries
+    const t2 = cache.getBackdrop(layout2, 2);
+    const t3 = cache.getBackdrop(layout3, 2);
+    expect(t2).not.toBe(hiDpr);
+    expect(t3).not.toBe(t2);
+    expect(cache.getEntryCount()).toBe(4);
+    expect(allocated).toHaveLength(4);
+  });
+
+  it('gracefully degrades in headless/no-DOM environments when canvas factory returns null', () => {
+    const cache = new TableBackdropCache(() => null);
+    for (const tableNumber of [1, 2, 3] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const { ctx, calls } = createMock2dContext();
+      const usedCache = cache.drawBackdrop(ctx, layout, 2);
+      expect(usedCache).toBe(false);
+      expect(calls.fillRect).toBeGreaterThan(0);
+      expect(calls.stroke).toBeGreaterThan(0);
+      expect(calls.setLineDash ?? 0).toBe(0);
+    }
+  });
+
+  it('renders full frames for Tables 1, 2, and 3 without errors or setLineDash calls', () => {
+    const createMockCanvas = (width: number, height: number): OffscreenCanvasLike => {
+      const { ctx } = createMock2dContext();
+      return { width, height, getContext: () => ctx };
+    };
+    const glowCache = new OffscreenGlowCache(createMockCanvas);
+    const backdropCache = new TableBackdropCache(createMockCanvas);
+
+    for (const tableNumber of [1, 2, 3] as readonly TableNumber[]) {
+      const sim = createRoomSimulation(640, 12345 + tableNumber, {
+        tableNumber,
+        wireframe: true,
+      });
+      // Populate dynamic visual states (ball trail, plunger charge, combo shot, bubble shield)
+      sim.ballTrail.push({ x: 160, y: 920 }, { x: 164, y: 900 }, { x: 168, y: 880 });
+      sim.world.plunger.charge = 0.72;
+      sim.world.ball.bubbleShieldTimer = 4;
+      sim.lockedCaptureTargetId = sim.enemies[0]?.id ?? null;
+      sim.comboShotTarget = {
+        target: 'center-pad',
+        timer: 4,
+        maxTimer: 8,
+        chainCount: 2,
+      };
+
+      const effects = new HudEffectsRenderer();
+      const { ctx, calls } = createMock2dContext();
+
+      expect(() =>
+        renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
+      ).not.toThrow();
+
+      expect(calls.drawImage).toBeGreaterThan(0);
+      expect(calls.setLineDash ?? 0).toBe(0);
+
+      // Also verify direct renderStaticTableBackdrop for each table
+      const direct = createMock2dContext();
+      expect(() => renderStaticTableBackdrop(direct.ctx, sim.layout)).not.toThrow();
+      expect(direct.calls.setLineDash ?? 0).toBe(0);
+    }
+  });
+
+  it('keeps src/engine/renderer/ completely free of shadowBlur, ctx.filter, and setLineDash calls', () => {
+    const rendererDir = join(resolve(process.cwd()), 'src', 'engine', 'renderer');
+    const files = readdirSync(rendererDir).filter((f) => /\.(ts|tsx)$/.test(f));
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const source = readFileSync(join(rendererDir, file), 'utf8');
+      const codeOnly = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      if (/\bshadowBlur\b/.test(codeOnly)) {
+        violations.push(`${file} contains shadowBlur`);
+      }
+      if (/\bctx\.filter\b/.test(codeOnly)) {
+        violations.push(`${file} contains ctx.filter`);
+      }
+      if (/\bsetLineDash\b/.test(codeOnly)) {
+        violations.push(`${file} contains setLineDash`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+});

@@ -41,6 +41,11 @@ export interface TablePalette {
   readonly railChevron: string;
   readonly wallStroke: string;
   readonly accent: string;
+  readonly metalLight: string;
+  readonly metalDark: string;
+  readonly metalHighlight: string;
+  readonly woodAccent: string;
+  readonly ambientRim: string;
 }
 
 export interface TableExpeditionConfig {
@@ -106,9 +111,9 @@ export const FLOOR1_BIOME: BiomeConfig = {
   bossBabyId: 'shroom_baby',
   summonId: 'summon_sporeling',
   palette: {
-    bgTop: '#3e294c',
-    bgMid: '#332140',
-    bgBottom: '#24162f',
+    bgTop: '#243429',
+    bgMid: '#1b2822',
+    bgBottom: '#131c1a',
     accent: '#5bd1a4',
   },
   enemyAttackByRoom: {
@@ -149,14 +154,19 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     stageCoins: { 1: 20, 2: 35, 3: 45 },
     accentColor: '#5bd1a4',
     palette: {
-      bgTop: '#3e294c',
-      bgUpperMid: '#342446',
-      bgLowerMid: '#2d1e3c',
-      bgBottom: '#22142d',
-      railTint: 'rgba(91, 209, 164, 0.08)',
-      railChevron: 'rgba(91, 209, 164, 0.45)',
-      wallStroke: '#ffbe55',
+      bgTop: '#23342a',
+      bgUpperMid: '#1d2b25',
+      bgLowerMid: '#192420',
+      bgBottom: '#121a19',
+      railTint: 'rgba(91, 209, 164, 0.1)',
+      railChevron: 'rgba(130, 235, 192, 0.58)',
+      wallStroke: '#c79a5b',
       accent: '#5bd1a4',
+      metalLight: '#c79a5b',
+      metalDark: '#6f4e28',
+      metalHighlight: '#f2dcb0',
+      woodAccent: '#3a2b20',
+      ambientRim: '#5bd1a4',
     },
   },
   {
@@ -177,14 +187,19 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     stageCoins: { 1: 20, 2: 40, 3: 65 },
     accentColor: '#6ec8ff',
     palette: {
-      bgTop: '#1f365c',
-      bgUpperMid: '#213a63',
-      bgLowerMid: '#1a2c4f',
-      bgBottom: '#131f3a',
-      railTint: 'rgba(110, 200, 255, 0.11)',
-      railChevron: 'rgba(110, 200, 255, 0.52)',
-      wallStroke: '#7fe2ff',
+      bgTop: '#172947',
+      bgUpperMid: '#152542',
+      bgLowerMid: '#111e37',
+      bgBottom: '#0b1427',
+      railTint: 'rgba(110, 200, 255, 0.12)',
+      railChevron: 'rgba(145, 224, 255, 0.62)',
+      wallStroke: '#cfdceb',
       accent: '#6ec8ff',
+      metalLight: '#cfdceb',
+      metalDark: '#5a708a',
+      metalHighlight: '#f2f8ff',
+      woodAccent: '#1c3152',
+      ambientRim: '#6ec8ff',
     },
   },
   {
@@ -205,14 +220,19 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     stageCoins: { 1: 20, 2: 45, 3: 95 },
     accentColor: '#b58cff',
     palette: {
-      bgTop: '#2f2057',
-      bgUpperMid: '#271a4a',
-      bgLowerMid: '#1f153e',
-      bgBottom: '#150d2e',
-      railTint: 'rgba(181, 140, 255, 0.11)',
-      railChevron: 'rgba(255, 212, 117, 0.5)',
-      wallStroke: '#cfa3ff',
+      bgTop: '#241848',
+      bgUpperMid: '#1d143c',
+      bgLowerMid: '#160f30',
+      bgBottom: '#0f0a23',
+      railTint: 'rgba(181, 140, 255, 0.12)',
+      railChevron: 'rgba(235, 205, 128, 0.6)',
+      wallStroke: '#e2c06b',
       accent: '#b58cff',
+      metalLight: '#e2c06b',
+      metalDark: '#7d5d22',
+      metalHighlight: '#fff1c2',
+      woodAccent: '#281d4a',
+      ambientRim: '#d7b5ff',
     },
   },
 ];

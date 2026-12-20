@@ -798,18 +798,26 @@ export class HudEffectsRenderer {
       ctx.stroke();
     }
 
-    // One-way gates (cyan dashed)
+    // One-way gates (solid cyan wire with directional normal ticks)
     ctx.strokeStyle = '#6ec8ff';
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.moveTo(layout.oneWayGate.ax, layout.oneWayGate.ay);
-    ctx.lineTo(layout.oneWayGate.bx, layout.oneWayGate.by);
-    for (const g of layout.returnRailGates) {
+    const oneWayGates = [layout.oneWayGate, ...layout.returnRailGates];
+    for (const g of oneWayGates) {
+      ctx.beginPath();
       ctx.moveTo(g.ax, g.ay);
       ctx.lineTo(g.bx, g.by);
+      ctx.stroke();
+
+      const mx = (g.ax + g.bx) * 0.5;
+      const my = (g.ay + g.by) * 0.5;
+      const nx = g.oneWayNormalX ?? 0;
+      const ny = g.oneWayNormalY ?? 0;
+      if (nx !== 0 || ny !== 0) {
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx + nx * 7, my + ny * 7);
+        ctx.stroke();
+      }
     }
-    ctx.stroke();
-    ctx.setLineDash([]);
 
     // Post caps
     ctx.strokeStyle = 'rgba(255, 248, 236, 0.75)';

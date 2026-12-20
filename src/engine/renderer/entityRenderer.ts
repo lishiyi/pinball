@@ -1,3 +1,4 @@
+import type { TableNumber } from '../../data/biomes';
 import { ELEMENT_META } from '../../data/creatures';
 import type { CaptureRingMechanic } from '../mechanics/builtInMechanics';
 import type { MechanicVisualState } from '../mechanics/types';
@@ -17,8 +18,19 @@ import {
   computeJellyScale,
 } from './jellyMotion';
 import type { OffscreenGlowCache } from './offscreenCache';
+import {
+  drawContactShadowEllipse,
+  drawMetalRivet,
+  drawPlayfieldInsert,
+  drawRecessedWell,
+  getTableArtTheme,
+  hexToRgba,
+  SHADOW_COLOR,
+  SHADOW_OFFSET_X,
+  SHADOW_OFFSET_Y,
+} from './playfieldInserts';
 
-const OUTLINE = '#462c49';
+const OUTLINE = '#2a1a32';
 
 function drawGlow(
   ctx: CanvasRenderingContext2D,
@@ -87,30 +99,25 @@ export function renderRollover(
       visual.x,
       visual.y,
       accent,
-      visual.radius * 2.1,
-      0.55 + visual.pulse * 0.35,
+      visual.radius * 2.2,
+      0.48 + visual.pulse * 0.35,
     );
   }
 
-  ctx.save();
-  ctx.translate(visual.x, visual.y);
-  const jelly = computeBumperJellyScale(visual.pulse, 0.24);
-  ctx.scale(jelly.sx, jelly.sy);
-
-  ctx.beginPath();
-  ctx.arc(0, 0, visual.radius, 0, Math.PI * 2);
-  ctx.fillStyle = visual.lit ? accent : 'rgba(255, 248, 236, 0.14)';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = visual.lit ? '#fff8ec' : 'rgba(255, 248, 236, 0.35)';
-  ctx.stroke();
-
-  ctx.fillStyle = visual.lit ? OUTLINE : '#f7ebd4';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 0, 0.5);
-  ctx.restore();
+  const jelly = computeBumperJellyScale(visual.pulse, 0.22);
+  drawPlayfieldInsert(ctx, {
+    x: visual.x,
+    y: visual.y,
+    radius: visual.radius,
+    color: accent,
+    lit: visual.lit,
+    intensity: visual.lit ? 0.92 + visual.pulse * 0.08 : visual.pulse * 0.6,
+    shape: 'circle',
+    label,
+    labelColor: visual.lit ? '#24142c' : 'rgba(247, 238, 220, 0.58)',
+    scaleX: jelly.sx,
+    scaleY: jelly.sy,
+  });
 }
 
 export function renderCaptureRing(
@@ -119,13 +126,15 @@ export function renderCaptureRing(
   hasTarget: boolean,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
   const vis = ring.getVisualState();
   if (!hasTarget && vis.pulse <= 0.02) return;
 
+  const theme = getTableArtTheme(tableNumber);
   const ready = ring.isReady();
   const cdFrac = ring.getCooldownFraction();
-  const bob = ready ? 1 + Math.sin(elapsedSeconds * 7.5) * 0.08 : 1;
+  const bob = ready ? 1 + Math.sin(elapsedSeconds * 7.5) * 0.05 : 1;
   const r = vis.radius * bob;
 
   drawGlow(
@@ -134,38 +143,50 @@ export function renderCaptureRing(
     vis.x,
     vis.y,
     '#ff7eb6',
-    r * 2.4,
-    ready ? 0.58 + Math.sin(elapsedSeconds * 7.5) * 0.14 : 0.25,
+    r * 2.35,
+    ready ? 0.54 + Math.sin(elapsedSeconds * 7.5) * 0.14 : 0.24,
   );
+
+  // Recessed capture socket with soft rotating rose-pink light swirl
+  drawRecessedWell(ctx, {
+    x: vis.x,
+    y: vis.y,
+    radius: r,
+    rimLight: ready ? '#ffc2de' : theme.metalLight,
+    rimDark: ready ? '#9c3668' : theme.metalDark,
+    glowColor: '#ff7eb6',
+    glowAlpha: ready ? 0.85 : 0.35,
+    swirlAngle: elapsedSeconds * (ready ? 1.8 : 0.6),
+    swirlArms: 3,
+  });
 
   ctx.save();
   ctx.translate(vis.x, vis.y);
 
-  // Soft translucent interior
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = ready ? 'rgba(255, 126, 182, 0.26)' : 'rgba(255, 126, 182, 0.1)';
-  ctx.fill();
+  // Embedded translucent backlit lens overlay
+  drawPlayfieldInsert(ctx, {
+    x: 0,
+    y: 0,
+    radius: r * 0.72,
+    color: '#ff7eb6',
+    lit: ready,
+    intensity: ready ? 0.88 : 0.22,
+    shape: 'circle',
+  });
 
-  // Outer dashed/glowing ring
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.lineWidth = ready ? 3 : 2;
-  ctx.strokeStyle = ready ? '#ff99c8' : 'rgba(255, 153, 200, 0.45)';
-  ctx.stroke();
-
-  // Cooldown recovery arc
+  // Cooldown recovery arc (solid gleaming gold progress band)
   if (cdFrac > 0) {
     ctx.beginPath();
-    ctx.arc(0, 0, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - cdFrac));
-    ctx.lineWidth = 2.4;
+    ctx.arc(0, 0, r + 4.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - cdFrac));
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
     ctx.strokeStyle = '#ffbe55';
     ctx.stroke();
   }
 
   // Heart emblem
-  ctx.fillStyle = ready ? '#fff8ec' : 'rgba(255, 248, 236, 0.5)';
-  ctx.font = 'bold 14px sans-serif';
+  ctx.fillStyle = ready ? '#fff8ec' : 'rgba(255, 248, 236, 0.58)';
+  ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('💖', 0, 1);
@@ -205,18 +226,22 @@ export function renderMushroomBumper(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
   const r = visual.radius;
   const jelly = computeBumperJellyScale(visual.pulse, 0.28);
   const isGolden = visual.golden === true;
-  const isCrystal = visual.label === '💎';
-  const isStar = visual.label === '✦';
+  const isCrystal =
+    visual.label === '💎' || (!isGolden && tableNumber === 2 && visual.label !== '✦');
+  const isStar = visual.label === '✦' || (!isGolden && tableNumber === 3 && visual.label !== '💎');
+  const theme = getTableArtTheme(tableNumber);
+
   const baseGlow = isGolden
     ? '#ffbe55'
     : isCrystal
       ? '#6ec8ff'
       : isStar
-        ? '#b58cff'
+        ? '#c490ff'
         : visual.pulse > 0.2
           ? '#ffbe55'
           : '#ff7b6b';
@@ -227,94 +252,168 @@ export function renderMushroomBumper(
     visual.x,
     visual.y,
     baseGlow,
-    r * (isGolden ? 2.45 : 2.15),
+    r * (isGolden ? 2.5 : 2.2),
     (isGolden ? 0.52 : 0.34) + visual.pulse * 0.48,
   );
-  if (visual.pulse > 0.12 || isGolden) {
+  if (visual.pulse > 0.08 || isGolden) {
     drawRingGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
       baseGlow,
-      r + 2 + visual.pulse * 8,
-      isGolden ? 0.36 + visual.pulse * 0.5 : visual.pulse * 0.65,
-      2,
+      r + 2 + visual.pulse * 9,
+      isGolden ? 0.38 + visual.pulse * 0.52 : visual.pulse * 0.72,
+      2.2,
     );
   }
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
+
+  // 1. Ground contact shadow (offset +2.5, +4)
+  ctx.beginPath();
+  ctx.ellipse(SHADOW_OFFSET_X, SHADOW_OFFSET_Y, r * 1.04, r * 0.96, 0, 0, Math.PI * 2);
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.fill();
+
   ctx.scale(jelly.sx, jelly.sy);
 
+  // 2. Translucent backlit lower bumper skirt
+  const skirtGrad = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r + 1.8);
+  skirtGrad.addColorStop(0, hexToRgba(baseGlow, 0.25));
+  skirtGrad.addColorStop(0.7, hexToRgba(baseGlow, 0.55 + visual.pulse * 0.35));
+  skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.85)');
   ctx.beginPath();
-  ctx.arc(0, 3, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(25, 13, 33, 0.45)';
+  ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
+  ctx.fillStyle = skirtGrad;
   ctx.fill();
 
+  // 3. Brushed silver/bronze/brass metallic clamping ring
+  const ringGrad = ctx.createLinearGradient(-r, -r, r, r);
+  ringGrad.addColorStop(0, isGolden ? '#fff4c4' : theme.metalHighlight);
+  ringGrad.addColorStop(0.45, isGolden ? '#e8b648' : theme.metalLight);
+  ringGrad.addColorStop(1, isGolden ? '#7d520b' : theme.metalDark);
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = isGolden ? '#fff3c4' : '#fff8ec';
+  ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2);
+  ctx.fillStyle = ringGrad;
   ctx.fill();
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = isGolden ? '#7a4b00' : OUTLINE;
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(12, 8, 18, 0.78)';
   ctx.stroke();
 
-  ctx.beginPath();
-  ctx.arc(0, 0, r - 3.2, 0, Math.PI * 2);
-  ctx.fillStyle = isGolden
-    ? visual.pulse > 0.25
-      ? '#fff2a6'
-      : '#ffbe55'
-    : isCrystal
-      ? visual.pulse > 0.25
-        ? '#d8f6ff'
-        : '#59c2ff'
-      : isStar
-        ? visual.pulse > 0.25
-          ? '#ffe599'
-          : '#9b7aff'
-        : visual.pulse > 0.25
-          ? '#ffbe55'
-          : '#ff7b6b';
-  ctx.fill();
+  // 4. 3D Domed Radial-Gradient Cap (lit from top-left 35°)
+  const capR = r - 3.0;
+  const capGrad = ctx.createRadialGradient(-capR * 0.32, -capR * 0.34, capR * 0.08, 0, 0, capR);
+  if (isGolden) {
+    capGrad.addColorStop(0, '#fffbe0');
+    capGrad.addColorStop(0.38, visual.pulse > 0.2 ? '#ffe585' : '#ffbe55');
+    capGrad.addColorStop(0.82, '#c77c16');
+    capGrad.addColorStop(1, '#6b3b06');
+  } else if (isCrystal) {
+    capGrad.addColorStop(0, '#f2fdff');
+    capGrad.addColorStop(0.36, visual.pulse > 0.2 ? '#9ee9ff' : '#4ec0ff');
+    capGrad.addColorStop(0.8, '#1f64a8');
+    capGrad.addColorStop(1, '#102f5c');
+  } else if (isStar) {
+    capGrad.addColorStop(0, '#fff3cf');
+    capGrad.addColorStop(0.32, visual.pulse > 0.2 ? '#dfb8ff' : '#946cf2');
+    capGrad.addColorStop(0.78, '#4a298a');
+    capGrad.addColorStop(1, '#22114a');
+  } else {
+    capGrad.addColorStop(0, '#ffd8c2');
+    capGrad.addColorStop(0.35, visual.pulse > 0.2 ? '#ffbe55' : '#f06757');
+    capGrad.addColorStop(0.82, '#a32e2e');
+    capGrad.addColorStop(1, '#4c141d');
+  }
 
+  ctx.beginPath();
+  ctx.arc(0, 0, capR, 0, Math.PI * 2);
+  ctx.fillStyle = capGrad;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(18, 10, 26, 0.55)';
+  ctx.stroke();
+
+  // 5. Table-specific cap surface craft details
   if (isGolden) {
     ctx.beginPath();
-    ctx.arc(0, 0, r - 6.5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.lineWidth = 1.2;
+    ctx.arc(0, 0, capR * 0.68, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 252, 232, 0.65)';
+    ctx.lineWidth = 1.1;
     ctx.stroke();
 
-    ctx.fillStyle = '#fff8ec';
+    ctx.fillStyle = '#fff9e6';
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('★', 0, 0.5);
   } else if (isCrystal) {
-    // Faceted crystal diamond highlight
+    // Faceted 6-sided ice crystal bevel planes
+    const fr = capR * 0.78;
     ctx.beginPath();
-    ctx.moveTo(0, -(r - 6));
-    ctx.lineTo(r - 6.5, 0);
-    ctx.lineTo(0, r - 6);
-    ctx.lineTo(-(r - 6.5), 0);
+    ctx.moveTo(0, -fr);
+    ctx.lineTo(fr * 0.86, -fr * 0.35);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-fr * 0.86, -fr * 0.35);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.44)';
     ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(fr * 0.86, -fr * 0.35);
+    ctx.lineTo(fr * 0.86, fr * 0.42);
+    ctx.lineTo(0, fr);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(16, 48, 92, 0.34)';
+    ctx.fill();
+
+    // Crisp facet star ribs
+    ctx.strokeStyle = 'rgba(235, 252, 255, 0.72)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(0, -fr);
+    ctx.lineTo(0, fr);
+    ctx.moveTo(-fr * 0.86, -fr * 0.35);
+    ctx.lineTo(fr * 0.86, fr * 0.42);
+    ctx.moveTo(fr * 0.86, -fr * 0.35);
+    ctx.lineTo(-fr * 0.86, fr * 0.42);
+    ctx.stroke();
   } else if (isStar) {
-    ctx.fillStyle = '#fff8ec';
-    ctx.font = 'bold 12px sans-serif';
+    // Gilded astrolabe star medallion
+    ctx.beginPath();
+    ctx.arc(0, 0, capR * 0.72, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(235, 200, 108, 0.75)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff0be';
+    ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('✦', 0, 0.5);
+    ctx.fillText('✦', 0, 0.6);
   } else {
-    ctx.fillStyle = '#fff8ec';
+    // Glossy organic mushroom cap spots with warm highlight
+    ctx.fillStyle = 'rgba(255, 246, 224, 0.9)';
     ctx.beginPath();
-    ctx.arc(-5, -4, 3.2, 0, Math.PI * 2);
-    ctx.arc(5.5, -2.5, 2.4, 0, Math.PI * 2);
-    ctx.arc(-1, 5, 2.6, 0, Math.PI * 2);
+    ctx.ellipse(-capR * 0.36, -capR * 0.24, 2.9, 2.2, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(capR * 0.4, -capR * 0.16, 2.2, 1.8, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-capR * 0.06, capR * 0.42, 2.4, 1.8, 0.1, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // 6. Top-left crescent specular gloss reflection
+  ctx.beginPath();
+  ctx.arc(0, 0, capR - 1.4, Math.PI * 1.08, Math.PI * 1.56);
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
+  ctx.stroke();
 
   ctx.restore();
 }
@@ -323,35 +422,133 @@ export function renderSlingshot(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
   const pts = visual.points;
   if (!pts || pts.length < 3) return;
 
-  if (visual.pulse > 0.05) {
-    drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', 34, visual.pulse * 0.65);
+  const theme = getTableArtTheme(tableNumber);
+  const p0 = pts[0]!;
+  const p1 = pts[1]!;
+  const p2 = pts[2]!;
+  const cx = (p0.x + p1.x + p2.x) / 3;
+  const cy = (p0.y + p1.y + p2.y) / 3;
+
+  // Backlit theme pulse bursting beneath acrylic cover on hit
+  if (visual.pulse > 0.04) {
+    drawGlow(ctx, glowCache, cx, cy, theme.accent, 38, visual.pulse * 0.78);
   }
 
   ctx.save();
+
+  // 1. Offset contact shadow (+2.5, +4)
+  ctx.save();
+  ctx.translate(SHADOW_OFFSET_X, SHADOW_OFFSET_Y);
   ctx.beginPath();
-  ctx.moveTo(pts[0]!.x, pts[0]!.y);
-  ctx.lineTo(pts[1]!.x, pts[1]!.y);
-  ctx.lineTo(pts[2]!.x, pts[2]!.y);
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
   ctx.closePath();
-
-  ctx.fillStyle = visual.pulse > 0.2 ? '#5bd1a4' : '#503460';
+  ctx.fillStyle = SHADOW_COLOR;
   ctx.fill();
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 6;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = OUTLINE;
+  ctx.strokeStyle = SHADOW_COLOR;
   ctx.stroke();
+  ctx.restore();
+
+  // 2. Dark rubber base body + taut glossy rubber band wrapping all 3 posts
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.closePath();
+  ctx.fillStyle = visual.pulse > 0.15 ? hexToRgba(theme.accent, 0.45) : 'rgba(24, 16, 32, 0.86)';
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 5.4;
+  ctx.strokeStyle = '#1b1224';
+  ctx.stroke();
+
+  // Translucent glossy rubber band rim
+  ctx.lineWidth = 3.1;
+  ctx.strokeStyle =
+    visual.pulse > 0.15 ? theme.accentBright : hexToRgba(theme.metalHighlight, 0.72);
+  ctx.stroke();
+
+  // Active high-tension kicker face (p0 -> p2)
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineWidth = 3.8;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = visual.pulse > 0.12 ? '#fffdf4' : theme.secondary;
+  ctx.stroke();
+
+  // 3. Slightly inset decorative Acrylic Slingshot Plastic cover
+  const inset = (p: { x: number; y: number }, factor = 0.2) => ({
+    x: p.x + (cx - p.x) * factor,
+    y: p.y + (cy - p.y) * factor,
+  });
+  const ip0 = inset(p0, 0.16);
+  const ip1 = inset(p1, 0.16);
+  const ip2 = inset(p2, 0.16);
+
+  const coverGrad = ctx.createLinearGradient(ip0.x, ip0.y, ip2.x, ip2.y);
+  if (visual.pulse > 0.18) {
+    coverGrad.addColorStop(0, hexToRgba(theme.accentBright, 0.9));
+    coverGrad.addColorStop(1, hexToRgba(theme.accent, 0.85));
+  } else {
+    coverGrad.addColorStop(0, theme.plasticFillTop);
+    coverGrad.addColorStop(1, theme.plasticFillBottom);
+  }
 
   ctx.beginPath();
-  ctx.moveTo(pts[0]!.x, pts[0]!.y);
-  ctx.lineTo(pts[2]!.x, pts[2]!.y);
-  ctx.lineWidth = 3.5;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = visual.pulse > 0.15 ? '#fff8ec' : '#ffbe55';
+  ctx.moveTo(ip0.x, ip0.y);
+  ctx.lineTo(ip1.x, ip1.y);
+  ctx.lineTo(ip2.x, ip2.y);
+  ctx.closePath();
+  ctx.fillStyle = coverGrad;
+  ctx.fill();
+
+  // Diagonal motif stripe clipped inside acrylic plastic
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = theme.plasticStripe;
+  ctx.lineWidth = 3.2;
+  for (let s = -24; s <= 24; s += 11) {
+    ctx.beginPath();
+    ctx.moveTo(cx - 32, cy + s - 16);
+    ctx.lineTo(cx + 32, cy + s + 16);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Acrylic plastic beveled specular outline
+  ctx.beginPath();
+  ctx.moveTo(ip0.x, ip0.y);
+  ctx.lineTo(ip1.x, ip1.y);
+  ctx.lineTo(ip2.x, ip2.y);
+  ctx.closePath();
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.72);
   ctx.stroke();
+
+  // 4. Three dome-head corner metallic posts / mounting screws
+  for (const pt of [p0, p1, p2]) {
+    const sp = inset(pt, 0.12);
+    drawMetalRivet(
+      ctx,
+      sp.x,
+      sp.y,
+      2.7,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      true,
+    );
+  }
+
   ctx.restore();
 }
 
@@ -444,26 +641,42 @@ export function renderEnemy(
     ctx.stroke();
   }
 
-  // Golden capture target reticle when locked by Capture Ring
+  // Golden capture target reticle (4 solid curved corner brackets + diamond pips, zero dashes)
   if (isLockedCaptureTarget) {
     ctx.save();
     ctx.rotate(elapsedSeconds * 1.6);
     ctx.strokeStyle = '#ffbe55';
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([7, 5]);
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    const retR = r + 9;
+    for (let i = 0; i < 4; i += 1) {
+      const baseA = (Math.PI / 2) * i;
+      ctx.beginPath();
+      ctx.arc(0, 0, retR, baseA + 0.24, baseA + Math.PI / 2 - 0.24);
+      ctx.stroke();
+
+      // Tiny bright target notch at bracket midpoint
+      const midA = baseA + Math.PI / 4;
+      ctx.beginPath();
+      ctx.arc(Math.cos(midA) * (retR + 2.2), Math.sin(midA) * (retR + 2.2), 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff5cc';
+      ctx.fill();
+    }
     ctx.restore();
   }
 
+  // Grounded elliptical contact shadow anchored to playfield before jelly squash
+  ctx.beginPath();
+  ctx.ellipse(SHADOW_OFFSET_X, r * 0.56 + SHADOW_OFFSET_Y, r * 0.94, r * 0.52, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+  ctx.fill();
+
   ctx.scale(jelly.sx, jelly.sy);
 
-  // Sticker drop shadow
+  // Subtle soft base backing shadow directly under sprite contour
   ctx.beginPath();
-  ctx.arc(0, 3.5, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(20, 10, 28, 0.45)';
+  ctx.arc(SHADOW_OFFSET_X * 0.5, 3, r * 0.96, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(12, 6, 18, 0.34)';
   ctx.fill();
 
   if (sprite && enemy.shape !== 'chest') {
@@ -629,80 +842,172 @@ export function renderEnemy(
     ctx.restore();
   }
 
-  // Compact HP bar + element dot below monster (+ mini charge countdown bar if charging)
+  // Compact high-contrast HP bar + element dot below monster (+ mini charge countdown bar if charging)
   const barW = Math.max(36, r * 1.9);
-  const barH = 5;
+  const barH = 5.2;
   const barX = enemy.x - barW / 2;
   const barY = enemy.y + r + 5;
   const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
 
-  ctx.fillStyle = 'rgba(20, 10, 28, 0.78)';
-  ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
-  ctx.fillStyle = hpRatio > 0.35 ? '#5bd1a4' : '#ff7b6b';
+  ctx.fillStyle = 'rgba(10, 6, 16, 0.9)';
+  ctx.beginPath();
+  ctx.roundRect(barX - 1.5, barY - 1.5, barW + 3, barH + 3, 2.5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 248, 236, 0.28)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  ctx.fillStyle = hpRatio > 0.35 ? '#5bd1a4' : '#ff6b6b';
   ctx.fillRect(barX, barY, barW * hpRatio, barH);
+  // Subtle top glossy strip on HP bar
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.fillRect(barX, barY, barW * hpRatio, 1.4);
 
   if (isActiveQueue && !enemy.broken) {
-    const chargeY = barY + barH + 2;
-    ctx.fillStyle = 'rgba(20, 10, 28, 0.78)';
-    ctx.fillRect(barX, chargeY, barW, 3);
+    const chargeY = barY + barH + 2.5;
+    ctx.fillStyle = 'rgba(10, 6, 16, 0.9)';
+    ctx.fillRect(barX - 1, chargeY - 0.5, barW + 2, 4);
     ctx.fillStyle = inDangerWindow ? '#ff4d57' : '#ffbe55';
     ctx.fillRect(barX, chargeY, barW * Math.min(1, enemy.chargeProgress), 3);
   }
 
-  // Small element pip at left of HP bar
+  // Small element pip at left of HP bar with dark rim for crisp readability
   ctx.beginPath();
-  ctx.arc(barX - 5, barY + barH / 2, 3, 0, Math.PI * 2);
+  ctx.arc(barX - 5.5, barY + barH / 2, 3.6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(10, 6, 16, 0.85)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(barX - 5.5, barY + barH / 2, 2.7, 0, Math.PI * 2);
   ctx.fillStyle = ELEMENT_META[enemy.element].color;
   ctx.fill();
 }
 
-export function renderFlipper(ctx: CanvasRenderingContext2D, flipper: FlipperState): void {
-  const tipX = flipper.pivot.x + Math.cos(flipper.angle) * flipper.length;
-  const tipY = flipper.pivot.y + Math.sin(flipper.angle) * flipper.length;
+function traceTaperedFlipperPath(
+  ctx: CanvasRenderingContext2D,
+  length: number,
+  baseR: number,
+  tipR: number,
+): void {
+  ctx.beginPath();
+  ctx.arc(0, 0, baseR, Math.PI * 0.5, Math.PI * 1.5);
+  ctx.lineTo(length, -tipR);
+  ctx.arc(length, 0, tipR, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.closePath();
+}
+
+export function renderFlipper(
+  ctx: CanvasRenderingContext2D,
+  flipper: FlipperState,
+  tableNumber: TableNumber = 1,
+): void {
+  const theme = getTableArtTheme(tableNumber);
+  const len = flipper.length;
+  const r = flipper.radius;
+  const baseR = r * 1.15;
+  const tipR = r * 0.72;
 
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(flipper.pivot.x, flipper.pivot.y + 3);
-  ctx.lineTo(tipX, tipY + 3);
-  ctx.lineWidth = flipper.radius * 2 + 2;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(18, 8, 26, 0.45)';
-  ctx.stroke();
 
-  ctx.beginPath();
-  ctx.moveTo(flipper.pivot.x, flipper.pivot.y);
-  ctx.lineTo(tipX, tipY);
-  ctx.lineWidth = flipper.radius * 2 + 3.5;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(flipper.pivot.x, flipper.pivot.y);
-  ctx.lineTo(tipX, tipY);
-  ctx.lineWidth = flipper.radius * 2 - 1;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = flipper.pressed ? '#ffbe55' : '#fff8ec';
-  ctx.stroke();
-
-  const tipStartX = flipper.pivot.x + Math.cos(flipper.angle) * (flipper.length * 0.74);
-  const tipStartY = flipper.pivot.y + Math.sin(flipper.angle) * (flipper.length * 0.74);
-  ctx.beginPath();
-  ctx.moveTo(tipStartX, tipStartY);
-  ctx.lineTo(tipX, tipY);
-  ctx.lineWidth = flipper.radius * 1.1;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#ff7b6b';
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(flipper.pivot.x, flipper.pivot.y, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = OUTLINE;
+  // Layer 1: Contact drop shadow offset (+2.5, +4)
+  ctx.save();
+  ctx.translate(flipper.pivot.x + SHADOW_OFFSET_X, flipper.pivot.y + SHADOW_OFFSET_Y);
+  ctx.rotate(flipper.angle);
+  traceTaperedFlipperPath(ctx, len, baseR + 1.8, tipR + 1.5);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
   ctx.fill();
-  ctx.beginPath();
-  ctx.arc(flipper.pivot.x, flipper.pivot.y, 2, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffbe55';
+  ctx.restore();
+
+  // Transform into flipper local coordinates (+X toward tip)
+  ctx.translate(flipper.pivot.x, flipper.pivot.y);
+  ctx.rotate(flipper.angle);
+
+  // Layer 2: Thick dark high-grip rubber outer sleeve (wider than bat skeleton)
+  traceTaperedFlipperPath(ctx, len, baseR + 2.0, tipR + 1.7);
+  ctx.fillStyle = '#1f1628';
   ctx.fill();
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
+  ctx.stroke();
+
+  // Subtle rubber bounce edge tint along upper contact lip
+  ctx.beginPath();
+  ctx.moveTo(0, -(baseR + 0.8));
+  ctx.lineTo(len, -(tipR + 0.6));
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = flipper.pressed ? theme.secondary : hexToRgba(theme.accent, 0.62);
+  ctx.stroke();
+
+  // Layer 3: Ivory-white / silver-gray gradient sculpted 3D bat body
+  const bodyGrad = ctx.createLinearGradient(0, -baseR, 0, baseR);
+  if (flipper.pressed) {
+    bodyGrad.addColorStop(0, '#fffbe6');
+    bodyGrad.addColorStop(0.42, '#ffe194');
+    bodyGrad.addColorStop(0.85, '#d9a441');
+    bodyGrad.addColorStop(1, '#8c5e18');
+  } else {
+    bodyGrad.addColorStop(0, '#ffffff');
+    bodyGrad.addColorStop(0.38, '#f0eee8');
+    bodyGrad.addColorStop(0.82, '#bcc4d4');
+    bodyGrad.addColorStop(1, '#798399');
+  }
+  traceTaperedFlipperPath(ctx, len, baseR - 0.5, tipR - 0.3);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  // Soft center raised spine ridge highlight along bat centerline
+  ctx.beginPath();
+  ctx.moveTo(baseR * 0.55, 0);
+  ctx.lineTo(len - tipR * 0.4, 0);
+  ctx.lineWidth = Math.max(2.0, tipR * 0.75);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = flipper.pressed ? 'rgba(255, 252, 230, 0.65)' : 'rgba(255, 255, 255, 0.55)';
+  ctx.stroke();
+
+  // Accent tip cap band
+  ctx.beginPath();
+  ctx.moveTo(len * 0.74, 0);
+  ctx.lineTo(len - 0.5, 0);
+  ctx.lineWidth = tipR * 1.15;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = flipper.pressed ? '#ff7b6b' : theme.accent;
+  ctx.stroke();
+
+  // Layer 4: Thin crisp top-left specular bevel edge
+  ctx.beginPath();
+  ctx.moveTo(2, -(baseR - 1.5));
+  ctx.lineTo(len - 2, -(tipR - 1.2));
+  ctx.lineWidth = 1.05;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.stroke();
+
+  // Layer 5: Circular brushed metallic pivot cap with cross-recess screw engraving
+  ctx.beginPath();
+  ctx.arc(0, 0, baseR * 0.66, 0, Math.PI * 2);
+  ctx.fillStyle = '#181122';
+  ctx.fill();
+
+  drawMetalRivet(
+    ctx,
+    0,
+    0,
+    Math.max(3.6, baseR * 0.54),
+    theme.metalLight,
+    theme.metalDark,
+    theme.metalHighlight,
+    false,
+  );
+  // Crisp Phillips cross engraving on pivot cap
+  ctx.strokeStyle = 'rgba(20, 14, 24, 0.65)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(-2.2, 0);
+  ctx.lineTo(2.2, 0);
+  ctx.moveTo(0, -2.2);
+  ctx.lineTo(0, 2.2);
+  ctx.stroke();
+
   ctx.restore();
 }
 
@@ -711,32 +1016,113 @@ export function renderPlunger(
   launchLane: LaunchLaneConfig,
   plunger: PlungerState,
   inLaunchLane: boolean,
+  tableNumber: TableNumber = 1,
 ): void {
+  const theme = getTableArtTheme(tableNumber);
   const compression = plunger.charge * 18;
   const headY = launchLane.restY + 12 + compression;
   const baseY = launchLane.floorY;
+  const cx = launchLane.centerX;
+  const span = Math.max(5, baseY - headY);
 
   ctx.save();
-  ctx.beginPath();
-  const coils = 5;
-  const span = Math.max(4, baseY - headY);
-  for (let i = 0; i <= coils; i += 1) {
-    const y = headY + (span * i) / coils;
-    const x = launchLane.centerX + (i % 2 === 0 ? -6 : 6);
-    if (i === 0) ctx.moveTo(launchLane.centerX, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = inLaunchLane ? '#ffbe55' : 'rgba(255, 248, 236, 0.38)';
-  ctx.stroke();
 
-  ctx.fillStyle = plunger.charge > 0.65 ? '#ff7b6b' : '#ffbe55';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2;
+  // 1. Central knurled metallic plunger shaft rod (runs behind coils)
+  const shaftGrad = ctx.createLinearGradient(cx - 3.5, 0, cx + 3.5, 0);
+  shaftGrad.addColorStop(0, theme.metalDark);
+  shaftGrad.addColorStop(0.38, theme.metalHighlight);
+  shaftGrad.addColorStop(0.7, theme.metalLight);
+  shaftGrad.addColorStop(1, '#1a1420');
+  ctx.fillStyle = shaftGrad;
+  ctx.fillRect(cx - 3, headY + 2, 6, Math.max(2, span));
+
+  // Fine knurling ticks along shaft
+  ctx.strokeStyle = 'rgba(15, 10, 22, 0.35)';
+  ctx.lineWidth = 0.8;
+  for (let ky = headY + 4; ky < baseY - 2; ky += 3.5) {
+    ctx.beginPath();
+    ctx.moveTo(cx - 2.6, ky);
+    ctx.lineTo(cx + 2.6, ky + 1.2);
+    ctx.stroke();
+  }
+
+  // 2. Realistic compressible metallic helical spring coils (solid diagonal loops, zero dashes)
+  const coils = 6;
+  const coilHalfW = 7.2;
+  const stepY = span / coils;
+
+  // Back coil segments (darker shadow loops)
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#1b1424';
+  for (let i = 0; i < coils; i += 1) {
+    const y0 = headY + 2 + i * stepY;
+    const y1 = y0 + stepY * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(cx + coilHalfW, y0);
+    ctx.lineTo(cx - coilHalfW, y1);
+    ctx.stroke();
+  }
+
+  // Front coil segments (gleaming metallic helical wire + specular edge)
+  for (let i = 0; i < coils; i += 1) {
+    const y0 = headY + 2 + i * stepY;
+    const y1 = y0 + stepY;
+    const coilGrad = ctx.createLinearGradient(cx - coilHalfW, y0, cx + coilHalfW, y1);
+    if (inLaunchLane) {
+      coilGrad.addColorStop(0, theme.metalHighlight);
+      coilGrad.addColorStop(0.45, plunger.charge > 0.65 ? '#ff9d76' : theme.metalLight);
+      coilGrad.addColorStop(1, theme.metalDark);
+    } else {
+      coilGrad.addColorStop(0, '#9aa8ba');
+      coilGrad.addColorStop(0.5, '#687487');
+      coilGrad.addColorStop(1, '#313847');
+    }
+
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = coilGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - coilHalfW, y0 + stepY * 0.22);
+    ctx.lineTo(cx + coilHalfW, y0 + stepY * 0.78);
+    ctx.stroke();
+
+    // Specular glint on top-left of each front coil
+    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.beginPath();
+    ctx.moveTo(cx - coilHalfW + 1, y0 + stepY * 0.16);
+    ctx.lineTo(cx - 0.5, y0 + stepY * 0.44);
+    ctx.stroke();
+  }
+
+  // 3. Domed metallic striker head cap with contact shadow & rubber strike pad
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   ctx.beginPath();
-  ctx.roundRect(launchLane.centerX - 10, headY - 4, 20, 7, 3);
+  ctx.roundRect(cx - 9.5 + 1.8, headY - 4.5 + 2.5, 19, 8.5, 3.5);
+  ctx.fill();
+
+  const headGrad = ctx.createLinearGradient(cx - 10, headY - 5, cx + 10, headY + 4);
+  headGrad.addColorStop(0, theme.metalHighlight);
+  headGrad.addColorStop(0.45, plunger.charge > 0.65 ? '#ff7b6b' : theme.metalLight);
+  headGrad.addColorStop(1, theme.metalDark);
+  ctx.fillStyle = headGrad;
+  ctx.strokeStyle = '#1a1122';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(cx - 10, headY - 5, 20, 8, 3.5);
   ctx.fill();
   ctx.stroke();
+
+  // Black rubber cushion tip on top of striker head
+  ctx.fillStyle = plunger.charge > 0.65 ? '#ff5454' : '#2a2233';
+  ctx.beginPath();
+  ctx.roundRect(cx - 7.5, headY - 7, 15, 3.2, 1.6);
+  ctx.fill();
+
+  // Crisp specular bar across striker face
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.fillRect(cx - 7, headY - 3.6, 8, 1.3);
+
   ctx.restore();
 }
 
@@ -751,46 +1137,68 @@ export function renderBall(
   rankLevel = 1,
   elapsedSeconds = 0,
   isExtraBall = false,
+  tableNumber: TableNumber = 1,
 ): void {
   if (ball.respawnTimer > 0) return;
 
+  const theme = getTableArtTheme(tableNumber);
   const isPrismatic = rankLevel >= 5;
   const isUpgradedTrail = rankLevel >= 2;
   const ballCoreColor = isExtraBall ? '#6ec8ff' : leaderColor;
 
-  for (let i = 0; i < trail.length; i += 1) {
-    const pt = trail[i]!;
-    const frac = (i + 1) / (trail.length + 1);
-    const trailColor = isPrismatic
-      ? PRISMATIC_TRAIL_COLORS[
-          (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
-        ]!
-      : isUpgradedTrail && i % 2 === 1
-        ? '#ffbe55'
-        : ballCoreColor;
+  // 1. Smooth tapered glowing light-ribbon trail (monotonically increasing width & alpha)
+  if (trail.length >= 2) {
     ctx.save();
-    ctx.globalAlpha = frac * (isPrismatic ? 0.44 : isUpgradedTrail ? 0.36 : 0.25);
-    ctx.beginPath();
-    ctx.arc(
-      pt.x,
-      pt.y,
-      ball.radius * frac * (isPrismatic ? 0.86 : isUpgradedTrail ? 0.78 : 0.68),
-      0,
-      Math.PI * 2,
-    );
-    ctx.fillStyle = trailColor;
-    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < trail.length; i += 1) {
+      const pA = trail[i]!;
+      const pB = i + 1 < trail.length ? trail[i + 1]! : { x: ball.x, y: ball.y };
+      const frac = (i + 1) / (trail.length + 1);
+      const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+      if (segLen > 85) continue; // Guard against warp/respawn teleport jumps
+
+      const trailColor = isPrismatic
+        ? PRISMATIC_TRAIL_COLORS[
+            (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
+          ]!
+        : isUpgradedTrail && i % 2 === 1
+          ? '#ffe49e'
+          : ballCoreColor;
+
+      const width =
+        ball.radius * (0.28 + frac * (isPrismatic ? 1.35 : isUpgradedTrail ? 1.18 : 0.96));
+      const alpha = frac * frac * (isPrismatic ? 0.5 : isUpgradedTrail ? 0.38 : 0.26);
+
+      ctx.strokeStyle = hexToRgba(trailColor, alpha);
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+
+      // Inner bright core ribbon on upper trail segment
+      if (frac > 0.45) {
+        ctx.strokeStyle = `rgba(255, 253, 245, ${(alpha * 0.55).toFixed(3)})`;
+        ctx.lineWidth = width * 0.38;
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
 
+  // Soft outer aura
   drawGlow(
     ctx,
     glowCache,
     ball.x,
     ball.y,
     isPrismatic ? '#ffbe55' : ballCoreColor,
-    ball.radius * (isPrismatic ? 2.7 : 2.25),
-    isPrismatic ? 0.65 : 0.48,
+    ball.radius * (isPrismatic ? 2.65 : 2.1),
+    isPrismatic ? 0.55 : 0.36,
   );
   if (isPrismatic || isExtraBall) {
     drawRingGlow(
@@ -800,7 +1208,7 @@ export function renderBall(
       ball.y,
       isPrismatic ? '#ffbe55' : '#6ec8ff',
       ball.radius + 4,
-      isPrismatic ? 0.52 + Math.sin(elapsedSeconds * 10) * 0.14 : 0.42,
+      isPrismatic ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14 : 0.42,
       1.8,
     );
   }
@@ -817,20 +1225,29 @@ export function renderBall(
     );
   }
 
+  // 2. Contact elliptical shadow at (x + 3, y + 4.5)
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(ball.x + 3, ball.y + 4.5, ball.radius * 0.98, ball.radius * 0.84, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+  ctx.fill();
+  ctx.restore();
+
   const stretch = computeBallVelocityStretch(ball.vx, ball.vy);
+  const r = ball.radius;
 
   ctx.save();
   ctx.translate(ball.x, ball.y);
 
   if (ball.bubbleShieldTimer > 0) {
     ctx.beginPath();
-    ctx.arc(0, 0, ball.radius + 4.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
     ctx.stroke();
   } else if (isPrismatic) {
     ctx.beginPath();
-    ctx.arc(0, 0, ball.radius + 3, 0, Math.PI * 2);
+    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = 'rgba(255, 212, 71, 0.78)';
     ctx.stroke();
@@ -842,23 +1259,51 @@ export function renderBall(
     ctx.rotate(-stretch.angle);
   }
 
+  // 3. Chrome steel sphere with off-center radial gradient (-0.32r, -0.35r)
+  const steelGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.35, r * 0.06, 0, 0, r);
+  steelGrad.addColorStop(0, '#ffffff');
+  steelGrad.addColorStop(0.24, isExtraBall ? '#e8f9ff' : '#eef3fa');
+  steelGrad.addColorStop(0.56, isExtraBall ? '#7ab8dc' : '#96a5ba');
+  steelGrad.addColorStop(0.84, '#36445c');
+  steelGrad.addColorStop(1, '#1a2334');
+
   ctx.beginPath();
-  ctx.arc(0, 0, ball.radius, 0, Math.PI * 2);
-  ctx.fillStyle = isExtraBall ? '#e8f9ff' : '#fff8ec';
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = steelGrad;
   ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = OUTLINE;
+
+  // Subtle leader-color iridescent reflection band across chrome equator
+  const tintGrad = ctx.createRadialGradient(-r * 0.12, -r * 0.12, r * 0.2, 0, 0, r);
+  tintGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  tintGrad.addColorStop(0.58, hexToRgba(ballCoreColor, isExtraBall ? 0.34 : 0.24));
+  tintGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = tintGrad;
+  ctx.fill();
+
+  // 4. Bottom-right table-themed ambient environment bounce rim
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.9, 0.08 * Math.PI, 0.56 * Math.PI);
+  ctx.lineWidth = 1.65;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = hexToRgba(theme.ambientRim, 0.68);
   ctx.stroke();
 
+  // Crisp outer machined dark metallic edge
   ctx.beginPath();
-  ctx.arc(0, 0, ball.radius - 2.6, 0, Math.PI * 2);
-  ctx.fillStyle = ballCoreColor;
-  ctx.fill();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = 'rgba(12, 16, 26, 0.72)';
+  ctx.stroke();
 
-  ctx.beginPath();
-  ctx.arc(-3.5, -3.5, 3, 0, Math.PI * 2);
+  // 5. Sharp miniature studio softbox specular highlight at top-left
+  ctx.save();
+  ctx.translate(-r * 0.34, -r * 0.34);
+  ctx.rotate(-0.65);
   ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.24, -r * 0.13, r * 0.46, r * 0.24, r * 0.08);
   ctx.fill();
+  ctx.restore();
 
   ctx.restore();
 }
@@ -875,26 +1320,21 @@ export function renderKickback(
       visual.x,
       visual.y,
       '#6ec8ff',
-      visual.radius * 2.2,
-      visual.lit ? 0.55 : visual.pulse * 0.6,
+      visual.radius * 2.25,
+      visual.lit ? 0.52 : visual.pulse * 0.6,
     );
   }
-  ctx.save();
-  ctx.translate(visual.x, visual.y);
-  ctx.beginPath();
-  ctx.arc(0, 0, visual.radius, 0, Math.PI * 2);
-  ctx.fillStyle = visual.lit ? '#6ec8ff' : 'rgba(255, 248, 236, 0.1)';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = visual.lit ? '#fff8ec' : 'rgba(255, 248, 236, 0.28)';
-  ctx.stroke();
-
-  ctx.fillStyle = visual.lit ? OUTLINE : 'rgba(255, 248, 236, 0.35)';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('▲', 0, 0.5);
-  ctx.restore();
+  drawPlayfieldInsert(ctx, {
+    x: visual.x,
+    y: visual.y,
+    radius: visual.radius,
+    color: '#6ec8ff',
+    lit: visual.lit,
+    intensity: visual.lit ? 0.92 : visual.pulse * 0.6,
+    shape: 'circle',
+    label: '▲',
+    labelColor: visual.lit ? '#182438' : 'rgba(210, 232, 255, 0.38)',
+  });
 }
 
 export function renderDropTarget(
@@ -903,18 +1343,15 @@ export function renderDropTarget(
   glowCache: OffscreenGlowCache,
   guided = false,
   elapsedSeconds = 0,
-  tableNumber: 1 | 2 | 3 = 1,
+  tableNumber: TableNumber = 1,
 ): void {
   const pts = visual.points;
   if (!pts || pts.length < 2) return;
+  const p0 = pts[0]!;
+  const p1 = pts[1]!;
+  const theme = getTableArtTheme(tableNumber);
   const isUpper = visual.bank === 'upper-left' || visual.bank === 'upper-right';
-  const litColor = isUpper
-    ? tableNumber === 2
-      ? '#6ec8ff'
-      : tableNumber === 3
-        ? '#c490ff'
-        : '#5bd1a4'
-    : '#5bd1a4';
+  const litColor = isUpper ? theme.accent : '#5bd1a4';
   const guidePulse = guided && !visual.lit ? 0.5 + 0.5 * Math.sin(elapsedSeconds * 11) : 0;
 
   if (visual.lit || visual.pulse > 0.05 || guidePulse > 0.1) {
@@ -925,24 +1362,86 @@ export function renderDropTarget(
       visual.y,
       visual.lit ? litColor : '#ffbe55',
       22,
-      visual.lit ? 0.45 + visual.pulse * 0.4 : 0.22 + guidePulse * 0.42 + visual.pulse * 0.4,
+      visual.lit ? 0.44 + visual.pulse * 0.4 : 0.22 + guidePulse * 0.42 + visual.pulse * 0.4,
     );
   }
+
+  // Determine inward playfield normal pointing from the side wall toward center (x = 166)
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  let nx = -dy / len;
+  let ny = dx / len;
+  const toCenterX = 166 - visual.x;
+  const toCenterY = 640 - visual.y;
+  if (nx * toCenterX + ny * toCenterY < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const angle = Math.atan2(dy, dx);
+  const mx = (p0.x + p1.x) * 0.5;
+  const my = (p0.y + p1.y) * 0.5;
+
   ctx.save();
+
+  // 1. Contact shadow behind standup target block
+  ctx.strokeStyle = SHADOW_COLOR;
+  ctx.lineWidth = 7.5;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(pts[0]!.x, pts[0]!.y);
-  ctx.lineTo(pts[1]!.x, pts[1]!.y);
-  ctx.lineWidth = 6.5;
-  ctx.strokeStyle = OUTLINE;
+  ctx.moveTo(p0.x + SHADOW_OFFSET_X * 0.8, p0.y + SHADOW_OFFSET_Y * 0.8);
+  ctx.lineTo(p1.x + SHADOW_OFFSET_X * 0.8, p1.y + SHADOW_OFFSET_Y * 0.8);
   ctx.stroke();
 
+  // 2. Rear metallic mounting bracket seated behind target
+  ctx.strokeStyle = theme.metalDark;
+  ctx.lineWidth = 4.6;
   ctx.beginPath();
-  ctx.moveTo(pts[0]!.x, pts[0]!.y);
-  ctx.lineTo(pts[1]!.x, pts[1]!.y);
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = visual.lit ? litColor : guidePulse > 0.5 ? '#fff2c2' : '#ffbe55';
+  ctx.moveTo(p0.x - nx * 2.8, p0.y - ny * 2.8);
+  ctx.lineTo(p1.x - nx * 2.8, p1.y - ny * 2.8);
   ctx.stroke();
+
+  // 3. 3D Dual-Tone Standup Target Block (dark bevel frame + bright top face + front strike face)
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(angle);
+  const halfLen = len * 0.5;
+  const frontSign = -Math.sin(angle) * nx + Math.cos(angle) * ny >= 0 ? 1 : -1;
+
+  // Outer housing casing
+  ctx.fillStyle = '#181122';
+  ctx.beginPath();
+  ctx.roundRect(-halfLen - 1, -4.0, len + 2, 8.0, 2.2);
+  ctx.fill();
+
+  // Top bevel face (brighter lit face)
+  const faceColor = visual.lit ? litColor : guidePulse > 0.5 ? '#fff2c2' : '#ffbe55';
+  const topColor = visual.lit ? theme.accentBright : '#fff4d1';
+  ctx.fillStyle = topColor;
+  ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -2.8 : 0.2, len - 1, 2.6);
+
+  // Front strike face (saturated primary color)
+  ctx.fillStyle = faceColor;
+  ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -0.2 : -2.8, len - 1, 3.0);
+
+  // Crisp metallic center clip rivet on top of target
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fillRect(-2, -1.0, 4, 2.0);
+  ctx.restore();
+
+  // 4. Flush embedded LED indicator jewel on the playfield directly in front of the target
+  const ledX = mx + nx * 10.5;
+  const ledY = my + ny * 10.5;
+  drawPlayfieldInsert(ctx, {
+    x: ledX,
+    y: ledY,
+    radius: 3.4,
+    color: visual.lit ? litColor : '#ffbe55',
+    lit: visual.lit || guidePulse > 0.45,
+    intensity: visual.lit ? 0.95 : guidePulse * 0.85,
+    shape: 'diamond',
+  });
+
   ctx.restore();
 }
 
@@ -955,23 +1454,30 @@ export function renderCampHole(
   dimmed: boolean,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
+  const theme = getTableArtTheme(tableNumber);
   const pulse = dimmed
     ? 0.14
-    : 0.45 + Math.sin(elapsedSeconds * 5) * 0.12 + (holdingBall ? 0.35 : 0);
-  drawGlow(ctx, glowCache, x, y, '#ff9f43', radius * (dimmed ? 1.5 : 2.1), pulse);
+    : 0.42 + Math.sin(elapsedSeconds * 5) * 0.12 + (holdingBall ? 0.35 : 0);
+  drawGlow(ctx, glowCache, x, y, '#ff9f43', radius * (dimmed ? 1.5 : 2.15), pulse);
+
+  // Deep recessed campfire pit with beveled metallic rim & warm ember spiral
+  drawRecessedWell(ctx, {
+    x,
+    y,
+    radius,
+    rimLight: holdingBall ? '#fff3d4' : theme.metalLight,
+    rimDark: theme.metalDark,
+    glowColor: '#ff9f43',
+    glowAlpha: dimmed ? 0.22 : holdingBall ? 0.95 : 0.68,
+    swirlAngle: elapsedSeconds * (holdingBall ? 2.4 : 0.85),
+    swirlArms: 3,
+  });
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#1b0f24';
-  ctx.fill();
-  ctx.lineWidth = dimmed ? 2 : 2.8;
-  ctx.strokeStyle = holdingBall ? '#fff8ec' : dimmed ? 'rgba(255, 159, 67, 0.38)' : '#ff9f43';
-  ctx.stroke();
-
-  ctx.globalAlpha = dimmed ? 0.42 : 1;
+  ctx.globalAlpha = dimmed ? 0.45 : 1;
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -984,24 +1490,14 @@ export function renderMyceliumRing(
   visual: MechanicVisualState,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
   const charge = visual.charge ?? 0;
   const maxCharge = Math.max(1, visual.maxCharge ?? 3);
   const r = visual.radius;
   const theme = visual.theme ?? 'mycelium';
-  const primaryColor = theme === 'vortex' ? '#b58cff' : theme === 'crystal' ? '#6ec8ff' : '#5bd1a4';
-  const softFill =
-    theme === 'vortex'
-      ? 'rgba(181, 140, 255, 0.22)'
-      : theme === 'crystal'
-        ? 'rgba(110, 200, 255, 0.2)'
-        : 'rgba(91, 209, 164, 0.14)';
-  const idleFill =
-    theme === 'vortex'
-      ? 'rgba(181, 140, 255, 0.1)'
-      : theme === 'crystal'
-        ? 'rgba(110, 200, 255, 0.08)'
-        : 'rgba(91, 209, 164, 0.06)';
+  const artTheme = getTableArtTheme(tableNumber);
+  const primaryColor = theme === 'vortex' ? '#c490ff' : theme === 'crystal' ? '#6ec8ff' : '#5bd1a4';
   const icon = theme === 'vortex' ? '🌀' : theme === 'crystal' ? '💎' : '🍄';
 
   if (charge > 0 || visual.pulse > 0.05 || theme === 'vortex') {
@@ -1012,48 +1508,87 @@ export function renderMyceliumRing(
       visual.y,
       primaryColor,
       r * 2.15,
-      0.2 + (charge / maxCharge) * 0.35 + visual.pulse * 0.35,
+      0.18 + (charge / maxCharge) * 0.34 + visual.pulse * 0.35,
     );
+  }
+
+  // Base: recessed cosmic vortex well for Table 3, or recessed circular acrylic playfield insert for Tables 1 & 2
+  if (theme === 'vortex') {
+    drawRecessedWell(ctx, {
+      x: visual.x,
+      y: visual.y,
+      radius: r - 2.5,
+      rimLight: artTheme.metalLight,
+      rimDark: artTheme.metalDark,
+      glowColor: charge > 0 ? '#ffbe55' : primaryColor,
+      glowAlpha: 0.45 + (charge / maxCharge) * 0.45 + visual.pulse * 0.3,
+      swirlAngle: elapsedSeconds * 1.9,
+      swirlArms: 4,
+    });
+  } else {
+    drawPlayfieldInsert(ctx, {
+      x: visual.x,
+      y: visual.y,
+      radius: r - 2.5,
+      color: primaryColor,
+      lit: charge > 0 || visual.pulse > 0.15,
+      intensity: Math.min(1, 0.18 + (charge / maxCharge) * 0.65 + visual.pulse * 0.35),
+      shape: 'circle',
+    });
   }
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
 
-  // Inner rune disc
-  ctx.beginPath();
-  ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
-  ctx.fillStyle =
-    visual.pulse > 0.2 ? 'rgba(255, 224, 130, 0.3)' : charge > 0 ? softFill : idleFill;
-  ctx.fill();
-
-  // Rotating inner dashed guide (faster spin for Starlight Warp Vortex)
+  // Rotating solid inner rune-arc blades + orbital beads (zero setLineDash!)
   ctx.save();
-  ctx.rotate(elapsedSeconds * (theme === 'vortex' ? 1.6 : 0.45));
-  ctx.beginPath();
-  ctx.arc(0, 0, r - 7, 0, Math.PI * 2);
-  ctx.setLineDash([4, 5]);
-  ctx.lineWidth = theme === 'vortex' ? 1.8 : 1.2;
-  ctx.strokeStyle = charge > 0 ? 'rgba(255, 190, 85, 0.7)' : primaryColor;
-  ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.rotate(elapsedSeconds * (theme === 'vortex' ? 1.6 : 0.55));
+  const arcCount = theme === 'vortex' ? 4 : 3;
+  const innerR = r - 7.5;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = theme === 'vortex' ? 1.8 : 1.4;
+  ctx.strokeStyle = charge > 0 ? 'rgba(255, 224, 130, 0.78)' : hexToRgba(primaryColor, 0.52);
+  for (let i = 0; i < arcCount; i += 1) {
+    const a0 = (Math.PI * 2 * i) / arcCount;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, a0 + 0.18, a0 + (Math.PI * 2) / arcCount - 0.55);
+    ctx.stroke();
+
+    // Orbiting energy node bead
+    const bx = Math.cos(a0) * innerR;
+    const by = Math.sin(a0) * innerR;
+    ctx.beginPath();
+    ctx.arc(bx, by, 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = charge > 0 ? '#fff5cc' : hexToRgba(primaryColor, 0.78);
+    ctx.fill();
+  }
   ctx.restore();
 
-  // Segmented charge ring
+  // Recessed outer segmented charge channel + solid backlit charge arcs
   const segSpan = (Math.PI * 2) / maxCharge;
-  const gap = 0.22;
+  const gap = 0.24;
   for (let i = 0; i < maxCharge; i += 1) {
     const startA = -Math.PI / 2 + i * segSpan + gap * 0.5;
     const endA = -Math.PI / 2 + (i + 1) * segSpan - gap * 0.5;
     const isLit = i < charge;
+
+    // Recessed dark track under each arc segment
     ctx.beginPath();
-    ctx.arc(0, 0, r, startA, endA);
+    ctx.arc(0, 0, r + 0.6, startA, endA);
     ctx.lineCap = 'round';
-    ctx.lineWidth = isLit ? 4 : 2.5;
+    ctx.lineWidth = 5.4;
+    ctx.strokeStyle = 'rgba(10, 8, 18, 0.78)';
+    ctx.stroke();
+
+    // Segment insert lens (lit radiant or frosted unlit)
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 0.6, startA, endA);
+    ctx.lineWidth = isLit ? 3.4 : 2.2;
     ctx.strokeStyle = isLit
       ? charge >= maxCharge - 1
         ? '#ffbe55'
         : primaryColor
-      : 'rgba(255, 248, 236, 0.24)';
+      : hexToRgba(artTheme.metalLight, 0.34);
     ctx.stroke();
   }
 
@@ -1061,10 +1596,10 @@ export function renderMyceliumRing(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 11px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.65)';
+  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.75)';
   ctx.fillText(icon, 0, -4);
   ctx.font = 'bold 8px sans-serif';
-  ctx.fillStyle = charge > 0 ? primaryColor : 'rgba(255, 248, 236, 0.58)';
+  ctx.fillStyle = charge > 0 ? '#fff5d4' : 'rgba(255, 248, 236, 0.68)';
   ctx.fillText(theme === 'vortex' ? `传送 ${charge}/${maxCharge}` : `${charge}/${maxCharge}`, 0, 9);
 
   ctx.restore();
@@ -1077,30 +1612,68 @@ export function renderPrismReflector(
 ): void {
   const pts = visual.points;
   if (!pts || pts.length < 3) return;
+  const p0 = pts[0]!;
+  const p1 = pts[1]!;
+  const p2 = pts[2]!;
+  const midY = (p0.y + p2.y) * 0.5;
 
-  drawGlow(ctx, glowCache, visual.x, visual.y, '#7fe2ff', 30, 0.26 + visual.pulse * 0.62);
+  drawGlow(ctx, glowCache, visual.x, visual.y, '#7fe2ff', 30, 0.24 + visual.pulse * 0.62);
 
   ctx.save();
+
+  // Contact shadow
+  ctx.save();
+  ctx.translate(SHADOW_OFFSET_X, SHADOW_OFFSET_Y);
   ctx.beginPath();
-  ctx.moveTo(pts[0]!.x, pts[0]!.y);
-  ctx.lineTo(pts[1]!.x, pts[1]!.y);
-  ctx.lineTo(pts[2]!.x, pts[2]!.y);
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
   ctx.closePath();
-
-  ctx.fillStyle = visual.pulse > 0.2 ? '#e3fbff' : '#4fbdf5';
+  ctx.fillStyle = SHADOW_COLOR;
   ctx.fill();
-  ctx.lineWidth = 2.4;
+  ctx.restore();
+
+  // Top lit crystal facet
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p0.x, midY);
+  ctx.closePath();
+  ctx.fillStyle = visual.pulse > 0.2 ? '#f0fdff' : '#89dcff';
+  ctx.fill();
+
+  // Lower shaded crystal facet
+  ctx.beginPath();
+  ctx.moveTo(p0.x, midY);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.closePath();
+  ctx.fillStyle = visual.pulse > 0.2 ? '#9ee9ff' : '#2a78bd';
+  ctx.fill();
+
+  // Beveled titanium frame stroke
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.closePath();
+  ctx.lineWidth = 2.1;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#fff8ec';
+  ctx.strokeStyle = '#e5f8ff';
   ctx.stroke();
 
-  // Inner prism sheen line
+  // Luminous pink-white prism dispersion ridge
   ctx.beginPath();
-  ctx.moveTo(pts[0]!.x, (pts[0]!.y + pts[2]!.y) * 0.5);
-  ctx.lineTo(pts[1]!.x, pts[1]!.y);
+  ctx.moveTo(p0.x, midY);
+  ctx.lineTo(p1.x, p1.y);
   ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 190, 235, 0.85)';
+  ctx.strokeStyle = 'rgba(255, 200, 238, 0.88)';
   ctx.stroke();
+
+  // Metallic mounting rivets at base corners
+  drawMetalRivet(ctx, p0.x, p0.y, 2.0, '#cfdceb', '#5a708a');
+  drawMetalRivet(ctx, p2.x, p2.y, 2.0, '#cfdceb', '#5a708a');
+
   ctx.restore();
 }
 
@@ -1118,42 +1691,72 @@ export function renderStarWheel(
     glowCache,
     visual.x,
     visual.y,
-    isGolden ? '#ffbe55' : '#b58cff',
+    isGolden ? '#ffbe55' : '#c490ff',
     r * 2.35,
     (isGolden ? 0.5 : 0.36) + visual.pulse * 0.45,
   );
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
+
+  // Contact shadow
+  ctx.beginPath();
+  ctx.ellipse(SHADOW_OFFSET_X, SHADOW_OFFSET_Y, r * 1.05, r * 0.92, 0, 0, Math.PI * 2);
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.fill();
+
   const wheelJelly = computeBumperJellyScale(visual.pulse, 0.22);
   ctx.scale(wheelJelly.sx, wheelJelly.sy);
 
-  // Rotating 6-blade star diverter spokes
+  // Rotating 6 sculpted brass/starlight turbine blades
   ctx.save();
   ctx.rotate(angle);
-  ctx.strokeStyle = isGolden ? '#ffe599' : '#e0c7ff';
-  ctx.lineWidth = 3.2;
-  ctx.lineCap = 'round';
   for (let i = 0; i < 6; i += 1) {
-    const a = (Math.PI * 2 * i) / 6;
+    ctx.save();
+    ctx.rotate((Math.PI * 2 * i) / 6);
+    const bladeGrad = ctx.createLinearGradient(4, -2.5, r + 2, 2.5);
+    bladeGrad.addColorStop(0, isGolden ? '#fff4c4' : '#f0e2ff');
+    bladeGrad.addColorStop(0.55, isGolden ? '#e2c06b' : '#b58cff');
+    bladeGrad.addColorStop(1, isGolden ? '#7d5d22' : '#4a2a82');
+
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
-    ctx.lineTo(Math.cos(a) * (r + 1.5), Math.sin(a) * (r + 1.5));
+    ctx.moveTo(4, -2.2);
+    ctx.lineTo(r + 2, -0.9);
+    ctx.lineTo(r + 2, 1.4);
+    ctx.lineTo(4, 2.2);
+    ctx.closePath();
+    ctx.fillStyle = bladeGrad;
+    ctx.fill();
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(18, 10, 30, 0.72)';
     ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
 
-  // Core star hub
+  // Metallic clamping collar
+  const hubR = r - 3.6;
+  const collarGrad = ctx.createLinearGradient(-hubR, -hubR, hubR, hubR);
+  collarGrad.addColorStop(0, '#fff2c4');
+  collarGrad.addColorStop(0.5, '#e2c06b');
+  collarGrad.addColorStop(1, '#7d5d22');
   ctx.beginPath();
-  ctx.arc(0, 0, r - 4, 0, Math.PI * 2);
-  ctx.fillStyle = isGolden ? '#ffbe55' : visual.pulse > 0.25 ? '#ffe599' : '#7f5af0';
+  ctx.arc(0, 0, hubR + 1.2, 0, Math.PI * 2);
+  ctx.fillStyle = collarGrad;
   ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = '#fff8ec';
-  ctx.stroke();
+
+  // 3D domed star jewel center hub
+  const hubGrad = ctx.createRadialGradient(-hubR * 0.3, -hubR * 0.3, 1, 0, 0, hubR);
+  hubGrad.addColorStop(0, '#fff7dc');
+  hubGrad.addColorStop(0.4, isGolden ? '#ffbe55' : visual.pulse > 0.25 ? '#ffe599' : '#9b74f7');
+  hubGrad.addColorStop(1, isGolden ? '#8c5308' : '#351c6e');
+  ctx.beginPath();
+  ctx.arc(0, 0, hubR - 0.8, 0, Math.PI * 2);
+  ctx.fillStyle = hubGrad;
+  ctx.fill();
 
   ctx.fillStyle = '#fff8ec';
-  ctx.font = 'bold 12px sans-serif';
+  ctx.font = 'bold 11px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('✦', 0, 0.5);
@@ -1167,7 +1770,7 @@ export function renderRuneGate(
   glowCache: OffscreenGlowCache,
 ): void {
   const r = visual.radius;
-  const color = visual.lit ? '#ffbe55' : '#b58cff';
+  const color = visual.lit ? '#ffbe55' : '#c490ff';
 
   drawGlow(
     ctx,
@@ -1179,28 +1782,40 @@ export function renderRuneGate(
     (visual.lit ? 0.5 : 0.22) + visual.pulse * 0.4,
   );
 
+  const gateJelly = computeBumperJellyScale(visual.pulse, 0.22);
+
+  // Recessed backlit circular rune playfield insert (zero setLineDash!)
+  drawPlayfieldInsert(ctx, {
+    x: visual.x,
+    y: visual.y,
+    radius: r - 1.5,
+    color,
+    lit: visual.lit,
+    intensity: visual.lit ? 0.92 : 0.22 + visual.pulse * 0.5,
+    shape: 'circle',
+    scaleX: gateJelly.sx,
+    scaleY: gateJelly.sy,
+  });
+
   ctx.save();
   ctx.translate(visual.x, visual.y);
-  const gateJelly = computeBumperJellyScale(visual.pulse, 0.22);
   ctx.scale(gateJelly.sx, gateJelly.sy);
 
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = visual.lit ? 'rgba(255, 190, 85, 0.26)' : 'rgba(181, 140, 255, 0.12)';
-  ctx.fill();
-
+  // 4 solid rotating brass/starlight rune arc blades around the bezel
   ctx.save();
-  ctx.rotate(elapsedSeconds * (visual.lit ? 1.5 : 0.6));
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.setLineDash([5, 4]);
-  ctx.lineWidth = visual.lit ? 2.8 : 2;
-  ctx.strokeStyle = visual.lit ? '#ffbe55' : 'rgba(207, 163, 255, 0.72)';
-  ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.rotate(elapsedSeconds * (visual.lit ? 1.5 : 0.65));
+  ctx.lineWidth = visual.lit ? 2.4 : 1.7;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = visual.lit ? '#ffe89e' : 'rgba(226, 192, 107, 0.72)';
+  for (let i = 0; i < 4; i += 1) {
+    const a0 = (Math.PI * i) / 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 0.8, a0 + 0.2, a0 + Math.PI / 2 - 0.35);
+    ctx.stroke();
+  }
   ctx.restore();
 
-  ctx.fillStyle = visual.lit ? '#fff8ec' : '#e0c7ff';
+  ctx.fillStyle = visual.lit ? '#241432' : '#efe0ff';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1249,29 +1864,65 @@ export function renderGuardPost(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
-  tableNumber: 1 | 2 | 3 = 1,
+  tableNumber: TableNumber = 1,
 ): void {
   const r = visual.radius;
   const remaining = visual.remainingFraction ?? 0;
-  const themeColor = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+  const theme = getTableArtTheme(tableNumber);
+  const themeColor = theme.accent;
 
   if (!visual.lit) {
-    // Retracted dashed base socket
+    // Retracted flush metallic mechanical hatch / shutter manhole (ZERO dashed circle!)
     ctx.save();
     ctx.translate(visual.x, visual.y);
+
+    // Outer recessed bevel ring flush in playfield
+    const outerGrad = ctx.createLinearGradient(-r, -r, r, r);
+    outerGrad.addColorStop(0, theme.metalLight);
+    outerGrad.addColorStop(0.55, theme.metalDark);
+    outerGrad.addColorStop(1, '#120d19');
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 190, 85, 0.06)';
+    ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
+    ctx.fillStyle = outerGrad;
     ctx.fill();
-    ctx.setLineDash([2.5, 2.5]);
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = 'rgba(255, 190, 85, 0.34)';
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
     ctx.stroke();
-    ctx.setLineDash([]);
+
+    // Recessed dark mechanical iris cavity
+    const wellGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 0.5, 0, 0, r);
+    wellGrad.addColorStop(0, '#2a2436');
+    wellGrad.addColorStop(0.7, '#161220');
+    wellGrad.addColorStop(1, '#0b0812');
     ctx.beginPath();
-    ctx.arc(0, 0, 2, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 190, 85, 0.32)';
+    ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2);
+    ctx.fillStyle = wellGrad;
     ctx.fill();
+
+    // Three-petal closed metallic shutter seams
+    ctx.strokeStyle = hexToRgba(theme.metalLight, 0.42);
+    ctx.lineWidth = 1.0;
+    for (let i = 0; i < 3; i += 1) {
+      const a = -Math.PI / 2 + (Math.PI * 2 * i) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * (r - 1.0), Math.sin(a) * (r - 1.0));
+      ctx.stroke();
+    }
+
+    // Inner recessed mechanical ring seam
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Dim central unlit indicator pinhole
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(themeColor, 0.35);
+    ctx.fill();
+
     ctx.restore();
     return;
   }
@@ -1279,38 +1930,58 @@ export function renderGuardPost(
   const postJelly = computeBumperJellyScale(visual.pulse, 0.25);
   drawGlow(ctx, glowCache, visual.x, visual.y, themeColor, r * 2.8, 0.45 + visual.pulse * 0.4);
 
+  // Ground contact shadow beneath raised pillar
+  drawContactShadowEllipse(ctx, visual.x, visual.y, r * 1.06, r * 0.94, 0.42);
+
   ctx.save();
   ctx.translate(visual.x, visual.y);
 
-  // Remaining-time progress ring
+  // Recessed outer time-progress bezel track + glowing remaining-time arc
   if (remaining > 0) {
     ctx.beginPath();
-    ctx.arc(0, 0, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining);
-    ctx.lineWidth = 2.2;
+    ctx.arc(0, 0, r + 4.4, 0, Math.PI * 2);
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = 'rgba(10, 8, 18, 0.68)';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4.4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining);
+    ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = remaining < 0.25 ? '#ff7b6b' : '#ffbe55';
+    ctx.strokeStyle = remaining < 0.25 ? '#ff6464' : '#ffbe55';
     ctx.stroke();
   }
 
   ctx.scale(postJelly.sx, postJelly.sy);
 
-  // Raised glowing guard post
+  // Raised 3D metallic glowing guard pillar
+  const collarGrad = ctx.createLinearGradient(-r, -r, r, r);
+  collarGrad.addColorStop(0, theme.metalHighlight);
+  collarGrad.addColorStop(0.5, theme.metalLight);
+  collarGrad.addColorStop(1, theme.metalDark);
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff8ec';
+  ctx.arc(0, 0, r + 0.6, 0, Math.PI * 2);
+  ctx.fillStyle = collarGrad;
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#160f20';
   ctx.stroke();
 
+  const domeR = Math.max(2.4, r - 2.0);
+  const domeGrad = ctx.createRadialGradient(-domeR * 0.35, -domeR * 0.35, 0.5, 0, 0, domeR);
+  domeGrad.addColorStop(0, '#ffffff');
+  domeGrad.addColorStop(0.35, visual.pulse > 0.25 ? '#ffe694' : theme.accentBright);
+  domeGrad.addColorStop(0.8, visual.pulse > 0.25 ? '#ffbe55' : themeColor);
+  domeGrad.addColorStop(1, theme.accentDeep);
   ctx.beginPath();
-  ctx.arc(0, 0, Math.max(2, r - 2.2), 0, Math.PI * 2);
-  ctx.fillStyle = visual.pulse > 0.25 ? '#ffbe55' : themeColor;
+  ctx.arc(0, 0, domeR, 0, Math.PI * 2);
+  ctx.fillStyle = domeGrad;
   ctx.fill();
 
+  // Top-left specular highlight pinpoint
   ctx.beginPath();
-  ctx.arc(-1.8, -1.8, 1.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff8ec';
+  ctx.arc(-domeR * 0.35, -domeR * 0.35, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
 
   ctx.restore();
@@ -1329,10 +2000,12 @@ export function renderRankFloorEmblem(
   tableBondStacks: number,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
   const r = 30;
+  const theme = getTableArtTheme(tableNumber);
   const isMax = rankLevel >= 5;
-  const ringColor = isMax ? '#ffbe55' : rankLevel >= 3 ? '#ffd447' : '#5bd1a4';
+  const ringColor = isMax ? '#ffbe55' : rankLevel >= 3 ? '#ffd447' : theme.accent;
 
   if (rankLevel >= 2) {
     const pulse = isMax ? 0.3 + Math.sin(elapsedSeconds * 5) * 0.08 : 0.16 + rankLevel * 0.03;
@@ -1351,45 +2024,65 @@ export function renderRankFloorEmblem(
     );
   }
 
+  // Embedded backlit circular medallion playfield insert
+  drawPlayfieldInsert(ctx, {
+    x,
+    y,
+    radius: r,
+    color: ringColor,
+    lit: rankLevel >= 3,
+    intensity: isMax ? 0.65 : rankLevel >= 3 ? 0.36 : 0.14,
+    shape: 'circle',
+  });
+
   ctx.save();
   ctx.translate(x, y);
 
-  // Medallion base painted onto floor
+  // Recessed metallic inlay trim ring
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(20, 11, 28, 0.42)';
-  ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 190, 85, 0.25)';
+  ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = hexToRgba(theme.metalLight, 0.55);
+  ctx.stroke();
+
+  // Recessed dark track for progress arc
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 3.6, 0, Math.PI * 2);
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(8, 6, 14, 0.65)';
   ctx.stroke();
 
   // Progress arc toward next Rank level
   const frac = Math.max(0, Math.min(1, rankProgress));
   if (frac > 0.01) {
     ctx.beginPath();
-    ctx.arc(0, 0, r - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+    ctx.arc(0, 0, r - 3.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.strokeStyle = ringColor;
     ctx.stroke();
   }
 
-  // 5 Rank star pips arranged in a gentle arc along top half
+  // 5 Rank star pips arranged in a gentle arc along top half (embedded jewel LEDs)
   for (let i = 0; i < 5; i += 1) {
     const angle = -Math.PI * 0.82 + (Math.PI * 0.64 * i) / 4;
-    const px = Math.cos(angle) * (r - 10);
-    const py = Math.sin(angle) * (r - 10) + 1;
+    const px = Math.cos(angle) * (r - 10.5);
+    const py = Math.sin(angle) * (r - 10.5) + 1;
     const lit = i < rankLevel;
     ctx.beginPath();
-    ctx.arc(px, py, lit ? 3.0 : 2.1, 0, Math.PI * 2);
-    ctx.fillStyle = lit ? '#ffbe55' : 'rgba(255, 248, 236, 0.22)';
+    ctx.arc(px, py, lit ? 3.2 : 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8, 6, 14, 0.82)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, lit ? 2.4 : 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = lit ? '#ffbe55' : 'rgba(255, 248, 236, 0.24)';
     ctx.fill();
   }
 
   // Center Rank label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isMax ? '#ffbe55' : '#fff8ec';
+  ctx.fillStyle = isMax ? '#fff4cc' : '#fff8ec';
   ctx.font = '900 10px sans-serif';
   ctx.fillText(isMax ? '★ MAX' : `★ Lv.${rankLevel}`, 0, 2);
 
@@ -1398,7 +2091,7 @@ export function renderRankFloorEmblem(
     ctx.font = 'bold 8px sans-serif';
     ctx.fillText(`💞+${tableBondStacks * 8}%`, 0, 14);
   } else {
-    ctx.fillStyle = 'rgba(255, 248, 236, 0.45)';
+    ctx.fillStyle = 'rgba(255, 248, 236, 0.52)';
     ctx.font = 'bold 7.5px sans-serif';
     ctx.fillText('RANK', 0, 13.5);
   }
@@ -1406,31 +2099,27 @@ export function renderRankFloorEmblem(
   ctx.restore();
 }
 
-function getTableThemeColors(tableNumber: 1 | 2 | 3): {
+function getTableThemeColors(tableNumber: TableNumber): {
   readonly primary: string;
   readonly highlight: string;
   readonly deep: string;
 } {
-  if (tableNumber === 2) {
-    return { primary: '#6ec8ff', highlight: '#e3fbff', deep: '#24588c' };
-  }
-  if (tableNumber === 3) {
-    return { primary: '#c490ff', highlight: '#ffe89e', deep: '#4c2c7a' };
-  }
-  return { primary: '#5bd1a4', highlight: '#dcffef', deep: '#215c46' };
+  const t = getTableArtTheme(tableNumber);
+  return { primary: t.accent, highlight: t.accentBright, deep: t.accentDeep };
 }
 
 /**
- * Renders a defeated-monster Echo Bumper with pulsing outer halo, remaining hit pips (3),
- * and thin remaining TTL arc (zero shadowBlur).
+ * Renders a defeated-monster Echo Bumper with 3D dome, metallic collar,
+ * pulsing outer halo, remaining hit pips (3), and thin remaining TTL arc (zero shadowBlur).
  */
 export function renderEchoBumper(
   ctx: CanvasRenderingContext2D,
   echo: SimEchoBumper,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
-  tableNumber: 1 | 2 | 3 = 1,
+  tableNumber: TableNumber = 1,
 ): void {
+  const artTheme = getTableArtTheme(tableNumber);
   const theme = getTableThemeColors(tableNumber);
   const ttlFrac = Math.max(0, Math.min(1, echo.ttl / echo.maxTtl));
   const remainHits = Math.max(0, echo.maxHits - echo.hits);
@@ -1443,58 +2132,83 @@ export function renderEchoBumper(
     echo.x,
     echo.y,
     theme.primary,
-    r * 2.2,
+    r * 2.25,
     (0.28 + breathe * 0.16 + echo.pulse * 0.42) * Math.min(1, ttlFrac * 2.5 + 0.25),
   );
 
+  // Ground contact shadow
+  drawContactShadowEllipse(ctx, echo.x, echo.y, r * 1.02, r * 0.92, 0.36);
+
   ctx.save();
   ctx.translate(echo.x, echo.y);
-  const jelly = computeBumperJellyScale(echo.pulse, 0.22);
+  const jelly = computeBumperJellyScale(echo.pulse, 0.24);
   ctx.scale(jelly.sx, jelly.sy);
 
-  // Pulsing outer echo ring
+  // Pulsing outer echo halo ring
   ctx.beginPath();
-  ctx.arc(0, 0, r + 3.2 + breathe * 1.6, 0, Math.PI * 2);
+  ctx.arc(0, 0, r + 3.4 + breathe * 1.5, 0, Math.PI * 2);
   ctx.lineWidth = 1.6;
   ctx.strokeStyle = theme.primary;
   ctx.globalAlpha = 0.45 + breathe * 0.35;
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // Core bumper body
+  // Metallic clamping collar
+  const collarGrad = ctx.createLinearGradient(-r, -r, r, r);
+  collarGrad.addColorStop(0, artTheme.metalHighlight);
+  collarGrad.addColorStop(0.5, artTheme.metalLight);
+  collarGrad.addColorStop(1, artTheme.metalDark);
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = echo.pulse > 0.25 ? theme.highlight : theme.deep;
+  ctx.fillStyle = collarGrad;
   ctx.fill();
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#181022';
   ctx.stroke();
 
-  // Inner luminous core disc
+  // 3D radial-gradient luminous core dome
+  const domeR = Math.max(3, r - 2.4);
+  const domeGrad = ctx.createRadialGradient(-domeR * 0.3, -domeR * 0.32, 0.8, 0, 0, domeR);
+  domeGrad.addColorStop(0, '#ffffff');
+  domeGrad.addColorStop(0.35, echo.pulse > 0.25 ? theme.highlight : theme.primary);
+  domeGrad.addColorStop(0.85, theme.deep);
+  domeGrad.addColorStop(1, '#120a1c');
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
-  ctx.fillStyle = theme.primary;
+  ctx.arc(0, 0, domeR, 0, Math.PI * 2);
+  ctx.fillStyle = domeGrad;
   ctx.fill();
+
+  // Top-left crescent specular highlight
+  ctx.beginPath();
+  ctx.arc(0, 0, domeR - 1.2, Math.PI * 1.1, Math.PI * 1.55);
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.stroke();
 
   // Remaining TTL thin progress arc
   if (ttlFrac > 0.02) {
     ctx.beginPath();
-    ctx.arc(0, 0, r + 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ttlFrac);
-    ctx.lineWidth = 1.8;
+    ctx.arc(0, 0, r + 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ttlFrac);
+    ctx.lineWidth = 1.9;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = ttlFrac < 0.25 ? '#ff7b6b' : theme.highlight;
+    ctx.strokeStyle = ttlFrac < 0.25 ? '#ff6b6b' : theme.highlight;
     ctx.stroke();
   }
 
-  // 3 remaining-hit indicator pips around inner perimeter
+  // Remaining-hit indicator pips around inner perimeter (high contrast with dark seat)
   for (let i = 0; i < echo.maxHits; i += 1) {
     const a = -Math.PI / 2 + (Math.PI * 2 * i) / echo.maxHits;
-    const px = Math.cos(a) * (r * 0.68);
-    const py = Math.sin(a) * (r * 0.68);
+    const px = Math.cos(a) * (r * 0.56);
+    const py = Math.sin(a) * (r * 0.56);
     const activePip = i < remainHits;
     ctx.beginPath();
-    ctx.arc(px, py, activePip ? 2.2 : 1.5, 0, Math.PI * 2);
-    ctx.fillStyle = activePip ? '#fff8ec' : 'rgba(255, 248, 236, 0.2)';
+    ctx.arc(px, py, activePip ? 2.7 : 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(12, 8, 20, 0.72)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, activePip ? 2.0 : 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = activePip ? '#fffdf5' : 'rgba(255, 248, 236, 0.22)';
     ctx.fill();
   }
 
@@ -1509,7 +2223,7 @@ export function renderPickupMote(
   mote: SimPickupMote,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
-  tableNumber: 1 | 2 | 3 = 1,
+  tableNumber: TableNumber = 1,
 ): void {
   if (mote.collected) return;
   const theme = getTableThemeColors(tableNumber);
@@ -1525,32 +2239,31 @@ export function renderPickupMote(
   ctx.translate(mote.x, mote.y + bobY);
   ctx.globalAlpha = blink;
 
+  const orbGrad = ctx.createRadialGradient(-vr * 0.3, -vr * 0.3, 0.5, 0, 0, vr);
+  orbGrad.addColorStop(0, '#ffffff');
+  orbGrad.addColorStop(0.45, theme.highlight);
+  orbGrad.addColorStop(1, theme.primary);
+
   ctx.beginPath();
   ctx.arc(0, 0, vr, 0, Math.PI * 2);
-  ctx.fillStyle = theme.primary;
+  ctx.fillStyle = orbGrad;
   ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#fff8ec';
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.stroke();
-
-  // Inner bright star core
-  ctx.beginPath();
-  ctx.arc(0, 0, vr * 0.44, 0, Math.PI * 2);
-  ctx.fillStyle = theme.highlight;
-  ctx.fill();
 
   ctx.restore();
 }
 
 /**
- * Renders a rail-entrance high-speed Spinner with cos(spinAngle) dynamic foreshortening
- * and front/back brightness inversion (zero shadowBlur).
+ * Renders a rail-entrance high-speed Spinner with side metallic mounting brackets,
+ * cross-axle rod, cos(spinAngle) perspective foreshortening, and dynamic metallic sheen sweep.
  */
 export function renderSpinner(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
-  tableNumber: 1 | 2 | 3 = 1,
+  tableNumber: TableNumber = 1,
 ): void {
   const pts = visual.points;
   if (!pts || pts.length < 2) return;
@@ -1561,7 +2274,9 @@ export function renderSpinner(
   const span = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   const angle = visual.angle ?? 0;
   const cosA = Math.cos(angle);
+  const absCos = Math.abs(cosA);
   const isOverdrive = visual.overdrive === true;
+  const artTheme = getTableArtTheme(tableNumber);
   const theme = getTableThemeColors(tableNumber);
 
   if (visual.lit || isOverdrive || visual.pulse > 0.05) {
@@ -1571,66 +2286,112 @@ export function renderSpinner(
       cx,
       cy,
       isOverdrive ? '#ffbe55' : theme.primary,
-      18,
-      (isOverdrive ? 0.42 : 0.24) + visual.pulse * 0.35,
+      19,
+      (isOverdrive ? 0.44 : 0.24) + visual.pulse * 0.35,
     );
   }
 
   ctx.save();
-  // Axle rod spanning across the rail entrance
+
+  // 1. Contact shadow beneath spinner blade & axle
+  const bladeW = Math.max(10, span - 6);
+  const bladeH = Math.max(2, absCos * 9.5);
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.beginPath();
+  ctx.roundRect(cx - bladeW * 0.5 + 1.8, cy - bladeH * 0.5 + 3.2, bladeW, bladeH, 2);
+  ctx.fill();
+
+  // 2. Thin brushed-metal horizontal cross-axle rod
   ctx.beginPath();
   ctx.moveTo(p0.x, p0.y);
   ctx.lineTo(p1.x, p1.y);
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(255, 248, 236, 0.65)';
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#181020';
   ctx.stroke();
 
-  // Foreshortened spinning blade height (2px edge-on .. 9px face-on)
-  const bladeW = Math.max(10, span - 6);
-  const bladeH = Math.max(2, Math.abs(cosA) * 9);
-  const frontFace = cosA >= 0;
-  ctx.fillStyle = isOverdrive
-    ? frontFace
-      ? '#ffe484'
-      : '#d48a28'
-    : frontFace
-      ? theme.highlight
-      : theme.deep;
-  ctx.strokeStyle = OUTLINE;
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
   ctx.lineWidth = 1.4;
+  ctx.strokeStyle = artTheme.metalHighlight;
+  ctx.stroke();
+
+  // 3. Perspective-foreshortened double-sided reflective metallic blade
+  const frontFace = cosA >= 0;
+  const bladeGrad = ctx.createLinearGradient(
+    cx - bladeW * 0.5,
+    cy - bladeH * 0.5,
+    cx + bladeW * 0.5,
+    cy + bladeH * 0.5,
+  );
+  if (isOverdrive) {
+    bladeGrad.addColorStop(0, frontFace ? '#fff8d4' : '#e5a238');
+    bladeGrad.addColorStop(0.5, frontFace ? '#ffd261' : '#b86c16');
+    bladeGrad.addColorStop(1, frontFace ? '#cc7c16' : '#633708');
+  } else if (frontFace) {
+    bladeGrad.addColorStop(0, '#ffffff');
+    bladeGrad.addColorStop(0.45, artTheme.metalHighlight);
+    bladeGrad.addColorStop(1, artTheme.metalMid);
+  } else {
+    bladeGrad.addColorStop(0, artTheme.metalLight);
+    bladeGrad.addColorStop(0.55, artTheme.metalDark);
+    bladeGrad.addColorStop(1, '#1d1828');
+  }
+
+  ctx.fillStyle = bladeGrad;
+  ctx.strokeStyle = '#181122';
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.roundRect(cx - bladeW * 0.5, cy - bladeH * 0.5, bladeW, bladeH, 2);
   ctx.fill();
   ctx.stroke();
 
-  // Center chevron stripe on blade face when visible
-  if (bladeH >= 4.2) {
+  // Center theme emblem stripe + specular sheen sweep when flipping near face-on
+  if (bladeH >= 3.8) {
     ctx.fillStyle = isOverdrive ? '#ff9f43' : theme.primary;
-    ctx.fillRect(cx - bladeW * 0.32, cy - bladeH * 0.22, bladeW * 0.64, bladeH * 0.44);
+    ctx.fillRect(cx - bladeW * 0.34, cy - bladeH * 0.22, bladeW * 0.68, bladeH * 0.44);
+
+    // Bright specular flash sweep as blade crosses face-on (absCos -> 1)
+    if (absCos > 0.62) {
+      const flashAlpha = ((absCos - 0.62) / 0.38) * 0.65;
+      ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha.toFixed(3)})`;
+      ctx.fillRect(
+        cx - bladeW * 0.44,
+        cy - bladeH * 0.38,
+        bladeW * 0.88,
+        Math.max(1.2, bladeH * 0.25),
+      );
+    }
   }
 
-  // Left and right axle pivot posts
+  // 4. Dual side metallic mounting bracket posts
   for (const pt of [p0, p1]) {
+    ctx.fillStyle = '#181020';
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 2.6, 0, Math.PI * 2);
-    ctx.fillStyle = isOverdrive ? '#ffbe55' : '#fff8ec';
+    ctx.roundRect(pt.x - 2.6, pt.y - 4.2, 5.2, 8.4, 1.5);
     ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = OUTLINE;
-    ctx.stroke();
+    drawMetalRivet(
+      ctx,
+      pt.x,
+      pt.y,
+      2.6,
+      isOverdrive ? '#ffbe55' : artTheme.metalLight,
+      artTheme.metalDark,
+      artTheme.metalHighlight,
+    );
   }
   ctx.restore();
 }
 
 /**
  * Renders floor double-chevron Cross-Shot Combo Inserts at left-orbit, right-orbit,
- * and center-pad using pure polygon fills + alpha pulsing (zero shadowBlur).
+ * and center-pad using embedded backlit playfield chevron inserts (zero shadowBlur).
  */
 export function renderComboShotInserts(
   ctx: CanvasRenderingContext2D,
   comboShot: ComboShotTargetState,
   elapsedSeconds: number,
-  tableNumber: 1 | 2 | 3 = 1,
+  tableNumber: TableNumber = 1,
 ): void {
   const theme = getTableThemeColors(tableNumber);
   const stations: readonly {
@@ -1644,20 +2405,6 @@ export function renderComboShotInserts(
     { kind: 'center-pad', x: 166, y: 988, scale: 1.04 },
   ];
 
-  const drawChevron = (yOffset: number, s: number, fillStyle: string, alpha: number) => {
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = fillStyle;
-    ctx.beginPath();
-    ctx.moveTo(0, yOffset - 6.5 * s);
-    ctx.lineTo(9.5 * s, yOffset + 2.5 * s);
-    ctx.lineTo(5.8 * s, yOffset + 4.8 * s);
-    ctx.lineTo(0, yOffset - 1.2 * s);
-    ctx.lineTo(-5.8 * s, yOffset + 4.8 * s);
-    ctx.lineTo(-9.5 * s, yOffset + 2.5 * s);
-    ctx.closePath();
-    ctx.fill();
-  };
-
   for (const st of stations) {
     const isLit = comboShot.target === st.kind && comboShot.timer > 0;
     const pulse = isLit ? 0.55 + 0.45 * Math.sin(elapsedSeconds * 14) : 0;
@@ -1667,34 +2414,38 @@ export function renderComboShotInserts(
         ? Math.max(0, Math.min(1, comboShot.timer / comboShot.maxTimer))
         : 0;
 
-    ctx.save();
-    ctx.translate(st.x, st.y);
+    // Stacked upper & lower recessed acrylic chevron inserts
+    drawPlayfieldInsert(ctx, {
+      x: st.x,
+      y: st.y - 5.2 * st.scale,
+      radius: 8.6 * st.scale,
+      color: isLit ? '#ffbe55' : theme.primary,
+      lit: isLit,
+      intensity: isLit ? 0.65 + pulse * 0.35 : 0.08,
+      shape: 'chevron',
+    });
+    drawPlayfieldInsert(ctx, {
+      x: st.x,
+      y: st.y + 4.8 * st.scale,
+      radius: 8.6 * st.scale,
+      color: theme.primary,
+      lit: isLit,
+      intensity: isLit ? 0.5 + cascade * 0.45 : 0.06,
+      shape: 'chevron',
+    });
 
     if (isLit) {
-      // Backplate diamond sheen
-      ctx.globalAlpha = 0.24 + pulse * 0.2;
-      ctx.fillStyle = theme.primary;
+      // Compact high-contrast remaining countdown bar below insert
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      const barW = 20 * st.scale;
+      ctx.fillStyle = 'rgba(10, 6, 16, 0.88)';
       ctx.beginPath();
-      ctx.arc(0, 0, 13.5 * st.scale, 0, Math.PI * 2);
+      ctx.roundRect(-barW * 0.5 - 1, 12.2 * st.scale, barW + 2, 4, 2);
       ctx.fill();
-
-      // Dual high-frequency pulsing upward chevrons
-      drawChevron(-4.5 * st.scale, st.scale, theme.highlight, 0.65 + pulse * 0.35);
-      drawChevron(5 * st.scale, st.scale, theme.primary, 0.5 + cascade * 0.45);
-
-      // Compact remaining countdown bar below insert
-      const barW = 18 * st.scale;
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = 'rgba(20, 11, 28, 0.72)';
-      ctx.fillRect(-barW * 0.5, 11.5 * st.scale, barW, 2.5);
       ctx.fillStyle = '#ffbe55';
-      ctx.fillRect(-barW * 0.5, 11.5 * st.scale, barW * timerFrac, 2.5);
-    } else {
-      // Dormant low-alpha floor engraving
-      drawChevron(-4 * st.scale, st.scale, theme.primary, 0.16);
-      drawChevron(4.5 * st.scale, st.scale, theme.primary, 0.12);
+      ctx.fillRect(-barW * 0.5, 13 * st.scale, barW * timerFrac, 2.4);
+      ctx.restore();
     }
-
-    ctx.restore();
   }
 }

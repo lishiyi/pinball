@@ -1,0 +1,1355 @@
+import { DECK_SPLIT_Y } from '../cameraController';
+import type { SegmentCollider } from '../mechanics/types';
+import type { TableLayout } from '../tableBuilder';
+import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
+import {
+  drawMetalRivet,
+  drawPlayfieldInsert,
+  getTableArtTheme,
+  hexToRgba,
+  SHADOW_COLOR,
+  SHADOW_OFFSET_X,
+  SHADOW_OFFSET_Y,
+  type TableArtTheme,
+} from './playfieldInserts';
+
+const MAX_BACKDROP_ENTRIES = 6;
+
+function clampBackdropDpr(dpr: number): number {
+  const safe = Number.isFinite(dpr) ? dpr : 1;
+  return Math.round(Math.min(2, Math.max(1, safe)) * 4) / 4;
+}
+
+/**
+ * Deterministic [0, 1) hash for static procedural grain and starfield generation.
+ */
+function deterministicUnit(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+/**
+ * Draws Table 1 (Mushroom Grotto): deep forest woodgrain, moss gradient,
+ * smooth organic Bezier mycelium dark veins, and subtle botanical crest watermarks.
+ */
+function drawTable1Surface(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const w = layout.width;
+  const h = layout.worldHeight;
+  const cx = layout.playfieldCenterX;
+
+  // Base wood/moss diagonal-vertical gradient (top-left 35° illuminated)
+  const baseGrad = ctx.createLinearGradient(0, 0, w * 0.65, h);
+  baseGrad.addColorStop(0, '#2a3d31');
+  baseGrad.addColorStop(0.28, theme.bgTop);
+  baseGrad.addColorStop(0.55, theme.bgUpperMid);
+  baseGrad.addColorStop(0.78, theme.bgLowerMid);
+  baseGrad.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Warm recessed forest-wood grain fibers (very subtle vertical wavy bands)
+  ctx.save();
+  for (let i = 0; i < 18; i += 1) {
+    const x0 = 18 + i * 17.5;
+    const isWarm = i % 3 === 0;
+    ctx.strokeStyle = isWarm ? 'rgba(199, 154, 91, 0.042)' : 'rgba(8, 16, 12, 0.09)';
+    ctx.lineWidth = isWarm ? 1.4 : 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, 20);
+    for (let y = 120; y <= h; y += 160) {
+      const sway = Math.sin(y * 0.008 + i * 1.15) * 4.5;
+      ctx.quadraticCurveTo(x0 + sway * 1.4, y - 80, x0 + sway, y);
+    }
+    ctx.stroke();
+  }
+
+  // Soft mossy radial pools (low luminance so enemies & ball pop cleanly)
+  const mossPools = [
+    { x: 90, y: 260, r: 95, color: '#3b6b50', alpha: 0.14 },
+    { x: 255, y: 420, r: 88, color: '#2e5945', alpha: 0.12 },
+    { x: 166, y: 820, r: 120, color: '#37664c', alpha: 0.13 },
+    { x: 92, y: 1080, r: 82, color: '#4c3e26', alpha: 0.11 },
+  ];
+  for (const pool of mossPools) {
+    const g = ctx.createRadialGradient(pool.x, pool.y, 4, pool.x, pool.y, pool.r);
+    g.addColorStop(0, hexToRgba(pool.color, pool.alpha));
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(pool.x, pool.y, pool.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Organic curved Bezier mycelium tendrils along left/right margins (continuous, never dashed)
+  ctx.lineCap = 'round';
+  const veinSeeds = [
+    { sy: 150, dir: 1, span: 96 },
+    { sy: 340, dir: -1, span: 104 },
+    { sy: 470, dir: 1, span: 84 },
+    { sy: 740, dir: 1, span: 92 },
+    { sy: 900, dir: -1, span: 98 },
+    { sy: 1050, dir: 1, span: 86 },
+  ];
+  for (let i = 0; i < veinSeeds.length; i += 1) {
+    const v = veinSeeds[i]!;
+    const startX = v.dir > 0 ? layout.bounds.left + 4 : layout.launchLane.dividerX - 4;
+    const endX = startX + v.dir * v.span;
+    const ctrl1X = startX + v.dir * (v.span * 0.42);
+    const ctrl2X = startX + v.dir * (v.span * 0.72);
+    ctx.strokeStyle = 'rgba(130, 218, 174, 0.085)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(startX, v.sy);
+    ctx.bezierCurveTo(ctrl1X, v.sy - 26, ctrl2X, v.sy + 34, endX, v.sy + 14);
+    ctx.stroke();
+
+    // Secondary fine tendril branch
+    ctx.strokeStyle = 'rgba(199, 154, 91, 0.065)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(ctrl1X, v.sy - 8);
+    ctx.quadraticCurveTo(ctrl2X, v.sy - 32, endX - v.dir * 14, v.sy - 24);
+    ctx.stroke();
+
+    // Tiny spore node at tip
+    ctx.fillStyle = 'rgba(130, 218, 174, 0.11)';
+    ctx.beginPath();
+    ctx.arc(endX, v.sy + 14, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle central botanical forest crest watermarks (upper & lower deck center axis)
+  for (const cy of [332, 956]) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(199, 154, 91, 0.09)';
+    ctx.lineWidth = 1.2;
+
+    // Outer filigree ring
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(91, 209, 164, 0.075)';
+    ctx.stroke();
+
+    // 4-way symmetrical leaf-crest petals
+    for (let k = 0; k < 4; k += 1) {
+      ctx.save();
+      ctx.rotate((Math.PI * k) / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.quadraticCurveTo(14, -30, 0, -48);
+      ctx.quadraticCurveTo(-14, -30, 0, -14);
+      ctx.strokeStyle = 'rgba(199, 154, 91, 0.08)';
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws Table 2 (Candy Crystal Mine): deep cavern geode low-poly faceted surface,
+ * faint cool refraction crease lines, and prism crest watermarks.
+ */
+function drawTable2Surface(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const w = layout.width;
+  const h = layout.worldHeight;
+  const cx = layout.playfieldCenterX;
+
+  const baseGrad = ctx.createLinearGradient(0, 0, w * 0.7, h);
+  baseGrad.addColorStop(0, '#1e3459');
+  baseGrad.addColorStop(0.32, theme.bgTop);
+  baseGrad.addColorStop(0.62, theme.bgLowerMid);
+  baseGrad.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Deterministic triangulated low-poly geode facets
+  ctx.save();
+  const cols = 6;
+  const rows = 20;
+  const cellW = (layout.launchLane.dividerX - layout.bounds.left) / cols;
+  const cellH = h / rows;
+
+  const pts: { x: number; y: number }[][] = [];
+  for (let r = 0; r <= rows; r += 1) {
+    const rowPts: { x: number; y: number }[] = [];
+    for (let c = 0; c <= cols; c += 1) {
+      const jitterX =
+        c === 0 || c === cols ? 0 : (deterministicUnit(r * 31 + c * 17 + 5) - 0.5) * cellW * 0.52;
+      const jitterY =
+        r === 0 || r === rows ? 0 : (deterministicUnit(r * 43 + c * 23 + 9) - 0.5) * cellH * 0.48;
+      rowPts.push({
+        x: layout.bounds.left + c * cellW + jitterX,
+        y: r * cellH + jitterY,
+      });
+    }
+    pts.push(rowPts);
+  }
+
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const p00 = pts[r]![c]!;
+      const p10 = pts[r]![c + 1]!;
+      const p01 = pts[r + 1]![c]!;
+      const p11 = pts[r + 1]![c + 1]!;
+
+      const shadeA = deterministicUnit(r * 19 + c * 37 + 1);
+      const shadeB = deterministicUnit(r * 29 + c * 13 + 7);
+
+      // Triangle A
+      ctx.beginPath();
+      ctx.moveTo(p00.x, p00.y);
+      ctx.lineTo(p10.x, p10.y);
+      ctx.lineTo(p11.x, p11.y);
+      ctx.closePath();
+      ctx.fillStyle =
+        shadeA > 0.52
+          ? `rgba(140, 212, 255, ${(0.018 + (shadeA - 0.5) * 0.055).toFixed(3)})`
+          : `rgba(5, 11, 24, ${(0.05 + (0.52 - shadeA) * 0.14).toFixed(3)})`;
+      ctx.fill();
+
+      // Triangle B
+      ctx.beginPath();
+      ctx.moveTo(p00.x, p00.y);
+      ctx.lineTo(p11.x, p11.y);
+      ctx.lineTo(p01.x, p01.y);
+      ctx.closePath();
+      ctx.fillStyle =
+        shadeB > 0.56
+          ? `rgba(195, 232, 255, ${(0.015 + (shadeB - 0.55) * 0.045).toFixed(3)})`
+          : `rgba(6, 12, 26, ${(0.04 + (0.56 - shadeB) * 0.12).toFixed(3)})`;
+      ctx.fill();
+
+      // Subtle cool crystal facet seam lines
+      ctx.strokeStyle = 'rgba(155, 220, 255, 0.045)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(p00.x, p00.y);
+      ctx.lineTo(p11.x, p11.y);
+      ctx.stroke();
+    }
+  }
+
+  // Faint diagonal refraction shards
+  ctx.strokeStyle = 'rgba(180, 236, 255, 0.075)';
+  ctx.lineWidth = 1.1;
+  const rays = [
+    { x1: 30, y1: 190, x2: 120, y2: 280 },
+    { x1: 298, y1: 220, x2: 210, y2: 318 },
+    { x1: 42, y1: 770, x2: 144, y2: 862 },
+    { x1: 290, y1: 815, x2: 196, y2: 912 },
+  ];
+  for (const ray of rays) {
+    ctx.beginPath();
+    ctx.moveTo(ray.x1, ray.y1);
+    ctx.lineTo(ray.x2, ray.y2);
+    ctx.stroke();
+  }
+
+  // Central diamond prism crest watermarks (upper & lower decks)
+  for (const cy of [332, 956]) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Outer nested octagonal prism
+    for (const rad of [54, 38]) {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i += 1) {
+        const a = -Math.PI / 2 + (Math.PI * 2 * i) / 6;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = rad > 45 ? 'rgba(207, 220, 235, 0.09)' : 'rgba(110, 200, 255, 0.08)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    // Internal prism facet lines
+    ctx.strokeStyle = 'rgba(145, 224, 255, 0.07)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -54);
+    ctx.lineTo(0, 54);
+    ctx.moveTo(-46, -27);
+    ctx.lineTo(46, 27);
+    ctx.moveTo(46, -27);
+    ctx.lineTo(-46, 27);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws Table 3 (Starlight Ruins): deep cosmic nebula backdrop, fine gold astrolabe
+ * concentric graduated rings, zodiac geometric watermarks, and deterministic star dust.
+ */
+function drawTable3Surface(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const w = layout.width;
+  const h = layout.worldHeight;
+  const cx = layout.playfieldCenterX;
+
+  const baseGrad = ctx.createLinearGradient(0, 0, w * 0.55, h);
+  baseGrad.addColorStop(0, '#2a1c54');
+  baseGrad.addColorStop(0.35, theme.bgTop);
+  baseGrad.addColorStop(0.68, theme.bgLowerMid);
+  baseGrad.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  // Soft nebula radial clouds
+  const nebulae = [
+    { x: 112, y: 240, r: 120, color: '#6b3fa8', alpha: 0.14 },
+    { x: 240, y: 450, r: 105, color: '#3b4ca8', alpha: 0.12 },
+    { x: 166, y: 840, r: 135, color: '#5c3696', alpha: 0.14 },
+    { x: 120, y: 1090, r: 95, color: '#7d5d22', alpha: 0.08 },
+  ];
+  for (const n of nebulae) {
+    const g = ctx.createRadialGradient(n.x, n.y, 4, n.x, n.y, n.r);
+    g.addColorStop(0, hexToRgba(n.color, n.alpha));
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine gold astrolabe concentric graduated circles & zodiac geometry (upper & lower decks)
+  for (const cy of [332, 956]) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Concentric fine brass rings
+    for (const [rad, alpha] of [
+      [78, 0.075],
+      [62, 0.095],
+      [42, 0.075],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(226, 192, 107, ${alpha})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // 24 graduated astrolabe degree ticks around outer band
+    ctx.strokeStyle = 'rgba(226, 192, 107, 0.085)';
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < 24; i += 1) {
+      const a = (Math.PI * 2 * i) / 24;
+      const inner = i % 2 === 0 ? 62 : 68;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * 78, Math.sin(a) * 78);
+      ctx.stroke();
+    }
+
+    // Interlocking celestial octagram (two rotated squares)
+    ctx.strokeStyle = 'rgba(207, 163, 255, 0.075)';
+    ctx.lineWidth = 1;
+    for (const rot of [0, Math.PI / 4]) {
+      ctx.save();
+      ctx.rotate(rot);
+      ctx.strokeRect(-42, -42, 84, 84);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Deterministic quiet starfield specks
+  for (let i = 0; i < 72; i += 1) {
+    const sx =
+      layout.bounds.left +
+      8 +
+      deterministicUnit(i * 17 + 3) * (layout.launchLane.dividerX - layout.bounds.left - 16);
+    const sy = 44 + deterministicUnit(i * 29 + 11) * (h - 90);
+    const sr = 0.7 + deterministicUnit(i * 41 + 7) * 1.1;
+    const isGold = i % 3 === 0;
+    ctx.fillStyle = isGold ? 'rgba(255, 232, 164, 0.24)' : 'rgba(224, 210, 255, 0.2)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Adds soft perimeter vignette and subtle upper-left under-glass focus lighting.
+ */
+function drawUnderGlassVignette(ctx: CanvasRenderingContext2D, layout: TableLayout): void {
+  const w = layout.width;
+  const h = layout.worldHeight;
+  const playW = layout.launchLane.dividerX - layout.bounds.left;
+
+  ctx.save();
+  // Subtle top-left glass reflection sheen
+  const sheen = ctx.createRadialGradient(
+    layout.playfieldCenterX - 36,
+    h * 0.24,
+    18,
+    layout.playfieldCenterX,
+    h * 0.34,
+    240,
+  );
+  sheen.addColorStop(0, 'rgba(255, 252, 245, 0.055)');
+  sheen.addColorStop(1, 'rgba(255, 252, 245, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(layout.bounds.left, 0, playW, h);
+
+  // Left inner cabinet wall shadow
+  const leftShadow = ctx.createLinearGradient(layout.bounds.left, 0, layout.bounds.left + 26, 0);
+  leftShadow.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+  leftShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = leftShadow;
+  ctx.fillRect(layout.bounds.left, 0, 26, h);
+
+  // Right playfield divider wall shadow
+  const rightShadow = ctx.createLinearGradient(
+    layout.launchLane.dividerX - 24,
+    0,
+    layout.launchLane.dividerX,
+    0,
+  );
+  rightShadow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  rightShadow.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
+  ctx.fillStyle = rightShadow;
+  ctx.fillRect(layout.launchLane.dividerX - 24, 0, 24, h);
+
+  // Top & bottom cabinet depth vignette
+  const topVig = ctx.createLinearGradient(0, 0, 0, 96);
+  topVig.addColorStop(0, 'rgba(0, 0, 0, 0.44)');
+  topVig.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = topVig;
+  ctx.fillRect(0, 0, w, 96);
+
+  const botVig = ctx.createLinearGradient(0, h - 120, 0, h);
+  botVig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  botVig.addColorStop(1, 'rgba(0, 0, 0, 0.48)');
+  ctx.fillStyle = botVig;
+  ctx.fillRect(0, h - 120, w, 120);
+  ctx.restore();
+}
+
+/**
+ * Draws the solid cabinet outer frame (left/right brushed metal rails, elliptical top arch surround,
+ * and evenly spaced dome-head rivets).
+ */
+function drawCabinetOuterFrame(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const w = layout.width;
+  const h = layout.worldHeight;
+  const left = layout.bounds.left;
+  const right = layout.bounds.right;
+
+  ctx.save();
+
+  // Fill cabinet corner spandrels outside the top elliptical arch
+  if (layout.archPoints.length >= 2) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(w, layout.archPoints[layout.archPoints.length - 1]!.y);
+    for (let i = layout.archPoints.length - 1; i >= 0; i -= 1) {
+      const pt = layout.archPoints[i]!;
+      ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.lineTo(0, layout.archPoints[0]!.y);
+    ctx.closePath();
+
+    const frameGrad = ctx.createLinearGradient(0, 0, w, 110);
+    frameGrad.addColorStop(0, theme.metalDark);
+    frameGrad.addColorStop(0.25, '#191420');
+    frameGrad.addColorStop(0.75, '#120e18');
+    frameGrad.addColorStop(1, theme.metalShadow);
+    ctx.fillStyle = frameGrad;
+    ctx.fill();
+  }
+
+  // Left outer metal cabinet side rail (x = 0 .. left)
+  const leftRailGrad = ctx.createLinearGradient(0, 0, left, 0);
+  leftRailGrad.addColorStop(0, '#100c15');
+  leftRailGrad.addColorStop(0.32, theme.metalDark);
+  leftRailGrad.addColorStop(0.68, theme.metalLight);
+  leftRailGrad.addColorStop(1, theme.metalShadow);
+  ctx.fillStyle = leftRailGrad;
+  ctx.fillRect(0, 108, left, h - 108);
+
+  // Subtle brushed highlight line on left outer rail
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.45);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(left - 4.5, 112);
+  ctx.lineTo(left - 4.5, h - 12);
+  ctx.stroke();
+
+  // Right outer metal cabinet side rail (x = right .. w)
+  const rightRailGrad = ctx.createLinearGradient(right, 0, w, 0);
+  rightRailGrad.addColorStop(0, theme.metalShadow);
+  rightRailGrad.addColorStop(0.35, theme.metalLight);
+  rightRailGrad.addColorStop(0.72, theme.metalDark);
+  rightRailGrad.addColorStop(1, '#0e0a12');
+  ctx.fillStyle = rightRailGrad;
+  ctx.fillRect(right, 108, w - right, h - 108);
+
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.36);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(right + 3.5, 112);
+  ctx.lineTo(right + 3.5, h - 12);
+  ctx.stroke();
+
+  // Evenly spaced dome-head rivets along left & right outer cabinet rails
+  for (let y = 148; y < h - 40; y += 92) {
+    drawMetalRivet(
+      ctx,
+      left * 0.5,
+      y,
+      2.3,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+    );
+    drawMetalRivet(
+      ctx,
+      right + (w - right) * 0.5,
+      y,
+      2.3,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+    );
+  }
+
+  // Top arch decorative rivets inset in the upper cabinet corners
+  const archRivets = [
+    { x: 26, y: 30 },
+    { x: 64, y: 16 },
+    { x: 298, y: 16 },
+    { x: 334, y: 30 },
+  ];
+  for (const rv of archRivets) {
+    drawMetalRivet(
+      ctx,
+      rv.x,
+      rv.y,
+      2.6,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      true,
+    );
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws solid sculpted deck-divider eaves (y ≈ 524..666) and the recessed inlaid
+ * bridge threshold at y = 640 (eliminating the old dashed line).
+ */
+function drawTwinDeckBridgeAndEaves(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  if (!layout.isTwinDeck) return;
+
+  ctx.save();
+
+  // Left & Right sculpted solid divider blocks matching exact wall coordinates:
+  // Left: (45, 524) -> (91, 578) -> (91, 610) -> (45, 666)
+  // Right: (287, 524) -> (241, 578) -> (241, 610) -> (287, 666)
+  const blocks: readonly (readonly { x: number; y: number }[])[] = [
+    [
+      { x: 45, y: 524 },
+      { x: 91, y: 578 },
+      { x: 91, y: 610 },
+      { x: 45, y: 666 },
+    ],
+    [
+      { x: 287, y: 524 },
+      { x: 241, y: 578 },
+      { x: 241, y: 610 },
+      { x: 287, y: 666 },
+    ],
+  ];
+
+  for (let b = 0; b < blocks.length; b += 1) {
+    const poly = blocks[b]!;
+    // Drop shadow
+    ctx.save();
+    ctx.translate(SHADOW_OFFSET_X, SHADOW_OFFSET_Y);
+    ctx.beginPath();
+    ctx.moveTo(poly[0]!.x, poly[0]!.y);
+    for (let i = 1; i < poly.length; i += 1) ctx.lineTo(poly[i]!.x, poly[i]!.y);
+    ctx.closePath();
+    ctx.fillStyle = SHADOW_COLOR;
+    ctx.fill();
+    ctx.restore();
+
+    // Sculpted beveled cabinet eave fill
+    const minX = Math.min(...poly.map((p) => p.x));
+    const maxX = Math.max(...poly.map((p) => p.x));
+    const blockGrad = ctx.createLinearGradient(minX, 524, maxX, 666);
+    blockGrad.addColorStop(0, hexToRgba(theme.metalLight, 0.34));
+    blockGrad.addColorStop(0.45, '#1e1928');
+    blockGrad.addColorStop(1, '#100c17');
+
+    ctx.beginPath();
+    ctx.moveTo(poly[0]!.x, poly[0]!.y);
+    for (let i = 1; i < poly.length; i += 1) ctx.lineTo(poly[i]!.x, poly[i]!.y);
+    ctx.closePath();
+    ctx.fillStyle = blockGrad;
+    ctx.fill();
+
+    // Inner decorative beveled inset panel
+    const insetX = b === 0 ? 52 : 280;
+    const tipX = b === 0 ? 82 : 250;
+    ctx.beginPath();
+    ctx.moveTo(insetX, 544);
+    ctx.lineTo(tipX, 582);
+    ctx.lineTo(tipX, 606);
+    ctx.lineTo(insetX, 646);
+    ctx.closePath();
+    ctx.fillStyle = theme.plasticFillBottom;
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = hexToRgba(theme.metalLight, 0.55);
+    ctx.stroke();
+
+    // Accent strip inside eave
+    ctx.beginPath();
+    ctx.moveTo(b === 0 ? 58 : 274, 566);
+    ctx.lineTo(b === 0 ? 74 : 258, 594);
+    ctx.lineTo(b === 0 ? 58 : 274, 622);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = hexToRgba(theme.accent, 0.48);
+    ctx.stroke();
+
+    // Corner mounting rivets
+    drawMetalRivet(
+      ctx,
+      b === 0 ? 54 : 278,
+      554,
+      2.0,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+    );
+    drawMetalRivet(
+      ctx,
+      b === 0 ? 54 : 278,
+      636,
+      2.0,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+    );
+    drawMetalRivet(
+      ctx,
+      b === 0 ? 81 : 251,
+      594,
+      2.0,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+    );
+  }
+
+  // Central flush inlaid metallic bridge threshold at y = DECK_SPLIT_Y (640) — zero dashes!
+  const y = DECK_SPLIT_Y;
+  const cx = layout.playfieldCenterX;
+  const xStart = 76;
+  const xEnd = 256;
+
+  // Recessed groove shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+  ctx.fillRect(xStart, y - 2, xEnd - xStart, 4);
+
+  // Tapered brushed-metal flush inlay bar
+  const barGrad = ctx.createLinearGradient(xStart, y, xEnd, y);
+  barGrad.addColorStop(0, hexToRgba(theme.metalDark, 0.25));
+  barGrad.addColorStop(0.22, hexToRgba(theme.metalLight, 0.58));
+  barGrad.addColorStop(0.5, hexToRgba(theme.metalHighlight, 0.72));
+  barGrad.addColorStop(0.78, hexToRgba(theme.metalLight, 0.58));
+  barGrad.addColorStop(1, hexToRgba(theme.metalDark, 0.25));
+
+  ctx.strokeStyle = barGrad;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(xStart, y - 0.6);
+  ctx.lineTo(xEnd, y - 0.6);
+  ctx.stroke();
+
+  // Subtle lower specular groove edge
+  ctx.strokeStyle = 'rgba(255, 250, 238, 0.14)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(xStart + 12, y + 1.6);
+  ctx.lineTo(xEnd - 12, y + 1.6);
+  ctx.stroke();
+
+  // Small inlaid center diamond medallion
+  ctx.fillStyle = theme.metalDark;
+  ctx.beginPath();
+  ctx.moveTo(cx, y - 4.5);
+  ctx.lineTo(cx + 6, y);
+  ctx.lineTo(cx, y + 4.5);
+  ctx.lineTo(cx - 6, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.7);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Subtle engraved deck divider caption above the inlay
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.34)';
+  ctx.font = 'bold 8.5px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
+
+  ctx.restore();
+}
+
+/**
+ * Draws the classic translucent acrylic + dual metallic wireform upward return rails
+ * (left x=14..45, right x=287..318, y=510..836) with mounting clamps & embedded chevron inserts.
+ */
+function drawReturnWireformRails(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  if (!layout.isTwinDeck) return;
+
+  const railTop = 512;
+  const railBottom = 836;
+  const railH = railBottom - railTop;
+  const rails = [
+    { leftX: layout.bounds.left, rightX: 45, centerX: 29.5 },
+    { leftX: 287, rightX: layout.launchLane.dividerX, centerX: 302.5 },
+  ];
+
+  ctx.save();
+  for (const rail of rails) {
+    const rw = rail.rightX - rail.leftX;
+
+    // 1. Translucent acrylic trough bed
+    const bedGrad = ctx.createLinearGradient(rail.leftX, railTop, rail.rightX, railTop);
+    bedGrad.addColorStop(0, 'rgba(0, 0, 0, 0.32)');
+    bedGrad.addColorStop(0.22, theme.railAcrylicTop);
+    bedGrad.addColorStop(0.5, theme.railAcrylicBottom);
+    bedGrad.addColorStop(0.78, theme.railAcrylicTop);
+    bedGrad.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
+    ctx.fillStyle = bedGrad;
+    ctx.fillRect(rail.leftX, railTop, rw, railH);
+
+    // Subtle glass sheen diagonal streak along trough
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.fillRect(rail.leftX + 5, railTop + 4, 4, railH - 8);
+
+    // 2. Embedded directional chevron playfield inserts along the rail bed
+    for (const cy of [578, 656, 734, 804]) {
+      drawPlayfieldInsert(ctx, {
+        x: rail.centerX,
+        y: cy,
+        radius: 6.8,
+        color: theme.accent,
+        lit: true,
+        intensity: 0.42,
+        shape: 'chevron',
+      });
+    }
+
+    // 3. Transverse metallic wireform clamps/brackets at regular spacing
+    for (const by of [542, 616, 694, 770, 828]) {
+      // Clamp shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.fillRect(rail.leftX + 2, by + 2, rw - 4, 3.2);
+
+      // Brushed metal bracket bar
+      const clampGrad = ctx.createLinearGradient(0, by - 1.5, 0, by + 2.5);
+      clampGrad.addColorStop(0, theme.metalHighlight);
+      clampGrad.addColorStop(0.5, theme.metalLight);
+      clampGrad.addColorStop(1, theme.metalDark);
+      ctx.fillStyle = clampGrad;
+      ctx.fillRect(rail.leftX + 2, by - 1.5, rw - 4, 3.2);
+
+      drawMetalRivet(
+        ctx,
+        rail.leftX + 4.5,
+        by,
+        1.5,
+        theme.metalLight,
+        theme.metalDark,
+        theme.metalHighlight,
+      );
+      drawMetalRivet(
+        ctx,
+        rail.rightX - 4.5,
+        by,
+        1.5,
+        theme.metalLight,
+        theme.metalDark,
+        theme.metalHighlight,
+      );
+    }
+
+    // 4. Dual parallel chrome wireform guide rods running along both edges of the trough
+    for (const wx of [rail.leftX + 5.2, rail.rightX - 5.2]) {
+      // Wireform drop shadow
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(wx + 1.8, railTop + 6);
+      ctx.lineTo(wx + 1.8, railBottom - 4);
+      ctx.stroke();
+
+      // Wireform metallic rod
+      ctx.strokeStyle = theme.metalMid;
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(wx, railTop + 4);
+      ctx.lineTo(wx, railBottom - 4);
+      ctx.stroke();
+
+      // Crisp specular highlight line along left edge of wireform
+      ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.72);
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(wx - 0.55, railTop + 4);
+      ctx.lineTo(wx - 0.55, railBottom - 4);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws the solid beveled metallic bottom Apron plates outside the lower outlanes
+ * and the recessed grooved Launch Lane with graduated metallic ruler ticks.
+ */
+function drawApronAndLaunchLane(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const h = layout.worldHeight;
+  const ll = layout.launchLane;
+  const laneW = ll.rightX - ll.dividerX;
+
+  ctx.save();
+
+  // --- Launch Lane recessed grooved track ---
+  const laneGrad = ctx.createLinearGradient(ll.dividerX, 0, ll.rightX, 0);
+  laneGrad.addColorStop(0, '#09060e');
+  laneGrad.addColorStop(0.22, '#171222');
+  laneGrad.addColorStop(0.5, '#1d172a');
+  laneGrad.addColorStop(0.82, '#130e1c');
+  laneGrad.addColorStop(1, '#08050d');
+  ctx.fillStyle = laneGrad;
+  ctx.fillRect(ll.dividerX, ll.gateTopY, laneW, ll.floorY - ll.gateTopY);
+
+  // Recessed metallic guide rail groove down launch lane center
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.fillRect(ll.centerX - 3, ll.gateBottomY + 6, 6, ll.floorY - ll.gateBottomY - 12);
+  ctx.strokeStyle = hexToRgba(theme.metalLight, 0.24);
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(ll.centerX - 3.5, ll.gateBottomY + 6);
+  ctx.lineTo(ll.centerX - 3.5, ll.floorY - 6);
+  ctx.moveTo(ll.centerX + 3.5, ll.gateBottomY + 6);
+  ctx.lineTo(ll.centerX + 3.5, ll.floorY - 6);
+  ctx.stroke();
+
+  // Solid graduated metallic power-gauge tick ladder along plunger zone & shooter lane
+  for (let y = 160; y < ll.floorY - 12; y += 22) {
+    const isMajor = y >= ll.restY - 90 || y % 66 === 0;
+    const tickW = isMajor ? 7.5 : 4.2;
+    ctx.strokeStyle =
+      y >= ll.restY - 20
+        ? hexToRgba(theme.secondary, 0.52)
+        : hexToRgba(theme.metalLight, isMajor ? 0.36 : 0.2);
+    ctx.lineWidth = isMajor ? 1.4 : 1.0;
+    ctx.beginPath();
+    ctx.moveTo(ll.dividerX + 2.5, y);
+    ctx.lineTo(ll.dividerX + 2.5 + tickW, y);
+    ctx.moveTo(ll.rightX - 2.5 - tickW, y);
+    ctx.lineTo(ll.rightX - 2.5, y);
+    ctx.stroke();
+  }
+
+  // Floor end-stop metallic plate inside launch lane
+  const floorGrad = ctx.createLinearGradient(ll.dividerX, ll.floorY, ll.rightX, h);
+  floorGrad.addColorStop(0, theme.metalLight);
+  floorGrad.addColorStop(0.5, theme.metalDark);
+  floorGrad.addColorStop(1, '#120d18');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(ll.dividerX, ll.floorY, laneW, h - ll.floorY);
+
+  // --- Bottom Cabinet Apron (solid beveled plates flanking the drain) ---
+  if (layout.isTwinDeck) {
+    // Left Apron polygon: strictly outside wall-lower-left-outlane (14,1172) -> (66,1254)
+    const leftApron = [
+      { x: 0, y: 1172 },
+      { x: 14, y: 1172 },
+      { x: 66, y: 1254 },
+      { x: 66, y: h },
+      { x: 0, y: h },
+    ];
+    // Right Apron polygon: strictly outside wall-lower-right-outlane (318,1172) -> (266,1254)
+    const rightApron = [
+      { x: ll.dividerX, y: 1172 },
+      { x: 266, y: 1254 },
+      { x: 266, y: h },
+      { x: ll.dividerX, y: h },
+    ];
+
+    for (const [idx, poly] of [leftApron, rightApron].entries()) {
+      const grad =
+        idx === 0
+          ? ctx.createLinearGradient(0, 1172, 66, h)
+          : ctx.createLinearGradient(266, 1172, ll.dividerX, h);
+      grad.addColorStop(0, theme.metalLight);
+      grad.addColorStop(0.18, '#2d2336');
+      grad.addColorStop(0.55, '#1b1424');
+      grad.addColorStop(1, '#0e0a14');
+
+      ctx.beginPath();
+      ctx.moveTo(poly[0]!.x, poly[0]!.y);
+      for (let i = 1; i < poly.length; i += 1) ctx.lineTo(poly[i]!.x, poly[i]!.y);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Beveled metallic rim highlight along the sloped top apron edge
+      ctx.beginPath();
+      if (idx === 0) {
+        ctx.moveTo(14, 1173);
+        ctx.lineTo(65, 1254);
+      } else {
+        ctx.moveTo(ll.dividerX, 1173);
+        ctx.lineTo(267, 1254);
+      }
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.65);
+      ctx.stroke();
+
+      // Accent pinstripe inset on apron face
+      ctx.beginPath();
+      if (idx === 0) {
+        ctx.moveTo(10, 1194);
+        ctx.lineTo(54, 1264);
+      } else {
+        ctx.moveTo(ll.dividerX - 6, 1194);
+        ctx.lineTo(276, 1264);
+      }
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = hexToRgba(theme.accent, 0.45);
+      ctx.stroke();
+    }
+
+    // Slotted corner mounting screws on both apron plates
+    drawMetalRivet(
+      ctx,
+      18,
+      1222,
+      2.5,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      true,
+    );
+    drawMetalRivet(
+      ctx,
+      44,
+      1264,
+      2.5,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      true,
+    );
+    drawMetalRivet(
+      ctx,
+      304,
+      1222,
+      2.5,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      true,
+    );
+    drawMetalRivet(
+      ctx,
+      282,
+      1264,
+      2.5,
+      theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      true,
+    );
+
+    // Subtle recessed drain trough shadow between left and right apron lips
+    const drainGrad = ctx.createLinearGradient(0, h - 22, 0, h);
+    drainGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    drainGrad.addColorStop(1, 'rgba(0, 0, 0, 0.65)');
+    ctx.fillStyle = drainGrad;
+    ctx.fillRect(66, h - 22, 200, 22);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Fills small closed perimeter bevel pockets (shoulder deflectors & standup target mounts)
+ * so they read as solid sculpted metal housings instead of hollow wire triangles.
+ */
+function drawSculptedBevelHousings(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  if (!layout.isTwinDeck) return;
+  const left = layout.bounds.left;
+  const divX = layout.launchLane.dividerX;
+
+  const housings: readonly (readonly { x: number; y: number }[])[] = [
+    // Upper-left & upper-right shoulder bevels
+    [
+      { x: left, y: 176 },
+      { x: left + 14, y: 206 },
+      { x: left, y: 236 },
+    ],
+    [
+      { x: divX, y: 176 },
+      { x: divX - 14, y: 206 },
+      { x: divX, y: 236 },
+    ],
+    // Upper standup target bank backing mounts
+    [
+      { x: left, y: 376 },
+      { x: 20, y: 394 },
+      { x: 20, y: 448 },
+      { x: left, y: 464 },
+    ],
+    [
+      { x: divX, y: 376 },
+      { x: 312, y: 394 },
+      { x: 312, y: 448 },
+      { x: divX, y: 464 },
+    ],
+    // Lower left & right standup target bank backing mounts
+    [
+      { x: left, y: 892 },
+      { x: 24, y: 906 },
+      { x: 24, y: 1014 },
+      { x: left, y: 1028 },
+    ],
+    [
+      { x: divX, y: 992 },
+      { x: 308, y: 1004 },
+      { x: 308, y: 1074 },
+      { x: divX, y: 1086 },
+    ],
+  ];
+
+  ctx.save();
+  for (const poly of housings) {
+    ctx.beginPath();
+    ctx.moveTo(poly[0]!.x, poly[0]!.y);
+    for (let i = 1; i < poly.length; i += 1) ctx.lineTo(poly[i]!.x, poly[i]!.y);
+    ctx.closePath();
+    ctx.fillStyle = hexToRgba(theme.metalShadow, 0.85);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws all static non-drain-guard walls with a 4-layer 3D beveled tubular/metal treatment:
+ * 1) Offset contact shadow (+2.5, +4) rgba(0,0,0,0.38)
+ * 2) Dark metallic/rubber outer base
+ * 3) Normal-aligned metallic linear-gradient core
+ * 4) Top-left 1px specular highlight + 3D dome-head metallic post caps
+ */
+function drawFourLayerStaticWalls(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const visibleWalls: SegmentCollider[] = [];
+  for (const w of layout.walls) {
+    if (w.id.includes('drain-guard')) continue;
+    visibleWalls.push(w);
+  }
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Layer 1: Contact drop shadow offset (+2.5, +4)
+  ctx.strokeStyle = SHADOW_COLOR;
+  ctx.lineWidth = 7.0;
+  for (const wall of visibleWalls) {
+    ctx.beginPath();
+    ctx.moveTo(wall.ax + SHADOW_OFFSET_X, wall.ay + SHADOW_OFFSET_Y);
+    ctx.lineTo(wall.bx + SHADOW_OFFSET_X, wall.by + SHADOW_OFFSET_Y);
+    ctx.stroke();
+  }
+
+  // Layer 2: Dark outer metal/rubber seat base
+  ctx.strokeStyle = theme.metalShadow;
+  ctx.lineWidth = 6.2;
+  for (const wall of visibleWalls) {
+    ctx.beginPath();
+    ctx.moveTo(wall.ax, wall.ay);
+    ctx.lineTo(wall.bx, wall.by);
+    ctx.stroke();
+  }
+
+  // Layer 3: Normal-direction metallic linear gradient core (tubular/beveled thickness)
+  ctx.lineWidth = 3.8;
+  for (const wall of visibleWalls) {
+    const dx = wall.bx - wall.ax;
+    const dy = wall.by - wall.ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.01) continue;
+    // Perpendicular unit normal chosen so positive side faces toward bottom-right
+    let nx = -dy / len;
+    let ny = dx / len;
+    if (nx * 0.819 + ny * 0.574 < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const mx = (wall.ax + wall.bx) * 0.5;
+    const my = (wall.ay + wall.by) * 0.5;
+    const grad = ctx.createLinearGradient(
+      mx - nx * 2.4,
+      my - ny * 2.4,
+      mx + nx * 2.4,
+      my + ny * 2.4,
+    );
+    grad.addColorStop(0, theme.metalHighlight);
+    grad.addColorStop(0.45, theme.metalLight);
+    grad.addColorStop(1, theme.metalDark);
+    ctx.strokeStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(wall.ax, wall.ay);
+    ctx.lineTo(wall.bx, wall.by);
+    ctx.stroke();
+  }
+
+  // Layer 4a: Top-left 1px specular highlight line
+  ctx.strokeStyle = 'rgba(255, 252, 242, 0.56)';
+  ctx.lineWidth = 1.05;
+  for (const wall of visibleWalls) {
+    ctx.beginPath();
+    ctx.moveTo(wall.ax - 0.85, wall.ay - 0.85);
+    ctx.lineTo(wall.bx - 0.85, wall.by - 0.85);
+    ctx.stroke();
+  }
+
+  // Layer 4b: 3D rubber-ringed metallic post caps & screw domes
+  for (const cap of layout.postCaps) {
+    const r = cap.radius;
+    // Contact shadow
+    ctx.beginPath();
+    ctx.arc(cap.x + 1.8, cap.y + 2.8, r + 0.6, 0, Math.PI * 2);
+    ctx.fillStyle = SHADOW_COLOR;
+    ctx.fill();
+
+    // Rubber cushion collar
+    ctx.beginPath();
+    ctx.arc(cap.x, cap.y, r + 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#251a2e';
+    ctx.fill();
+
+    // Metallic dome cap
+    drawMetalRivet(
+      ctx,
+      cap.x,
+      cap.y,
+      Math.max(1.8, r - 0.5),
+      r >= 5 ? theme.secondary : theme.metalLight,
+      theme.metalDark,
+      theme.metalHighlight,
+      r >= 5.5,
+    );
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders the complete static playfield backdrop (surface material, cabinet frame,
+ * divider eaves, wireform return rails, apron, launch lane, and 4-layer 3D static walls)
+ * onto the provided 2D canvas context. Used both for offscreen baking and direct fallback.
+ */
+export function renderStaticTableBackdrop(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+): void {
+  const theme = getTableArtTheme(layout.tableNumber);
+
+  // 1. Table-specific baseplate material
+  if (layout.tableNumber === 2) {
+    drawTable2Surface(ctx, layout, theme);
+  } else if (layout.tableNumber === 3) {
+    drawTable3Surface(ctx, layout, theme);
+  } else {
+    drawTable1Surface(ctx, layout, theme);
+  }
+
+  // 2. Under-glass perimeter vignette & center focus depth
+  drawUnderGlassVignette(ctx, layout);
+
+  // 3. Solid cabinet outer frame, arch surround & rivets
+  drawCabinetOuterFrame(ctx, layout, theme);
+
+  // 4. Sculpted bevel housings behind side shoulder deflectors & target banks
+  drawSculptedBevelHousings(ctx, layout, theme);
+
+  // 5. Left/Right translucent acrylic + dual metallic wireform return rails
+  drawReturnWireformRails(ctx, layout, theme);
+
+  // 6. Upper/lower deck divider eaves & recessed bridge threshold (y = 640)
+  drawTwinDeckBridgeAndEaves(ctx, layout, theme);
+
+  // 7. Bottom beveled cabinet apron & grooved launch lane ruler
+  drawApronAndLaunchLane(ctx, layout, theme);
+
+  // 8. Four-layer 3D static walls & dome-head metallic post caps
+  drawFourLayerStaticWalls(ctx, layout, theme);
+}
+
+/**
+ * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck).
+ * Accepts an injected CanvasFactory (browser: HTML canvas factory; engine default:
+ * OffscreenCanvas if available, otherwise gracefully degrades to direct rendering).
+ */
+export class TableBackdropCache {
+  private readonly cache = new Map<string, OffscreenCanvasLike>();
+  private readonly createCanvas: CanvasFactory;
+  private hits = 0;
+  private misses = 0;
+  private lastKey = '';
+
+  constructor(createCanvas?: CanvasFactory) {
+    this.createCanvas =
+      createCanvas ??
+      ((width: number, height: number) => {
+        if (typeof OffscreenCanvas !== 'undefined') {
+          return new OffscreenCanvas(width, height);
+        }
+        return null;
+      });
+  }
+
+  static buildKey(layout: TableLayout, dpr: number): string {
+    const qDpr = clampBackdropDpr(dpr);
+    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}`;
+  }
+
+  getBackdrop(layout: TableLayout, dpr: number): OffscreenCanvasLike | null {
+    const qDpr = clampBackdropDpr(dpr);
+    const key = TableBackdropCache.buildKey(layout, qDpr);
+    this.lastKey = key;
+
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.hits += 1;
+      return existing;
+    }
+
+    this.misses += 1;
+    const pixelW = Math.max(1, Math.round(layout.width * qDpr));
+    const pixelH = Math.max(1, Math.round(layout.worldHeight * qDpr));
+    const canvas = this.createCanvas(pixelW, pixelH);
+    if (!canvas) return null;
+
+    const offCtx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!offCtx) return null;
+
+    offCtx.save();
+    offCtx.setTransform(qDpr, 0, 0, qDpr, 0, 0);
+    renderStaticTableBackdrop(offCtx, layout);
+    offCtx.restore();
+
+    if (this.cache.size >= MAX_BACKDROP_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.cache.delete(oldestKey);
+      }
+    }
+    this.cache.set(key, canvas);
+    return canvas;
+  }
+
+  /**
+   * Draws the cached static backdrop into the world-space target context,
+   * or falls back to direct rendering if offscreen canvas allocation is unavailable.
+   */
+  drawBackdrop(ctx: CanvasRenderingContext2D, layout: TableLayout, dpr: number): boolean {
+    const cached = this.getBackdrop(layout, dpr);
+    if (cached) {
+      ctx.drawImage(cached as CanvasImageSource, 0, 0, layout.width, layout.worldHeight);
+      return true;
+    }
+    renderStaticTableBackdrop(ctx, layout);
+    return false;
+  }
+
+  getEntryCount(): number {
+    return this.cache.size;
+  }
+
+  getHitCount(): number {
+    return this.hits;
+  }
+
+  getMissCount(): number {
+    return this.misses;
+  }
+
+  getLastKey(): string {
+    return this.lastKey;
+  }
+
+  clear(): void {
+    this.cache.clear();
+    this.hits = 0;
+    this.misses = 0;
+    this.lastKey = '';
+  }
+}

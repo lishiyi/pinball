@@ -1,5 +1,6 @@
-import { getExpeditionTable } from '../../data/biomes';
+import type { TableNumber } from '../../data/biomes';
 import { DECK_SPLIT_Y } from '../cameraController';
+import type { SegmentCollider } from '../mechanics/types';
 import { getRankProgressFraction } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
 import {
@@ -29,6 +30,95 @@ import {
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
 import type { OffscreenGlowCache } from './offscreenCache';
+import {
+  drawMetalRivet,
+  drawPlayfieldInsert,
+  getTableArtTheme,
+  hexToRgba,
+  SHADOW_COLOR,
+  SHADOW_OFFSET_X,
+  SHADOW_OFFSET_Y,
+} from './playfieldInserts';
+import { renderStaticTableBackdrop, type TableBackdropCache } from './tableBackdropCache';
+
+/**
+ * Draws a physical hinged metallic spring-wire one-way gate (pivot stud + angled brushed rod
+ * + specular edge + status indicator stud), completely replacing legacy dashed gate lines.
+ */
+function renderOneWayWireGate(
+  ctx: CanvasRenderingContext2D,
+  gate: SegmentCollider,
+  isOpenStyle: boolean,
+  accentColor: string,
+  tableNumber: TableNumber,
+): void {
+  const theme = getTableArtTheme(tableNumber);
+  const mx = (gate.ax + gate.bx) * 0.5;
+  const my = (gate.ay + gate.by) * 0.5;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  // Contact shadow
+  ctx.beginPath();
+  ctx.moveTo(gate.ax + SHADOW_OFFSET_X * 0.65, gate.ay + SHADOW_OFFSET_Y * 0.65);
+  ctx.lineTo(gate.bx + SHADOW_OFFSET_X * 0.65, gate.by + SHADOW_OFFSET_Y * 0.65);
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = SHADOW_COLOR;
+  ctx.stroke();
+
+  // Dark metallic wire casing
+  ctx.beginPath();
+  ctx.moveTo(gate.ax, gate.ay);
+  ctx.lineTo(gate.bx, gate.by);
+  ctx.lineWidth = 3.4;
+  ctx.strokeStyle = '#181122';
+  ctx.stroke();
+
+  // Brushed chrome/accent hinged wire flap
+  ctx.beginPath();
+  ctx.moveTo(gate.ax, gate.ay);
+  ctx.lineTo(gate.bx, gate.by);
+  ctx.lineWidth = 1.9;
+  ctx.strokeStyle = isOpenStyle ? accentColor : '#ff7b6b';
+  ctx.stroke();
+
+  // Thin specular reflection along wire flap
+  ctx.beginPath();
+  ctx.moveTo(gate.ax - 0.6, gate.ay - 0.6);
+  ctx.lineTo(gate.bx - 0.6, gate.by - 0.6);
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.stroke();
+
+  // Center spring-hinge sleeve collar
+  ctx.beginPath();
+  ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+  ctx.fillStyle = isOpenStyle ? hexToRgba(accentColor, 0.9) : '#ff7b6b';
+  ctx.fill();
+
+  // End hinge pivot studs
+  drawMetalRivet(
+    ctx,
+    gate.ax,
+    gate.ay,
+    2.3,
+    theme.metalLight,
+    theme.metalDark,
+    theme.metalHighlight,
+  );
+  drawMetalRivet(
+    ctx,
+    gate.bx,
+    gate.by,
+    2.0,
+    theme.metalLight,
+    theme.metalDark,
+    theme.metalHighlight,
+  );
+
+  ctx.restore();
+}
 
 /**
  * Renders the screen-space side mini deck bar (with top Skill Shot ★ pips,
@@ -235,14 +325,14 @@ export function renderPinballFrame(
   cssHeight: number,
   dpr: number,
   spriteLookup?: CreatureSpriteLookup,
+  backdropCache?: TableBackdropCache,
 ): void {
   const { layout, world, camera } = sim;
-  const tableCfg = getExpeditionTable(sim.tableNumber);
-  const palette = tableCfg.palette;
   const clampedDpr = Math.min(2, Math.max(1, dpr));
   const viewportH = camera.viewportHeight;
   const scaleX = (cssWidth * clampedDpr) / layout.width;
   const scaleY = (cssHeight * clampedDpr) / viewportH;
+  const artTheme = getTableArtTheme(sim.tableNumber);
 
   ctx.save();
   ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
@@ -251,36 +341,17 @@ export function renderPinballFrame(
   ctx.save();
   ctx.translate(0, -camera.cameraY);
 
-  // 1. Twin-deck themed dungeon stone backdrop (Table 1 Mushroom / Table 2 Crystal / Table 3 Starlight)
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, layout.worldHeight);
-  bgGrad.addColorStop(0, palette.bgTop);
-  bgGrad.addColorStop(0.42, palette.bgUpperMid);
-  bgGrad.addColorStop(0.52, palette.bgLowerMid);
-  bgGrad.addColorStop(1, palette.bgBottom);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, layout.width, layout.worldHeight);
-
-  // Subtle cozy stone grid pattern
-  ctx.strokeStyle = 'rgba(255, 248, 236, 0.032)';
-  ctx.lineWidth = 1;
-  for (let x = 24; x < layout.launchLane.dividerX; x += 36) {
-    ctx.beginPath();
-    ctx.moveTo(x, 20);
-    ctx.lineTo(x, layout.worldHeight);
-    ctx.stroke();
-  }
-  for (let y = 40; y < layout.worldHeight; y += 36) {
-    ctx.beginPath();
-    ctx.moveTo(layout.bounds.left, y);
-    ctx.lineTo(layout.launchLane.dividerX, y);
-    ctx.stroke();
+  // 1. Static baked offscreen backdrop (table wood/geode/nebula material, cabinet frame,
+  //    sculpted divider eaves, wireform return rails, beveled apron, launch lane, and 4-layer 3D walls)
+  if (backdropCache) {
+    backdropCache.drawBackdrop(ctx, layout, clampedDpr);
+  } else {
+    renderStaticTableBackdrop(ctx, layout);
   }
 
-  // M4 Ambient themed offscreen glows & twinkles (fixed 6 sprites, zero shadowBlur)
-  const ambientColor =
-    sim.tableNumber === 2 ? '#6ec8ff' : sim.tableNumber === 3 ? '#cfa3ff' : '#5bd1a4';
-  const ambientAccent =
-    sim.tableNumber === 2 ? '#ff99c8' : sim.tableNumber === 3 ? '#ffbe55' : '#ffbe55';
+  // Subtle ambient themed offscreen glows & twinkles (fixed 6 sprites, restrained alpha for high combat contrast)
+  const ambientColor = artTheme.accent;
+  const ambientAccent = artTheme.secondary;
   const ambientSpots = [
     { x: 64, y: 170, r: 44, phase: 0.2 },
     { x: 266, y: 215, r: 42, phase: 1.5 },
@@ -295,11 +366,11 @@ export function renderPinballFrame(
     const glowSprite = glowCache.getGlowSprite(
       i % 2 === 0 ? ambientColor : ambientAccent,
       spot.r,
-      0.55,
+      0.48,
     );
     if (glowSprite) {
       ctx.save();
-      ctx.globalAlpha = 0.1 + pulse * 0.1;
+      ctx.globalAlpha = 0.07 + pulse * 0.07;
       ctx.drawImage(
         glowSprite as CanvasImageSource,
         spot.x - spot.r,
@@ -310,10 +381,10 @@ export function renderPinballFrame(
       ctx.restore();
     }
     const sparkle = glowCache.getSparkleSprite(i % 2 === 0 ? ambientAccent : ambientColor, 8);
-    if (sparkle && pulse > 0.35) {
-      const sr = 5 + pulse * 4;
+    if (sparkle && pulse > 0.42) {
+      const sr = 4.5 + pulse * 3.5;
       ctx.save();
-      ctx.globalAlpha = (pulse - 0.35) * 0.72;
+      ctx.globalAlpha = (pulse - 0.42) * 0.58;
       ctx.drawImage(
         sparkle as CanvasImageSource,
         spot.x + Math.sin(sim.elapsedSeconds + spot.phase) * 8 - sr,
@@ -325,38 +396,8 @@ export function renderPinballFrame(
     }
   }
 
-  // Twin-deck transition divider line at y = 640
+  // Lower-deck embedded Rank Star Medallion & Cross-Shot Combo Chevron Inserts
   if (layout.isTwinDeck) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 190, 85, 0.22)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(48, DECK_SPLIT_Y);
-    ctx.lineTo(284, DECK_SPLIT_Y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = 'rgba(255, 248, 236, 0.28)';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('▲ 上层秘境 · 漏球安全跌回下层 ▼', layout.playfieldCenterX, DECK_SPLIT_Y - 6);
-    ctx.restore();
-
-    // Left & right upward return rail shading + upward chevron hints
-    ctx.fillStyle = palette.railTint;
-    ctx.fillRect(layout.bounds.left, 510, 31, 326);
-    ctx.fillRect(287, 510, 31, 326);
-
-    ctx.fillStyle = palette.railChevron;
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    for (const cy of [580, 660, 740, 810]) {
-      ctx.fillText('▲', 29.5, cy);
-      ctx.fillText('▲', 302.5, cy);
-    }
-
-    // Space-Cadet-style lower-deck center Rank Star Emblem (open floor between slingshots)
     renderRankFloorEmblem(
       ctx,
       layout.playfieldCenterX,
@@ -366,106 +407,66 @@ export function renderPinballFrame(
       sim.tableBondStacks,
       sim.elapsedSeconds,
       glowCache,
+      sim.tableNumber,
     );
 
-    // Classic Cross-Shot Combo Insert floor chevrons (left-orbit, right-orbit, center-pad)
     renderComboShotInserts(ctx, sim.comboShotTarget, sim.elapsedSeconds, sim.tableNumber);
   }
 
-  // Launch lane floor shading & upward chevrons
-  ctx.fillStyle = 'rgba(18, 10, 26, 0.36)';
-  ctx.fillRect(
-    layout.launchLane.dividerX,
-    layout.launchLane.gateTopY,
-    layout.launchLane.rightX - layout.launchLane.dividerX,
-    layout.launchLane.floorY - layout.launchLane.gateTopY,
-  );
-
+  // Animated launch-lane chevron inserts when ball is staged for launch
   if (world.ball.inLaunchLane && world.ball.respawnTimer <= 0) {
-    ctx.fillStyle = 'rgba(255, 190, 85, 0.45)';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'center';
+    let idx = 0;
     for (let cy = 260; cy < layout.launchLane.restY - 60; cy += 150) {
-      ctx.fillText('▲', layout.launchLane.centerX, cy);
+      const wave = 0.45 + 0.55 * Math.sin(sim.elapsedSeconds * 7 - idx * 1.1);
+      drawPlayfieldInsert(ctx, {
+        x: layout.launchLane.centerX,
+        y: cy,
+        radius: 6.2,
+        color: '#ffbe55',
+        lit: true,
+        intensity: 0.45 + wave * 0.5,
+        shape: 'chevron',
+      });
+      idx += 1;
     }
   }
 
-  // Bottom bubble shield visual bar when active on any ball
+  // Bottom bubble shield energy barrier when active on any ball
   if (world.balls.some((b) => b.bubbleShieldTimer > 0)) {
+    const leftX = layout.flippers.left.pivot.x + 12;
+    const rightX = layout.flippers.right.pivot.x - 12;
+    const barY = layout.worldHeight - 10;
     ctx.save();
-    ctx.strokeStyle = 'rgba(110, 200, 255, 0.78)';
-    ctx.lineWidth = 4;
     ctx.lineCap = 'round';
+    // Outer soft plasma halo
+    ctx.strokeStyle = 'rgba(110, 200, 255, 0.28)';
+    ctx.lineWidth = 9;
     ctx.beginPath();
-    ctx.moveTo(layout.flippers.left.pivot.x + 12, layout.worldHeight - 10);
-    ctx.lineTo(layout.flippers.right.pivot.x - 12, layout.worldHeight - 10);
+    ctx.moveTo(leftX, barY);
+    ctx.lineTo(rightX, barY);
+    ctx.stroke();
+    // Main luminous shield beam
+    ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(leftX, barY);
+    ctx.lineTo(rightX, barY);
+    ctx.stroke();
+    // Bright specular core
+    ctx.strokeStyle = '#eefaff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(leftX + 2, barY);
+    ctx.lineTo(rightX - 2, barY);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 2. Playfield outer arch, walls, divider posts, and one-way gates
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  ctx.strokeStyle = palette.wallStroke;
-  ctx.lineWidth = 4;
-  for (const wall of layout.walls) {
-    if (wall.id.includes('drain-guard')) continue;
-    ctx.beginPath();
-    ctx.moveTo(wall.ax, wall.ay);
-    ctx.lineTo(wall.bx, wall.by);
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = 'rgba(255, 248, 236, 0.42)';
-  ctx.lineWidth = 1.4;
-  for (const wall of layout.walls) {
-    if (wall.id.includes('drain-guard')) continue;
-    ctx.beginPath();
-    ctx.moveTo(wall.ax, wall.ay);
-    ctx.lineTo(wall.bx, wall.by);
-    ctx.stroke();
-  }
-
-  // Rounded rubber post caps & rail-mouth deflectors
-  for (const cap of layout.postCaps) {
-    ctx.beginPath();
-    ctx.arc(cap.x, cap.y, cap.radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#fff8ec';
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = '#462c49';
-    ctx.stroke();
-    if (cap.radius >= 5) {
-      ctx.beginPath();
-      ctx.arc(cap.x, cap.y, cap.radius - 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffbe55';
-      ctx.fill();
-    }
-  }
-
-  // Launch lane one-way exit gate
-  ctx.strokeStyle = world.ball.inLaunchLane ? 'rgba(91, 209, 164, 0.55)' : '#ff7b6b';
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash(world.ball.inLaunchLane ? [5, 5] : []);
-  ctx.beginPath();
-  ctx.moveTo(layout.oneWayGate.ax, layout.oneWayGate.ay);
-  ctx.lineTo(layout.oneWayGate.bx, layout.oneWayGate.by);
-  ctx.stroke();
-
-  // Slanted upward return rail exit gates
-  ctx.strokeStyle = 'rgba(91, 209, 164, 0.72)';
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([4, 4]);
+  // 2. Dynamic physical hinged metallic one-way gates (zero setLineDash)
+  renderOneWayWireGate(ctx, layout.oneWayGate, world.ball.inLaunchLane, '#5bd1a4', sim.tableNumber);
   for (const g of layout.returnRailGates) {
-    ctx.beginPath();
-    ctx.moveTo(g.ax, g.ay);
-    ctx.lineTo(g.bx, g.by);
-    ctx.stroke();
+    renderOneWayWireGate(ctx, g, true, artTheme.accent, sim.tableNumber);
   }
-  ctx.setLineDash([]);
-  ctx.restore();
 
   // 3. Built-in mechanics (rollovers, bumpers, slingshots, kickbacks, targets, mycelium ring, guard post, camp hole, capture ring)
   for (let i = 0; i < sim.rollovers.length; i += 1) {
@@ -480,9 +481,9 @@ export function renderPinballFrame(
   for (const mech of sim.mechanics) {
     const vis = mech.getVisualState();
     if (vis.type === 'bumper') {
-      renderMushroomBumper(ctx, vis, glowCache);
+      renderMushroomBumper(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'slingshot') {
-      renderSlingshot(ctx, vis, glowCache);
+      renderSlingshot(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'kickback') {
       renderKickback(ctx, vis, glowCache);
     } else if (vis.type === 'target') {
@@ -491,7 +492,7 @@ export function renderPinballFrame(
     } else if (vis.type === 'spinner') {
       renderSpinner(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'mycelium-ring') {
-      renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache);
+      renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber);
     } else if (vis.type === 'guard-post') {
       renderGuardPost(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'prism-reflector') {
@@ -512,6 +513,7 @@ export function renderPinballFrame(
       sim.campHoleHealedThisStage,
       sim.elapsedSeconds,
       glowCache,
+      sim.tableNumber,
     );
   }
   renderCaptureRing(
@@ -520,6 +522,7 @@ export function renderPinballFrame(
     sim.lockedCaptureTargetId !== null,
     sim.elapsedSeconds,
     glowCache,
+    sim.tableNumber,
   );
 
   // 3b. Dynamic aftermath Pickup Motes & Echo Bumpers (spawned on enemy defeats / Boss HP milestones)
@@ -552,17 +555,27 @@ export function renderPinballFrame(
   }
 
   // 5. Plunger & Lower + Upper Flippers
-  renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.atPlungerRest);
-  renderFlipper(ctx, world.flippers.left);
-  renderFlipper(ctx, world.flippers.right);
-  if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft);
-  if (world.flippers.upperRight) renderFlipper(ctx, world.flippers.upperRight);
+  renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.atPlungerRest, sim.tableNumber);
+  renderFlipper(ctx, world.flippers.left, sim.tableNumber);
+  renderFlipper(ctx, world.flippers.right, sim.tableNumber);
+  if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft, sim.tableNumber);
+  if (world.flippers.upperRight) renderFlipper(ctx, world.flippers.upperRight, sim.tableNumber);
 
-  // 6. Pinball(s) with per-ball Rank-upgraded trails
+  // 6. Pinball(s) with per-ball chrome steel shading & tapered Rank-upgraded ribbon trails
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
     const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
-    renderBall(ctx, b, trail, glowCache, sim.leaderColor, sim.rankLevel, sim.elapsedSeconds, i > 0);
+    renderBall(
+      ctx,
+      b,
+      trail,
+      glowCache,
+      sim.leaderColor,
+      sim.rankLevel,
+      sim.elapsedSeconds,
+      i > 0,
+      sim.tableNumber,
+    );
   }
 
   // 7. World-space particles, floating damage text & debug wireframe
