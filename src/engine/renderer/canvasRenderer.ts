@@ -7,7 +7,9 @@ import {
   renderCampHole,
   renderCaptureProjectile,
   renderCaptureRing,
+  renderComboShotInserts,
   renderDropTarget,
+  renderEchoBumper,
   renderEnemy,
   renderFlipper,
   renderGuardPost,
@@ -15,12 +17,14 @@ import {
   renderMushroomBumper,
   renderMyceliumBeam,
   renderMyceliumRing,
+  renderPickupMote,
   renderPlunger,
   renderPrismReflector,
   renderRankFloorEmblem,
   renderRollover,
   renderRuneGate,
   renderSlingshot,
+  renderSpinner,
   renderStarWheel,
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
@@ -363,6 +367,9 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       glowCache,
     );
+
+    // Classic Cross-Shot Combo Insert floor chevrons (left-orbit, right-orbit, center-pad)
+    renderComboShotInserts(ctx, sim.comboShotTarget, sim.elapsedSeconds, sim.tableNumber);
   }
 
   // Launch lane floor shading & upward chevrons
@@ -479,7 +486,10 @@ export function renderPinballFrame(
     } else if (vis.type === 'kickback') {
       renderKickback(ctx, vis, glowCache);
     } else if (vis.type === 'target') {
-      renderDropTarget(ctx, vis, glowCache);
+      const guided = sim.upperTargetGuideSide !== null && vis.bank === sim.upperTargetGuideSide;
+      renderDropTarget(ctx, vis, glowCache, guided, sim.elapsedSeconds, sim.tableNumber);
+    } else if (vis.type === 'spinner') {
+      renderSpinner(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'mycelium-ring') {
       renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache);
     } else if (vis.type === 'guard-post') {
@@ -512,6 +522,14 @@ export function renderPinballFrame(
     glowCache,
   );
 
+  // 3b. Dynamic aftermath Pickup Motes & Echo Bumpers (spawned on enemy defeats / Boss HP milestones)
+  for (let i = 0; i < sim.pickupMotes.length; i += 1) {
+    renderPickupMote(ctx, sim.pickupMotes[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
+  }
+  for (let i = 0; i < sim.echoBumpers.length; i += 1) {
+    renderEchoBumper(ctx, sim.echoBumpers[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
+  }
+
   // 4. Dungeon enemies
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
@@ -526,9 +544,12 @@ export function renderPinballFrame(
     );
   }
 
-  // 4b. Flying heart capture ball & lower-deck remote mycelium spore beam
+  // 4b. Flying heart capture ball, mycelium beam & cross-shot / echo homing beams
   renderCaptureProjectile(ctx, sim.captureProjectile, glowCache);
   renderMyceliumBeam(ctx, sim.myceliumBeam, glowCache, sim.tableNumber);
+  for (let i = 0; i < sim.homingBeams.length; i += 1) {
+    renderMyceliumBeam(ctx, sim.homingBeams[i]!, glowCache, sim.tableNumber);
+  }
 
   // 5. Plunger & Lower + Upper Flippers
   renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.atPlungerRest);

@@ -11,6 +11,7 @@ import type {
   RolloverMechanicConfig,
   RuneGateMechanicConfig,
   SlingshotMechanicConfig,
+  SpinnerMechanicConfig,
   StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, SegmentCollider } from './mechanics/types';
@@ -94,6 +95,7 @@ export interface TableLayout {
   readonly captureRing: CaptureRingMechanicConfig;
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
+  readonly spinners?: readonly SpinnerMechanicConfig[];
   readonly campHole?: CampHoleConfig;
   readonly myceliumRing?: MyceliumRingMechanicConfig;
   readonly guardPost?: GuardPostMechanicConfig;
@@ -243,6 +245,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     captureRing: preset.captureRing,
     kickbacks: preset.kickbacks,
     dropTargets: preset.dropTargets,
+    spinners: preset.spinners,
     campHole: preset.campHole,
     myceliumRing: preset.myceliumRing,
     guardPost: preset.guardPost,
@@ -586,6 +589,7 @@ export function buildTableLayout(
     captureRing,
     kickbacks: [],
     dropTargets: [],
+    spinners: [],
     enemyAnchors,
     archPoints,
   };

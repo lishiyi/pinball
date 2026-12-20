@@ -404,11 +404,21 @@ export class HudEffectsRenderer {
       case 'target-hit':
         this.spawnBurst(event.x, event.y, 5, '#ffbe55', 130);
         break;
-      case 'target-bank-cleared':
-        this.spawnBurst(event.x, event.y, 12, '#5bd1a4', 180);
-        this.spawnRing(event.x, event.y, 12, 48, '#5bd1a4', 0.34, 2.8);
-        this.spawnText(152, event.y - 12, '🎯 靶牌全破！救球柱点亮', '#5bd1a4', 1.0, 1.0);
+      case 'target-bank-cleared': {
+        const isUpperSide = event.secondaryValue === 2;
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, isUpperSide ? 10 : 12, color, 175);
+        this.spawnRing(event.x, event.y, 12, 46, color, 0.32, 2.8);
+        this.spawnText(
+          166,
+          event.y - 12,
+          isUpperSide ? '🎯 侧壁双靶达成！快击对侧触发超载' : '🎯 靶牌全破！救球柱点亮',
+          color,
+          0.98,
+          1.0,
+        );
         break;
+      }
       case 'camp-hole-enter':
         this.spawnBurst(event.x, event.y, 10, '#ff9f43', 150);
         this.spawnRing(event.x, event.y, 10, 42, '#ff9f43', 0.32, 2.8);
@@ -535,6 +545,82 @@ export class HudEffectsRenderer {
           1.1,
         );
         break;
+      case 'echo-bumper-hit': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#ffbe55' : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, 5, color, 125);
+        this.spawnRing(event.x, event.y, 10, 26, color, 0.22, 2.2);
+        break;
+      }
+      case 'echo-bumper-burst': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#ffbe55' : '#5bd1a4';
+        const burstLabel =
+          tableNumber === 2
+            ? '💎 碎晶爆裂！'
+            : tableNumber === 3
+              ? '✦ 星骸脉冲！'
+              : '🍄 孢子残响！';
+        this.spawnBurst(event.x, event.y, 14, color, 200);
+        this.spawnRing(event.x, event.y, 12, 54, color, 0.36, 3.2);
+        this.spawnText(event.x, event.y - 16, burstLabel, color, 1.12, 0.95);
+        break;
+      }
+      case 'pickup-mote': {
+        const color = tableNumber === 2 ? '#8ce4ff' : tableNumber === 3 ? '#ffe082' : '#8ef0c7';
+        this.spawnBurst(event.x, event.y, 4, color, 95);
+        break;
+      }
+      case 'spinner-tick': {
+        const color =
+          event.value > 1
+            ? '#ffbe55'
+            : tableNumber === 2
+              ? '#6ec8ff'
+              : tableNumber === 3
+                ? '#c490ff'
+                : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, 2, color, 85);
+        if (event.secondaryValue === 0) {
+          this.spawnText(
+            event.x,
+            event.y - 14,
+            event.value > 1 ? '🌀 风车×2!' : '🌀 风车连击!',
+            color,
+            0.88,
+            0.55,
+          );
+        }
+        break;
+      }
+      case 'overdrive-start': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const label =
+          tableNumber === 2
+            ? '💎 棱镜超载 8s！风车×2 · 阵+2'
+            : tableNumber === 3
+              ? '✦ 星轨超载 8s！风车×2 · 阵+2'
+              : '🍄 轨道超载 8s！风车×2 · 阵+2';
+        this.skillFlash = Math.max(this.skillFlash, 0.55);
+        this.spawnBurst(event.x, event.y, 16, color, 210);
+        this.spawnRing(event.x, event.y, 14, 62, '#ffbe55', 0.4, 3.4);
+        this.spawnText(166, Math.max(120, event.y - 18), label, color, 1.06, 1.15);
+        break;
+      }
+      case 'cross-shot': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#ffbe55' : '#5bd1a4';
+        const chain = Math.max(1, Math.round(event.secondaryValue));
+        const dmg = Math.round(event.value);
+        this.spawnBurst(event.x, event.y, 14, color, 200);
+        this.spawnRing(event.x, event.y, 14, 54, '#ffbe55', 0.34, 3.0);
+        this.spawnText(
+          event.x,
+          Math.max(96, event.y - 20),
+          dmg > 0 ? `⚡ 追灯连击 ×${chain}！-${dmg}` : `⚡ 追灯连击 ×${chain}！`,
+          color,
+          1.1,
+          0.95,
+        );
+        break;
+      }
       default:
         break;
     }

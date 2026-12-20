@@ -58,7 +58,7 @@ function getGuideCards(tableNumber: 1 | 2 | 3): readonly GuideCard[] {
       icon: '✨',
       accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
       title: '台面机关 · 全是正收益',
-      body: `${tableSpec.mechanics} 下层 🔥 暖心营地洞每阶段首次滚入即时回 +12 HP 与能量。`,
+      body: `${tableSpec.mechanics} 击杀怪物会在原位留下「残核撞柱」与星屑珠（撞满 3 次爆裂溅射敌怪）；射穿轨道口高速风车、击亮上层侧壁 4 靶开启 8s 轨道超载，或跟随地面发光追灯箭头交叉连击可发射星轨追踪弹！下层 🔥 暖心营地洞每阶段首次滚入即时回 +12 HP 与能量。`,
     },
     {
       icon: '🛡️',

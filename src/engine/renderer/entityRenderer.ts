@@ -3,7 +3,14 @@ import type { CaptureRingMechanic } from '../mechanics/builtInMechanics';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { BallState, FlipperState, PlungerState } from '../physics';
 import type { LaunchLaneConfig } from '../tableBuilder';
-import type { ActiveCaptureProjectile, ActiveMyceliumBeam, SimEnemy } from '../tableSimulation';
+import type {
+  ActiveCaptureProjectile,
+  ActiveMyceliumBeam,
+  ComboShotTargetState,
+  SimEchoBumper,
+  SimEnemy,
+  SimPickupMote,
+} from '../tableSimulation';
 import {
   computeBallVelocityStretch,
   computeBumperJellyScale,
@@ -894,11 +901,32 @@ export function renderDropTarget(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  guided = false,
+  elapsedSeconds = 0,
+  tableNumber: 1 | 2 | 3 = 1,
 ): void {
   const pts = visual.points;
   if (!pts || pts.length < 2) return;
-  if (visual.lit || visual.pulse > 0.05) {
-    drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', 22, 0.45 + visual.pulse * 0.4);
+  const isUpper = visual.bank === 'upper-left' || visual.bank === 'upper-right';
+  const litColor = isUpper
+    ? tableNumber === 2
+      ? '#6ec8ff'
+      : tableNumber === 3
+        ? '#c490ff'
+        : '#5bd1a4'
+    : '#5bd1a4';
+  const guidePulse = guided && !visual.lit ? 0.5 + 0.5 * Math.sin(elapsedSeconds * 11) : 0;
+
+  if (visual.lit || visual.pulse > 0.05 || guidePulse > 0.1) {
+    drawGlow(
+      ctx,
+      glowCache,
+      visual.x,
+      visual.y,
+      visual.lit ? litColor : '#ffbe55',
+      22,
+      visual.lit ? 0.45 + visual.pulse * 0.4 : 0.22 + guidePulse * 0.42 + visual.pulse * 0.4,
+    );
   }
   ctx.save();
   ctx.lineCap = 'round';
@@ -913,7 +941,7 @@ export function renderDropTarget(
   ctx.moveTo(pts[0]!.x, pts[0]!.y);
   ctx.lineTo(pts[1]!.x, pts[1]!.y);
   ctx.lineWidth = 3.5;
-  ctx.strokeStyle = visual.lit ? '#5bd1a4' : '#ffbe55';
+  ctx.strokeStyle = visual.lit ? litColor : guidePulse > 0.5 ? '#fff2c2' : '#ffbe55';
   ctx.stroke();
   ctx.restore();
 }
@@ -1376,4 +1404,297 @@ export function renderRankFloorEmblem(
   }
 
   ctx.restore();
+}
+
+function getTableThemeColors(tableNumber: 1 | 2 | 3): {
+  readonly primary: string;
+  readonly highlight: string;
+  readonly deep: string;
+} {
+  if (tableNumber === 2) {
+    return { primary: '#6ec8ff', highlight: '#e3fbff', deep: '#24588c' };
+  }
+  if (tableNumber === 3) {
+    return { primary: '#c490ff', highlight: '#ffe89e', deep: '#4c2c7a' };
+  }
+  return { primary: '#5bd1a4', highlight: '#dcffef', deep: '#215c46' };
+}
+
+/**
+ * Renders a defeated-monster Echo Bumper with pulsing outer halo, remaining hit pips (3),
+ * and thin remaining TTL arc (zero shadowBlur).
+ */
+export function renderEchoBumper(
+  ctx: CanvasRenderingContext2D,
+  echo: SimEchoBumper,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+  tableNumber: 1 | 2 | 3 = 1,
+): void {
+  const theme = getTableThemeColors(tableNumber);
+  const ttlFrac = Math.max(0, Math.min(1, echo.ttl / echo.maxTtl));
+  const remainHits = Math.max(0, echo.maxHits - echo.hits);
+  const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * 7.5 + echo.x * 0.1);
+  const r = echo.radius;
+
+  drawGlow(
+    ctx,
+    glowCache,
+    echo.x,
+    echo.y,
+    theme.primary,
+    r * 2.2,
+    (0.28 + breathe * 0.16 + echo.pulse * 0.42) * Math.min(1, ttlFrac * 2.5 + 0.25),
+  );
+
+  ctx.save();
+  ctx.translate(echo.x, echo.y);
+  const jelly = computeBumperJellyScale(echo.pulse, 0.22);
+  ctx.scale(jelly.sx, jelly.sy);
+
+  // Pulsing outer echo ring
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 3.2 + breathe * 1.6, 0, Math.PI * 2);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = theme.primary;
+  ctx.globalAlpha = 0.45 + breathe * 0.35;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Core bumper body
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = echo.pulse > 0.25 ? theme.highlight : theme.deep;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Inner luminous core disc
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+  ctx.fillStyle = theme.primary;
+  ctx.fill();
+
+  // Remaining TTL thin progress arc
+  if (ttlFrac > 0.02) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ttlFrac);
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ttlFrac < 0.25 ? '#ff7b6b' : theme.highlight;
+    ctx.stroke();
+  }
+
+  // 3 remaining-hit indicator pips around inner perimeter
+  for (let i = 0; i < echo.maxHits; i += 1) {
+    const a = -Math.PI / 2 + (Math.PI * 2 * i) / echo.maxHits;
+    const px = Math.cos(a) * (r * 0.68);
+    const py = Math.sin(a) * (r * 0.68);
+    const activePip = i < remainHits;
+    ctx.beginPath();
+    ctx.arc(px, py, activePip ? 2.2 : 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = activePip ? '#fff8ec' : 'rgba(255, 248, 236, 0.2)';
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a floating pass-through Pickup Mote with gentle bobbing/breathing animation (zero shadowBlur).
+ */
+export function renderPickupMote(
+  ctx: CanvasRenderingContext2D,
+  mote: SimPickupMote,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+  tableNumber: 1 | 2 | 3 = 1,
+): void {
+  if (mote.collected) return;
+  const theme = getTableThemeColors(tableNumber);
+  const ttlFrac = Math.max(0, Math.min(1, mote.ttl / mote.maxTtl));
+  const bobY = Math.sin(elapsedSeconds * 4.6 + mote.phase) * 2.2;
+  const breathe = 0.9 + 0.14 * Math.sin(elapsedSeconds * 6.2 + mote.phase);
+  const blink = ttlFrac < 0.25 ? 0.45 + 0.55 * Math.abs(Math.sin(elapsedSeconds * 16)) : 1;
+  const vr = mote.visualRadius * breathe;
+
+  drawGlow(ctx, glowCache, mote.x, mote.y + bobY, theme.primary, vr * 2.4, 0.34 * blink);
+
+  ctx.save();
+  ctx.translate(mote.x, mote.y + bobY);
+  ctx.globalAlpha = blink;
+
+  ctx.beginPath();
+  ctx.arc(0, 0, vr, 0, Math.PI * 2);
+  ctx.fillStyle = theme.primary;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#fff8ec';
+  ctx.stroke();
+
+  // Inner bright star core
+  ctx.beginPath();
+  ctx.arc(0, 0, vr * 0.44, 0, Math.PI * 2);
+  ctx.fillStyle = theme.highlight;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Renders a rail-entrance high-speed Spinner with cos(spinAngle) dynamic foreshortening
+ * and front/back brightness inversion (zero shadowBlur).
+ */
+export function renderSpinner(
+  ctx: CanvasRenderingContext2D,
+  visual: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+  tableNumber: 1 | 2 | 3 = 1,
+): void {
+  const pts = visual.points;
+  if (!pts || pts.length < 2) return;
+  const p0 = pts[0]!;
+  const p1 = pts[1]!;
+  const cx = (p0.x + p1.x) * 0.5;
+  const cy = (p0.y + p1.y) * 0.5;
+  const span = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+  const angle = visual.angle ?? 0;
+  const cosA = Math.cos(angle);
+  const isOverdrive = visual.overdrive === true;
+  const theme = getTableThemeColors(tableNumber);
+
+  if (visual.lit || isOverdrive || visual.pulse > 0.05) {
+    drawGlow(
+      ctx,
+      glowCache,
+      cx,
+      cy,
+      isOverdrive ? '#ffbe55' : theme.primary,
+      18,
+      (isOverdrive ? 0.42 : 0.24) + visual.pulse * 0.35,
+    );
+  }
+
+  ctx.save();
+  // Axle rod spanning across the rail entrance
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255, 248, 236, 0.65)';
+  ctx.stroke();
+
+  // Foreshortened spinning blade height (2px edge-on .. 9px face-on)
+  const bladeW = Math.max(10, span - 6);
+  const bladeH = Math.max(2, Math.abs(cosA) * 9);
+  const frontFace = cosA >= 0;
+  ctx.fillStyle = isOverdrive
+    ? frontFace
+      ? '#ffe484'
+      : '#d48a28'
+    : frontFace
+      ? theme.highlight
+      : theme.deep;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(cx - bladeW * 0.5, cy - bladeH * 0.5, bladeW, bladeH, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Center chevron stripe on blade face when visible
+  if (bladeH >= 4.2) {
+    ctx.fillStyle = isOverdrive ? '#ff9f43' : theme.primary;
+    ctx.fillRect(cx - bladeW * 0.32, cy - bladeH * 0.22, bladeW * 0.64, bladeH * 0.44);
+  }
+
+  // Left and right axle pivot posts
+  for (const pt of [p0, p1]) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = isOverdrive ? '#ffbe55' : '#fff8ec';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders floor double-chevron Cross-Shot Combo Inserts at left-orbit, right-orbit,
+ * and center-pad using pure polygon fills + alpha pulsing (zero shadowBlur).
+ */
+export function renderComboShotInserts(
+  ctx: CanvasRenderingContext2D,
+  comboShot: ComboShotTargetState,
+  elapsedSeconds: number,
+  tableNumber: 1 | 2 | 3 = 1,
+): void {
+  const theme = getTableThemeColors(tableNumber);
+  const stations: readonly {
+    readonly kind: 'left-orbit' | 'right-orbit' | 'center-pad';
+    readonly x: number;
+    readonly y: number;
+    readonly scale: number;
+  }[] = [
+    { kind: 'left-orbit', x: 29.5, y: 862, scale: 0.92 },
+    { kind: 'right-orbit', x: 302.5, y: 862, scale: 0.92 },
+    { kind: 'center-pad', x: 166, y: 988, scale: 1.04 },
+  ];
+
+  const drawChevron = (yOffset: number, s: number, fillStyle: string, alpha: number) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(0, yOffset - 6.5 * s);
+    ctx.lineTo(9.5 * s, yOffset + 2.5 * s);
+    ctx.lineTo(5.8 * s, yOffset + 4.8 * s);
+    ctx.lineTo(0, yOffset - 1.2 * s);
+    ctx.lineTo(-5.8 * s, yOffset + 4.8 * s);
+    ctx.lineTo(-9.5 * s, yOffset + 2.5 * s);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  for (const st of stations) {
+    const isLit = comboShot.target === st.kind && comboShot.timer > 0;
+    const pulse = isLit ? 0.55 + 0.45 * Math.sin(elapsedSeconds * 14) : 0;
+    const cascade = isLit ? 0.55 + 0.45 * Math.sin(elapsedSeconds * 14 - 1.1) : 0;
+    const timerFrac =
+      isLit && comboShot.maxTimer > 0
+        ? Math.max(0, Math.min(1, comboShot.timer / comboShot.maxTimer))
+        : 0;
+
+    ctx.save();
+    ctx.translate(st.x, st.y);
+
+    if (isLit) {
+      // Backplate diamond sheen
+      ctx.globalAlpha = 0.24 + pulse * 0.2;
+      ctx.fillStyle = theme.primary;
+      ctx.beginPath();
+      ctx.arc(0, 0, 13.5 * st.scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dual high-frequency pulsing upward chevrons
+      drawChevron(-4.5 * st.scale, st.scale, theme.highlight, 0.65 + pulse * 0.35);
+      drawChevron(5 * st.scale, st.scale, theme.primary, 0.5 + cascade * 0.45);
+
+      // Compact remaining countdown bar below insert
+      const barW = 18 * st.scale;
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = 'rgba(20, 11, 28, 0.72)';
+      ctx.fillRect(-barW * 0.5, 11.5 * st.scale, barW, 2.5);
+      ctx.fillStyle = '#ffbe55';
+      ctx.fillRect(-barW * 0.5, 11.5 * st.scale, barW * timerFrac, 2.5);
+    } else {
+      // Dormant low-alpha floor engraving
+      drawChevron(-4 * st.scale, st.scale, theme.primary, 0.16);
+      drawChevron(4.5 * st.scale, st.scale, theme.primary, 0.12);
+    }
+
+    ctx.restore();
+  }
 }

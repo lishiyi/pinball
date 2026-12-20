@@ -62,6 +62,7 @@ import {
   type MyceliumRingMechanic,
   type PrismReflectorMechanic,
   type RuneGateMechanic,
+  type SpinnerMechanic,
   StarRolloverMechanic,
   StarWheelMechanic,
 } from './mechanics/builtInMechanics';
@@ -280,6 +281,51 @@ export interface ActiveMyceliumBeam {
   duration: number;
 }
 
+export interface SimEchoBumper {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly maxHits: number;
+  hits: number;
+  ttl: number;
+  readonly maxTtl: number;
+  hitCooldown: number;
+  pulse: number;
+  readonly collider: CircleCollider;
+}
+
+export interface SimPickupMote {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly visualRadius: number;
+  ttl: number;
+  readonly maxTtl: number;
+  readonly phase: number;
+  collected: boolean;
+  readonly collider: CircleCollider;
+}
+
+export type ComboShotTargetKind = 'left-orbit' | 'right-orbit' | 'center-pad';
+
+export interface ComboShotTargetState {
+  target: ComboShotTargetKind | null;
+  timer: number;
+  maxTimer: number;
+  chainCount: number;
+}
+
+export interface ActiveHomingBeam {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  elapsed: number;
+  duration: number;
+}
+
 export interface RoomSimulation extends BotTimerState {
   readonly mode: RoomMode;
   readonly tableNumber: TableNumber;
@@ -298,6 +344,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly rollovers: readonly StarRolloverMechanic[];
   readonly kickbacks: readonly KickbackMechanic[];
   readonly dropTargets: readonly DropTargetMechanic[];
+  readonly spinners: readonly SpinnerMechanic[];
   readonly captureRing: CaptureRingMechanic;
   readonly myceliumRing: MyceliumRingMechanic | null;
   readonly guardPost: GuardPostMechanic | null;
@@ -307,6 +354,18 @@ export interface RoomSimulation extends BotTimerState {
   readonly mechanicByColliderId: ReadonlyMap<string, TableMechanic>;
   readonly enemies: SimEnemy[];
   readonly enemyById: Map<string, SimEnemy>;
+  readonly echoBumpers: SimEchoBumper[];
+  readonly echoBumperById: Map<string, SimEchoBumper>;
+  readonly pickupMotes: SimPickupMote[];
+  readonly pickupMoteById: Map<string, SimPickupMote>;
+  echoSpawnCounter: number;
+  bossEchoMilestones: number;
+  overdriveTimer: number;
+  overdriveMaxDuration: number;
+  upperTargetGuideSide: 'upper-left' | 'upper-right' | null;
+  comboShotTarget: ComboShotTargetState;
+  lastSpinnerTriggerTime: { left: number; right: number };
+  readonly homingBeams: ActiveHomingBeam[];
   readonly squad: SquadMemberSim[];
   readonly unlockedSet: Set<string>;
   readonly capturedCreatureIds: string[];
@@ -579,6 +638,12 @@ export function createRoomSimulation(
     mechanics.push(gate);
     runeGates.push(gate);
   }
+  const spinners: SpinnerMechanic[] = [];
+  for (const cfg of layout.spinners ?? []) {
+    const spinner = registry.create('spinner', cfg) as SpinnerMechanic;
+    mechanics.push(spinner);
+    spinners.push(spinner);
+  }
 
   const enemies =
     mode === 'dungeon'
@@ -696,6 +761,7 @@ export function createRoomSimulation(
     rollovers,
     kickbacks,
     dropTargets,
+    spinners,
     captureRing,
     myceliumRing,
     guardPost,
@@ -705,6 +771,23 @@ export function createRoomSimulation(
     mechanicByColliderId,
     enemies,
     enemyById,
+    echoBumpers: [],
+    echoBumperById: new Map<string, SimEchoBumper>(),
+    pickupMotes: [],
+    pickupMoteById: new Map<string, SimPickupMote>(),
+    echoSpawnCounter: 0,
+    bossEchoMilestones: 0,
+    overdriveTimer: 0,
+    overdriveMaxDuration: 8,
+    upperTargetGuideSide: null,
+    comboShotTarget: {
+      target: null,
+      timer: 0,
+      maxTimer: 5,
+      chainCount: 0,
+    },
+    lastSpinnerTriggerTime: { left: -10, right: -10 },
+    homingBeams: [],
     squad,
     unlockedSet: new Set(options?.unlockedCreatureIds ?? squadIds),
     capturedCreatureIds: [],
@@ -896,6 +979,325 @@ function applyTeamDamage(sim: RoomSimulation, amount: number): void {
   }
 }
 
+const MAX_ECHO_BUMPERS = 4;
+const MAX_PICKUP_MOTES = 10;
+const ECHO_BUMPER_RADIUS = 12;
+const ECHO_BUMPER_KICK_SPEED = 480;
+const ECHO_BUMPER_MAX_HITS = 3;
+const ECHO_BUMPER_TTL = 10;
+const ECHO_BUMPER_HIT_COOLDOWN = 0.12;
+const PICKUP_MOTE_SENSOR_RADIUS = 10;
+const PICKUP_MOTE_VISUAL_RADIUS = 6;
+const PICKUP_MOTE_TTL = 8;
+
+function removeDynamicCollider(sim: RoomSimulation, colliderId: string): void {
+  const cols = sim.world.dynamicColliders;
+  for (let i = cols.length - 1; i >= 0; i -= 1) {
+    if (cols[i]!.id === colliderId) {
+      cols.splice(i, 1);
+      return;
+    }
+  }
+}
+
+function removeEchoBumper(sim: RoomSimulation, id: string): void {
+  const idx = sim.echoBumpers.findIndex((e) => e.id === id);
+  if (idx >= 0) {
+    const [removed] = sim.echoBumpers.splice(idx, 1);
+    if (removed) {
+      removed.collider.active = false;
+      removeDynamicCollider(sim, removed.collider.id);
+    }
+  }
+  sim.echoBumperById.delete(id);
+}
+
+function removePickupMote(sim: RoomSimulation, id: string): void {
+  const idx = sim.pickupMotes.findIndex((m) => m.id === id);
+  if (idx >= 0) {
+    const [removed] = sim.pickupMotes.splice(idx, 1);
+    if (removed) {
+      removed.collected = true;
+      removed.collider.active = false;
+      removeDynamicCollider(sim, removed.collider.id);
+    }
+  }
+  sim.pickupMoteById.delete(id);
+}
+
+/**
+ * Safely clears all temporary aftermath entities (Echo Bumpers, Pickup Motes, homing beams,
+ * overdrive, and cross-shot chains) on stage rest, stage switch, wave reset, or room reset.
+ */
+export function clearDynamicAftermath(sim: RoomSimulation): void {
+  while (sim.echoBumpers.length > 0) {
+    const echo = sim.echoBumpers.pop()!;
+    echo.collider.active = false;
+    removeDynamicCollider(sim, echo.collider.id);
+  }
+  sim.echoBumperById.clear();
+
+  while (sim.pickupMotes.length > 0) {
+    const mote = sim.pickupMotes.pop()!;
+    mote.collected = true;
+    mote.collider.active = false;
+    removeDynamicCollider(sim, mote.collider.id);
+  }
+  sim.pickupMoteById.clear();
+
+  sim.homingBeams.length = 0;
+  sim.overdriveTimer = 0;
+  sim.upperTargetGuideSide = null;
+  sim.myceliumRing?.setChargeStep(1);
+  for (const sp of sim.spinners) {
+    sp.overdriveMult = 1;
+    sp.resetSpin();
+  }
+  sim.comboShotTarget = {
+    target: null,
+    timer: 0,
+    maxTimer: 5,
+    chainCount: 0,
+  };
+}
+
+function findPriorityAliveEnemy(sim: RoomSimulation): SimEnemy | undefined {
+  const danger = sim.enemies.find(
+    (e) => e.alive && !e.broken && e.chargeProgress >= DANGER_CHARGE_THRESHOLD,
+  );
+  if (danger) return danger;
+  const active = sim.enemies[sim.activeEnemyIndex];
+  if (active?.alive) return active;
+  const boss = sim.enemies.find((e) => e.alive && e.isBoss);
+  if (boss) return boss;
+  return sim.enemies.find((e) => e.alive);
+}
+
+function clampMotePosition(
+  sim: RoomSimulation,
+  x: number,
+  y: number,
+  deck: ActiveDeck,
+): { x: number; y: number } {
+  if (deck === 'upper') {
+    const minX = sim.layout.bounds.left + 32; // 46 (clear of outer wall & upper targets)
+    const maxX = sim.layout.launchLane.dividerX - 32; // 286 (clear of divider & launch lane)
+    return {
+      x: clamp(x, minX, maxX),
+      y: clamp(y, 122, 476),
+    };
+  }
+  const minX = sim.layout.bounds.left + 48; // 62 (clear of left return rail & lower targets)
+  const maxX = sim.layout.launchLane.dividerX - 48; // 270 (clear of right return rail & launch lane)
+  return {
+    x: clamp(x, minX, maxX),
+    y: clamp(y, 692, 1054),
+  };
+}
+
+function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): void {
+  if (sim.echoBumpers.length >= MAX_ECHO_BUMPERS) {
+    const oldest = sim.echoBumpers[0];
+    if (oldest) removeEchoBumper(sim, oldest.id);
+  }
+
+  sim.echoSpawnCounter += 1;
+  const seq = sim.echoSpawnCounter;
+  const echoId = `echo-bumper-${seq}`;
+  const collider: CircleCollider = {
+    kind: 'circle',
+    id: echoId,
+    tag: 'echo-bumper',
+    x,
+    y,
+    radius: ECHO_BUMPER_RADIUS,
+    restitution: 1.0,
+    kickSpeed: ECHO_BUMPER_KICK_SPEED,
+    active: true,
+  };
+  const echo: SimEchoBumper = {
+    id: echoId,
+    x,
+    y,
+    radius: ECHO_BUMPER_RADIUS,
+    maxHits: ECHO_BUMPER_MAX_HITS,
+    hits: 0,
+    ttl: ECHO_BUMPER_TTL,
+    maxTtl: ECHO_BUMPER_TTL,
+    hitCooldown: 0,
+    pulse: 1,
+    collider,
+  };
+  sim.echoBumpers.push(echo);
+  sim.echoBumperById.set(echoId, echo);
+  sim.world.dynamicColliders.push(collider);
+
+  // Spawn 2 Pickup Motes in safe 26-36u ring around the Echo Bumper, avoiding active balls on spawn frame
+  const deck: ActiveDeck = y < DECK_SPLIT_Y ? 'upper' : 'lower';
+  let baseAngle = sim.combatRng.next() * Math.PI * 2;
+  const nearestBall = sim.world.balls.find((b) => b.respawnTimer <= 0 && !b.inLaunchLane);
+  if (nearestBall) {
+    const ballAngle = Math.atan2(nearestBall.y - y, nearestBall.x - x);
+    baseAngle = ballAngle + Math.PI * 0.5 + (sim.combatRng.next() - 0.5) * 0.35;
+  }
+  const overlapsAnyBall = (px: number, py: number): boolean =>
+    sim.world.balls.some(
+      (b) =>
+        b.respawnTimer <= 0 &&
+        !b.inLaunchLane &&
+        Math.hypot(px - b.x, py - b.y) < b.radius + PICKUP_MOTE_SENSOR_RADIUS + 4,
+    );
+
+  for (let i = 0; i < 2; i += 1) {
+    if (sim.pickupMotes.length >= MAX_PICKUP_MOTES) {
+      const oldestMote = sim.pickupMotes[0];
+      if (oldestMote) removePickupMote(sim, oldestMote.id);
+    }
+    const dist = 26 + sim.combatRng.next() * 10; // 26..36u
+    let angle = baseAngle + i * Math.PI + (sim.combatRng.next() - 0.5) * 0.35;
+    let clamped = clampMotePosition(
+      sim,
+      x + Math.cos(angle) * dist,
+      y + Math.sin(angle) * dist,
+      deck,
+    );
+    // Rotate candidate angle if clamping pushed it onto an active ball
+    for (let attempt = 1; attempt <= 6 && overlapsAnyBall(clamped.x, clamped.y); attempt += 1) {
+      angle += Math.PI / 3;
+      clamped = clampMotePosition(
+        sim,
+        x + Math.cos(angle) * dist,
+        y + Math.sin(angle) * dist,
+        deck,
+      );
+    }
+    const moteId = `pickup-mote-${seq}-${i}`;
+    const moteCol: CircleCollider = {
+      kind: 'circle',
+      id: moteId,
+      tag: 'pickup-mote',
+      x: clamped.x,
+      y: clamped.y,
+      radius: PICKUP_MOTE_SENSOR_RADIUS,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+    const mote: SimPickupMote = {
+      id: moteId,
+      x: clamped.x,
+      y: clamped.y,
+      radius: PICKUP_MOTE_SENSOR_RADIUS,
+      visualRadius: PICKUP_MOTE_VISUAL_RADIUS,
+      ttl: PICKUP_MOTE_TTL,
+      maxTtl: PICKUP_MOTE_TTL,
+      phase: sim.combatRng.next() * Math.PI * 2,
+      collected: false,
+      collider: moteCol,
+    };
+    sim.pickupMotes.push(mote);
+    sim.pickupMoteById.set(moteId, mote);
+    sim.world.dynamicColliders.push(moteCol);
+  }
+}
+
+function spawnBossMilestoneEcho(sim: RoomSimulation): void {
+  // Verified safe upper-deck offset points near Boss (166, 144) and summon slots
+  const candidates: readonly { x: number; y: number }[] = [
+    { x: 94, y: 176 },
+    { x: 238, y: 176 },
+    { x: 82, y: 404 },
+    { x: 250, y: 404 },
+  ];
+  const isClear = (pt: { x: number; y: number }): boolean => {
+    for (const enemy of sim.enemies) {
+      if (
+        enemy.alive &&
+        Math.hypot(enemy.x - pt.x, enemy.y - pt.y) < enemy.radius + ECHO_BUMPER_RADIUS + 14
+      ) {
+        return false;
+      }
+    }
+    for (const echo of sim.echoBumpers) {
+      if (Math.hypot(echo.x - pt.x, echo.y - pt.y) < 30) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const chosen = candidates.find(isClear) ?? candidates[0]!;
+  spawnEchoBumperWithMotes(sim, chosen.x, chosen.y);
+}
+
+function armComboShot(sim: RoomSimulation, target: ComboShotTargetKind, duration: number): void {
+  sim.comboShotTarget.target = target;
+  sim.comboShotTarget.timer = duration;
+  sim.comboShotTarget.maxTimer = duration;
+}
+
+function triggerCrossShot(
+  sim: RoomSimulation,
+  originX: number,
+  originY: number,
+  hitKind: ComboShotTargetKind,
+): void {
+  sim.comboShotTarget.chainCount += 1;
+  const chain = sim.comboShotTarget.chainCount;
+  sim.combo += 3;
+  sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+  addSquadEnergy(sim, 8);
+  addTableRankEnergy(sim, 12);
+
+  const target = findPriorityAliveEnemy(sim);
+  let dmg = 0;
+  if (target) {
+    const mult = 1.1 + Math.min(chain, 3) * 0.15;
+    dmg = Math.max(1, Math.round(sim.baseAtk * mult));
+    applyEnemyDamage(sim, target, dmg, true);
+    sim.homingBeams.push({
+      startX: originX,
+      startY: originY,
+      endX: target.x,
+      endY: target.y,
+      elapsed: 0,
+      duration: 0.34,
+    });
+  }
+
+  sim.eventBus.push(
+    'cross-shot',
+    target ? target.x : originX,
+    target ? target.y : originY,
+    dmg,
+    chain,
+    hitKind,
+  );
+
+  // Chain-light the next target guide point (orbit -> center-pad -> opposite orbit)
+  if (sim.status === 'playing') {
+    if (hitKind === 'left-orbit' || hitKind === 'right-orbit') {
+      armComboShot(sim, 'center-pad', 6);
+    } else {
+      armComboShot(sim, chain % 2 === 1 ? 'left-orbit' : 'right-orbit', 5);
+    }
+  }
+}
+
+function handleOrbitCrossShot(
+  sim: RoomSimulation,
+  side: 'left' | 'right',
+  originX: number,
+  originY: number,
+): void {
+  const hitKind: ComboShotTargetKind = side === 'left' ? 'left-orbit' : 'right-orbit';
+  const opposite: ComboShotTargetKind = side === 'left' ? 'right-orbit' : 'left-orbit';
+  if (sim.comboShotTarget.target === hitKind && sim.comboShotTarget.timer > 0) {
+    triggerCrossShot(sim, originX, originY, hitKind);
+  } else {
+    armComboShot(sim, opposite, 5);
+  }
+}
+
 function checkRoomOrWaveCleared(sim: RoomSimulation): void {
   const anyAlive = sim.enemies.some((e) => e.alive);
   if (anyAlive) return;
@@ -903,6 +1305,7 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
   if (sim.mode === 'dungeon') {
     if (sim.status === 'playing') {
       sim.status = 'victory';
+      clearDynamicAftermath(sim);
       sim.eventBus.push(
         'stage-cleared',
         sim.layout.playfieldCenterX,
@@ -970,6 +1373,19 @@ function applyEnemyDamage(
     return;
   }
 
+  // Boss HP milestones (~33% HP lost each: crossing 66% and 33% HP spawns an Echo Bumper nearby)
+  if (enemy.isBoss && enemy.hp > 0 && enemy.maxHp > 0) {
+    const ratio = enemy.hp / enemy.maxHp;
+    if (sim.bossEchoMilestones < 1 && ratio <= 2 / 3) {
+      sim.bossEchoMilestones = 1;
+      spawnBossMilestoneEcho(sim);
+    }
+    if (sim.bossEchoMilestones < 2 && ratio <= 1 / 3) {
+      sim.bossEchoMilestones = 2;
+      spawnBossMilestoneEcho(sim);
+    }
+  }
+
   if (enemy.hp <= 0) {
     enemy.alive = false;
     enemy.collider.active = false;
@@ -998,6 +1414,9 @@ function applyEnemyDamage(
       checkRoomOrWaveCleared(sim);
       return;
     }
+
+    // Spawn an Echo Bumper + 2 Pickup Motes at the defeated non-Boss enemy's coordinates
+    spawnEchoBumperWithMotes(sim, enemy.x, enemy.y);
 
     const nextAlive = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
     if (nextAlive === -1) {
@@ -1199,6 +1618,7 @@ export function triggerSkillPulse(sim: RoomSimulation): boolean {
 }
 
 function respawnWave(sim: RoomSimulation): void {
+  clearDynamicAftermath(sim);
   sim.wave += 1;
   const scale = 1 + (sim.wave - 1) * 0.16;
   for (const enemy of sim.enemies) {
@@ -1219,6 +1639,7 @@ function respawnWave(sim: RoomSimulation): void {
 }
 
 export function resetRoomBall(sim: RoomSimulation): void {
+  clearDynamicAftermath(sim);
   resetBallToLaunchLane(sim.world);
   sim.ballTrail.length = 0;
   sim.ballTrails.clear();
@@ -1274,6 +1695,12 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
   }
 
   sim.eventBus.push('rail-arc', x, y, arcDmg, interrupted ? 1 : 0, target?.id ?? '');
+
+  // Also arm/complete Cross-Shot orbit if not already triggered by the rail entrance spinner
+  const side: 'left' | 'right' = x < sim.layout.playfieldCenterX ? 'left' : 'right';
+  if (sim.status === 'playing' && sim.elapsedSeconds - sim.lastSpinnerTriggerTime[side] > 1.2) {
+    handleOrbitCrossShot(sim, side, x, y);
+  }
 }
 
 /**
@@ -1317,7 +1744,7 @@ export function stepRoomFrame(
   sim.prevLeftPressed = manualInput.leftPressed;
   sim.prevRightPressed = manualInput.rightPressed;
 
-  // Sync Capture Ring availability and sensor presence before physics step
+  // Sync Capture Ring availability, overdrive step, and sensor presence before physics step
   const preTarget = selectCaptureTarget(
     sim.enemies,
     sim.layout.captureRing.x,
@@ -1326,9 +1753,15 @@ export function stepRoomFrame(
   );
   sim.lockedCaptureTargetId = preTarget?.id ?? null;
   sim.captureRing.setAvailable(preTarget !== null);
+  const preOverdriveMult = sim.overdriveTimer > 0 ? 2 : 1;
+  sim.myceliumRing?.setChargeStep(preOverdriveMult);
   for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
   sim.myceliumRing?.syncBallPresence(sim.world.balls);
   for (const g of sim.runeGates) g.syncBallPresence(sim.world.balls);
+  for (const sp of sim.spinners) {
+    sp.overdriveMult = preOverdriveMult;
+    sp.syncBallPresence(sim.world.balls);
+  }
 
   const { mechanicByColliderId, enemyById } = sim;
   const prevDrainCount = sim.world.drainCount;
@@ -1361,6 +1794,9 @@ export function stepRoomFrame(
           collider.tag === 'rollover' && mech instanceof StarRolloverMechanic
             ? mech.isLit()
             : false;
+        const preTargetMech =
+          collider.tag === 'target' ? sim.dropTargets.find((t) => t.id === collider.id) : undefined;
+        const wasTargetLit = preTargetMech ? preTargetMech.isLit() : false;
         const triggered = mech
           ? mech.onBallInteract({
               colliderId: collider.id,
@@ -1434,10 +1870,16 @@ export function stepRoomFrame(
           }
         } else if (collider.tag === 'target') {
           if (!triggered) return;
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 4);
+          const hitTarget = preTargetMech ?? sim.dropTargets.find((t) => t.id === collider.id);
+          const bank = hitTarget?.bank ?? 'left';
+          const isUpperTarget = bank === 'upper-left' || bank === 'upper-right';
+
+          if (!isUpperTarget || !wasTargetLit) {
+            sim.combo += 1;
+            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 4);
+          }
           sim.eventBus.push(
             'target-hit',
             hitBall.x,
@@ -1446,11 +1888,48 @@ export function stepRoomFrame(
             sim.combo,
             collider.id,
           );
-          const hitTarget = sim.dropTargets.find((t) => t.id === collider.id);
-          const bank = hitTarget?.bank ?? 'left';
+
           const bankTargets = sim.dropTargets.filter((t) => t.bank === bank);
-          if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+          if (isUpperTarget) {
+            if (!wasTargetLit && bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+              // Side 2-target bonus + Cross-Shot center-pad lighting (6s)
+              addSquadEnergy(sim, 6);
+              armComboShot(sim, 'center-pad', 6);
+
+              const allUpperTargets = sim.dropTargets.filter(
+                (t) => t.bank === 'upper-left' || t.bank === 'upper-right',
+              );
+              if (allUpperTargets.length > 0 && allUpperTargets.every((t) => t.isLit())) {
+                for (const t of allUpperTargets) t.resetLit();
+                sim.upperTargetGuideSide = null;
+                sim.overdriveTimer = 8;
+                sim.overdriveMaxDuration = 8;
+                sim.myceliumRing?.setChargeStep(2);
+                for (const sp of sim.spinners) sp.overdriveMult = 2;
+                addTableRankEnergy(sim, 25);
+                sim.eventBus.push(
+                  'overdrive-start',
+                  hitBall.x,
+                  hitBall.y,
+                  8,
+                  sim.tableNumber,
+                  'overdrive',
+                );
+              } else {
+                sim.upperTargetGuideSide = bank === 'upper-left' ? 'upper-right' : 'upper-left';
+                sim.eventBus.push(
+                  'target-bank-cleared',
+                  hitBall.x,
+                  hitBall.y,
+                  1,
+                  2,
+                  `target-bank-${bank}`,
+                );
+              }
+            }
+          } else if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
             for (const t of bankTargets) t.resetLit();
+            armComboShot(sim, 'center-pad', 6);
             if (bank === 'left') {
               for (const kb of sim.kickbacks) kb.arm();
               sim.combo += 2;
@@ -1708,6 +2187,72 @@ export function stepRoomFrame(
               collider.id,
             );
           }
+
+          if (
+            sim.status === 'playing' &&
+            sim.comboShotTarget.target === 'center-pad' &&
+            sim.comboShotTarget.timer > 0
+          ) {
+            triggerCrossShot(sim, collider.x, collider.y, 'center-pad');
+          }
+        } else if (collider.tag === 'spinner') {
+          if (!triggered) return;
+          const sp = sim.spinners.find((s) => s.id === collider.id);
+          if (sp) {
+            sim.totalHits += 1;
+            sim.lastSpinnerTriggerTime[sp.side] = sim.elapsedSeconds;
+            handleOrbitCrossShot(sim, sp.side, hitBall.x, hitBall.y);
+          }
+        } else if (collider.tag === 'echo-bumper' && collider.kind === 'circle') {
+          const echo = sim.echoBumperById.get(collider.id);
+          if (!echo || echo.hitCooldown > 0 || echo.hits >= echo.maxHits) return;
+          echo.hitCooldown = ECHO_BUMPER_HIT_COOLDOWN;
+          echo.hits += 1;
+          echo.pulse = 1;
+          sim.combo += 2;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 5);
+          sim.eventBus.push('echo-bumper-hit', echo.x, echo.y, echo.hits, echo.maxHits, echo.id);
+
+          if (echo.hits >= echo.maxHits) {
+            const ex = echo.x;
+            const ey = echo.y;
+            removeEchoBumper(sim, echo.id);
+
+            const target = findPriorityAliveEnemy(sim);
+            if (target) {
+              const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
+              target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
+              applyEnemyDamage(sim, target, splashDmg, false);
+              sim.homingBeams.push({
+                startX: ex,
+                startY: ey,
+                endX: target.x,
+                endY: target.y,
+                elapsed: 0,
+                duration: 0.28,
+              });
+              sim.eventBus.push('echo-bumper-burst', ex, ey, splashDmg, 1, target.id);
+            } else {
+              addSquadEnergy(sim, 10);
+              sim.chestBonusCoins += 2;
+              sim.eventBus.push('echo-bumper-burst', ex, ey, 10, 0, 'empty');
+            }
+          }
+        } else if (collider.tag === 'pickup-mote' && collider.kind === 'circle') {
+          const mote = sim.pickupMoteById.get(collider.id);
+          if (!mote || mote.collected) return;
+          const mx = mote.x;
+          const my = mote.y;
+          const mid = mote.id;
+          removePickupMote(sim, mid);
+          sim.combo += 1;
+          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          sim.totalHits += 1;
+          addSquadEnergy(sim, 3);
+          sim.chestBonusCoins += 1;
+          sim.eventBus.push('pickup-mote', mx, my, 1, 0, mid);
         } else if (collider.tag === 'capture-ring') {
           if (!sim.captureRing.isReady()) return;
           const target = selectCaptureTarget(
@@ -1790,6 +2335,7 @@ export function stepRoomFrame(
   for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
   sim.myceliumRing?.syncBallPresence(sim.world.balls);
   for (const g of sim.runeGates) g.syncBallPresence(sim.world.balls);
+  for (const sp of sim.spinners) sp.syncBallPresence(sim.world.balls);
 
   const simDt = steps * SUB_DT;
   sim.elapsedSeconds += simDt;
@@ -1798,6 +2344,59 @@ export function stepRoomFrame(
   }
   if (sim.autoSkillCooldown > 0) {
     sim.autoSkillCooldown = Math.max(0, sim.autoSkillCooldown - simDt);
+  }
+
+  // Update Overdrive timer (8s double spinner yield + 2-charge center pad)
+  if (sim.overdriveTimer > 0) {
+    sim.overdriveTimer = Math.max(0, sim.overdriveTimer - simDt);
+    if (sim.overdriveTimer === 0) {
+      sim.myceliumRing?.setChargeStep(1);
+      for (const sp of sim.spinners) sp.overdriveMult = 1;
+    }
+  }
+
+  // Settle Spinner damped rotation ticks
+  const spinnerMult = sim.overdriveTimer > 0 ? 2 : 1;
+  for (const sp of sim.spinners) {
+    sp.overdriveMult = spinnerMult;
+    const ticksDone = sp.consumeTicks(simDt);
+    if (ticksDone > 0 && sim.status === 'playing') {
+      const vis = sp.getVisualState();
+      for (let t = 0; t < ticksDone; t += 1) {
+        sim.combo += spinnerMult;
+        sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+        addSquadEnergy(sim, spinnerMult);
+        addTableRankEnergy(sim, spinnerMult);
+        sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerMult, sp.pendingTicks, sp.id);
+      }
+    }
+  }
+
+  // Update Cross-Shot Combo Insert countdown
+  if (sim.comboShotTarget.timer > 0) {
+    sim.comboShotTarget.timer = Math.max(0, sim.comboShotTarget.timer - simDt);
+    if (sim.comboShotTarget.timer === 0) {
+      sim.comboShotTarget.target = null;
+      sim.comboShotTarget.chainCount = 0;
+    }
+  }
+
+  // Update Echo Bumpers & Pickup Motes TTL/cooldowns and prune expired entities
+  for (let i = sim.echoBumpers.length - 1; i >= 0; i -= 1) {
+    const echo = sim.echoBumpers[i]!;
+    if (echo.hitCooldown > 0) echo.hitCooldown = Math.max(0, echo.hitCooldown - simDt);
+    if (echo.pulse > 0) echo.pulse = Math.max(0, echo.pulse - simDt * 5);
+    echo.ttl -= simDt;
+    if (echo.ttl <= 0) {
+      removeEchoBumper(sim, echo.id);
+    }
+  }
+  for (let i = sim.pickupMotes.length - 1; i >= 0; i -= 1) {
+    const mote = sim.pickupMotes[i]!;
+    mote.ttl -= simDt;
+    if (mote.ttl <= 0 || mote.collected) {
+      removePickupMote(sim, mote.id);
+    }
   }
 
   // Track upward return rail climbs -> trigger Break Arc when exiting to upper deck
@@ -1850,7 +2449,7 @@ export function stepRoomFrame(
     mech.update(simDt);
   }
 
-  // Update flying capture ball & mycelium beam animations
+  // Update flying capture ball, mycelium beam & cross-shot homing beams
   if (sim.captureProjectile) {
     sim.captureProjectile.elapsed += simDt;
     if (sim.captureProjectile.elapsed >= sim.captureProjectile.duration) {
@@ -1861,6 +2460,13 @@ export function stepRoomFrame(
     sim.myceliumBeam.elapsed += simDt;
     if (sim.myceliumBeam.elapsed >= sim.myceliumBeam.duration) {
       sim.myceliumBeam = null;
+    }
+  }
+  for (let i = sim.homingBeams.length - 1; i >= 0; i -= 1) {
+    const beam = sim.homingBeams[i]!;
+    beam.elapsed += simDt;
+    if (beam.elapsed >= beam.duration) {
+      sim.homingBeams.splice(i, 1);
     }
   }
 

@@ -40,7 +40,13 @@ export type CombatEventKind =
   | 'multiball-start'
   | 'multiball-overflow'
   | 'squad-joined'
-  | 'bond-stack-up';
+  | 'bond-stack-up'
+  | 'echo-bumper-hit'
+  | 'echo-bumper-burst'
+  | 'pickup-mote'
+  | 'spinner-tick'
+  | 'overdrive-start'
+  | 'cross-shot';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

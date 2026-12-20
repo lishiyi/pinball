@@ -133,13 +133,68 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
       }
       const leftTargets = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
       const rightTargets = layout.dropTargets.filter((t) => t.bank === 'right');
+      const upperLeftTargets = layout.dropTargets.filter((t) => t.bank === 'upper-left');
+      const upperRightTargets = layout.dropTargets.filter((t) => t.bank === 'upper-right');
       expect(leftTargets.length).toBe(3);
       expect(rightTargets.length).toBe(2);
+      expect(upperLeftTargets.length).toBe(2);
+      expect(upperRightTargets.length).toBe(2);
       for (const t of layout.dropTargets) {
         expect(t.ax).toBeGreaterThan(layout.bounds.left);
         expect(t.ax).toBeLessThan(layout.launchLane.dividerX);
-        expect(t.ay).toBeGreaterThan(640);
-        expect(t.by).toBeLessThan(WORLD_HEIGHT);
+        if (t.bank === 'upper-left' || t.bank === 'upper-right') {
+          expect(t.ay).toBeGreaterThan(240);
+          expect(t.by).toBeLessThan(490);
+          // Must stay clear below Table 2 prism reflectors (y<=346) and above return rail gates (y>=494)
+          for (const prism of layout.prismReflectors ?? []) {
+            expect(t.ay - prism.p2.y).toBeGreaterThanOrEqual(28);
+          }
+          for (const gate of layout.returnRailGates) {
+            expect(gate.ay - t.by).toBeGreaterThanOrEqual(28);
+          }
+          for (const gate of layout.runeGates ?? []) {
+            const d = pointToSegmentDist(gate.x, gate.y, t.ax, t.ay, t.bx, t.by);
+            expect(d - gate.radius).toBeGreaterThanOrEqual(28);
+          }
+          const capDist = pointToSegmentDist(
+            layout.captureRing.x,
+            layout.captureRing.y,
+            t.ax,
+            t.ay,
+            t.bx,
+            t.by,
+          );
+          expect(capDist).toBeGreaterThan(layout.captureRing.radius + 28);
+        } else {
+          expect(t.ay).toBeGreaterThan(640);
+          expect(t.by).toBeLessThan(WORLD_HEIGHT);
+        }
+      }
+
+      // Check left & right upward return rail entrance spinners stay inside rail channels with zero overlap
+      expect(layout.spinners?.length).toBe(2);
+      for (const sp of layout.spinners ?? []) {
+        const spWidth = Math.hypot(sp.bx - sp.ax, sp.by - sp.ay);
+        expect(spWidth).toBeGreaterThanOrEqual(24);
+        expect(spWidth).toBeLessThanOrEqual(31);
+        expect(sp.ay).toBeGreaterThan(524);
+        expect(sp.ay).toBeLessThan(836);
+        if (sp.side === 'left') {
+          expect(sp.ax).toBeGreaterThanOrEqual(layout.bounds.left);
+          expect(sp.bx).toBeLessThanOrEqual(45);
+        } else {
+          expect(sp.ax).toBeGreaterThanOrEqual(287);
+          expect(sp.bx).toBeLessThanOrEqual(layout.launchLane.dividerX);
+        }
+        for (const def of deflectors) {
+          const d = pointToSegmentDist(def.x, def.y, sp.ax, sp.ay, sp.bx, sp.by);
+          expect(d).toBeGreaterThan(def.radius + BALL_RADIUS);
+        }
+        for (const t of layout.dropTargets) {
+          const midX = (t.ax + t.bx) * 0.5;
+          const midY = (t.ay + t.by) * 0.5;
+          expect(pointToSegmentDist(midX, midY, sp.ax, sp.ay, sp.bx, sp.by)).toBeGreaterThan(28);
+        }
       }
 
       const topDividerBotCaps = layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-bot-'));
@@ -157,12 +212,18 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         }
       }
 
+      const upperTargets = layout.dropTargets.filter(
+        (t) => t.bank === 'upper-left' || t.bank === 'upper-right',
+      );
+
       for (const cfg of configs) {
         const sim = createRoomSimulation(640, 2026, cfg);
         const checkTargets = [
           ...sim.enemies.map((e) => ({ x: e.x, y: e.y, radius: e.radius })),
           ...(cfg.mode === 'dungeon' && cfg.stage === 3
             ? [
+                { x: 82, y: 404, radius: 17 },
+                { x: 250, y: 404, radius: 17 },
                 { x: 106, y: 902, radius: 17 },
                 { x: 212, y: 902, radius: 17 },
               ]
@@ -175,6 +236,16 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
             enemy.y - layout.captureRing.y,
           );
           expect(ringDist).toBeGreaterThan(enemy.radius + layout.captureRing.radius);
+
+          for (const ut of upperTargets) {
+            const utDist = pointToSegmentDist(enemy.x, enemy.y, ut.ax, ut.ay, ut.bx, ut.by);
+            expect(utDist - enemy.radius).toBeGreaterThanOrEqual(28);
+          }
+
+          for (const sp of layout.spinners ?? []) {
+            const spDist = pointToSegmentDist(enemy.x, enemy.y, sp.ax, sp.ay, sp.bx, sp.by);
+            expect(spDist).toBeGreaterThan(enemy.radius + BALL_RADIUS);
+          }
 
           for (const bumper of layout.bumpers) {
             const bDist = Math.hypot(enemy.x - bumper.x, enemy.y - bumper.y);

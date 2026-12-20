@@ -127,6 +127,7 @@ export class AudioEngine {
   private bgmPausedByVisibility = false;
   private battleBgmWanted = false;
   private manualPreviewActive = false;
+  private lastSpinnerTickTime = -1;
 
   private status: AudioStatus;
 
@@ -652,6 +653,53 @@ export class AudioEngine {
       gain.connect(dest);
       osc.start(now);
       osc.stop(now + 0.08);
+    });
+  }
+
+  /** Ultra-crisp mechanical spinner flick with >=55ms anti-overlap throttle. */
+  playSpinnerTick(): void {
+    this.withReadySfxContext((ctx, dest) => {
+      const now = ctx.currentTime;
+      if (this.lastSpinnerTickTime >= 0 && now - this.lastSpinnerTickTime < 0.055) {
+        return;
+      }
+      this.lastSpinnerTickTime = now;
+
+      // High-frequency metallic triangle flick
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1820, now);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.024);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.03);
+
+      // Subtle short mechanical noise transient
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(3600, now);
+        bp.Q.setValueAtTime(2.4, now);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.08, now + 0.002);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+
+        src.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(dest);
+        src.start(now);
+        src.stop(now + 0.02);
+      }
     });
   }
 

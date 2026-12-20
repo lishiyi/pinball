@@ -53,6 +53,42 @@ function pruneExitedSensorBalls(
   }
 }
 
+function pruneExitedSegmentSensorBalls(
+  overlappingBallIds: Set<number>,
+  collider: SegmentCollider,
+  balls: readonly SensorPresenceBall[],
+): void {
+  if (overlappingBallIds.size === 0) return;
+  const segDx = collider.bx - collider.ax;
+  const segDy = collider.by - collider.ay;
+  const segLenSq = segDx * segDx + segDy * segDy;
+  for (const ballId of overlappingBallIds) {
+    const ball = balls.find((b) => b.id === ballId);
+    if (!ball || ball.respawnTimer > 0 || ball.inLaunchLane) {
+      overlappingBallIds.delete(ballId);
+      continue;
+    }
+    const t =
+      segLenSq > 1e-8
+        ? Math.max(
+            0,
+            Math.min(
+              1,
+              ((ball.x - collider.ax) * segDx + (ball.y - collider.ay) * segDy) / segLenSq,
+            ),
+          )
+        : 0;
+    const cx = collider.ax + t * segDx;
+    const cy = collider.ay + t * segDy;
+    const dx = ball.x - cx;
+    const dy = ball.y - cy;
+    const exitDist = ball.radius + 1;
+    if (dx * dx + dy * dy >= exitDist * exitDist) {
+      overlappingBallIds.delete(ballId);
+    }
+  }
+}
+
 export class MushroomBumperMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'bumper';
@@ -487,7 +523,7 @@ export class KickbackMechanic implements TableMechanic {
   }
 }
 
-export type DropTargetBank = 'left' | 'right';
+export type DropTargetBank = 'left' | 'right' | 'upper-left' | 'upper-right';
 
 export interface DropTargetMechanicConfig {
   id: string;
@@ -568,6 +604,7 @@ export class DropTargetMechanic implements TableMechanic {
       radius: 12,
       pulse: this.pulse,
       lit: this.lit,
+      bank: this.bank,
       points: this.points,
     };
   }
@@ -594,6 +631,7 @@ export class MyceliumRingMechanic implements TableMechanic {
   private readonly collider: CircleCollider;
   private readonly overlappingBallIds = new Set<number>();
   private charges = 0;
+  private chargeStep = 1;
   private cooldown = 0;
   private pulse = 0;
 
@@ -624,6 +662,10 @@ export class MyceliumRingMechanic implements TableMechanic {
     pruneExitedSensorBalls(this.overlappingBallIds, this.collider, balls);
   }
 
+  setChargeStep(step: number): void {
+    this.chargeStep = Math.max(1, Math.floor(step));
+  }
+
   getCharges(): number {
     return this.charges;
   }
@@ -648,7 +690,7 @@ export class MyceliumRingMechanic implements TableMechanic {
     const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
     this.overlappingBallIds.add(ctx.ballId);
     if (alreadyInside || this.cooldown > 0) return false;
-    this.charges = Math.min(this.requiredCharges, this.charges + 1);
+    this.charges = Math.min(this.requiredCharges, this.charges + this.chargeStep);
     this.pulse = 1;
     this.cooldown = this.cooldownSeconds;
     return true;
@@ -665,6 +707,7 @@ export class MyceliumRingMechanic implements TableMechanic {
       lit: this.charges > 0,
       charge: this.charges,
       maxCharge: this.requiredCharges,
+      overdrive: this.chargeStep > 1,
       theme: this.theme,
     };
   }
@@ -1041,6 +1084,154 @@ export class RuneGateMechanic implements TableMechanic {
   }
 }
 
+export interface SpinnerMechanicConfig {
+  id: string;
+  side: 'left' | 'right';
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  cooldownSeconds?: number;
+}
+
+/**
+ * Classic pinball rail-entrance spinner sensor (zero-blocking).
+ * Uses 480Hz enter-edge detection (per ball.id) + cooldown gating, then spins down over
+ * ~0.6-1.4s while settling velocity-scaled ticks (2..9) one revolution at a time.
+ */
+export class SpinnerMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'spinner';
+  readonly side: 'left' | 'right';
+  spinVelocity = 0;
+  spinAngle = 0;
+  pendingTicks = 0;
+  overdriveMult = 1;
+  private readonly cooldownSeconds: number;
+  private readonly collider: SegmentCollider;
+  private readonly points: readonly { x: number; y: number }[];
+  private readonly centerX: number;
+  private readonly centerY: number;
+  private readonly overlappingBallIds = new Set<number>();
+  private tickAngleAccum = 0;
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: SpinnerMechanicConfig) {
+    this.id = config.id;
+    this.side = config.side;
+    this.cooldownSeconds = config.cooldownSeconds ?? 0.25;
+    this.centerX = (config.ax + config.bx) / 2;
+    this.centerY = (config.ay + config.by) / 2;
+    this.points = [
+      { x: config.ax, y: config.ay },
+      { x: config.bx, y: config.by },
+    ];
+    this.collider = {
+      kind: 'segment',
+      id: config.id,
+      tag: 'spinner',
+      ax: config.ax,
+      ay: config.ay,
+      bx: config.bx,
+      by: config.by,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  syncBallPresence(balls: readonly SensorPresenceBall[]): void {
+    pruneExitedSegmentSensorBalls(this.overlappingBallIds, this.collider, balls);
+  }
+
+  resetSpin(): void {
+    this.spinVelocity = 0;
+    this.pendingTicks = 0;
+    this.tickAngleAccum = 0;
+    this.cooldown = 0;
+    this.pulse = 0;
+    this.overlappingBallIds.clear();
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 4.2);
+    if (this.pendingTicks === 0 && this.spinVelocity > 0) {
+      this.spinAngle = (this.spinAngle + this.spinVelocity * dt) % (Math.PI * 2);
+      this.spinVelocity *= Math.exp(-5.5 * dt);
+      if (this.spinVelocity < 0.15) {
+        this.spinVelocity = 0;
+      }
+    }
+  }
+
+  /**
+   * Advances damped rotation and settles completed ticks for this simulation step.
+   * Returns how many spinner ticks completed during `dt`.
+   */
+  consumeTicks(dt: number): number {
+    if (this.pendingTicks <= 0 || dt <= 0) return 0;
+    const minVel = 5.4 + this.pendingTicks * 0.9;
+    if (this.spinVelocity < minVel) {
+      this.spinVelocity = minVel;
+    }
+    const deltaAngle = this.spinVelocity * dt;
+    this.spinAngle = (this.spinAngle + deltaAngle) % (Math.PI * 2);
+    this.tickAngleAccum += deltaAngle;
+
+    let completed = 0;
+    const radPerTick = Math.PI * 0.92;
+    while (this.tickAngleAccum >= radPerTick && this.pendingTicks > 0) {
+      this.tickAngleAccum -= radPerTick;
+      this.pendingTicks -= 1;
+      completed += 1;
+    }
+
+    const nextMinVel = this.pendingTicks > 0 ? 5.4 + this.pendingTicks * 0.9 : 0;
+    this.spinVelocity = Math.max(nextMinVel, this.spinVelocity * Math.exp(-1.75 * dt));
+    if (completed > 0) {
+      this.pulse = Math.max(this.pulse, 0.8);
+    }
+    return completed;
+  }
+
+  onBallInteract(ctx: BallInteractionContext): boolean {
+    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    this.overlappingBallIds.add(ctx.ballId);
+    if (alreadyInside || this.cooldown > 0) return false;
+
+    const ticks = Math.max(2, Math.min(9, Math.floor(ctx.impactSpeed / 130)));
+    this.pendingTicks = Math.min(18, this.pendingTicks + ticks);
+    this.spinVelocity = Math.max(this.spinVelocity, 10 + this.pendingTicks * 2.6);
+    this.cooldown = this.cooldownSeconds;
+    this.pulse = 1;
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.centerX,
+      y: this.centerY,
+      radius:
+        Math.hypot(this.points[1]!.x - this.points[0]!.x, this.points[1]!.y - this.points[0]!.y) *
+        0.5,
+      pulse: this.pulse,
+      lit: this.pendingTicks > 0 || this.spinVelocity > 0.5,
+      angle: this.spinAngle,
+      spinVelocity: this.spinVelocity,
+      overdrive: this.overdriveMult > 1,
+      points: this.points,
+    };
+  }
+}
+
 export function createBuiltInMechanicRegistry(): MechanicRegistry {
   const registry = new MechanicRegistry();
   registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
@@ -1063,5 +1254,6 @@ export function createBuiltInMechanicRegistry(): MechanicRegistry {
   );
   registry.register<StarWheelMechanicConfig>('star-wheel', (cfg) => new StarWheelMechanic(cfg));
   registry.register<RuneGateMechanicConfig>('rune-gate', (cfg) => new RuneGateMechanic(cfg));
+  registry.register<SpinnerMechanicConfig>('spinner', (cfg) => new SpinnerMechanic(cfg));
   return registry;
 }

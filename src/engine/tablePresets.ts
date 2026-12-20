@@ -9,6 +9,7 @@ import type {
   RolloverMechanicConfig,
   RuneGateMechanicConfig,
   SlingshotMechanicConfig,
+  SpinnerMechanicConfig,
   StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { SegmentCollider } from './mechanics/types';
@@ -103,6 +104,7 @@ export interface TwinDeckPresetData {
   readonly captureRing: CaptureRingMechanicConfig;
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
+  readonly spinners: readonly SpinnerMechanicConfig[];
   readonly campHole: CampHoleConfig;
   readonly myceliumRing: MyceliumRingMechanicConfig;
   readonly guardPost: GuardPostMechanicConfig;
@@ -295,6 +297,76 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       bx: dividerX,
       by: 236,
       restitution: 0.65,
+      active: true,
+    },
+
+    // --- Upper Deck Left 2-Target Standup Bank Bevels & Spacer (flush with left=14, face x=20) ---
+    {
+      kind: 'segment',
+      id: 'wall-target-upper-left-bevel-top',
+      tag: 'wall',
+      ax: left,
+      ay: 376,
+      bx: 20,
+      by: 394,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-upper-left-spacer-1',
+      tag: 'wall',
+      ax: 20,
+      ay: 418,
+      bx: 20,
+      by: 424,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-upper-left-bevel-bot',
+      tag: 'wall',
+      ax: 20,
+      ay: 448,
+      bx: left,
+      by: 464,
+      restitution: 0.55,
+      active: true,
+    },
+
+    // --- Upper Deck Right 2-Target Standup Bank Bevels & Spacer (flush with dividerX=318, face x=312) ---
+    {
+      kind: 'segment',
+      id: 'wall-target-upper-right-bevel-top',
+      tag: 'wall',
+      ax: dividerX,
+      ay: 376,
+      bx: 312,
+      by: 394,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-upper-right-spacer-1',
+      tag: 'wall',
+      ax: 312,
+      ay: 418,
+      bx: 312,
+      by: 424,
+      restitution: 0.55,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-upper-right-bevel-bot',
+      tag: 'wall',
+      ax: 312,
+      ay: 448,
+      bx: dividerX,
+      by: 464,
+      restitution: 0.55,
       active: true,
     },
 
@@ -744,6 +816,65 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     { id: 'target-left-3', bank: 'left', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 430 },
     { id: 'target-right-1', bank: 'right', ax: 308, ay: 1004, bx: 308, by: 1036, kickSpeed: 430 },
     { id: 'target-right-2', bank: 'right', ax: 308, ay: 1042, bx: 308, by: 1074, kickSpeed: 430 },
+    // Upper-deck flush standup targets (left x=20, right x=312; clearing all 4 activates 8s Overdrive)
+    {
+      id: 'target-upper-left-1',
+      bank: 'upper-left',
+      ax: 20,
+      ay: 394,
+      bx: 20,
+      by: 418,
+      kickSpeed: 440,
+    },
+    {
+      id: 'target-upper-left-2',
+      bank: 'upper-left',
+      ax: 20,
+      ay: 424,
+      bx: 20,
+      by: 448,
+      kickSpeed: 440,
+    },
+    {
+      id: 'target-upper-right-1',
+      bank: 'upper-right',
+      ax: 312,
+      ay: 394,
+      bx: 312,
+      by: 418,
+      kickSpeed: 440,
+    },
+    {
+      id: 'target-upper-right-2',
+      bank: 'upper-right',
+      ax: 312,
+      ay: 424,
+      bx: 312,
+      by: 448,
+      kickSpeed: 440,
+    },
+  ];
+
+  // Zero-blocking high-speed spinners mounted across left & right upward return rail entrances
+  const spinners: SpinnerMechanicConfig[] = [
+    {
+      id: 'spinner-left',
+      side: 'left',
+      ax: left + 2,
+      ay: 790,
+      bx: leftRailInnerX - 2,
+      by: 790,
+      cooldownSeconds: 0.25,
+    },
+    {
+      id: 'spinner-right',
+      side: 'right',
+      ax: rightRailInnerX + 2,
+      ay: 790,
+      bx: dividerX - 2,
+      by: 790,
+      cooldownSeconds: 0.25,
+    },
   ];
 
   const campHole: CampHoleConfig = {
@@ -847,6 +978,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     captureRing,
     kickbacks,
     dropTargets,
+    spinners,
     campHole,
     myceliumRing,
     guardPost,

@@ -239,7 +239,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'slingshot-hit':
           case 'kickback-save':
           case 'target-hit':
+          case 'echo-bumper-hit':
             audioEngine.playBumperPop();
+            break;
+          case 'spinner-tick':
+            audioEngine.playSpinnerTick();
             break;
           case 'rollover-lit':
           case 'capture-throw':
@@ -247,6 +251,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'camp-hole-repeat':
           case 'mycelium-charge':
           case 'guard-post-up':
+          case 'pickup-mote':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
@@ -258,6 +263,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'target-bank-cleared':
           case 'camp-hole-enter':
           case 'mycelium-burst':
+          case 'echo-bumper-burst':
+          case 'cross-shot':
             audioEngine.playCoinChime();
             showToastOnce.current('mechanic', zhCN.m25b.toastMechanic);
             break;
@@ -276,6 +283,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playCaptureHeart();
             break;
           case 'skill-pulse':
+          case 'overdrive-start':
             audioEngine.playSkillPulse();
             break;
           case 'rank-up':

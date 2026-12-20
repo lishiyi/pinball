@@ -14,7 +14,10 @@ export type ColliderTag =
   | 'guard-post'
   | 'prism-reflector'
   | 'star-wheel'
-  | 'rune-gate';
+  | 'rune-gate'
+  | 'echo-bumper'
+  | 'pickup-mote'
+  | 'spinner';
 
 export interface CircleCollider {
   readonly kind: 'circle';
@@ -88,6 +91,9 @@ export interface MechanicVisualState {
   readonly maxCharge?: number;
   readonly remainingFraction?: number;
   readonly angle?: number;
+  readonly spinVelocity?: number;
+  readonly overdrive?: boolean;
+  readonly bank?: string;
   readonly theme?: 'mycelium' | 'crystal' | 'vortex';
 }
 

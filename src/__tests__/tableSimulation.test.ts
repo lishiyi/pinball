@@ -776,4 +776,273 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.ballTrail.length).toBe(0);
     expect(sim.ballTrails.size).toBe(0);
   });
+
+  it('spawns Echo Bumper + 2 Pickup Motes on monster defeat, bursts on 3rd hit with splash damage, and clears on reset/stage clear', () => {
+    const sim = createTableSimulation(640, 8601, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      unlockedCreatureIds: [
+        'ember_fox',
+        'slime_drop',
+        'shroom_calf',
+        'coal_dragon',
+        'leaf_hedgehog',
+      ],
+    });
+    const victim = sim.enemies[0]!;
+    const survivor = sim.enemies[1]!;
+    victim.hp = 1;
+    survivor.chargeProgress = 0.5;
+    const survivorHpBefore = survivor.hp;
+
+    // Kill the first enemy via direct ball collision
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = victim.x;
+    ball.y = victim.y + victim.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -520;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(victim.alive).toBe(false);
+    expect(sim.echoBumpers.length).toBe(1);
+    expect(sim.echoBumpers[0]!.x).toBe(victim.x);
+    expect(sim.echoBumpers[0]!.y).toBe(victim.y);
+    expect(sim.pickupMotes.length).toBe(2);
+
+    // Collect 1 Pickup Mote -> +1 combo, +3 energy, +1 coin
+    const mote = sim.pickupMotes[0]!;
+    const coinsBefore = sim.chestBonusCoins;
+    const comboBeforeMote = sim.combo;
+    ball.x = mote.x;
+    ball.y = mote.y;
+    ball.vx = 40;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(sim.pickupMotes.length).toBe(1);
+    expect(sim.chestBonusCoins).toBe(coinsBefore + 1);
+    expect(sim.combo).toBeGreaterThanOrEqual(comboBeforeMote + 1);
+
+    // Hit Echo Bumper 3 times (spacing > 0.12s cooldown) -> bursts & splashes survivor
+    const echo = sim.echoBumpers[0]!;
+    const burstEvents: string[] = [];
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'echo-bumper-burst') burstEvents.push(ev.targetId);
+    });
+
+    for (let hit = 0; hit < 3; hit += 1) {
+      ball.x = echo.x;
+      ball.y = echo.y + echo.radius + ball.radius - 1;
+      ball.vx = 0;
+      ball.vy = -480;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      // Move ball clear and advance past 0.12s hitCooldown
+      ball.x = 166;
+      ball.y = 740;
+      ball.vx = 0;
+      ball.vy = 0;
+      for (let f = 0; f < 10; f += 1) {
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+    }
+
+    expect(sim.echoBumpers.length).toBe(0);
+    expect(burstEvents.length).toBe(1);
+    expect(survivor.hp).toBeLessThan(survivorHpBefore);
+
+    // Spawn another Echo Bumper then verify resetRoomBall clears Echo Bumpers & Pickup Motes
+    survivor.hp = 1;
+    ball.x = survivor.x;
+    ball.y = survivor.y + survivor.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -500;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(sim.echoBumpers.length).toBe(1);
+    expect(sim.pickupMotes.length).toBeGreaterThanOrEqual(2);
+
+    resetRoomBall(sim);
+    expect(sim.echoBumpers.length).toBe(0);
+    expect(sim.pickupMotes.length).toBe(0);
+
+    // Boss HP milestones (crossing 66% and 33% HP) each spawn 1 Echo Bumper + 2 Pickup Motes
+    const bossSim = createTableSimulation(640, 8605, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3,
+      squadIds: ['ember_fox'],
+    });
+    const boss = bossSim.enemies.find((e) => e.isBoss)!;
+    expect(bossSim.echoBumpers.length).toBe(0);
+    boss.hp = Math.round(boss.maxHp * 0.67);
+    bossSim.squad[0]!.energy = bossSim.squad[0]!.maxEnergy;
+    triggerSquadSkill(bossSim, 0);
+    expect(bossSim.echoBumpers.length).toBe(1);
+    expect(bossSim.pickupMotes.length).toBe(2);
+  });
+
+  it('settles velocity-scaled multi-tick Spinner rewards without 480Hz substep spam while dwelling inside', () => {
+    const sim = createTableSimulation(640, 8602, {
+      mode: 'dungeon',
+      tableNumber: 2,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    const leftSpinner = sim.spinners.find((s) => s.side === 'left')!;
+    expect(leftSpinner).toBeDefined();
+    const spVis = leftSpinner.getVisualState();
+
+    const tickEvents: number[] = [];
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'spinner-tick') tickEvents.push(ev.value);
+    });
+
+    // High-speed pass (~780u/s -> floor(780/130) = 6 ticks) entering from slightly below sensor
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = spVis.x;
+    ball.y = spVis.y + 8;
+    ball.vx = 0;
+    ball.vy = -780;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    const queuedAfterEnter = leftSpinner.pendingTicks + tickEvents.length;
+    expect(queuedAfterEnter).toBeGreaterThanOrEqual(5);
+    expect(queuedAfterEnter).toBeLessThanOrEqual(9);
+
+    // Park/dwell the ball directly inside the spinner sensor for 0.4s (~192 substeps past 0.25s cooldown):
+    // enter-edge gating must prevent any additional re-triggering while stationary inside!
+    const totalExpected = queuedAfterEnter;
+    for (let f = 0; f < 24; f += 1) {
+      ball.x = spVis.x;
+      ball.y = spVis.y;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(leftSpinner.pendingTicks + tickEvents.length).toBe(totalExpected);
+
+    // Move ball away into open air (preventing drain reset) and let remaining damped ticks finish within ~1.4s
+    for (let f = 0; f < 90 && leftSpinner.pendingTicks > 0; f += 1) {
+      ball.x = 166;
+      ball.y = 480;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(leftSpinner.pendingTicks).toBe(0);
+    expect(tickEvents.length).toBe(totalExpected);
+    expect(sim.combo).toBeGreaterThanOrEqual(totalExpected);
+    expect(sim.maxCombo).toBeGreaterThanOrEqual(totalExpected);
+  });
+
+  it('activates 8s Overdrive when all 4 upper side standup targets are lit, making center pad advance 2 charges per pass', () => {
+    const sim = createTableSimulation(640, 8603, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    const upperTargets = sim.dropTargets.filter(
+      (t) => t.bank === 'upper-left' || t.bank === 'upper-right',
+    );
+    expect(upperTargets.length).toBe(4);
+
+    let overdriveStarted = false;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'overdrive-start') overdriveStarted = true;
+    });
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    for (const target of upperTargets) {
+      const vis = target.getVisualState();
+      const fromRight = target.bank === 'upper-left';
+      ball.x = vis.x + (fromRight ? ball.radius - 1 : -(ball.radius - 1));
+      ball.y = vis.y;
+      ball.vx = fromRight ? -420 : 420;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    expect(overdriveStarted).toBe(true);
+    expect(sim.overdriveTimer).toBeGreaterThan(7.5);
+    expect(upperTargets.every((t) => !t.isLit())).toBe(true);
+
+    // Single pass through lower center pad (requiredCharges = 3) must advance 2 charges directly!
+    const ring = sim.myceliumRing!;
+    const ringVis = ring.getVisualState();
+    expect(ring.getCharges()).toBe(0);
+
+    ball.x = ringVis.x;
+    ball.y = ringVis.y;
+    ball.vx = 0;
+    ball.vy = -260;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(ring.getCharges()).toBe(2);
+  });
+
+  it('lights right-orbit Cross-Shot chevron on left spinner pass and fires homing bolt damage on right spinner pass within 5s', () => {
+    const sim = createTableSimulation(640, 8604, {
+      mode: 'dungeon',
+      tableNumber: 3,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    const leftSpinner = sim.spinners.find((s) => s.side === 'left')!;
+    const rightSpinner = sim.spinners.find((s) => s.side === 'right')!;
+    const lVis = leftSpinner.getVisualState();
+    const rVis = rightSpinner.getVisualState();
+
+    const totalEnemyHpBefore = sim.enemies.reduce((sum, e) => sum + e.hp, 0);
+    let crossShotEvents = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'cross-shot') crossShotEvents += 1;
+    });
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    // 1. Pass through left spinner -> lights right-orbit for 5s
+    ball.x = lVis.x;
+    ball.y = lVis.y;
+    ball.vx = 0;
+    ball.vy = -650;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(sim.comboShotTarget.target).toBe('right-orbit');
+    expect(sim.comboShotTarget.timer).toBeGreaterThan(4.5);
+
+    // 2. Pass through right spinner within 5s -> triggers Cross-Shot homing damage & chains to center-pad
+    ball.x = rVis.x;
+    ball.y = rVis.y;
+    ball.vx = 0;
+    ball.vy = -650;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    const totalEnemyHpAfter = sim.enemies.reduce((sum, e) => sum + e.hp, 0);
+    expect(crossShotEvents).toBe(1);
+    expect(sim.comboShotTarget.chainCount).toBe(1);
+    expect(sim.comboShotTarget.target).toBe('center-pad');
+    expect(totalEnemyHpAfter).toBeLessThan(totalEnemyHpBefore);
+  });
 });
