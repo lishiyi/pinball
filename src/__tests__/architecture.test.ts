@@ -45,4 +45,22 @@ describe('architecture guardrails', () => {
 
     expect(violations).toEqual([]);
   });
+
+  it('forbids per-frame shadowBlur and ctx.filter inside src/engine/renderer/', () => {
+    const rendererFiles = collectTsFiles(join(ENGINE_DIR, 'renderer'));
+    const violations: string[] = [];
+
+    for (const file of rendererFiles) {
+      const source = readFileSync(file, 'utf8');
+      const codeOnly = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      if (/\bshadowBlur\b/.test(codeOnly)) {
+        violations.push(`${file} uses forbidden shadowBlur`);
+      }
+      if (/\bctx\.filter\b/.test(codeOnly)) {
+        violations.push(`${file} uses forbidden ctx.filter`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });

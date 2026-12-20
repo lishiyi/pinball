@@ -18,6 +18,7 @@ export interface StandalonePerfSummary {
 interface PauseModalProps {
   visible: boolean;
   muted: boolean;
+  bgmEnabled: boolean;
   controlMode: ControlMode;
   autoSkill: boolean;
   cameraMode: CameraMode;
@@ -25,6 +26,7 @@ interface PauseModalProps {
   perfSummary: StandalonePerfSummary;
   onResume: () => void;
   onToggleMute: () => void;
+  onToggleBgm: () => void;
   onToggleControlMode: () => void;
   onToggleAutoSkill: () => void;
   onSelectCameraMode: (mode: CameraMode) => void;
@@ -41,6 +43,7 @@ const CAMERA_MODE_OPTIONS: readonly { mode: CameraMode; label: string; hint: str
 export function PauseModal({
   visible,
   muted,
+  bgmEnabled,
   controlMode,
   autoSkill,
   cameraMode,
@@ -48,6 +51,7 @@ export function PauseModal({
   perfSummary,
   onResume,
   onToggleMute,
+  onToggleBgm,
   onToggleControlMode,
   onToggleAutoSkill,
   onSelectCameraMode,
@@ -93,20 +97,30 @@ export function PauseModal({
             ▶ {zhCN.m2.pauseResume}
           </button>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={onToggleMute}
-              className="sticker-btn bg-[#f7ebd4] py-2 text-xs font-extrabold text-[#462c49]"
+              className="sticker-btn bg-[#f7ebd4] py-2 text-[11px] font-extrabold text-[#462c49]"
             >
-              {muted ? '🔇 已静音' : '🔊 音效开'}
+              {muted ? '🔇 静音' : '🔊 声音'}
+            </button>
+            <button
+              type="button"
+              data-testid="pause-bgm-toggle"
+              onClick={onToggleBgm}
+              className={`sticker-btn py-2 text-[11px] font-extrabold ${
+                bgmEnabled ? 'bg-[#ffbe55]/75 text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]'
+              }`}
+            >
+              {bgmEnabled ? '🎶 BGM开' : '🔇 BGM关'}
             </button>
             <button
               type="button"
               onClick={onToggleControlMode}
-              className="sticker-btn bg-[#f7ebd4] py-2 text-xs font-extrabold text-[#462c49]"
+              className="sticker-btn bg-[#f7ebd4] py-2 text-[11px] font-extrabold text-[#462c49]"
             >
-              {controlMode === 'one-hand' ? '☝️ 单手模式' : '🙌 双手模式'}
+              {controlMode === 'one-hand' ? '☝️ 单手' : '🙌 双手'}
             </button>
           </div>
 
@@ -204,8 +218,7 @@ export function PauseModal({
             onClick={handleVersionTap}
             className="mt-0.5 text-[10px] font-bold text-[#462c49]/55"
           >
-            M2.5b · {perfSummary.buildId ? perfSummary.buildId.slice(0, 7) : 'dev'}（连点 5
-            次切浮层）
+            M4 · {perfSummary.buildId ? perfSummary.buildId.slice(0, 7) : 'dev'}（连点 5 次切浮层）
           </button>
         </div>
       </div>

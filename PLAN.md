@@ -33,7 +33,7 @@ flowchart LR
     M25B["M2.5b 阶段链+引导+HUD\n(✅ 工程完成·待盲测)"]
     M25C["M2.5c Rank+双球+入队\n(✅ 已完成)"]
     M3["M3 美术+3台+养成弹窗\n(✅ 已完成)"]
-    M4["M4 视听打磨与发布\n(⏭️ 下一阶段)"]
+    M4["M4 视听打磨与发布\n(✅ 已完成)"]
 
     M0 --> M1 --> M2 --> M25A --> M25B --> M25C --> M3 --> M4
 ```
@@ -45,7 +45,7 @@ flowchart LR
 | **M2.5b** | 第 1 台 3 阶段任务链、整合休整弹窗 + 🔥 零暂停营地洞、M2 遗物每阶段化、三层新手引导、HUD 分流与跨层蓄力边缘预警、`ExpeditionView` 3 台巡礼、`saveVersion: 2` 与阶段级断点 | ✅ 工程与 CI/E2E 全绿；⏳ **待人工实测记录**：2–3 名零口头提示新手盲测 4 题 |
 | **M2.5c** | `Rank 1→5` 机制进化、宝箱/星辉双球 `Multiball`（硬上限 `2` 球、副球漏底不重生/不耗免伤/不清 `Combo`）、图鉴与入队/羁绊正交结算、`sim:balance` 100 局复验 | ✅ 100 局模拟台 1 中位 `6.30m`（normal）、脱困 `0.00 次/台`；⏳ **待真机实测记录**：双球 `frameWorkP95Ms ≤ 11ms` & `frameDeltaP95Ms ≤ 22ms` |
 | **M3** | 27 张绘本 WebP（~354 KB `< 450 KB`）、21 宠全可达（含起始宠捕获/孵蛋/糖果进化与 1–5★ 升星）、18 遗物、**第 2 台（水晶折射弹板/10s 晶石护柱）与第 3 台（旋转星轮/双符文门/星光传送涡流）**、营地 5 项星币升级、**3 个养成 `React.lazy` 弹窗** | ✅ 已完成：3 台 × 20 种子 × 45s 无脱困模糊测试全绿、21 宠可达性单测全绿、100 局全 3 台平衡模拟全通（脱困 `0.00`）、CI 部署依赖 E2E |
-| **M4** | 离屏光晕与果冻动效、3 套地牢程序化 BGM、`SettingsModal`（`React.lazy` `< 15 KB` gzip）与 `PKP1.` 存档码导入导出、多视口终验 | ⏭️ 下一阶段：首屏入口 `< 45 KB` gzip、SE/iPhone 15 零裁切零报错、CI 全绿 |
+| **M4** | 离屏光晕环/星芒与果冻弹性动效、3 套地牢程序化 BGM、`SettingsModal`（`React.lazy` `5.18 KB` `< 15 KB` gzip）与 `PKP1.`（`deflate-raw` + CRC32 + `base64url`）存档码导入导出、多视口终验 | ✅ 已完成：首屏入口 `34.83 KB`（`< 45 KB`）gzip、渲染零 `shadowBlur`/`ctx.filter` 静态护栏、65 项单测与 13 项多视口 E2E（SE/iPhone 15/横屏）全绿 |
 
 ---
 
@@ -122,12 +122,12 @@ src/
 │   ├── tableSimulation.ts       # 3 阶段任务链、Rank 1→5、双层相机、共享队列、10Hz HUD
 │   ├── combatPipeline.ts, combatEvents.ts, captureSystem.ts
 │   ├── mechanics/{types.ts, builtInMechanics.ts} # 含台 2 折射弹板与台 3 星轮/双符文门/传送涡流
-│   └── renderer/{canvasRenderer.ts, entityRenderer.ts, hudEffectsRenderer.ts, offscreenCache.ts}
-├── platform/audio.ts            # Web Audio 合成音效、3 套 BGM 与 iOS 音频恢复
-├── game/                        # prng.ts, expeditionPlan.ts, storageAdapter.ts, saveMigrations.ts, [M4] saveCodec.ts, saveManager.ts, progression.ts, swDelta.ts, updateManager.ts, debugProbe.ts
+│   └── renderer/{canvasRenderer.ts, entityRenderer.ts, hudEffectsRenderer.ts, offscreenCache.ts, jellyMotion.ts}
+├── platform/audio.ts            # Web Audio 合成音效、3 套地牢程序化 BGM 与 iOS 音频恢复
+├── game/                        # prng.ts, expeditionPlan.ts, storageAdapter.ts, saveMigrations.ts, saveCodec.ts, saveManager.ts, progression.ts, swDelta.ts, updateManager.ts, debugProbe.ts
 ├── components/                  # PinballCanvas, BattleGuideModal, ExpeditionView, StarterPickerView, HomeView, RewardModal, RunResultView, PauseModal, LandscapeGuard, UpdateBanner
-├── components/lazy/             # [React.lazy <15KB gzip] PokedexModal, SquadModal, CampModal; [M4] SettingsModal
-└── __tests__/                   # physics, tableBuilder(3台×20种子无脱困模糊测试), tableSimulation, combatPipeline, progression(含21宠可达性), swDelta, architecture, debugProbe
+├── components/lazy/             # [React.lazy <15KB gzip] PokedexModal, SquadModal, CampModal, SettingsModal
+└── __tests__/                   # physics, tableBuilder(3台×20种子无脱困模糊测试), tableSimulation, combatPipeline, progression(含21宠可达性), saveCodec, swDelta, architecture(含零shadowBlur护栏), debugProbe
 ```
 
 ---

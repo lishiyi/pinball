@@ -20,6 +20,7 @@ interface HomeViewProps {
   onOpenPokedex: () => void;
   onOpenSquad: () => void;
   onOpenCamp: () => void;
+  onOpenSettings: () => void;
 }
 
 export function HomeView({
@@ -31,6 +32,7 @@ export function HomeView({
   onOpenPokedex,
   onOpenSquad,
   onOpenCamp,
+  onOpenSettings,
 }: HomeViewProps) {
   const { meta, activeRun } = save;
   const squad = meta.squad;
@@ -169,6 +171,20 @@ export function HomeView({
             <span className="text-[9px] font-bold opacity-75">总等级 {totalCampLv}/25</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          data-testid="home-open-settings-btn"
+          onClick={() => {
+            void audioEngine.unlock();
+            audioEngine.playFlipperClick();
+            onOpenSettings();
+          }}
+          className="mt-2 flex w-full items-center justify-between rounded-xl border border-[#462c49]/20 bg-[#f7ebd4]/80 px-3 py-1.5 text-[11px] font-extrabold text-[#462c49]"
+        >
+          <span>⚙️ 设置 · 3 套地牢 BGM · PKP1. 存档码迁移</span>
+          <span className="opacity-70">→</span>
+        </button>
       </section>
 
       {/* Active Squad (1-3 slots) */}

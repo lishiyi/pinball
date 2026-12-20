@@ -4,6 +4,11 @@ import type { MechanicVisualState } from '../mechanics/types';
 import type { BallState, FlipperState, PlungerState } from '../physics';
 import type { LaunchLaneConfig } from '../tableBuilder';
 import type { ActiveCaptureProjectile, ActiveMyceliumBeam, SimEnemy } from '../tableSimulation';
+import {
+  computeBallVelocityStretch,
+  computeBumperJellyScale,
+  computeJellyScale,
+} from './jellyMotion';
 import type { OffscreenGlowCache } from './offscreenCache';
 
 const OUTLINE = '#462c49';
@@ -18,6 +23,42 @@ function drawGlow(
   alpha: number,
 ): void {
   const sprite = glowCache.getGlowSprite(color, radius, 0.8);
+  if (!sprite) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.restore();
+}
+
+function drawRingGlow(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+  thickness = 2.5,
+): void {
+  const sprite = glowCache.getRingSprite(color, radius, thickness);
+  if (!sprite) return;
+  const half = sprite.width / 2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(sprite as CanvasImageSource, x - half, y - half, sprite.width, sprite.height);
+  ctx.restore();
+}
+
+function drawSparkle(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+): void {
+  const sprite = glowCache.getSparkleSprite(color, radius);
   if (!sprite) return;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -46,8 +87,8 @@ export function renderRollover(
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
-  const scale = 1 + visual.pulse * 0.25;
-  ctx.scale(scale, scale);
+  const jelly = computeBumperJellyScale(visual.pulse, 0.24);
+  ctx.scale(jelly.sx, jelly.sy);
 
   ctx.beginPath();
   ctx.arc(0, 0, visual.radius, 0, Math.PI * 2);
@@ -159,7 +200,7 @@ export function renderMushroomBumper(
   glowCache: OffscreenGlowCache,
 ): void {
   const r = visual.radius;
-  const scale = 1 + visual.pulse * 0.22;
+  const jelly = computeBumperJellyScale(visual.pulse, 0.28);
   const isGolden = visual.golden === true;
   const isCrystal = visual.label === '💎';
   const isStar = visual.label === '✦';
@@ -180,12 +221,24 @@ export function renderMushroomBumper(
     visual.y,
     baseGlow,
     r * (isGolden ? 2.45 : 2.15),
-    (isGolden ? 0.5 : 0.34) + visual.pulse * 0.48,
+    (isGolden ? 0.52 : 0.34) + visual.pulse * 0.48,
   );
+  if (visual.pulse > 0.12 || isGolden) {
+    drawRingGlow(
+      ctx,
+      glowCache,
+      visual.x,
+      visual.y,
+      baseGlow,
+      r + 2 + visual.pulse * 8,
+      isGolden ? 0.36 + visual.pulse * 0.5 : visual.pulse * 0.65,
+      2,
+    );
+  }
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
-  ctx.scale(scale, scale);
+  ctx.scale(jelly.sx, jelly.sy);
 
   ctx.beginPath();
   ctx.arc(0, 3, r, 0, Math.PI * 2);
@@ -307,13 +360,50 @@ export function renderEnemy(
   if (!enemy.alive) return;
 
   const r = enemy.radius;
-  const sx = 1 + enemy.squash * 0.22;
-  const sy = 1 - enemy.squash * 0.18;
+  const phaseOffset = enemy.x * 0.05 + enemy.y * 0.03;
+  const jelly = computeJellyScale(
+    enemy.squash,
+    elapsedSeconds,
+    phaseOffset,
+    enemy.isBoss ? 0.042 : 0.03,
+    enemy.isBoss ? 0.22 : 0.26,
+  );
+  const idleBobY = enemy.broken ? 0 : Math.sin(elapsedSeconds * 3.8 + phaseOffset) * 1.4;
   const wobbleX =
     enemy.captureShakeTimer > 0 ? Math.sin(enemy.captureShakeTimer * Math.PI * 5) * 4.5 : 0;
 
   if (isLockedCaptureTarget) {
-    drawGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.25, 0.52);
+    drawGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.35, 0.56);
+    drawRingGlow(
+      ctx,
+      glowCache,
+      enemy.x,
+      enemy.y,
+      '#ff7eb6',
+      r + 6 + Math.sin(elapsedSeconds * 6) * 2,
+      0.55,
+      2.2,
+    );
+  } else if (enemy.isBoss) {
+    drawGlow(
+      ctx,
+      glowCache,
+      enemy.x,
+      enemy.y,
+      enemy.hitFlash > 0.1 ? '#fff8ec' : '#ffbe55',
+      r * 2.3,
+      enemy.hitFlash > 0.1 ? 0.65 : 0.42,
+    );
+    drawRingGlow(
+      ctx,
+      glowCache,
+      enemy.x,
+      enemy.y,
+      enemy.broken ? '#6ec8ff' : '#ffbe55',
+      r + 5,
+      0.42 + Math.sin(elapsedSeconds * 4) * 0.12,
+      2.4,
+    );
   } else if (isActiveQueue || enemy.hitFlash > 0.1 || enemy.broken) {
     drawGlow(
       ctx,
@@ -321,13 +411,13 @@ export function renderEnemy(
       enemy.x,
       enemy.y,
       enemy.hitFlash > 0.1 ? '#fff8ec' : enemy.broken ? '#6ec8ff' : '#ffbe55',
-      r * 2.1,
-      enemy.hitFlash > 0.1 ? 0.6 : 0.38,
+      r * 2.15,
+      enemy.hitFlash > 0.1 ? 0.62 : 0.4,
     );
   }
 
   ctx.save();
-  ctx.translate(enemy.x + wobbleX, enemy.y);
+  ctx.translate(enemy.x + wobbleX, enemy.y + idleBobY);
 
   // Active shared-queue charge ring around currently charging monster
   const inDangerWindow = isActiveQueue && !enemy.broken && enemy.chargeProgress >= 0.7;
@@ -361,7 +451,7 @@ export function renderEnemy(
     ctx.restore();
   }
 
-  ctx.scale(sx, sy);
+  ctx.scale(jelly.sx, jelly.sy);
 
   // Sticker drop shadow
   ctx.beginPath();
@@ -692,9 +782,35 @@ export function renderBall(
     ball.x,
     ball.y,
     isPrismatic ? '#ffbe55' : ballCoreColor,
-    ball.radius * (isPrismatic ? 2.6 : 2.2),
-    isPrismatic ? 0.62 : 0.48,
+    ball.radius * (isPrismatic ? 2.7 : 2.25),
+    isPrismatic ? 0.65 : 0.48,
   );
+  if (isPrismatic || isExtraBall) {
+    drawRingGlow(
+      ctx,
+      glowCache,
+      ball.x,
+      ball.y,
+      isPrismatic ? '#ffbe55' : '#6ec8ff',
+      ball.radius + 4,
+      isPrismatic ? 0.52 + Math.sin(elapsedSeconds * 10) * 0.14 : 0.42,
+      1.8,
+    );
+  }
+  if (rankLevel >= 3 && trail.length >= 2) {
+    const sparkPt = trail[trail.length - 2]!;
+    drawSparkle(
+      ctx,
+      glowCache,
+      sparkPt.x,
+      sparkPt.y,
+      isPrismatic ? '#ffbe55' : ballCoreColor,
+      isPrismatic ? 8 : 6,
+      isPrismatic ? 0.78 : 0.55,
+    );
+  }
+
+  const stretch = computeBallVelocityStretch(ball.vx, ball.vy);
 
   ctx.save();
   ctx.translate(ball.x, ball.y);
@@ -711,6 +827,12 @@ export function renderBall(
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = 'rgba(255, 212, 71, 0.78)';
     ctx.stroke();
+  }
+
+  if (stretch.sx > 1.005) {
+    ctx.rotate(stretch.angle);
+    ctx.scale(stretch.sx, stretch.sy);
+    ctx.rotate(-stretch.angle);
   }
 
   ctx.beginPath();
@@ -975,8 +1097,8 @@ export function renderStarWheel(
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
-  const scale = 1 + visual.pulse * 0.18;
-  ctx.scale(scale, scale);
+  const wheelJelly = computeBumperJellyScale(visual.pulse, 0.22);
+  ctx.scale(wheelJelly.sx, wheelJelly.sy);
 
   // Rotating 6-blade star diverter spokes
   ctx.save();
@@ -1031,7 +1153,8 @@ export function renderRuneGate(
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
-  ctx.scale(1 + visual.pulse * 0.2, 1 + visual.pulse * 0.2);
+  const gateJelly = computeBumperJellyScale(visual.pulse, 0.22);
+  ctx.scale(gateJelly.sx, gateJelly.sy);
 
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -1121,7 +1244,7 @@ export function renderGuardPost(
     return;
   }
 
-  const scale = 1 + visual.pulse * 0.22;
+  const postJelly = computeBumperJellyScale(visual.pulse, 0.25);
   drawGlow(ctx, glowCache, visual.x, visual.y, '#5bd1a4', r * 2.8, 0.45 + visual.pulse * 0.4);
 
   ctx.save();
@@ -1137,7 +1260,7 @@ export function renderGuardPost(
     ctx.stroke();
   }
 
-  ctx.scale(scale, scale);
+  ctx.scale(postJelly.sx, postJelly.sy);
 
   // Raised glowing mushroom guard post
   ctx.beginPath();
@@ -1182,6 +1305,18 @@ export function renderRankFloorEmblem(
   if (rankLevel >= 2) {
     const pulse = isMax ? 0.3 + Math.sin(elapsedSeconds * 5) * 0.08 : 0.16 + rankLevel * 0.03;
     drawGlow(ctx, glowCache, x, y, ringColor, r * 1.9, pulse);
+  }
+  if (rankLevel >= 3) {
+    drawRingGlow(
+      ctx,
+      glowCache,
+      x,
+      y,
+      ringColor,
+      r + 2,
+      isMax ? 0.42 + Math.sin(elapsedSeconds * 5) * 0.14 : 0.26,
+      2,
+    );
   }
 
   ctx.save();

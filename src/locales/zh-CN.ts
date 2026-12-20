@@ -2,7 +2,7 @@ export const zhCN = {
   app: {
     name: '地牢萌弹',
     subtitle: 'Poko Pinball Dungeon',
-    milestoneBadge: 'M3 绘本三台养成',
+    milestoneBadge: 'M4 完整版',
   },
   landscape: {
     title: '请将手机转回竖屏',
@@ -117,5 +117,13 @@ export const zhCN = {
     toastMechanic: '✨ 机关全为正收益：充能 / 破防电弧 / 回血 / 救球柱！',
     toastCapture: '💖 上层怪冒粉色爱心了！撞击发光粉色捕获环收服它',
     toastSkill: '⚡ 底部萌宠头像亮了！点击释放必杀可打断红圈蓄力',
+  },
+  m4: {
+    settingsTitle: '设置与存档迁移',
+    settingsSubtitle: '3 套地牢程序化 BGM · 操控镜头 · PKP1. 存档码',
+    saveCodeTitle: 'PKP1. 存档码导入导出',
+    saveCodeHint:
+      'iPhone Safari 与主屏幕 PWA 存档相互独立，可导出 deflate-raw + CRC32 校验码跨端迁移备份。',
+    settingsButton: '设置',
   },
 } as const;

@@ -6,8 +6,14 @@ export interface OffscreenCanvasLike {
 
 export type CanvasFactory = (width: number, height: number) => OffscreenCanvasLike | null;
 
+const MAX_CACHE_ENTRIES = 96;
+
+function safeHexAlpha(color: string, alphaHex: string): string {
+  return color.startsWith('#') && color.length === 7 ? `${color}${alphaHex}` : color;
+}
+
 /**
- * Pre-rendered offscreen radial glow sprite cache.
+ * Pre-rendered offscreen radial glow, halo ring, and star-sparkle sprite cache.
  * Eliminates per-frame `shadowBlur` and `ctx.filter` for locked 60fps performance on iPhone Safari/PWA.
  */
 export class OffscreenGlowCache {
@@ -25,9 +31,21 @@ export class OffscreenGlowCache {
       });
   }
 
+  private remember(key: string, canvas: OffscreenCanvasLike): OffscreenCanvasLike {
+    if (this.cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.cache.delete(oldestKey);
+      }
+    }
+    this.cache.set(key, canvas);
+    return canvas;
+  }
+
   getGlowSprite(color: string, radius: number, alpha = 0.65): OffscreenCanvasLike | null {
-    const quantizedR = Math.max(8, Math.round(radius));
-    const key = `${color}|${quantizedR}|${alpha.toFixed(2)}`;
+    // Quantize to 2px buckets to maximize cache reuse across animated radii
+    const quantizedR = Math.max(8, Math.round(radius / 2) * 2);
+    const key = `glow|${color}|${quantizedR}|${alpha.toFixed(2)}`;
     const existing = this.cache.get(key);
     if (existing) return existing;
 
@@ -41,13 +59,14 @@ export class OffscreenGlowCache {
     const grad = ctx.createRadialGradient(
       quantizedR,
       quantizedR,
-      quantizedR * 0.12,
+      quantizedR * 0.08,
       quantizedR,
       quantizedR,
       quantizedR,
     );
     grad.addColorStop(0, color);
-    grad.addColorStop(0.45, color);
+    grad.addColorStop(0.32, color);
+    grad.addColorStop(0.68, safeHexAlpha(color, '55'));
     grad.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.globalAlpha = alpha;
@@ -56,8 +75,102 @@ export class OffscreenGlowCache {
     ctx.arc(quantizedR, quantizedR, quantizedR, 0, Math.PI * 2);
     ctx.fill();
 
-    this.cache.set(key, canvas);
-    return canvas;
+    return this.remember(key, canvas);
+  }
+
+  /**
+   * Pre-rendered soft glowing ring for boss halos, Rank emblems, and shockwaves.
+   */
+  getRingSprite(color: string, radius: number, thickness = 3): OffscreenCanvasLike | null {
+    const quantizedR = Math.max(12, Math.round(radius / 2) * 2);
+    const qThick = Math.max(1.5, Math.round(thickness * 2) / 2);
+    const key = `ring|${color}|${quantizedR}|${qThick}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const pad = Math.ceil(qThick * 2.5);
+    const half = quantizedR + pad;
+    const size = half * 2;
+    const canvas = this.createCanvas(size, size);
+    if (!canvas) return null;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Soft outer bloom stroke (layered translucent strokes instead of shadowBlur)
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(half, half, quantizedR, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = qThick * 3.2;
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = qThick * 1.8;
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = qThick;
+    ctx.stroke();
+
+    return this.remember(key, canvas);
+  }
+
+  /**
+   * Pre-rendered 4-point storybook star sparkle sprite (zero per-frame shadowBlur).
+   */
+  getSparkleSprite(color: string, radius: number): OffscreenCanvasLike | null {
+    const quantizedR = Math.max(6, Math.round(radius / 2) * 2);
+    const key = `sparkle|${color}|${quantizedR}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const size = quantizedR * 2;
+    const canvas = this.createCanvas(size, size);
+    if (!canvas) return null;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Subtle soft glow backing
+    const grad = ctx.createRadialGradient(
+      quantizedR,
+      quantizedR,
+      1,
+      quantizedR,
+      quantizedR,
+      quantizedR,
+    );
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.45, safeHexAlpha(color, '66'));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(quantizedR, quantizedR, quantizedR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp 4-point star diamond
+    const outer = quantizedR * 0.86;
+    const inner = quantizedR * 0.22;
+    ctx.fillStyle = '#fff8ec';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i += 1) {
+      const a = (Math.PI * i) / 4;
+      const dist = i % 2 === 0 ? outer : inner;
+      const px = quantizedR + Math.cos(a) * dist;
+      const py = quantizedR + Math.sin(a) * dist;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    return this.remember(key, canvas);
+  }
+
+  getEntryCount(): number {
+    return this.cache.size;
   }
 
   clear(): void {

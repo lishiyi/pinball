@@ -54,6 +54,7 @@ import { type AudioStatus, audioEngine } from './platform/audio';
 const PokedexModal = lazy(() => import('./components/lazy/PokedexModal'));
 const SquadModal = lazy(() => import('./components/lazy/SquadModal'));
 const CampModal = lazy(() => import('./components/lazy/CampModal'));
+const SettingsModal = lazy(() => import('./components/lazy/SettingsModal'));
 
 const CAMERA_MODE_STORAGE_KEY = 'pokopinball:m25a-camera-mode';
 const PERF_OVERLAY_STORAGE_KEY = 'pokopinball:m25a-perf-overlay';
@@ -138,6 +139,7 @@ export function App() {
   const [runSummary, setRunSummary] = useState<RunSummaryInfo | null>(null);
   const [manualPause, setManualPause] = useState(false);
   const [activeMetaModal, setActiveMetaModal] = useState<'pokedex' | 'squad' | 'camp' | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideFirstVisit, setGuideFirstVisit] = useState(false);
   const [hpShaking, setHpShaking] = useState(false);
@@ -272,8 +274,18 @@ export function App() {
   }, [quickSandboxBattle, save, seed]);
 
   const isPaused =
-    isLandscapeBlocked || documentHidden || manualPause || guideOpen || phase !== 'battle';
+    isLandscapeBlocked ||
+    documentHidden ||
+    manualPause ||
+    guideOpen ||
+    settingsOpen ||
+    phase !== 'battle';
   const { scale, fittedW, fittedH } = computeAspectFit(stageBox, tableHeight);
+
+  const activeBattleTable: 1 | 2 | 3 = battleConfig?.tableNumber ?? 1;
+  useEffect(() => {
+    audioEngine.setBattleBgmActive(phase === 'battle' && !isPaused, activeBattleTable);
+  }, [activeBattleTable, isPaused, phase]);
 
   // Handlers
   const handleSelectStarter = useCallback(
@@ -284,6 +296,38 @@ export function App() {
     },
     [commitSave],
   );
+
+  const handleImportSave = useCallback(
+    (imported: SaveData) => {
+      setQuickSandboxBattle(false);
+      setManualPause(false);
+      setGuideOpen(false);
+      setActiveMetaModal(null);
+      setRunSummary(null);
+      setSettingsOpen(false);
+      commitSave(imported);
+      if (!imported.meta.starterPicked) {
+        setPhase('starter');
+      } else if (imported.activeRun?.pendingStageRest) {
+        setPhase('reward');
+      } else {
+        setPhase('home');
+      }
+    },
+    [commitSave],
+  );
+
+  const handleResetSave = useCallback(() => {
+    setQuickSandboxBattle(false);
+    setManualPause(false);
+    setGuideOpen(false);
+    setActiveMetaModal(null);
+    setRunSummary(null);
+    setSettingsOpen(false);
+    setSave(null);
+    void saveManager.clear();
+    setPhase('starter');
+  }, []);
 
   const handleStartNewRun = useCallback(() => {
     if (!save) return;
@@ -515,7 +559,7 @@ export function App() {
       phase === 'battle' ? (canvasHandleRef.current?.getPhysicsDebugSnapshot() ?? null) : null;
 
     return {
-      milestone: 'M3',
+      milestone: 'M4',
       phase,
       debugEnabled,
       viewport: {
@@ -544,6 +588,9 @@ export function App() {
         state: audioStatus.state,
         unlocked: audioStatus.unlocked,
         bgmPlaying: audioStatus.bgmPlaying,
+        bgmTheme: audioStatus.bgmTheme,
+        bgmEnabled: audioStatus.bgmEnabled,
+        sfxEnabled: audioStatus.sfxEnabled,
         audioSessionType: audioStatus.audioSessionType,
       },
       pwa: {
@@ -757,21 +804,27 @@ export function App() {
                   ⏸
                 </button>
               </>
+            ) : phase === 'm0-checklist' ? (
+              <button
+                type="button"
+                onClick={() => setPhase(save?.meta.starterPicked ? 'home' : 'starter')}
+                className="sticker-btn bg-[#3b2747] px-2 py-1 text-[11px] font-extrabold text-[#fff8ec]"
+              >
+                {zhCN.m1.tabPlay}
+              </button>
             ) : (
               <button
                 type="button"
-                onClick={() =>
-                  setPhase((p) =>
-                    p === 'm0-checklist'
-                      ? save?.meta.starterPicked
-                        ? 'home'
-                        : 'starter'
-                      : 'm0-checklist',
-                  )
-                }
+                data-testid="header-settings-btn"
+                aria-label={zhCN.m4.settingsTitle}
+                onClick={() => {
+                  void audioEngine.unlock();
+                  audioEngine.playFlipperClick();
+                  setSettingsOpen(true);
+                }}
                 className="sticker-btn bg-[#3b2747] px-2 py-1 text-[11px] font-extrabold text-[#fff8ec]"
               >
-                {phase === 'm0-checklist' ? zhCN.m1.tabPlay : zhCN.m0.tabChecklist}
+                ⚙️ {zhCN.m4.settingsButton}
               </button>
             )}
             <button
@@ -809,6 +862,7 @@ export function App() {
             onOpenPokedex={() => setActiveMetaModal('pokedex')}
             onOpenSquad={() => setActiveMetaModal('squad')}
             onOpenCamp={() => setActiveMetaModal('camp')}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -987,9 +1041,32 @@ export function App() {
         </Suspense>
       )}
 
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            save={save}
+            audioStatus={audioStatus}
+            updateState={updateState}
+            controlMode={controlMode}
+            autoSkill={autoSkill}
+            cameraMode={cameraMode}
+            showPerfOverlay={showPerfOverlay}
+            onToggleControlMode={handleToggleControlMode}
+            onToggleAutoSkill={handleToggleAutoSkill}
+            onSelectCameraMode={handleSelectCameraMode}
+            onTogglePerfOverlay={handleTogglePerfOverlay}
+            onImportSave={handleImportSave}
+            onResetSave={handleResetSave}
+            onOpenChecklist={() => setPhase('m0-checklist')}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
+
       <PauseModal
         visible={manualPause && !guideOpen && phase === 'battle'}
         muted={audioStatus.muted}
+        bgmEnabled={audioStatus.bgmEnabled}
         controlMode={controlMode}
         autoSkill={autoSkill}
         cameraMode={cameraMode}
@@ -1007,6 +1084,7 @@ export function App() {
         }}
         onResume={() => setManualPause(false)}
         onToggleMute={() => audioEngine.toggleMuted()}
+        onToggleBgm={() => audioEngine.setBgmEnabled(!audioStatus.bgmEnabled)}
         onToggleControlMode={handleToggleControlMode}
         onToggleAutoSkill={handleToggleAutoSkill}
         onSelectCameraMode={handleSelectCameraMode}

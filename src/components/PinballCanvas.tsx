@@ -267,13 +267,17 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'wave-cleared':
           case 'stage-cleared':
           case 'room-cleared':
-          case 'skill-pulse':
-          case 'rank-up':
-          case 'multiball-start':
-          case 'multiball-overflow':
           case 'squad-joined':
           case 'bond-stack-up':
             audioEngine.playCaptureHeart();
+            break;
+          case 'skill-pulse':
+            audioEngine.playSkillPulse();
+            break;
+          case 'rank-up':
+          case 'multiball-start':
+          case 'multiball-overflow':
+            audioEngine.playRankUp();
             break;
           case 'ball-launched':
           case 'camp-hole-eject':

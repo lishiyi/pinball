@@ -272,6 +272,55 @@ export function renderPinballFrame(
     ctx.stroke();
   }
 
+  // M4 Ambient themed offscreen glows & twinkles (fixed 6 sprites, zero shadowBlur)
+  const ambientColor =
+    sim.tableNumber === 2 ? '#6ec8ff' : sim.tableNumber === 3 ? '#cfa3ff' : '#5bd1a4';
+  const ambientAccent =
+    sim.tableNumber === 2 ? '#ff99c8' : sim.tableNumber === 3 ? '#ffbe55' : '#ffbe55';
+  const ambientSpots = [
+    { x: 64, y: 170, r: 44, phase: 0.2 },
+    { x: 266, y: 215, r: 42, phase: 1.5 },
+    { x: 164, y: 420, r: 48, phase: 2.7 },
+    { x: 76, y: 800, r: 42, phase: 3.9 },
+    { x: 256, y: 840, r: 44, phase: 5.1 },
+    { x: 164, y: 1030, r: 46, phase: 0.9 },
+  ];
+  for (let i = 0; i < ambientSpots.length; i += 1) {
+    const spot = ambientSpots[i]!;
+    const pulse = 0.5 + 0.5 * Math.sin(sim.elapsedSeconds * 1.9 + spot.phase);
+    const glowSprite = glowCache.getGlowSprite(
+      i % 2 === 0 ? ambientColor : ambientAccent,
+      spot.r,
+      0.55,
+    );
+    if (glowSprite) {
+      ctx.save();
+      ctx.globalAlpha = 0.1 + pulse * 0.1;
+      ctx.drawImage(
+        glowSprite as CanvasImageSource,
+        spot.x - spot.r,
+        spot.y - spot.r,
+        spot.r * 2,
+        spot.r * 2,
+      );
+      ctx.restore();
+    }
+    const sparkle = glowCache.getSparkleSprite(i % 2 === 0 ? ambientAccent : ambientColor, 8);
+    if (sparkle && pulse > 0.35) {
+      const sr = 5 + pulse * 4;
+      ctx.save();
+      ctx.globalAlpha = (pulse - 0.35) * 0.72;
+      ctx.drawImage(
+        sparkle as CanvasImageSource,
+        spot.x + Math.sin(sim.elapsedSeconds + spot.phase) * 8 - sr,
+        spot.y + Math.cos(sim.elapsedSeconds * 0.8 + spot.phase) * 6 - sr,
+        sr * 2,
+        sr * 2,
+      );
+      ctx.restore();
+    }
+  }
+
   // Twin-deck transition divider line at y = 640
   if (layout.isTwinDeck) {
     ctx.save();

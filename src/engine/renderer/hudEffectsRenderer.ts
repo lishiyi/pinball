@@ -26,19 +26,32 @@ interface FloatingTextSlot {
   scale: number;
 }
 
+interface ShockwaveRingSlot {
+  active: boolean;
+  x: number;
+  y: number;
+  startRadius: number;
+  endRadius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  lineWidth: number;
+}
+
 /**
- * Pooled particles, floating combat numbers, hit-ring flashes, screen-space alerts,
+ * Pooled particles, shockwave hit-rings, floating combat numbers, screen-space alerts,
  * and ?debug=1 wireframe overlay (zero shadowBlur / zero ctx.filter).
  */
 export class HudEffectsRenderer {
   private readonly particles: ParticleSlot[];
+  private readonly rings: ShockwaveRingSlot[];
   private readonly texts: FloatingTextSlot[];
   private readonly screenTexts: FloatingTextSlot[];
   private skillFlash = 0;
   private damageEdgeFlash = 0;
   private drainBottomFlash = 0;
 
-  constructor(particleCapacity = 64, textCapacity = 24, screenTextCapacity = 8) {
+  constructor(particleCapacity = 64, textCapacity = 24, screenTextCapacity = 8, ringCapacity = 16) {
     this.particles = Array.from({ length: particleCapacity }, () => ({
       active: false,
       x: 0,
@@ -49,6 +62,17 @@ export class HudEffectsRenderer {
       maxLife: 0.35,
       radius: 3,
       color: '#ffbe55',
+    }));
+    this.rings = Array.from({ length: ringCapacity }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      startRadius: 8,
+      endRadius: 34,
+      life: 0,
+      maxLife: 0.28,
+      color: '#ffbe55',
+      lineWidth: 2.5,
     }));
     const makeTextPool = (n: number) =>
       Array.from({ length: n }, () => ({
@@ -64,6 +88,32 @@ export class HudEffectsRenderer {
       }));
     this.texts = makeTextPool(textCapacity);
     this.screenTexts = makeTextPool(screenTextCapacity);
+  }
+
+  private spawnRing(
+    x: number,
+    y: number,
+    startRadius: number,
+    endRadius: number,
+    color: string,
+    duration = 0.28,
+    lineWidth = 2.6,
+  ): void {
+    for (let i = 0; i < this.rings.length; i += 1) {
+      const slot = this.rings[i]!;
+      if (!slot.active) {
+        slot.active = true;
+        slot.x = x;
+        slot.y = y;
+        slot.startRadius = startRadius;
+        slot.endRadius = endRadius;
+        slot.life = duration;
+        slot.maxLife = duration;
+        slot.color = color;
+        slot.lineWidth = lineWidth;
+        return;
+      }
+    }
   }
 
   private spawnParticle(
@@ -153,12 +203,14 @@ export class HudEffectsRenderer {
     switch (event.kind) {
       case 'bumper-hit':
         this.spawnBurst(event.x, event.y, 7, '#ffbe55', 145);
+        this.spawnRing(event.x, event.y, 12, 34, '#ffbe55', 0.24, 2.4);
         if (event.secondaryValue % 2 === 1) {
           this.spawnText(event.x, event.y - 16, '+能量', '#ffbe55', 0.88, 0.52);
         }
         break;
       case 'slingshot-hit':
         this.spawnBurst(event.x, event.y, 6, '#5bd1a4', 150);
+        this.spawnRing(event.x, event.y, 8, 28, '#5bd1a4', 0.22, 2.2);
         break;
       case 'rollover-lit':
         this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
@@ -168,10 +220,12 @@ export class HudEffectsRenderer {
         break;
       case 'rollover-all-lit':
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 195);
+        this.spawnRing(event.x, event.y, 14, 52, '#ffbe55', 0.36, 3);
         this.spawnText(event.x, event.y + 8, '✨ 3道全亮！充能+破防', '#ffbe55', 1.06, 1.05);
         break;
       case 'rail-arc':
         this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 185);
+        this.spawnRing(event.x, event.y, 12, 46, '#6ec8ff', 0.32, 2.8);
         this.spawnText(
           166,
           Math.max(120, event.y - 10),
@@ -183,6 +237,15 @@ export class HudEffectsRenderer {
         break;
       case 'enemy-hit':
         this.spawnBurst(event.x, event.y, event.secondaryValue > 0 ? 10 : 6, '#ff7b6b', 160);
+        this.spawnRing(
+          event.x,
+          event.y,
+          12,
+          event.secondaryValue > 0 ? 42 : 30,
+          event.secondaryValue > 0 ? '#ffbe55' : '#ff7b6b',
+          0.24,
+          event.secondaryValue > 0 ? 3 : 2.2,
+        );
         this.spawnText(
           event.x,
           event.y - 16,
@@ -193,10 +256,12 @@ export class HudEffectsRenderer {
         break;
       case 'enemy-defeated':
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
+        this.spawnRing(event.x, event.y, 14, 54, '#5bd1a4', 0.36, 3.2);
         this.spawnText(event.x, event.y - 18, 'KO!', '#5bd1a4', 1.28);
         break;
       case 'chest-opened':
         this.spawnBurst(event.x, event.y, 18, '#ffbe55', 220);
+        this.spawnRing(event.x, event.y, 14, 62, '#ffbe55', 0.42, 3.4);
         this.spawnText(
           166,
           event.y - 14,
@@ -208,10 +273,12 @@ export class HudEffectsRenderer {
         break;
       case 'mercy-break':
         this.spawnBurst(event.x, event.y, 10, '#ff7eb6', 165);
+        this.spawnRing(event.x, event.y, 12, 46, '#ff7eb6', 0.34, 3);
         this.spawnText(event.x, event.y - 24, '防误杀破防 💖', '#ff7eb6', 1.12);
         break;
       case 'enemy-break':
         this.spawnBurst(event.x, event.y, 9, '#6ec8ff', 155);
+        this.spawnRing(event.x, event.y, 12, 46, '#6ec8ff', 0.34, 3);
         this.spawnText(
           event.x,
           event.y - 22,
@@ -259,6 +326,7 @@ export class HudEffectsRenderer {
         break;
       case 'capture-throw':
         this.spawnBurst(event.x, event.y, 8, '#ff7eb6', 130);
+        this.spawnRing(event.x, event.y, 10, 38, '#ff7eb6', 0.3, 2.6);
         this.spawnText(
           event.x,
           event.y - 22,
@@ -269,6 +337,7 @@ export class HudEffectsRenderer {
         break;
       case 'capture-success':
         this.spawnBurst(event.x, event.y, 16, '#ff7eb6', 210);
+        this.spawnRing(event.x, event.y, 14, 60, '#ff7eb6', 0.42, 3.4);
         this.spawnText(event.x, event.y - 20, '💖 收服成功!', '#ffbe55', 1.3);
         break;
       case 'capture-fail':
@@ -277,7 +346,7 @@ export class HudEffectsRenderer {
         break;
       case 'boss-summon':
         this.spawnBurst(event.x, event.y, 10, '#5bd1a4', 150);
-        this.spawnText(event.x, event.y - 18, '召唤小孢子!', '#5bd1a4', 1.08);
+        this.spawnText(event.x, event.y - 18, '召唤小弟!', '#5bd1a4', 1.08);
         break;
       case 'flipper-hit':
         if (event.secondaryValue === 2) {
@@ -291,11 +360,13 @@ export class HudEffectsRenderer {
         break;
       case 'bubble-saved':
         this.spawnBurst(event.x, event.y, 8, '#6ec8ff', 140);
+        this.spawnRing(event.x, event.y, 10, 40, '#6ec8ff', 0.3, 2.6);
         this.spawnText(event.x, event.y - 18, '🫧 护盾救球!', '#6ec8ff', 1.1);
         break;
       case 'skill-pulse':
         this.skillFlash = 1;
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 220);
+        this.spawnRing(event.x, event.y, 16, 78, '#ffbe55', 0.42, 3.8);
         this.spawnText(event.x, event.y - 12, '⚡ 萌宠必杀!', '#ffbe55', 1.28);
         break;
       case 'wave-cleared':
@@ -303,10 +374,11 @@ export class HudEffectsRenderer {
         break;
       case 'stage-cleared':
         this.spawnBurst(event.x, event.y, 18, '#ffbe55', 230);
+        this.spawnRing(event.x, event.y, 18, 72, '#5bd1a4', 0.46, 3.6);
         this.spawnScreenText(
           180,
           240,
-          event.value === 3 ? '👑 大菇王击败！' : `🎯 阶段 ${Math.round(event.value)} 完成！`,
+          event.value === 3 ? '👑 层底 Boss 击败！' : `🎯 阶段 ${Math.round(event.value)} 完成！`,
           '#5bd1a4',
           1.25,
           -16,
@@ -314,6 +386,7 @@ export class HudEffectsRenderer {
         break;
       case 'kickback-save':
         this.spawnBurst(event.x, event.y, 10, '#6ec8ff', 175);
+        this.spawnRing(event.x, event.y, 10, 34, '#6ec8ff', 0.26, 2.5);
         this.spawnText(event.x, event.y - 16, '救球柱弹回!', '#6ec8ff', 1.12);
         break;
       case 'target-hit':
@@ -321,10 +394,12 @@ export class HudEffectsRenderer {
         break;
       case 'target-bank-cleared':
         this.spawnBurst(event.x, event.y, 12, '#5bd1a4', 180);
+        this.spawnRing(event.x, event.y, 12, 48, '#5bd1a4', 0.34, 2.8);
         this.spawnText(152, event.y - 12, '🎯 靶牌全破！救球柱点亮', '#5bd1a4', 1.0, 1.0);
         break;
       case 'camp-hole-enter':
         this.spawnBurst(event.x, event.y, 10, '#ff9f43', 150);
+        this.spawnRing(event.x, event.y, 10, 42, '#ff9f43', 0.32, 2.8);
         this.spawnText(214, event.y - 18, '🔥 营地补给 +12HP +能量', '#ffbe55', 0.96, 1.05);
         break;
       case 'camp-hole-repeat':
@@ -333,6 +408,7 @@ export class HudEffectsRenderer {
         break;
       case 'skill-shot':
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
+        this.spawnRing(event.x, event.y, 12, 44, '#ffbe55', 0.32, 2.8);
         this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.16);
         break;
       case 'mycelium-charge':
@@ -348,6 +424,7 @@ export class HudEffectsRenderer {
         break;
       case 'mycelium-burst':
         this.spawnBurst(event.x, event.y, 16, '#5bd1a4', 210);
+        this.spawnRing(event.x, event.y, 14, 56, '#5bd1a4', 0.36, 3.2);
         this.spawnText(
           event.x,
           Math.max(96, event.y - 18),
@@ -368,6 +445,7 @@ export class HudEffectsRenderer {
         const unlock = getRankUnlockLabel(lv);
         this.skillFlash = Math.max(this.skillFlash, 0.65);
         this.spawnBurst(event.x, event.y, 16, '#ffbe55', 210);
+        this.spawnRing(event.x, event.y, 14, 68, '#ffbe55', 0.44, 3.6);
         this.spawnScreenText(
           180,
           176,
@@ -381,6 +459,7 @@ export class HudEffectsRenderer {
       case 'multiball-start':
         this.skillFlash = Math.max(this.skillFlash, 0.75);
         this.spawnBurst(event.x, event.y, 18, '#6ec8ff', 220);
+        this.spawnRing(event.x, event.y, 16, 70, '#6ec8ff', 0.44, 3.6);
         this.spawnScreenText(180, 214, '✨ 双球狂欢！8s底部护盾', '#6ec8ff', 1.15, -16);
         break;
       case 'multiball-overflow':
@@ -396,10 +475,12 @@ export class HudEffectsRenderer {
         break;
       case 'squad-joined':
         this.spawnBurst(event.x, event.y, 14, '#5bd1a4', 190);
+        this.spawnRing(event.x, event.y, 14, 52, '#5bd1a4', 0.36, 3);
         this.spawnText(event.x, event.y - 34, '✨ 当场入队！技能已就位', '#5bd1a4', 1.06, 1.1);
         break;
       case 'bond-stack-up':
         this.spawnBurst(event.x, event.y, 12, '#ff99c8', 175);
+        this.spawnRing(event.x, event.y, 12, 48, '#ff99c8', 0.34, 2.8);
         this.spawnText(
           event.x,
           event.y - 34,
@@ -437,6 +518,14 @@ export class HudEffectsRenderer {
       p.vx *= 0.95;
       p.vy *= 0.95;
     }
+    for (let i = 0; i < this.rings.length; i += 1) {
+      const r = this.rings[i]!;
+      if (!r.active) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.active = false;
+      }
+    }
     for (const pool of [this.texts, this.screenTexts]) {
       for (let i = 0; i < pool.length; i += 1) {
         const t = pool[i]!;
@@ -456,7 +545,25 @@ export class HudEffectsRenderer {
     if (this.skillFlash > 0) {
       ctx.save();
       ctx.fillStyle = `rgba(255, 190, 85, ${(this.skillFlash * 0.22).toFixed(3)})`;
-      ctx.fillRect(0, 0, sim.layout.width, sim.layout.height);
+      ctx.fillRect(0, 0, sim.layout.width, sim.layout.worldHeight);
+      ctx.restore();
+    }
+
+    // Expanding shockwave hit-rings (zero shadowBlur)
+    for (let i = 0; i < this.rings.length; i += 1) {
+      const r = this.rings[i]!;
+      if (!r.active) continue;
+      const progress = 1 - Math.max(0, r.life / r.maxLife);
+      const eased = 1 - (1 - progress) * (1 - progress);
+      const curRadius = r.startRadius + (r.endRadius - r.startRadius) * eased;
+      const alpha = (1 - progress) * 0.82;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, curRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = Math.max(1, r.lineWidth * (1 - progress * 0.6));
+      ctx.stroke();
       ctx.restore();
     }
 

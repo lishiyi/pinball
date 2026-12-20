@@ -2,7 +2,7 @@ import type { UpdateState } from '../game/updateManager';
 import { updateManager } from '../game/updateManager';
 import type { ViewportMetrics } from '../hooks/useViewportMetrics';
 import { zhCN } from '../locales/zh-CN';
-import { type AudioStatus, audioEngine } from '../platform/audio';
+import { type AudioStatus, audioEngine, DUNGEON_BGM_TRACKS } from '../platform/audio';
 
 interface M0ChecklistViewProps {
   metrics: ViewportMetrics;
@@ -58,6 +58,24 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
           >
             {audioStatus.bgmPlaying ? `⏹ ${zhCN.m0.btnBgmOn}` : `🎶 ${zhCN.m0.btnBgmOff}`}
           </button>
+        </div>
+
+        <div className="mt-2 grid grid-cols-3 gap-1.5">
+          {DUNGEON_BGM_TRACKS.map((track) => {
+            const playing = audioStatus.bgmPlaying && audioStatus.bgmTheme === track.id;
+            return (
+              <button
+                key={track.id}
+                type="button"
+                onClick={() => void audioEngine.previewBgm(track.id)}
+                className={`sticker-btn px-1.5 py-1.5 text-[10px] font-extrabold ${
+                  playing ? 'bg-[#ffbe55] text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]'
+                }`}
+              >
+                {playing ? '⏹ ' : '🎵 '}台{track.tableNumber}
+              </button>
+            );
+          })}
         </div>
 
         <div className="mt-2 grid grid-cols-4 gap-1.5">
