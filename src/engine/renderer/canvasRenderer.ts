@@ -2,7 +2,7 @@ import type { TableNumber } from '../../data/biomes';
 import { DECK_SPLIT_Y } from '../cameraController';
 import type { SegmentCollider } from '../mechanics/types';
 import { getRankProgressFraction } from '../rankSystem';
-import type { RoomSimulation } from '../tableSimulation';
+import { getActiveBallDecks, type RoomSimulation } from '../tableSimulation';
 import {
   renderBall,
   renderCampHole,
@@ -180,9 +180,15 @@ function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): 
   ctx.roundRect(barX, barY, barW, barH, 4);
   ctx.stroke();
 
-  // Active charging enemy indicator dot on the mini deck bar
+  // Active charging enemy indicator dot on the mini deck bar (only when same deck as a live ball)
+  const activeBallDecks = getActiveBallDecks(sim);
   const activeEnemy = sim.enemies[sim.activeEnemyIndex];
-  if (activeEnemy?.alive && !activeEnemy.broken && activeEnemy.chargeProgress > 0.05) {
+  if (
+    activeEnemy?.alive &&
+    !activeEnemy.broken &&
+    activeBallDecks.has(activeEnemy.deck) &&
+    activeEnemy.chargeProgress > 0.05
+  ) {
     const enemyDotY = barY + Math.max(0.03, Math.min(0.97, activeEnemy.y / worldH)) * barH;
     const isDanger = activeEnemy.chargeProgress >= 0.7;
     const pulseR = isDanger ? 2.8 + Math.sin(sim.elapsedSeconds * 16) * 0.8 : 2.1;
@@ -211,102 +217,89 @@ function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): 
 }
 
 /**
- * Renders cross-deck blindspot charge warning banners (Stage 1/2/3 required)
- * and Plan B directional hints when targets are outside the active camera viewport.
+ * Renders a gentle directional objective guidance pill when the active camera deck
+ * has no remaining alive enemies while the opposite deck still has targets.
+ * Same-deck charging enemies are visible directly on screen, so no cross-deck red alert is needed.
  */
 function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
   const { camera, enemies, elapsedSeconds } = sim;
-  const vpTop = camera.cameraY;
-  const vpBottom = camera.cameraY + camera.viewportHeight;
+  let hasUpperAlive = false;
+  let hasLowerAlive = false;
+  for (let i = 0; i < enemies.length; i += 1) {
+    const e = enemies[i]!;
+    if (!e.alive) continue;
+    if (e.deck === 'upper') hasUpperAlive = true;
+    else hasLowerAlive = true;
+  }
 
-  const activeEnemy = enemies[sim.activeEnemyIndex];
-  const isCharging = Boolean(activeEnemy?.alive && !activeEnemy.broken);
-  const enemyAbove = Boolean(
-    isCharging && activeEnemy && activeEnemy.y + activeEnemy.radius < vpTop + 6,
-  );
-  const enemyBelow = Boolean(
-    isCharging && activeEnemy && activeEnemy.y - activeEnemy.radius > vpBottom - 6,
-  );
+  const guideUpper = camera.activeDeck === 'lower' && !hasLowerAlive && hasUpperAlive;
+  const guideLower = camera.activeDeck === 'upper' && !hasUpperAlive && hasLowerAlive;
+
+  if (!guideUpper && !guideLower) {
+    if (camera.mode === 'continuous') {
+      const vpTop = camera.cameraY;
+      const vpBottom = camera.cameraY + camera.viewportHeight;
+      let hasAliveAbove = false;
+      let hasAliveBelow = false;
+      for (let i = 0; i < enemies.length; i += 1) {
+        const e = enemies[i]!;
+        if (!e.alive) continue;
+        if (e.y + e.radius < vpTop + 12) hasAliveAbove = true;
+        if (e.y - e.radius > vpBottom - 12) hasAliveBelow = true;
+      }
+      if (!hasAliveAbove && !hasAliveBelow) return;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 10px sans-serif';
+      if (hasAliveAbove) {
+        ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
+        ctx.beginPath();
+        ctx.roundRect(128, 8, 104, 18, 9);
+        ctx.fill();
+        ctx.fillStyle = '#5bd1a4';
+        ctx.fillText('▲ 上层目标', 180, 17);
+      }
+      if (hasAliveBelow) {
+        ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
+        ctx.beginPath();
+        ctx.roundRect(128, camera.viewportHeight - 26, 104, 18, 9);
+        ctx.fill();
+        ctx.fillStyle = '#ffbe55';
+        ctx.fillText('▼ 下层目标', 180, camera.viewportHeight - 17);
+      }
+      ctx.restore();
+    }
+    return;
+  }
+
+  const pulse = 0.86 + Math.sin(elapsedSeconds * 4.5) * 0.1;
+  const bannerW = guideUpper ? 216 : 196;
+  const bannerH = 22;
+  const bannerX = (sim.layout.width - bannerW) / 2;
+  const bannerY = guideUpper ? 8 : camera.viewportHeight - 30;
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.globalAlpha = pulse;
 
-  if ((enemyAbove || enemyBelow) && activeEnemy) {
-    const isDanger = activeEnemy.chargeProgress >= 0.7;
-    const pulse = isDanger ? 0.82 + Math.sin(elapsedSeconds * 16) * 0.18 : 0.9;
-    const bannerW = isDanger ? 266 : 168;
-    const bannerH = 22;
-    const bannerX = (sim.layout.width - bannerW) / 2;
-    const bannerY = enemyAbove ? 8 : camera.viewportHeight - 30;
+  ctx.fillStyle = guideUpper ? 'rgba(24, 52, 42, 0.88)' : 'rgba(54, 38, 22, 0.88)';
+  ctx.beginPath();
+  ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 11);
+  ctx.fill();
 
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = isDanger ? 'rgba(186, 36, 48, 0.92)' : 'rgba(35, 21, 42, 0.86)';
-    ctx.beginPath();
-    ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 11);
-    ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = guideUpper ? 'rgba(91, 209, 164, 0.85)' : 'rgba(255, 190, 85, 0.85)';
+  ctx.stroke();
 
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = isDanger ? '#ffbe55' : 'rgba(255, 190, 85, 0.7)';
-    ctx.stroke();
-
-    // Mini charge fill strip along bottom edge of badge
-    const barPad = 10;
-    const barW = bannerW - barPad * 2;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.fillRect(bannerX + barPad, bannerY + bannerH - 4, barW, 2.5);
-    ctx.fillStyle = isDanger ? '#ffbe55' : '#ff7b6b';
-    ctx.fillRect(
-      bannerX + barPad,
-      bannerY + bannerH - 4,
-      barW * Math.min(1, activeEnemy.chargeProgress),
-      2.5,
-    );
-
-    ctx.fillStyle = '#fff8ec';
-    ctx.font = 'bold 10px sans-serif';
-    const label = enemyAbove
-      ? isDanger
-        ? '⬆️ 上层蓄力危险！射轨道电弧/放技能打断'
-        : `⬆️ 上层蓄力中 ${Math.round(activeEnemy.chargeProgress * 100)}%`
-      : isDanger
-        ? '⬇️ 下层蓄力危险！落回下层/放技能打断'
-        : `⬇️ 下层蓄力中 ${Math.round(activeEnemy.chargeProgress * 100)}%`;
-    ctx.fillText(label, sim.layout.width / 2, bannerY + 9.5);
-    ctx.restore();
-    return;
-  }
-
-  // Fallback Plan B directional hints when no offscreen enemy is actively charging
-  if (camera.mode === 'continuous') {
-    let hasAliveAbove = false;
-    let hasAliveBelow = false;
-    for (let i = 0; i < enemies.length; i += 1) {
-      const e = enemies[i]!;
-      if (!e.alive) continue;
-      if (e.y + e.radius < vpTop + 12) hasAliveAbove = true;
-      if (e.y - e.radius > vpBottom - 12) hasAliveBelow = true;
-    }
-
-    ctx.font = 'bold 10px sans-serif';
-    if (hasAliveAbove) {
-      ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
-      ctx.beginPath();
-      ctx.roundRect(128, 8, 104, 18, 9);
-      ctx.fill();
-      ctx.fillStyle = '#5bd1a4';
-      ctx.fillText('▲ 上层目标', 180, 17);
-    }
-    if (hasAliveBelow) {
-      ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
-      ctx.beginPath();
-      ctx.roundRect(128, camera.viewportHeight - 26, 104, 18, 9);
-      ctx.fill();
-      ctx.fillStyle = '#ffbe55';
-      ctx.fillText('▼ 下层目标', 180, camera.viewportHeight - 17);
-    }
-  }
-
+  ctx.fillStyle = guideUpper ? '#d8fff0' : '#fff3cf';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.fillText(
+    guideUpper ? '⬆️ 目标在上层 · 射左右轨道冲锋' : '⬇️ 目标在下层 · 落回下层清怪',
+    sim.layout.width / 2,
+    bannerY + bannerH / 2 + 0.5,
+  );
   ctx.restore();
 }
 
@@ -534,12 +527,13 @@ export function renderPinballFrame(
   }
 
   // 4. Dungeon enemies
+  const activeBallDecks = getActiveBallDecks(sim);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
     renderEnemy(
       ctx,
       enemy,
-      i === sim.activeEnemyIndex,
+      i === sim.activeEnemyIndex && activeBallDecks.has(enemy.deck),
       enemy.id === sim.lockedCaptureTargetId,
       sim.elapsedSeconds,
       glowCache,

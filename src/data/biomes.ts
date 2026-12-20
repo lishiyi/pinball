@@ -118,7 +118,7 @@ export const FLOOR1_BIOME: BiomeConfig = {
   },
   enemyAttackByRoom: {
     normal: 5,
-    elite: 8,
+    elite: 10,
     boss: 10,
   },
   postBattleHeal: {
@@ -241,7 +241,26 @@ export function getExpeditionTable(tableNumber: TableNumber): TableExpeditionCon
   return EXPEDITION_TABLES.find((t) => t.tableNumber === tableNumber) ?? EXPEDITION_TABLES[0]!;
 }
 
-export const DRAIN_DAMAGE_HP = 8;
+export const HP_PER_HEART = 10;
+export const HP_PER_HALF_HEART = 5;
+
+export function roundToHalfHeart(value: number, min = HP_PER_HALF_HEART): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.round(value / HP_PER_HALF_HEART) * HP_PER_HALF_HEART);
+}
+
+export function formatHeartsValue(hp: number): string {
+  const safeHp = Number.isFinite(hp) ? Math.max(0, hp) : 0;
+  const halfUnits = Math.round(safeHp / HP_PER_HALF_HEART);
+  const hearts = halfUnits / 2;
+  return Number.isInteger(hearts) ? String(hearts) : hearts.toFixed(1);
+}
+
+export function formatHeartsText(hp: number): string {
+  return `${formatHeartsValue(hp)}❤`;
+}
+
+export const DRAIN_DAMAGE_HP = 10;
 export const BASE_MAX_HP = 100;
 export const STARTER_BONUS_COINS = 50;
 export const DUPLICATE_CAPTURE_CANDIES = 3;
@@ -250,7 +269,7 @@ export const BONFIRE_HEAL_PERCENT = 0.35;
 export const STAGE_BASE_HEAL = 10;
 export const STAGE_REST_HEAL_PERCENT = 0.35;
 export const CROSS_TABLE_HEAL_PERCENT = 0.4;
-export const CAMP_HOLE_HEAL_HP = 12;
+export const CAMP_HOLE_HEAL_HP = 10;
 export const CAMP_HOLE_FIRST_ENERGY = 20;
 export const CAMP_HOLE_REPEAT_ENERGY = 5;
 export const CHEST_BONUS_COINS = 15;
@@ -341,7 +360,7 @@ export function buildTable1StageEncounter(
         deck: 'upper',
         radius: 22,
         maxHp: 1450,
-        attackDamage: 8,
+        attackDamage: 10,
         chargeDuration: 8.4,
         capturable: true,
         isElite: true,
@@ -442,7 +461,7 @@ export function buildTable2StageEncounter(
         deck: 'upper',
         radius: 19,
         maxHp: 1150,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 9.0,
         capturable: true,
       },
@@ -453,7 +472,7 @@ export function buildTable2StageEncounter(
         deck: 'upper',
         radius: 19,
         maxHp: 1150,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 9.4,
         capturable: true,
       },
@@ -464,7 +483,7 @@ export function buildTable2StageEncounter(
         deck: 'lower',
         radius: 18,
         maxHp: 960,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 9.2,
         capturable: false,
       },
@@ -475,7 +494,7 @@ export function buildTable2StageEncounter(
         deck: 'lower',
         radius: 18,
         maxHp: 960,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 9.6,
         capturable: false,
       },
@@ -495,7 +514,7 @@ export function buildTable2StageEncounter(
         deck: 'upper',
         radius: 22,
         maxHp: 2320,
-        attackDamage: 9,
+        attackDamage: 10,
         chargeDuration: 8.2,
         capturable: true,
         isElite: true,
@@ -507,7 +526,7 @@ export function buildTable2StageEncounter(
         deck: 'upper',
         radius: 18,
         maxHp: 1220,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 9.0,
         capturable: true,
       },
@@ -518,7 +537,7 @@ export function buildTable2StageEncounter(
         deck: 'upper',
         radius: 18,
         maxHp: 1220,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 9.4,
         capturable: true,
       },
@@ -529,7 +548,7 @@ export function buildTable2StageEncounter(
         deck: 'lower',
         radius: 20,
         maxHp: 1440,
-        attackDamage: 6,
+        attackDamage: 5,
         chargeDuration: 10.0,
         capturable: false,
         isChest: true,
@@ -546,7 +565,7 @@ export function buildTable2StageEncounter(
       deck: 'upper',
       radius: 26,
       maxHp: 5450,
-      attackDamage: 12,
+      attackDamage: 10,
       chargeDuration: 9.0,
       capturable: false,
       isBoss: true,
@@ -558,7 +577,7 @@ export function buildTable2StageEncounter(
       deck: 'upper',
       radius: 17,
       maxHp: 680,
-      attackDamage: 6,
+      attackDamage: 5,
       chargeDuration: 9.0,
       capturable: false,
     },
@@ -595,7 +614,7 @@ export function buildTable3StageEncounter(
         deck: 'upper',
         radius: 19,
         maxHp: 1660,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 8.8,
         capturable: true,
       },
@@ -606,7 +625,7 @@ export function buildTable3StageEncounter(
         deck: 'upper',
         radius: 19,
         maxHp: 1660,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 9.2,
         capturable: true,
       },
@@ -617,7 +636,7 @@ export function buildTable3StageEncounter(
         deck: 'lower',
         radius: 18,
         maxHp: 1380,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 9.0,
         capturable: false,
       },
@@ -628,7 +647,7 @@ export function buildTable3StageEncounter(
         deck: 'lower',
         radius: 18,
         maxHp: 1380,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 9.4,
         capturable: false,
       },
@@ -648,7 +667,7 @@ export function buildTable3StageEncounter(
         deck: 'upper',
         radius: 22,
         maxHp: 3340,
-        attackDamage: 11,
+        attackDamage: 10,
         chargeDuration: 8.0,
         capturable: true,
         isElite: true,
@@ -660,7 +679,7 @@ export function buildTable3StageEncounter(
         deck: 'upper',
         radius: 18,
         maxHp: 1750,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 8.8,
         capturable: true,
       },
@@ -671,7 +690,7 @@ export function buildTable3StageEncounter(
         deck: 'upper',
         radius: 18,
         maxHp: 1750,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 9.2,
         capturable: true,
       },
@@ -682,7 +701,7 @@ export function buildTable3StageEncounter(
         deck: 'lower',
         radius: 20,
         maxHp: 2070,
-        attackDamage: 8,
+        attackDamage: 5,
         chargeDuration: 9.8,
         capturable: false,
         isChest: true,
@@ -699,7 +718,7 @@ export function buildTable3StageEncounter(
       deck: 'upper',
       radius: 26,
       maxHp: 7800,
-      attackDamage: 14,
+      attackDamage: 15,
       chargeDuration: 8.6,
       capturable: false,
       isBoss: true,
@@ -711,7 +730,7 @@ export function buildTable3StageEncounter(
       deck: 'upper',
       radius: 17,
       maxHp: 900,
-      attackDamage: 8,
+      attackDamage: 5,
       chargeDuration: 8.8,
       capturable: false,
     },

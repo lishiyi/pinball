@@ -106,7 +106,7 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
     expect(Number.isFinite(world.ball.y)).toBe(true);
   });
 
-  it('prevents tunneling at MAX_BALL_SPEED (1650 u/s) against walls and fast-sweeping flipper tip', () => {
+  it('prevents tunneling at MAX_BALL_SPEED (1300 u/s) against walls and fast-sweeping flipper tip', () => {
     const layout = buildTableLayout(600);
     const world = createPhysicsWorld(layout, 2025);
 
@@ -202,7 +202,7 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
     expect(rootSpeed).toBeGreaterThan(250);
     expect(midSpeed).toBeGreaterThan(rootSpeed + 180);
     expect(tipSpeed).toBeGreaterThan(midSpeed + 180);
-    expect(tipSpeed).toBeGreaterThanOrEqual(1150);
+    expect(tipSpeed).toBeGreaterThanOrEqual(1020);
     expect(tipSpeed).toBeLessThanOrEqual(MAX_BALL_SPEED + 1e-4);
   });
 

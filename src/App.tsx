@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CreatureBadge } from './components/CreatureBadge';
 import { ExpeditionView } from './components/ExpeditionView';
+import { HeartBar } from './components/HeartBar';
 import { HomeView } from './components/HomeView';
 import { LandscapeGuard } from './components/LandscapeGuard';
 import { computeAspectFit, type StageBox, TABLE_WIDTH } from './components/M0StagePreview';
@@ -12,6 +13,7 @@ import type {
 import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
+import { formatHeartsValue, HP_PER_HEART } from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraController';
@@ -106,6 +108,7 @@ const INITIAL_HUD: RoomHudSnapshot = {
   chargingEnemyDanger: false,
   chargingEnemyOffscreen: false,
   chargingEnemyName: null,
+  offscreenObjectiveDeck: null,
   teamDamageFlashSeq: 0,
   lastDamageAmount: 0,
   totalHits: 0,
@@ -717,11 +720,7 @@ export function App() {
   const iconUrl = updateManager.resolveMediaUrl('assets/icons/icon-192.png');
   const displayHp = phase === 'battle' ? hud.hp : (save?.activeRun?.hp ?? 100);
   const displayMaxHp = phase === 'battle' ? hud.maxHp : (save?.activeRun?.maxHp ?? 100);
-  const hpPercent = Math.max(
-    0,
-    Math.min(100, Math.round((displayHp / Math.max(1, displayMaxHp)) * 100)),
-  );
-  const lowHp = hpPercent <= 35;
+  const lowHp = displayHp <= 3 * HP_PER_HEART;
 
   const objectiveLabel = useMemo(() => {
     if (quickSandboxBattle) {
@@ -757,29 +756,18 @@ export function App() {
         <div className="flex h-[42px] items-center justify-between gap-1.5 px-2.5">
           {phase === 'battle' ? (
             <div className="flex min-w-0 flex-1 items-center gap-1">
-              {/* Zero-collision 🛡️/🩸 HP pill + mini bar + damage shake */}
+              {/* Zero-collision discrete HeartBar pill + low-HP pulse + damage shake */}
               <div
                 data-testid="battle-hp-badge"
-                className={`flex shrink-0 flex-col justify-center rounded-xl border px-1.5 py-0.5 ${
+                className={`flex shrink-0 items-center rounded-xl border px-1.5 py-1 ${
                   hpShaking
                     ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
                     : lowHp
-                      ? 'border-[#ff7b6b]/70 bg-[#ff7b6b]/20'
-                      : 'border-[#5bd1a4]/45 bg-[#3b2747]'
+                      ? 'animate-pulse border-[#ff5c77] bg-[#ff5c77]/25'
+                      : 'border-[#ff5c77]/45 bg-[#3b2747]'
                 }`}
               >
-                <div className="text-[10px] leading-tight font-extrabold text-[#fff8ec]">
-                  {lowHp ? '🩸' : '🛡️'} {displayHp}/{displayMaxHp}
-                </div>
-                <div className="mt-0.5 h-1 w-12 overflow-hidden rounded-full bg-black/45">
-                  <div
-                    className="h-full rounded-full transition-all duration-150"
-                    style={{
-                      width: `${hpPercent}%`,
-                      backgroundColor: lowHp ? '#ff7b6b' : '#5bd1a4',
-                    }}
-                  />
-                </div>
+                <HeartBar hp={displayHp} maxHp={displayMaxHp} compact shaking={hpShaking} />
               </div>
 
               {/* Stage Objective Pill (🎯 / 👑) */}
@@ -816,8 +804,8 @@ export function App() {
                 </h1>
                 {phase === 'map' || phase === 'reward' ? (
                   <div className="flex shrink-0 items-center gap-1 text-[11px] font-extrabold">
-                    <span className="rounded-full bg-[#5bd1a4]/20 px-2 py-0.5 text-[#a7f3d0]">
-                      🛡️ {displayHp}/{displayMaxHp}
+                    <span className="rounded-full bg-[#ff5c77]/25 px-2 py-0.5 text-[#ffd4dc]">
+                      ❤️ {formatHeartsValue(displayHp)}/{formatHeartsValue(displayMaxHp)}
                     </span>
                     <span className="rounded-full bg-[#ffbe55]/20 px-2 py-0.5 text-[#ffbe55]">
                       ⭐ {save?.meta.starCoins ?? 0}

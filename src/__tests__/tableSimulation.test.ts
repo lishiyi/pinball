@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CAMP_HOLE_HEAL_HP, CHEST_BONUS_COINS, CHEST_SHIELD_SECONDS } from '../data/biomes';
+import {
+  buildTableStageEncounter,
+  CAMP_HOLE_HEAL_HP,
+  CHEST_BONUS_COINS,
+  CHEST_SHIELD_SECONDS,
+  DRAIN_DAMAGE_HP,
+  HP_PER_HALF_HEART,
+} from '../data/biomes';
+import { CREATURES } from '../data/creatures';
 import {
   BALL_MULT_HARD_CAP,
   BASE_BREAK_MULTIPLIER,
@@ -79,7 +87,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(target.chargeProgress).toBe(0);
   });
 
-  it('heals +12 HP once per stage in warm camp hole, then dims & instant-ejects with +5 energy only', () => {
+  it('heals +10 HP (1❤) once per stage in warm camp hole, then dims & instant-ejects with +5 energy only', () => {
     const sim = createTableSimulation(640, 3100, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -87,10 +95,11 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       hp: 60,
       maxHp: 100,
     });
+    expect(CAMP_HOLE_HEAL_HP).toBe(10);
     const hole = sim.layout.campHole!;
     const ball = sim.world.ball;
 
-    // First entry -> holds 0.4s, heals +12 HP, dims hole
+    // First entry -> holds 0.4s, heals +10 HP (1❤), dims hole
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
     ball.x = hole.x;
@@ -162,20 +171,58 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(s3.status).toBe('victory');
   });
 
-  it('flags cross-deck offscreen enemy charge in HUD snapshot when ball is on lower deck', () => {
+  it('pauses off-deck enemy charging when ball is on lower deck (15s frozen, 0 damage), then resumes and attacks when ball returns to upper deck', () => {
     const sim = createTableSimulation(640, 6666, {
       mode: 'dungeon',
       tableNumber: 1,
-      stage: 2, // Stage 2 elite & guards are on upper deck; chest is on lower deck
+      stage: 3, // Stage 3 starts with Boss + upper summon only (zero lower-deck enemies)
+      hp: 100,
+      maxHp: 100,
     });
-    // Camera starts at lower deck (cameraY = 640); advance upper elite charge into danger window
-    sim.enemies[0]!.chargeProgress = 0.8;
-    const hud = getRoomHudSnapshot(sim);
+    const boss = sim.enemies[0]!;
+    boss.chargeProgress = 0.45;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
 
-    expect(hud.activeDeck).toBe('lower');
-    expect(hud.chargingEnemyDeck).toBe('upper');
-    expect(hud.chargingEnemyOffscreen).toBe(true);
-    expect(hud.chargingEnemyDanger).toBe(true);
+    // Keep ball on lower deck (y = 950) for 15 continuous seconds -> upper enemies must remain frozen
+    for (let f = 0; f < 900; f += 1) {
+      ball.x = 166;
+      ball.y = 950;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    expect(boss.chargeProgress).toBeCloseTo(0.45, 5);
+    expect(sim.hp).toBe(100);
+    expect(sim.damageTaken).toBe(0);
+
+    const lowerHud = getRoomHudSnapshot(sim);
+    expect(lowerHud.activeDeck).toBe('lower');
+    expect(lowerHud.chargingEnemyDeck).toBeNull();
+    expect(lowerHud.chargingEnemyDanger).toBe(false);
+    expect(lowerHud.offscreenObjectiveDeck).toBe('upper');
+
+    // Move ball back to upper deck (y = 300) -> upper boss resumes from 0.45 and attacks when full
+    let attacked = false;
+    for (let f = 0; f < 600 && !attacked; f += 1) {
+      ball.x = 166;
+      ball.y = 300;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      if (sim.hp < 100) attacked = true;
+    }
+
+    expect(attacked).toBe(true);
+    expect(sim.hp).toBe(100 - boss.attackDamage);
+    expect(boss.attackDamage % HP_PER_HALF_HEART).toBe(0);
+    const upperHud = getRoomHudSnapshot(sim);
+    expect(upperHud.activeDeck).toBe('upper');
+    expect(upperHud.chargingEnemyDeck).toBe('upper');
   });
 
   it('triggers top star rollover only once during 0.25s dwell (~120 substeps) and re-triggers with +2 energy after exit + cooldown', () => {
@@ -719,11 +766,8 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.skillShotLaneIndex).toBe((beforeIdx + 1) % sim.rollovers.length);
   });
 
-  it('scales Table 2 and Table 3 boss summon attack damage to 6 and 8 respectively', () => {
-    for (const [tableNumber, expectedAtk] of [
-      [2, 6],
-      [3, 8],
-    ] as const) {
+  it('normalizes Table 2 and Table 3 boss summon attack damage to 5 HP (0.5❤)', () => {
+    for (const tableNumber of [2, 3] as const) {
       const sim = createTableSimulation(640, 8400 + tableNumber, {
         mode: 'dungeon',
         tableNumber,
@@ -734,7 +778,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       ball.inLaunchLane = false;
       ball.atPlungerRest = false;
       ball.x = 166;
-      ball.y = 920;
+      ball.y = 350;
 
       const boss = sim.enemies.find((e) => e.isBoss)!;
       boss.chargeProgress = 0.995;
@@ -747,7 +791,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
       const summon = sim.enemies.find((e) => !e.isBoss && e.alive);
       expect(summon).toBeDefined();
-      expect(summon?.attackDamage).toBe(expectedAtk);
+      expect(summon?.attackDamage).toBe(5);
     }
   });
 
@@ -1044,5 +1088,71 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.comboShotTarget.chainCount).toBe(1);
     expect(sim.comboShotTarget.target).toBe('center-pad');
     expect(totalEnemyHpAfter).toBeLessThan(totalEnemyHpBefore);
+  });
+
+  it('deducts 10 HP (1❤) on bottom drain and enforces 5-HP multiples on all creature heals and Table 1-3 enemy attacks', () => {
+    expect(DRAIN_DAMAGE_HP).toBe(10);
+
+    // 1. Bottom drain deducts exactly 10 HP (1❤) and pushes ball-drained with value 10
+    const drainSim = createTableSimulation(640, 9101, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      hp: 80,
+      maxHp: 100,
+    });
+    const drainEventValues: number[] = [];
+    drainSim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'ball-drained') drainEventValues.push(ev.value);
+    });
+    const ball = drainSim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.bubbleShieldTimer = 0;
+    ball.x = 166;
+    ball.y = drainSim.layout.height + 24;
+    ball.vx = 0;
+    ball.vy = 200;
+    stepRoomFrame(drainSim, 1 / 60, IDLE);
+    drainSim.eventBus.flush();
+
+    expect(drainSim.hp).toBe(70);
+    expect(drainEventValues).toEqual([10]);
+
+    // 2. Every creature in catalog has healAmount as a multiple of 5, and scaled Lv.1-4 heals stay multiples of 5
+    for (const creature of Object.values(CREATURES)) {
+      expect(creature.skill.healAmount % HP_PER_HALF_HEART).toBe(0);
+      if (creature.skill.healAmount > 0) {
+        for (const skillLevel of [1, 2, 3, 4]) {
+          const healSim = createTableSimulation(640, 9200 + skillLevel, {
+            mode: 'dungeon',
+            tableNumber: 1,
+            stage: 1,
+            hp: 40,
+            maxHp: 100,
+            squadIds: [creature.id],
+            skillLevels: { [creature.id]: skillLevel },
+          });
+          healSim.squad[0]!.energy = healSim.squad[0]!.maxEnergy;
+          expect(triggerSquadSkill(healSim, 0)).toBe(true);
+          const healed = healSim.hp - 40;
+          expect(healed).toBeGreaterThan(0);
+          expect(healed % HP_PER_HALF_HEART).toBe(0);
+        }
+      }
+    }
+
+    // 3. Every Table 1-3 x Stage 1-3 x variant enemy attackDamage is a strict multiple of 5
+    for (const tableNumber of [1, 2, 3] as const) {
+      for (const stage of [1, 2, 3] as const) {
+        for (const variant of [0, 1, 2]) {
+          const spawns = buildTableStageEncounter(tableNumber, stage, variant);
+          for (const spawn of spawns) {
+            expect(spawn.attackDamage).toBeGreaterThanOrEqual(HP_PER_HALF_HEART);
+            expect(spawn.attackDamage % HP_PER_HALF_HEART).toBe(0);
+          }
+        }
+      }
+    }
   });
 });

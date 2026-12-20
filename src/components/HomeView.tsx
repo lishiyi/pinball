@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatHeartsValue } from '../data/biomes';
 import {
   COLLECTIBLE_CREATURE_IDS,
   ELEMENT_META,
@@ -103,9 +104,9 @@ export function HomeView({
               <div>
                 <div className="text-sm font-extrabold">▶ {zhCN.m2.homeContinue}</div>
                 <div className="text-[10px] font-bold opacity-85">
-                  第 {activeRun.tableNumber} 台 · 阶段 {activeRun.stage}/3 · 🛡️ {activeRun.hp}/
-                  {activeRun.maxHp} · 已通 {activeRun.stagesCleared} 阶段 · 遗物{' '}
-                  {activeRun.relicIds.length}
+                  第 {activeRun.tableNumber} 台 · 阶段 {activeRun.stage}/3 · ❤️{' '}
+                  {formatHeartsValue(activeRun.hp)}/{formatHeartsValue(activeRun.maxHp)} · 已通{' '}
+                  {activeRun.stagesCleared} 阶段 · 遗物 {activeRun.relicIds.length}
                 </div>
               </div>
               <span className="text-base font-extrabold">→</span>

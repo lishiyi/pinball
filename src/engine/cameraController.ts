@@ -4,9 +4,13 @@ export type CameraMode = 'discrete-640' | 'follow-580' | 'continuous';
 export type ActiveDeck = 'upper' | 'lower';
 
 export const DECK_SPLIT_Y = 640;
-export const DECK_HYSTERESIS = 24;
-export const UPPER_ENTER_Y = DECK_SPLIT_Y - DECK_HYSTERESIS; // 616
-export const LOWER_ENTER_Y = DECK_SPLIT_Y + DECK_HYSTERESIS; // 664
+export const DECK_HYSTERESIS = 36;
+export const UPPER_ENTER_Y = DECK_SPLIT_Y - DECK_HYSTERESIS; // 604
+export const LOWER_ENTER_Y = DECK_SPLIT_Y + DECK_HYSTERESIS; // 676
+export const MAX_CAMERA_SPEED = 1450;
+export const DECK_SWITCH_COOLDOWN = 0.35;
+export const EMERGENCY_LOWER_Y = 760;
+export const CONTINUOUS_DEADZONE = 42;
 
 export interface CameraBallSample {
   readonly y: number;
@@ -21,6 +25,8 @@ export interface CameraState {
   viewportHeight: number;
   cameraY: number;
   targetY: number;
+  cameraVy: number;
+  switchCooldown: number;
   activeDeck: ActiveDeck;
 }
 
@@ -59,23 +65,76 @@ export function createCameraState(
     viewportHeight,
     cameraY: startY,
     targetY: startY,
+    cameraVy: 0,
+    switchCooldown: 0,
     activeDeck: worldHeight > DECK_SPLIT_Y ? 'lower' : 'upper',
   };
 }
 
 /**
- * Updates the twin-deck camera with hysteresis, one-way launch climb,
- * multi-ball lower-deck priority, and zero blindspot bounds.
+ * Critically-damped smooth damp with hard peak speed cap (MAX_CAMERA_SPEED).
+ * Produces an ease-in -> constant cruise -> ease-out glide without abrupt initial snap.
+ */
+function smoothDampCamera(
+  current: number,
+  target: number,
+  currentVelocity: number,
+  smoothTime: number,
+  maxSpeed: number,
+  dt: number,
+): { value: number; velocity: number } {
+  if (dt <= 0) {
+    return { value: target, velocity: 0 };
+  }
+  const st = Math.max(0.0001, smoothTime);
+  const omega = 2 / st;
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+
+  let change = current - target;
+  const maxChange = maxSpeed * st;
+  change = clamp(change, -maxChange, maxChange);
+  const tempTarget = current - change;
+
+  const temp = (currentVelocity + omega * change) * dt;
+  let nextVelocity = (currentVelocity - omega * temp) * exp;
+  let nextValue = tempTarget + (change + temp) * exp;
+
+  // Prevent overshoot past target
+  if (target - current > 0 === nextValue > target) {
+    nextValue = target;
+    nextVelocity = 0;
+  }
+
+  // Hard cap per-frame speed and displacement to MAX_CAMERA_SPEED
+  const maxStep = maxSpeed * dt;
+  const delta = nextValue - current;
+  if (Math.abs(delta) > maxStep) {
+    nextValue = current + Math.sign(delta) * maxStep;
+    nextVelocity = Math.sign(delta) * maxSpeed;
+  }
+  nextVelocity = clamp(nextVelocity, -maxSpeed, maxSpeed);
+
+  return { value: nextValue, velocity: nextVelocity };
+}
+
+/**
+ * Updates the twin-deck camera with wider hysteresis, anti-jitter cooldown lock,
+ * emergency lower-deck fall break, continuous vertical deadzone, and speed-capped SmoothDamp.
  */
 export function updateCameraState(
   camera: CameraState,
   balls: readonly CameraBallSample[],
   dt: number,
 ): void {
+  const safeDt = Math.max(0, dt);
+  camera.switchCooldown = Math.max(0, camera.switchCooldown - safeDt);
+
   const maxCameraY = Math.max(0, camera.worldHeight - camera.viewportHeight);
   if (maxCameraY <= 0) {
     camera.cameraY = 0;
     camera.targetY = 0;
+    camera.cameraVy = 0;
     camera.activeDeck = 'upper';
     return;
   }
@@ -83,14 +142,25 @@ export function updateCameraState(
   const liveBalls = balls.filter((b) => b.respawnTimer <= 0);
   if (liveBalls.length === 0) {
     // During bottom drain respawn, smoothly settle at lower deck ready for launch
-    camera.activeDeck = 'lower';
+    if (camera.activeDeck !== 'lower') {
+      camera.activeDeck = 'lower';
+      camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+    }
     camera.targetY = maxCameraY;
-    const alpha = 1 - Math.exp(-8 * Math.max(0, dt));
-    camera.cameraY = clamp(
-      camera.cameraY + (camera.targetY - camera.cameraY) * alpha,
-      0,
-      maxCameraY,
+    const damped = smoothDampCamera(
+      camera.cameraY,
+      camera.targetY,
+      camera.cameraVy,
+      0.08,
+      MAX_CAMERA_SPEED,
+      safeDt,
     );
+    camera.cameraY = clamp(damped.value, 0, maxCameraY);
+    camera.cameraVy = damped.velocity;
+    if (Math.abs(camera.targetY - camera.cameraY) < 0.25 && Math.abs(camera.cameraVy) < 1) {
+      camera.cameraY = camera.targetY;
+      camera.cameraVy = 0;
+    }
     return;
   }
 
@@ -99,18 +169,28 @@ export function updateCameraState(
   if (singleAtRest) {
     camera.activeDeck = 'lower';
   } else {
-    // Multi-ball priority: if ANY ball is on the lower deck, lock/prefer lower deck to prevent drains
-    const hasLowerBallStrict = liveBalls.some((b) => b.y > LOWER_ENTER_Y);
-    const hasLowerBallSoft = liveBalls.some((b) => b.y >= UPPER_ENTER_Y);
-    const allUpper = liveBalls.every((b) => b.y < UPPER_ENTER_Y);
+    // Emergency lower break: if viewing upper deck and any ball is diving deep toward lower flippers,
+    // immediately override cooldown so the player never loses sight of an incoming drain.
+    const emergencyLower =
+      camera.activeDeck === 'upper' && liveBalls.some((b) => b.y > EMERGENCY_LOWER_Y);
 
-    if (camera.activeDeck === 'lower') {
-      if (allUpper) {
-        camera.activeDeck = 'upper';
-      }
-    } else {
-      if (hasLowerBallStrict || (liveBalls.length > 1 && hasLowerBallSoft)) {
+    if (emergencyLower) {
+      camera.activeDeck = 'lower';
+      camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+    } else if (camera.switchCooldown <= 0) {
+      // Multi-ball priority: if ANY ball is on the lower deck, lock/prefer lower deck to prevent drains
+      const hasLowerBallStrict = liveBalls.some((b) => b.y > LOWER_ENTER_Y);
+      const hasLowerBallSoft = liveBalls.some((b) => b.y >= UPPER_ENTER_Y);
+      const allUpper = liveBalls.every((b) => b.y < UPPER_ENTER_Y);
+
+      if (camera.activeDeck === 'lower') {
+        if (allUpper) {
+          camera.activeDeck = 'upper';
+          camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+        }
+      } else if (hasLowerBallStrict || (liveBalls.length > 1 && hasLowerBallSoft)) {
         camera.activeDeck = 'lower';
+        camera.switchCooldown = DECK_SWITCH_COOLDOWN;
       }
     }
   }
@@ -123,8 +203,14 @@ export function updateCameraState(
   }
 
   if (camera.mode === 'continuous') {
-    // Plan B: smooth continuous follow centered slightly above vertical midpoint
-    camera.targetY = clamp(focusY - camera.viewportHeight * 0.48, 0, maxCameraY);
+    // Plan B: smooth continuous follow with ±42u vertical deadzone around viewport center
+    const anchorOffset = camera.viewportHeight * 0.48;
+    const viewCenterY = camera.targetY + anchorOffset;
+    const offsetFromCenter = focusY - viewCenterY;
+    if (Math.abs(offsetFromCenter) > CONTINUOUS_DEADZONE) {
+      const shiftedCenter = focusY - Math.sign(offsetFromCenter) * CONTINUOUS_DEADZONE;
+      camera.targetY = clamp(shiftedCenter - anchorOffset, 0, maxCameraY);
+    }
   } else if (camera.mode === 'follow-580' && camera.viewportHeight < DECK_SPLIT_Y) {
     // Short-screen zoom evaluation: within-deck micro-follow eliminates y=580..700 blindspot
     const extraSpan = DECK_SPLIT_Y - camera.viewportHeight; // 60u for viewportH=580
@@ -142,10 +228,19 @@ export function updateCameraState(
     camera.targetY = camera.activeDeck === 'upper' ? 0 : maxCameraY;
   }
 
-  const damping = camera.mode === 'continuous' ? 12.0 : 10.5;
-  const alpha = dt <= 0 ? 1 : 1 - Math.exp(-damping * dt);
-  camera.cameraY = clamp(camera.cameraY + (camera.targetY - camera.cameraY) * alpha, 0, maxCameraY);
-  if (Math.abs(camera.targetY - camera.cameraY) < 0.25) {
+  const smoothTime = camera.mode === 'continuous' ? 0.075 : 0.06;
+  const damped = smoothDampCamera(
+    camera.cameraY,
+    camera.targetY,
+    camera.cameraVy,
+    smoothTime,
+    MAX_CAMERA_SPEED,
+    safeDt,
+  );
+  camera.cameraY = clamp(damped.value, 0, maxCameraY);
+  camera.cameraVy = damped.velocity;
+  if (Math.abs(camera.targetY - camera.cameraY) < 0.25 && Math.abs(camera.cameraVy) < 1) {
     camera.cameraY = camera.targetY;
+    camera.cameraVy = 0;
   }
 }

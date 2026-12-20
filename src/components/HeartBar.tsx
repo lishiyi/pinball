@@ -1,0 +1,138 @@
+import { formatHeartsValue, HP_PER_HALF_HEART, HP_PER_HEART } from '../data/biomes';
+
+export interface HeartBarProps {
+  hp: number;
+  maxHp: number;
+  compact?: boolean;
+  shaking?: boolean;
+  showNumericFallback?: boolean;
+  className?: string;
+}
+
+const FULL_HEART_PATH =
+  'M8 14.2C7.7 13.95 1.6 9.85 1.6 5.45C1.6 3.25 3.3 1.75 5.3 1.75C6.55 1.75 7.48 2.38 8 3.28C8.52 2.38 9.45 1.75 10.7 1.75C12.7 1.75 14.4 3.25 14.4 5.45C14.4 9.85 8.3 13.95 8 14.2Z';
+
+const LEFT_HALF_HEART_PATH =
+  'M8 14.2C7.7 13.95 1.6 9.85 1.6 5.45C1.6 3.25 3.3 1.75 5.3 1.75C6.55 1.75 7.48 2.38 8 3.28L8 14.2Z';
+
+/**
+ * Discrete SVG heart bar (10 HP = 1 full heart, 5 HP = 0.5 half heart).
+ * In compact mode (>5 hearts), folds into a tight 2-row grid so 10–15 hearts
+ * never overflow the 375px iPhone SE battle top bar.
+ */
+export function HeartBar({
+  hp,
+  maxHp,
+  compact = false,
+  shaking = false,
+  showNumericFallback = false,
+  className = '',
+}: HeartBarProps) {
+  const totalHearts = Math.max(1, Math.round(maxHp / HP_PER_HEART));
+  const halfUnits = Math.max(0, Math.min(totalHearts * 2, Math.round(hp / HP_PER_HALF_HEART)));
+  const heartsText = formatHeartsValue(halfUnits * HP_PER_HALF_HEART);
+  const maxHeartsText = String(totalHearts);
+
+  const iconSize = compact ? 11 : 14;
+  const cols = compact && totalHearts > 5 ? Math.ceil(totalHearts / 2) : totalHearts;
+
+  const hearts = Array.from({ length: totalHearts }, (_, idx) => {
+    const fill = Math.max(0, Math.min(2, halfUnits - idx * 2));
+    return { idx, fill };
+  });
+
+  return (
+    <div
+      role="img"
+      aria-label={`生命值 ${heartsText}/${maxHeartsText} 颗心`}
+      data-hearts={heartsText}
+      data-max-hearts={maxHeartsText}
+      className={`inline-flex items-center ${shaking ? 'animate-hp-shake' : ''} ${className}`}
+    >
+      <div
+        className={
+          compact ? 'grid items-center justify-items-center' : 'flex flex-wrap items-center'
+        }
+        style={
+          compact
+            ? {
+                gridTemplateColumns: `repeat(${cols}, ${iconSize}px)`,
+                gap: '1.5px',
+              }
+            : { gap: '2px' }
+        }
+      >
+        {hearts.map(({ idx, fill }) => (
+          <svg
+            key={idx}
+            width={iconSize}
+            height={iconSize}
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+            data-heart-state={fill === 2 ? 'full' : fill === 1 ? 'half' : 'empty'}
+            className="block shrink-0"
+          >
+            {fill === 2 ? (
+              <>
+                <path
+                  d={FULL_HEART_PATH}
+                  fill="#ff5c77"
+                  stroke="#3a192b"
+                  strokeWidth="1.15"
+                  strokeLinejoin="round"
+                />
+                <ellipse
+                  cx="4.5"
+                  cy="4.7"
+                  rx="1.35"
+                  ry="0.85"
+                  transform="rotate(-28 4.5 4.7)"
+                  fill="rgba(255, 255, 255, 0.7)"
+                />
+              </>
+            ) : fill === 1 ? (
+              <>
+                <path
+                  d={FULL_HEART_PATH}
+                  fill="rgba(28, 16, 38, 0.72)"
+                  stroke="rgba(255, 248, 236, 0.35)"
+                  strokeWidth="1.1"
+                  strokeLinejoin="round"
+                />
+                <path d={LEFT_HALF_HEART_PATH} fill="#ff5c77" />
+                <ellipse
+                  cx="4.5"
+                  cy="4.7"
+                  rx="1.25"
+                  ry="0.8"
+                  transform="rotate(-28 4.5 4.7)"
+                  fill="rgba(255, 255, 255, 0.65)"
+                />
+                <path
+                  d={FULL_HEART_PATH}
+                  fill="none"
+                  stroke="#3a192b"
+                  strokeWidth="1.15"
+                  strokeLinejoin="round"
+                />
+              </>
+            ) : (
+              <path
+                d={FULL_HEART_PATH}
+                fill="rgba(28, 16, 38, 0.58)"
+                stroke="rgba(255, 248, 236, 0.32)"
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+            )}
+          </svg>
+        ))}
+      </div>
+      {showNumericFallback && (
+        <span className="ml-1 text-[10px] font-extrabold tabular-nums">
+          ❤️ {heartsText}/{maxHeartsText}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -3,7 +3,10 @@ import {
   BONFIRE_DUPLICATE_EGG_CANDIES,
   CROSS_TABLE_HEAL_PERCENT,
   DUPLICATE_CAPTURE_CANDIES,
+  formatHeartsText,
   getExpeditionTable,
+  HP_PER_HALF_HEART,
+  roundToHalfHeart,
   STAGE_BASE_HEAL,
   STAGE_REST_HEAL_PERCENT,
   STARTER_BONUS_COINS,
@@ -446,8 +449,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   }
 
   const pipeline = new CombatPipeline(run.relicIds);
-  const baseHeal = STAGE_BASE_HEAL + pipeline.relicSummary.extraPostBattleHeal;
-  const safeEndingHp = Math.max(1, Math.min(run.maxHp, Math.round(input.endingHp)));
+  const baseHeal = roundToHalfHeart(STAGE_BASE_HEAL + pipeline.relicSummary.extraPostBattleHeal, 0);
+  const safeEndingHp = Math.min(
+    run.maxHp,
+    roundToHalfHeart(Math.max(HP_PER_HALF_HEART, input.endingHp), HP_PER_HALF_HEART),
+  );
   const healedHp = Math.min(run.maxHp, safeEndingHp + baseHeal);
   const actualHealed = Math.max(0, healedHp - safeEndingHp);
 
@@ -595,7 +601,7 @@ export function completeStageRestAndAdvance(
       };
     }
 
-    const crossTableHeal = Math.round(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
+    const crossTableHeal = roundToHalfHeart(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
     return {
       save: {
         ...save,
@@ -613,7 +619,7 @@ export function completeStageRestAndAdvance(
         },
       },
       runCompleted: false,
-      campSummary: `跨台休整 +${crossTableHeal} HP`,
+      campSummary: `跨台休整 +${formatHeartsText(crossTableHeal)}`,
       hatchedCreatureId: null,
     };
   }
@@ -639,10 +645,10 @@ export function completeStageRestAndAdvance(
 
   const action = input.campAction;
   if (action?.kind === 'heal') {
-    const healAmt = Math.round(run.maxHp * STAGE_REST_HEAL_PERCENT);
+    const healAmt = roundToHalfHeart(run.maxHp * STAGE_REST_HEAL_PERCENT);
     const before = hp;
     hp = Math.min(run.maxHp, hp + healAmt);
-    campSummary = `烤棉花糖恢复 +${hp - before} HP`;
+    campSummary = `烤棉花糖恢复 +${formatHeartsText(hp - before)}`;
   } else if (action?.kind === 'egg') {
     const rng = createSeededRng(
       deriveStageSeed(run.runSeed, run.tableNumber, pending.clearedStage, 'rest-egg'),

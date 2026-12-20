@@ -1,3 +1,4 @@
+import { formatHeartsText } from '../../data/biomes';
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
@@ -299,42 +300,30 @@ export class HudEffectsRenderer {
           1.12,
         );
         break;
-      case 'enemy-attack':
+      case 'enemy-attack': {
         this.damageEdgeFlash = 1;
         this.spawnBurst(event.x, event.y, 8, '#ff6464', 140);
+        const dmgLabel = formatHeartsText(event.value);
         if (event.secondaryValue === 1) {
-          this.spawnScreenText(
-            180,
-            62,
-            `⬆️ 上层攻击 -${Math.round(event.value)} HP`,
-            '#ff7b6b',
-            1.1,
-            10,
-          );
+          this.spawnScreenText(180, 62, `⬆️ 上层攻击 -${dmgLabel}`, '#ff7b6b', 1.1, 10);
         } else if (event.secondaryValue === 2) {
-          this.spawnScreenText(
-            180,
-            560,
-            `⬇️ 下层攻击 -${Math.round(event.value)} HP`,
-            '#ff7b6b',
-            1.1,
-            -14,
-          );
+          this.spawnScreenText(180, 560, `⬇️ 下层攻击 -${dmgLabel}`, '#ff7b6b', 1.1, -14);
         } else {
-          this.spawnText(
-            event.x,
-            event.y + 18,
-            `被攻击 -${Math.round(event.value)} HP`,
-            '#ff7b6b',
-            1.06,
-            0.95,
-          );
+          this.spawnText(event.x, event.y + 18, `被攻击 -${dmgLabel}`, '#ff7b6b', 1.06, 0.95);
         }
         break;
+      }
       case 'ball-drained':
         this.drainBottomFlash = 1;
         this.damageEdgeFlash = Math.max(this.damageEdgeFlash, 0.75);
-        this.spawnScreenText(180, 560, '掉球 -8 HP', '#ff7b6b', 1.12, -22);
+        this.spawnScreenText(
+          180,
+          560,
+          `掉球 -${formatHeartsText(event.value)}`,
+          '#ff7b6b',
+          1.12,
+          -22,
+        );
         break;
       case 'capture-throw':
         this.spawnBurst(event.x, event.y, 8, '#ff7eb6', 130);
@@ -382,7 +371,7 @@ export class HudEffectsRenderer {
         this.spawnText(event.x, event.y - 12, '⚡ 萌宠必杀!', '#ffbe55', 1.28);
         break;
       case 'wave-cleared':
-        this.spawnText(event.x, event.y, '波次清空 +8HP', '#5bd1a4', 1.15);
+        this.spawnText(event.x, event.y, '波次清空 +1❤', '#5bd1a4', 1.15);
         break;
       case 'stage-cleared':
         this.spawnBurst(event.x, event.y, 18, '#ffbe55', 230);
@@ -422,7 +411,7 @@ export class HudEffectsRenderer {
       case 'camp-hole-enter':
         this.spawnBurst(event.x, event.y, 10, '#ff9f43', 150);
         this.spawnRing(event.x, event.y, 10, 42, '#ff9f43', 0.32, 2.8);
-        this.spawnText(214, event.y - 18, '🔥 营地补给 +12HP +能量', '#ffbe55', 0.96, 1.05);
+        this.spawnText(214, event.y - 18, '🔥 营地补给 +1❤ +能量', '#ffbe55', 0.96, 1.05);
         break;
       case 'camp-hole-repeat':
         this.spawnBurst(event.x, event.y, 6, '#ffbe55', 120);

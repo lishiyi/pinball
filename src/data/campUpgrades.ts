@@ -19,8 +19,8 @@ export const CAMP_UPGRADES: readonly CampUpgradeConfig[] = [
     icon: '⛺',
     maxLevel: 5,
     costs: [40, 80, 140, 220, 320],
-    summary: '每级提升开局最大 HP +10',
-    describeLevel: (lv) => (lv === 0 ? '未升级（+0 HP）' : `初始最大 HP +${lv * 10}`),
+    summary: '每级提升开局最大生命 +1❤（+10 HP）',
+    describeLevel: (lv) => (lv === 0 ? '未升级（+0❤）' : `初始最大生命 +${lv}❤（+${lv * 10} HP）`),
   },
   {
     id: 'wax',

@@ -11,6 +11,7 @@ import {
   getExpeditionTable,
   type MapNodeType,
   type RoomEnemySpawn,
+  roundToHalfHeart,
   type StageEnemySpawn,
   type TableNumber,
   type TableStageNumber,
@@ -236,6 +237,7 @@ export interface RoomHudSnapshot {
   chargingEnemyDanger: boolean;
   chargingEnemyOffscreen: boolean;
   chargingEnemyName: string | null;
+  offscreenObjectiveDeck: ActiveDeck | null;
   teamDamageFlashSeq: number;
   lastDamageAmount: number;
   totalHits: number;
@@ -876,6 +878,54 @@ function findNextAliveEnemyIndex(enemies: readonly SimEnemy[], startAfter: numbe
   return -1;
 }
 
+/**
+ * Returns the set of decks ('upper' | 'lower') currently occupied by live in-play balls
+ * (excluding respawning balls and balls still inside the launch lane).
+ */
+export function getActiveBallDecks(sim: RoomSimulation): Set<ActiveDeck> {
+  const decks = new Set<ActiveDeck>();
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    if (b.respawnTimer <= 0 && !b.inLaunchLane) {
+      decks.add(b.y < DECK_SPLIT_Y ? 'upper' : 'lower');
+    }
+  }
+  return decks;
+}
+
+/**
+ * Finds the next alive, non-broken enemy residing on one of `activeBallDecks`.
+ * When multiball occupies both decks simultaneously, prioritizes `preferredDeck` (camera.activeDeck).
+ */
+function findNextEligibleEnemyIndexOnDecks(
+  enemies: readonly SimEnemy[],
+  startAfter: number,
+  activeBallDecks: ReadonlySet<ActiveDeck>,
+  preferredDeck: ActiveDeck,
+): number {
+  const len = enemies.length;
+  if (len === 0 || activeBallDecks.size === 0) return -1;
+
+  if (activeBallDecks.size > 1) {
+    for (let offset = 1; offset <= len; offset += 1) {
+      const idx = (startAfter + offset) % len;
+      const e = enemies[idx];
+      if (e?.alive && !e.broken && e.deck === preferredDeck) {
+        return idx;
+      }
+    }
+  }
+
+  for (let offset = 1; offset <= len; offset += 1) {
+    const idx = (startAfter + offset) % len;
+    const e = enemies[idx];
+    if (e?.alive && !e.broken && activeBallDecks.has(e.deck)) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
 function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
   const gain =
     (baseGain + sim.pipeline.relicSummary.extraEnergyOnCombo) *
@@ -982,7 +1032,7 @@ function applyTeamDamage(sim: RoomSimulation, amount: number): void {
 const MAX_ECHO_BUMPERS = 4;
 const MAX_PICKUP_MOTES = 10;
 const ECHO_BUMPER_RADIUS = 12;
-const ECHO_BUMPER_KICK_SPEED = 480;
+const ECHO_BUMPER_KICK_SPEED = 415;
 const ECHO_BUMPER_MAX_HITS = 3;
 const ECHO_BUMPER_TTL = 10;
 const ECHO_BUMPER_HIT_COOLDOWN = 0.12;
@@ -1061,16 +1111,23 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   };
 }
 
-function findPriorityAliveEnemy(sim: RoomSimulation): SimEnemy | undefined {
-  const danger = sim.enemies.find(
+function findPriorityAliveEnemy(
+  sim: RoomSimulation,
+  preferredDeck?: ActiveDeck,
+): SimEnemy | undefined {
+  const pool =
+    preferredDeck && sim.enemies.some((e) => e.alive && e.deck === preferredDeck)
+      ? sim.enemies.filter((e) => e.deck === preferredDeck)
+      : sim.enemies;
+  const danger = pool.find(
     (e) => e.alive && !e.broken && e.chargeProgress >= DANGER_CHARGE_THRESHOLD,
   );
   if (danger) return danger;
   const active = sim.enemies[sim.activeEnemyIndex];
-  if (active?.alive) return active;
-  const boss = sim.enemies.find((e) => e.alive && e.isBoss);
+  if (active?.alive && (!preferredDeck || active.deck === preferredDeck)) return active;
+  const boss = pool.find((e) => e.alive && e.isBoss);
   if (boss) return boss;
-  return sim.enemies.find((e) => e.alive);
+  return pool.find((e) => e.alive);
 }
 
 function clampMotePosition(
@@ -1325,7 +1382,7 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
 
   if (sim.waveRespawnTimer <= 0) {
     sim.waveRespawnTimer = 1.1;
-    sim.hp = Math.min(sim.maxHp, sim.hp + 8);
+    sim.hp = Math.min(sim.maxHp, sim.hp + 10);
     sim.eventBus.push(
       'wave-cleared',
       sim.layout.playfieldCenterX,
@@ -1484,7 +1541,7 @@ function spawnBossSporeling(sim: RoomSimulation): void {
     slotPositions[0]!;
 
   sim.bossSummonCounter += 1;
-  const summonAttack = sim.tableNumber === 3 ? 8 : sim.tableNumber === 2 ? 6 : 5;
+  const summonAttack = 5;
   const summonChargeDuration = sim.tableNumber === 3 ? 8.8 : sim.tableNumber === 2 ? 9.0 : 9.4;
   const spawned = buildEnemyFromStageSpawn(
     {
@@ -1537,7 +1594,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   }
 
   if (skill.healAmount > 0) {
-    const heal = Math.round(skill.healAmount * scaleFactor);
+    const heal = roundToHalfHeart(skill.healAmount * scaleFactor);
     sim.hp = Math.min(sim.maxHp, sim.hp + heal);
   }
 
@@ -2220,7 +2277,8 @@ export function stepRoomFrame(
             const ey = echo.y;
             removeEchoBumper(sim, echo.id);
 
-            const target = findPriorityAliveEnemy(sim);
+            const echoDeck: ActiveDeck = ey < DECK_SPLIT_Y ? 'upper' : 'lower';
+            const target = findPriorityAliveEnemy(sim, echoDeck);
             if (target) {
               const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
               target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
@@ -2306,7 +2364,7 @@ export function stepRoomFrame(
 
           // M2.5b: regular hits push back charge; ANY hit in last 30% red danger zone interrupts & breaks!
           const staggerAmount = 0.12 + sim.pipeline.relicSummary.extraStaggerFraction;
-          const highSpeedBreak = impactSpeed >= 1340;
+          const highSpeedBreak = impactSpeed >= 1080;
           interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
 
           const breakdown = sim.pipeline.computeDamage({
@@ -2324,7 +2382,7 @@ export function stepRoomFrame(
             sim,
             enemy,
             breakdown.damage,
-            impactSpeed >= 1150 || breakdown.elementMult > 1 || enemy.broken,
+            impactSpeed >= 940 || breakdown.elementMult > 1 || enemy.broken,
           );
         }
       },
@@ -2556,7 +2614,8 @@ export function stepRoomFrame(
     }
   }
 
-  const hasBallInPlay = sim.world.balls.some((b) => !b.inLaunchLane && b.respawnTimer <= 0);
+  const activeBallDecks = getActiveBallDecks(sim);
+  const hasBallInPlay = activeBallDecks.size > 0;
 
   // Auto-skill trigger when enabled (0.35s global throttle prevents same-frame multi-casts)
   if (sim.autoSkill && sim.autoSkillCooldown <= 0 && sim.status === 'playing' && hasBallInPlay) {
@@ -2571,25 +2630,36 @@ export function stepRoomFrame(
     }
   }
 
-  // Shared single-enemy action queue (only 1 non-broken enemy charges at a time)
+  // Same-deck single-enemy action queue: only an enemy on a deck with a live in-play ball charges.
+  // Off-deck enemies pause in place (preserving chargeProgress) and never attack across decks.
   if (sim.status === 'playing') {
     if (sim.mode === 'sandbox' && sim.waveRespawnTimer > 0) {
       sim.waveRespawnTimer = Math.max(0, sim.waveRespawnTimer - simDt);
       if (sim.waveRespawnTimer === 0) {
         respawnWave(sim);
       }
-    } else if (hasBallInPlay) {
+    } else if (activeBallDecks.size > 0) {
       let active = sim.enemies[sim.activeEnemyIndex];
-      if (!active?.alive || active.broken) {
-        const nextIdx = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
-        if (nextIdx >= 0 && !sim.enemies[nextIdx]!.broken) {
+      if (!active?.alive || active.broken || !activeBallDecks.has(active.deck)) {
+        const nextIdx = findNextEligibleEnemyIndexOnDecks(
+          sim.enemies,
+          sim.activeEnemyIndex,
+          activeBallDecks,
+          sim.camera.activeDeck,
+        );
+        if (nextIdx >= 0) {
           sim.activeEnemyIndex = nextIdx;
           active = sim.enemies[nextIdx];
         } else {
           active = undefined;
         }
       }
-      if (active?.alive && !active.broken && active.captureShakeTimer <= 0) {
+      if (
+        active?.alive &&
+        !active.broken &&
+        activeBallDecks.has(active.deck) &&
+        active.captureShakeTimer <= 0
+      ) {
         active.chargeProgress += simDt / active.chargeDuration;
         if (active.chargeProgress >= 1) {
           active.chargeProgress = 0;
@@ -2614,7 +2684,12 @@ export function stepRoomFrame(
           if (active.isBoss && sim.status === 'playing') {
             spawnBossSporeling(sim);
           }
-          const nextIdx = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
+          const nextIdx = findNextEligibleEnemyIndexOnDecks(
+            sim.enemies,
+            sim.activeEnemyIndex,
+            activeBallDecks,
+            sim.camera.activeDeck,
+          );
           if (nextIdx >= 0) {
             sim.activeEnemyIndex = nextIdx;
           }
@@ -2673,18 +2748,33 @@ export function stepRoomFrame(
 
 export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
   let enemiesRemaining = 0;
+  let hasUpperAlive = false;
+  let hasLowerAlive = false;
   let bossEnemy: SimEnemy | null = null;
   for (const enemy of sim.enemies) {
-    if (enemy.alive) enemiesRemaining += 1;
+    if (enemy.alive) {
+      enemiesRemaining += 1;
+      if (enemy.deck === 'upper') hasUpperAlive = true;
+      else hasLowerAlive = true;
+    }
     if (enemy.isBoss) bossEnemy = enemy;
   }
+  const activeBallDecks = getActiveBallDecks(sim);
   const activeEnemy = sim.enemies[sim.activeEnemyIndex];
-  const isCharging = Boolean(activeEnemy?.alive && !activeEnemy.broken);
+  const isCharging = Boolean(
+    activeEnemy?.alive && !activeEnemy.broken && activeBallDecks.has(activeEnemy.deck),
+  );
   const chargingOffscreen =
     isCharging && activeEnemy
       ? activeEnemy.y + activeEnemy.radius < sim.camera.cameraY + 6 ||
         activeEnemy.y - activeEnemy.radius > sim.camera.cameraY + sim.camera.viewportHeight - 6
       : false;
+  const offscreenObjectiveDeck: ActiveDeck | null =
+    sim.camera.activeDeck === 'lower' && !hasLowerAlive && hasUpperAlive
+      ? 'upper'
+      : sim.camera.activeDeck === 'upper' && !hasUpperAlive && hasLowerAlive
+        ? 'lower'
+        : null;
 
   const stageTargetsRemaining =
     sim.stage === 3 && bossEnemy ? (bossEnemy.alive ? 1 : 0) : enemiesRemaining;
@@ -2710,6 +2800,7 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
       isCharging && activeEnemy ? activeEnemy.chargeProgress >= DANGER_CHARGE_THRESHOLD : false,
     chargingEnemyOffscreen: chargingOffscreen,
     chargingEnemyName: isCharging && activeEnemy ? activeEnemy.name : null,
+    offscreenObjectiveDeck,
     teamDamageFlashSeq: sim.teamDamageFlashSeq,
     lastDamageAmount: sim.lastDamageAmount,
     totalHits: sim.totalHits,

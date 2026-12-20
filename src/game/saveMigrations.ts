@@ -1,4 +1,10 @@
-import type { TableNumber, TableStageNumber } from '../data/biomes';
+import {
+  HP_PER_HALF_HEART,
+  HP_PER_HEART,
+  roundToHalfHeart,
+  type TableNumber,
+  type TableStageNumber,
+} from '../data/biomes';
 import { COLLECTIBLE_CREATURE_IDS, MAX_CREATURE_STARS, MAX_SKILL_LEVEL } from '../data/creatures';
 import { RELICS_BY_ID } from '../data/relics';
 import { MAX_RANK_LEVEL, MAX_TABLE_BOND_STACKS } from '../engine/rankSystem';
@@ -303,6 +309,12 @@ export function migrateSave(raw: unknown): SaveData | null {
           ? parseUniqueKnownIds(run.bossBabiesUnlockedInRun, isKnownCreatureId)
           : undefined;
 
+        const normalizedMaxHp = Math.max(
+          HP_PER_HEART,
+          Math.round(run.maxHp / HP_PER_HEART) * HP_PER_HEART,
+        );
+        const normalizedHp = Math.min(normalizedMaxHp, roundToHalfHeart(run.hp, HP_PER_HALF_HEART));
+
         activeRun = {
           runSeed: run.runSeed >>> 0,
           tableNumber,
@@ -310,8 +322,8 @@ export function migrateSave(raw: unknown): SaveData | null {
           clearedTables: Array.isArray(run.clearedTables)
             ? run.clearedTables.filter((n): n is number => n === 1 || n === 2 || n === 3)
             : [],
-          hp: Math.max(1, Math.floor(run.hp)),
-          maxHp: Math.max(1, Math.floor(run.maxHp)),
+          hp: normalizedHp,
+          maxHp: normalizedMaxHp,
           squad: runSquad,
           skillLevels,
           relicIds: parseUniqueKnownIds(run.relicIds, isKnownRelicId),

@@ -1,3 +1,4 @@
+import { DRAIN_DAMAGE_HP } from '../data/biomes';
 import { createSeededRng, type SeededRng } from '../game/prng';
 import type { CombatEventBus } from './combatEvents';
 import type { CircleCollider, PhysicsCollider, SegmentCollider } from './mechanics/types';
@@ -8,10 +9,10 @@ export const SUB_DT = 1 / 480;
 export const EPSILON = 1e-9;
 export const MAX_FRAME_DT = 1 / 20;
 export const MAX_SUBSTEPS = 24;
-export const MAX_BALL_SPEED = 1650;
+export const MAX_BALL_SPEED = 1300;
 export const BALL_RADIUS = 11;
-export const GRAVITY = 900;
-export const AIR_DRAG_PER_SEC = 0.08;
+export const GRAVITY = 740;
+export const AIR_DRAG_PER_SEC = 0.13;
 export const BREEZE_STUCK_SECONDS = 2.5;
 export const BUBBLE_SHIELD_DURATION = 1.5;
 export const RESPAWN_DELAY_SECONDS = 0.6;
@@ -564,9 +565,9 @@ function collideBallWithFlipper(
   if (sweepingUp && !flipper.struckThisSweep) {
     flipper.struckThisSweep = true;
     const surfVn = Math.max(0, surfVx * nx + surfVy * ny);
-    const calibratedBase = 480 + contactFrac * 1060;
-    const bounceBonus = Math.min(140, Math.max(0, -relVn) * 0.12);
-    const targetVn = Math.max(surfVn * 1.32, calibratedBase) + bounceBonus;
+    const calibratedBase = 420 + contactFrac * 740;
+    const bounceBonus = Math.min(110, Math.max(0, -relVn) * 0.1);
+    const targetVn = Math.max(surfVn * 1.18, calibratedBase) + bounceBonus;
 
     const targetVt = relVt * 0.35 + (surfVx * tx + surfVy * ty) * 0.15;
     ball.vx = nx * targetVn + tx * targetVt;
@@ -589,9 +590,9 @@ function collideBallWithFlipper(
   } else if (sweepingUp) {
     const surfVn = Math.max(0, surfVx * nx + surfVy * ny);
     const ballVn = ball.vx * nx + ball.vy * ny;
-    if (ballVn < surfVn + 20) {
-      const targetVn = surfVn + 20;
-      const ballVt = ball.vx * tx + ball.vy * ty;
+    if (ballVn < surfVn + 10) {
+      const targetVn = surfVn + 10;
+      const ballVt = (ball.vx * tx + ball.vy * ty) * 0.35;
       ball.vx = nx * targetVn + tx * ballVt;
       ball.vy = ny * targetVn + ty * ballVt;
       clampBallSpeed(ball);
@@ -629,8 +630,8 @@ function updatePlunger(
 
   if (input.plungerQuickLaunch && restingNearPlunger) {
     const launchSpeed = layout.isTwinDeck
-      ? 1245 + world.rng.range(-20, 25)
-      : 1280 + world.rng.range(-25, 35);
+      ? 1120 + world.rng.range(-20, 20)
+      : 1100 + world.rng.range(-20, 25);
     ball.vy = -launchSpeed;
     ball.vx = 0;
     ball.atPlungerRest = false;
@@ -651,8 +652,8 @@ function updatePlunger(
     plunger.wasHeld = false;
     const effectiveCharge = Math.max(0.45, plunger.charge);
     const launchSpeed = layout.isTwinDeck
-      ? 920 + effectiveCharge * 470 + world.rng.range(-12, 14)
-      : 940 + effectiveCharge * 540 + world.rng.range(-18, 22);
+      ? 840 + effectiveCharge * 420 + world.rng.range(-12, 12)
+      : 820 + effectiveCharge * 420 + world.rng.range(-15, 18);
     plunger.charge = 0;
     if (restingNearPlunger) {
       ball.vy = -launchSpeed;
@@ -944,7 +945,7 @@ export function stepPhysics(
       ball.vy > 0
     ) {
       ball.y = layout.height - 18;
-      ball.vy = -Math.max(820, Math.abs(ball.vy) * 0.9);
+      ball.vy = -Math.max(700, Math.abs(ball.vy) * 0.9);
       ball.vx += (layout.playfieldCenterX - ball.x) * 1.5;
       clampBallSpeed(ball);
       ball.bubbleShieldTimer = 0;
@@ -956,7 +957,7 @@ export function stepPhysics(
       ball.vy = 0;
       ball.stuckTimer = 0;
       world.stuckTimer = 0;
-      eventBus?.push('ball-drained', ball.x, layout.height - 8, 8);
+      eventBus?.push('ball-drained', ball.x, layout.height - 8, DRAIN_DAMAGE_HP);
       continue;
     }
 

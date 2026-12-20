@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   CROSS_TABLE_HEAL_PERCENT,
+  formatHeartsText,
+  formatHeartsValue,
   getExpeditionTable,
+  roundToHalfHeart,
   STAGE_REST_HEAL_PERCENT,
 } from '../data/biomes';
 import { getCreature, MAX_SKILL_LEVEL } from '../data/creatures';
@@ -12,6 +15,7 @@ import type { ActiveRunState, PendingStageRestState } from '../game/saveMigratio
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { CreatureBadge } from './CreatureBadge';
+import { HeartBar } from './HeartBar';
 
 interface RewardModalProps {
   reward: PendingStageRestState;
@@ -61,8 +65,8 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
   const rerollsLeft = run.relicRerollsLeft ?? 0;
 
   const candyEntries = Object.entries(reward.candiesEarned);
-  const healPreview = Math.round(run.maxHp * STAGE_REST_HEAL_PERCENT);
-  const crossTableHealPreview = Math.round(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
+  const healPreview = roundToHalfHeart(run.maxHp * STAGE_REST_HEAL_PERCENT);
+  const crossTableHealPreview = roundToHalfHeart(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
   const nextStage = Math.min(3, reward.clearedStage + 1);
 
   const handleConfirm = () => {
@@ -105,12 +109,12 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
           </span>
           {!reward.isTableBoss && (
             <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
-              🛡️ 阶段回血 +{reward.hpHealed} HP
+              ❤️ 阶段回血 +{formatHeartsText(reward.hpHealed)}
             </span>
           )}
           {reward.isTableBoss && nextTableCfg && (
             <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">
-              🛡️ 跨台休整 +{crossTableHealPreview} HP
+              ❤️ 跨台休整 +{formatHeartsText(crossTableHealPreview)}
             </span>
           )}
           {run.tableBondStacks > 0 && (
@@ -258,9 +262,12 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
       {/* Part 2: Unified Camp Supply 3-Choice */}
       {!reward.isTableBoss && (
         <section className="flex flex-col gap-1.5">
-          <h3 className="px-1 text-xs font-extrabold text-[#5bd1a4]">
-            ② 🔥 营地补给三选一（当前 🛡️ {run.hp}/{run.maxHp}）
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-1 px-1">
+            <h3 className="text-xs font-extrabold text-[#5bd1a4]">
+              ② 🔥 营地补给三选一（❤️ {formatHeartsValue(run.hp)}/{formatHeartsValue(run.maxHp)}）
+            </h3>
+            <HeartBar hp={run.hp} maxHp={run.maxHp} compact />
+          </div>
 
           <div className="grid grid-cols-3 gap-1.5">
             <button
@@ -275,7 +282,9 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
             >
               <div className="text-lg">🍖</div>
               <div className="mt-0.5 text-[11px] font-extrabold">回血 35%</div>
-              <div className="text-[9px] font-bold opacity-85">+{healPreview} HP</div>
+              <div className="text-[9px] font-bold opacity-85">
+                +{formatHeartsText(healPreview)}
+              </div>
             </button>
 
             <button

@@ -136,7 +136,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
       radius: preset.lowerFlippers.radius,
       restAngle: 0.46,
       activeAngle: -0.5,
-      upAngularSpeed: 19.5,
+      upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
     right: {
@@ -147,7 +147,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
       radius: preset.lowerFlippers.radius,
       restAngle: Math.PI - 0.46,
       activeAngle: Math.PI + 0.5,
-      upAngularSpeed: 19.5,
+      upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
     upperLeft: {
@@ -158,7 +158,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
       radius: preset.upperFlippers.radius,
       restAngle: 0.46,
       activeAngle: -0.5,
-      upAngularSpeed: 19.5,
+      upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
     upperRight: {
@@ -169,7 +169,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
       radius: preset.upperFlippers.radius,
       restAngle: Math.PI - 0.46,
       activeAngle: Math.PI + 0.5,
-      upAngularSpeed: 19.5,
+      upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
   };
@@ -451,7 +451,7 @@ export function buildTableLayout(
       radius: 6.5,
       restAngle: 0.46,
       activeAngle: -0.5,
-      upAngularSpeed: 19.5,
+      upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
     right: {
@@ -462,7 +462,7 @@ export function buildTableLayout(
       radius: 6.5,
       restAngle: Math.PI - 0.46,
       activeAngle: Math.PI + 0.5,
-      upAngularSpeed: 19.5,
+      upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
   };
@@ -473,7 +473,7 @@ export function buildTableLayout(
       x: 98,
       y: Math.round(height * 0.35),
       radius: 18,
-      kickSpeed: 590,
+      kickSpeed: 500,
       label: '🍄',
     },
     {
@@ -481,7 +481,7 @@ export function buildTableLayout(
       x: 234,
       y: Math.round(height * 0.35),
       radius: 18,
-      kickSpeed: 590,
+      kickSpeed: 500,
       label: '🍄',
     },
     {
@@ -489,7 +489,7 @@ export function buildTableLayout(
       x: playfieldCenterX,
       y: Math.round(height * 0.44),
       radius: 17,
-      kickSpeed: 560,
+      kickSpeed: 480,
       label: '🍄',
     },
   ];
@@ -500,14 +500,14 @@ export function buildTableLayout(
       p0: { x: 44, y: flipperY - 126 },
       p1: { x: 44, y: flipperY - 76 },
       p2: { x: 74, y: flipperY - 58 },
-      kickSpeed: 640,
+      kickSpeed: 545,
     },
     {
       id: 'slingshot-right',
       p0: { x: 288, y: flipperY - 126 },
       p1: { x: 288, y: flipperY - 76 },
       p2: { x: 258, y: flipperY - 58 },
-      kickSpeed: 640,
+      kickSpeed: 545,
     },
   ];
 

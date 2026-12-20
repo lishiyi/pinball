@@ -88,9 +88,12 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await page.getByTestId('battle-guide-close-btn').click();
       await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
 
-      // Verify zero-collision battle top bar (🛡️ 110/110 HP from Tent Lv.1, 🎯 Stage 1/3 objective)
+      // Verify zero-collision battle top bar (11 full hearts from Tent Lv.1 = 110 HP, 🎯 Stage 1/3 objective)
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
-      await expect(page.getByTestId('battle-hp-badge')).toContainText('110/110');
+      const hpBadge = page.getByTestId('battle-hp-badge');
+      await expect(hpBadge.locator('[data-hearts]')).toHaveAttribute('data-hearts', '11');
+      await expect(hpBadge.locator('[data-max-hearts]')).toHaveAttribute('data-max-hearts', '11');
+      await expect(hpBadge.locator('svg[data-heart-state="full"]')).toHaveCount(11);
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段1/3');
       await expect(page.getByTestId('squad-skill-slot-0')).toBeVisible();
 

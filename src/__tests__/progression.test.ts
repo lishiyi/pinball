@@ -517,4 +517,62 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(pending.coinsEarned).toBe(Math.round(baseCoins * 1.2));
     expect(pending.relicBonusCoins).toBe(pending.coinsEarned - baseCoins);
   });
+
+  it('keeps rest/cross-table/relic heals in 5-HP half-heart multiples and normalizes legacy save HP on migration', () => {
+    // 1. Legacy v2 save with non-5-multiple HP (e.g. 74) and non-10-multiple maxHp (e.g. 104)
+    const legacy = startNewRun(createInitialSaveWithStarter('ember_fox'), 9090);
+    const rawCorrupt = {
+      ...legacy,
+      activeRun: {
+        ...legacy.activeRun!,
+        hp: 74,
+        maxHp: 104,
+      },
+    };
+    const migrated = migrateSave(rawCorrupt);
+    expect(migrated?.activeRun?.maxHp).toBe(100);
+    expect(migrated?.activeRun?.hp).toBe(75);
+    expect((migrated?.activeRun?.hp ?? 0) % 5).toBe(0);
+
+    // 2. Relic heals (star_clover +5, moss_cushion +10), rest heal (+35% -> 5-HP multiple), cross-table heal (+40%)
+    let save = startNewRun(createInitialSaveWithStarter('ember_fox'), 9091);
+    save = {
+      ...save,
+      activeRun: {
+        ...save.activeRun!,
+        maxHp: 110, // 11 hearts (Tent Lv.1); 35% of 110 = 38.5 -> rounds to 40 (4❤)
+        hp: 30,
+        relicIds: ['star_clover', 'moss_cushion'],
+      },
+    };
+    save = resolveStageCleared(save, { endingHp: 30, capturedIds: [] });
+    // Base stage heal 10 + star_clover 5 + moss_cushion 10 = 25 (2.5❤)
+    expect(save.activeRun!.pendingStageRest!.hpHealed).toBe(25);
+    expect(save.activeRun!.hp).toBe(55);
+    expect(save.activeRun!.hp % 5).toBe(0);
+
+    const restRes = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: { kind: 'heal' },
+    });
+    expect(restRes.save.activeRun!.hp).toBe(95); // 55 + 40 = 95
+    expect(restRes.save.activeRun!.hp % 5).toBe(0);
+    expect(restRes.campSummary).toContain('4❤');
+
+    // Cross-table heal from Table 1 Boss -> Table 2
+    const bossSave = resolveStageCleared(
+      {
+        ...restRes.save,
+        activeRun: { ...restRes.save.activeRun!, stage: 3, hp: 30 },
+      },
+      { endingHp: 30, capturedIds: [] },
+    );
+    const crossRes = completeStageRestAndAdvance(bossSave, {
+      chosenRelicId: null,
+      campAction: null,
+    });
+    expect(bossSave.activeRun!.hp % 5).toBe(0);
+    expect(crossRes.save.activeRun!.hp % 5).toBe(0);
+    expect(crossRes.campSummary).toContain('❤');
+  });
 });

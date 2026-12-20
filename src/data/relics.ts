@@ -94,7 +94,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
     name: '星愿四叶草',
     icon: '🍀',
     rarity: 'rare',
-    description: '每阶段完成额外回复 +5 HP；连击 ≥ 8 时伤害额外 +15%',
+    description: '每阶段完成额外回复 +0.5❤；连击 ≥ 8 时伤害额外 +15%',
     priority: 60,
     effects: {
       extraPostBattleHeal: 5,
@@ -120,10 +120,10 @@ export const ALL_RELICS: readonly RelicConfig[] = [
     name: '绒毛苔藓垫',
     icon: '🌿',
     rarity: 'common',
-    description: '每阶段完成额外回复 +8 HP',
+    description: '每阶段完成额外回复 +1❤',
     priority: 25,
     effects: {
-      extraPostBattleHeal: 8,
+      extraPostBattleHeal: 10,
     },
   },
   {

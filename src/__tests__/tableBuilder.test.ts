@@ -389,10 +389,12 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
 });
 
 describe('M2.5a Twin-Deck Camera Controller', () => {
-  it('stays on lower deck at plunger rest, switches one-way across y=640 with ±24u hysteresis, and keeps 580 mode blindspot-free', () => {
+  it('stays on lower deck at plunger rest, switches with ±36u hysteresis + 0.35s cooldown, breaks lock on deep fall, caps speed, and uses ±42u continuous deadzone', () => {
     const cam = createCameraState(1280, 640, 'discrete-640');
     expect(cam.activeDeck).toBe('lower');
     expect(cam.cameraY).toBe(640);
+    expect(cam.cameraVy).toBe(0);
+    expect(cam.switchCooldown).toBe(0);
 
     // Resting at plunger stays pinned at bottom
     updateCameraState(
@@ -403,15 +405,15 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     expect(cam.activeDeck).toBe('lower');
     expect(cam.targetY).toBe(640);
 
-    // Ball inside hysteresis band (620 > 616) stays on lower deck
+    // Ball inside ±36u hysteresis band (610 > 604) stays on lower deck
     updateCameraState(
       cam,
-      [{ y: 620, inLaunchLane: true, atPlungerRest: false, respawnTimer: 0 }],
+      [{ y: 610, inLaunchLane: true, atPlungerRest: false, respawnTimer: 0 }],
       1 / 60,
     );
     expect(cam.activeDeck).toBe('lower');
 
-    // Ball crosses above 616 -> switches once to upper deck
+    // Ball crosses above 604 -> switches to upper deck & arms 0.35s cooldown
     updateCameraState(
       cam,
       [{ y: 600, inLaunchLane: true, atPlungerRest: false, respawnTimer: 0 }],
@@ -419,23 +421,77 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     );
     expect(cam.activeDeck).toBe('upper');
     expect(cam.targetY).toBe(0);
+    expect(cam.switchCooldown).toBeCloseTo(0.35, 3);
 
-    // Ball dipping slightly into hysteresis band (650 < 664) stays on upper deck
+    // SmoothDamp peak speed cap: single 60fps frame never snaps more than MAX_CAMERA_SPEED / 60 (~24.2u)
+    const firstFrameDelta = Math.abs(640 - cam.cameraY);
+    expect(firstFrameDelta).toBeGreaterThan(0);
+    expect(firstFrameDelta).toBeLessThanOrEqual(1450 / 60 + 0.05);
+
+    // During 0.35s cooldown, a mild dip below 676 (y=690 <= 760) must NOT jitter back to lower deck
     updateCameraState(
       cam,
-      [{ y: 650, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      [{ y: 690, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
       1 / 60,
     );
     expect(cam.activeDeck).toBe('upper');
 
-    // Ball falls below 664 -> switches smoothly to lower deck
+    // Emergency lower break: diving deep (y=770 > 760) immediately breaks cooldown to prevent missed drains
     updateCameraState(
       cam,
-      [{ y: 670, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      [{ y: 770, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
       1 / 60,
     );
     expect(cam.activeDeck).toBe('lower');
     expect(cam.targetY).toBe(640);
+
+    // Verify full SmoothDamp glide across 640u never exceeds MAX_CAMERA_SPEED per frame and settles smoothly
+    const glideCam = createCameraState(1280, 640, 'discrete-640');
+    let maxFrameDelta = 0;
+    for (let f = 0; f < 45; f += 1) {
+      const prevY = glideCam.cameraY;
+      updateCameraState(
+        glideCam,
+        [{ y: 320, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+        1 / 60,
+      );
+      maxFrameDelta = Math.max(maxFrameDelta, Math.abs(glideCam.cameraY - prevY));
+    }
+    expect(maxFrameDelta).toBeLessThanOrEqual(1450 / 60 + 0.05);
+    expect(glideCam.cameraY).toBeLessThan(12);
+
+    // After cooldown expires (>0.35s), normal crossing below 676 switches back to lower deck
+    updateCameraState(
+      glideCam,
+      [{ y: 685, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(glideCam.activeDeck).toBe('lower');
+    expect(glideCam.targetY).toBe(640);
+
+    // Continuous mode ±42u vertical deadzone: small micro-bounces do not move targetY
+    const contCam = createCameraState(1280, 640, 'continuous');
+    contCam.cameraY = 300;
+    contCam.targetY = 300;
+    const centerY = contCam.targetY + contCam.viewportHeight * 0.48; // 607.2
+    updateCameraState(
+      contCam,
+      [{ y: centerY + 35, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(contCam.targetY).toBe(300);
+    updateCameraState(
+      contCam,
+      [{ y: centerY - 38, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(contCam.targetY).toBe(300);
+    updateCameraState(
+      contCam,
+      [{ y: centerY + 70, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(contCam.targetY).toBeGreaterThan(300);
 
     // 580 micro-follow mode: upper stays in [0, 60] and lower stays in [640, 700]
     const cam580 = createCameraState(1280, 580, 'follow-580');

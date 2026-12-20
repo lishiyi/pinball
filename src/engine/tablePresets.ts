@@ -704,7 +704,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       accelX: 0,
       accelY: 0,
       requireVyBelow: -50,
-      gravityScale: 0.44,
+      gravityScale: 0.36,
       onlyInLaunchLane: true,
     },
     {
@@ -714,8 +714,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       minY: 488,
       maxY: railBottomY,
       accelX: 0,
-      accelY: -1250,
-      maxUpwardSpeed: 980,
+      accelY: -1050,
+      maxUpwardSpeed: 840,
       requireVyBelow: -95,
       gravityScale: 0.35,
       onlyInLaunchLane: false,
@@ -727,8 +727,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       minY: 488,
       maxY: railBottomY,
       accelX: 0,
-      accelY: -1250,
-      maxUpwardSpeed: 980,
+      accelY: -1050,
+      maxUpwardSpeed: 840,
       requireVyBelow: -95,
       gravityScale: 0.35,
       onlyInLaunchLane: false,
@@ -736,14 +736,14 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   ];
 
   const bumpers: BumperMechanicConfig[] = [
-    { id: 'bumper-upper-left', x: 92, y: 274, radius: 17, kickSpeed: 590, label: '🍄' },
-    { id: 'bumper-upper-right', x: 240, y: 274, radius: 17, kickSpeed: 590, label: '🍄' },
+    { id: 'bumper-upper-left', x: 92, y: 274, radius: 17, kickSpeed: 500, label: '🍄' },
+    { id: 'bumper-upper-right', x: 240, y: 274, radius: 17, kickSpeed: 500, label: '🍄' },
     {
       id: 'bumper-upper-center',
       x: playfieldCenterX,
       y: 336,
       radius: 17,
-      kickSpeed: 560,
+      kickSpeed: 480,
       label: '🍄',
     },
     {
@@ -751,11 +751,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       x: playfieldCenterX,
       y: 718,
       radius: 15,
-      kickSpeed: 540,
+      kickSpeed: 465,
       label: '🍄',
     },
-    { id: 'bumper-lower-left', x: 116, y: 778, radius: 14, kickSpeed: 520, label: '🍄' },
-    { id: 'bumper-lower-right', x: 216, y: 778, radius: 14, kickSpeed: 520, label: '🍄' },
+    { id: 'bumper-lower-left', x: 116, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
+    { id: 'bumper-lower-right', x: 216, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
   ];
 
   const slingshots: SlingshotMechanicConfig[] = [
@@ -764,14 +764,14 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       p0: { x: 78, y: 1084 },
       p1: { x: 78, y: 1142 },
       p2: { x: 106, y: 1164 },
-      kickSpeed: 620,
+      kickSpeed: 530,
     },
     {
       id: 'slingshot-lower-right',
       p0: { x: 254, y: 1084 },
       p1: { x: 254, y: 1142 },
       p2: { x: 226, y: 1164 },
-      kickSpeed: 620,
+      kickSpeed: 530,
     },
   ];
 
@@ -796,7 +796,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       x: 30,
       y: 1156,
       radius: 10,
-      kickSpeed: 980,
+      kickSpeed: 840,
       initiallyArmed: true,
     },
     {
@@ -805,17 +805,17 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       x: 302,
       y: 1156,
       radius: 10,
-      kickSpeed: 980,
+      kickSpeed: 840,
       initiallyArmed: false,
     },
   ];
 
   const dropTargets: DropTargetMechanicConfig[] = [
-    { id: 'target-left-1', bank: 'left', ax: 24, ay: 906, bx: 24, by: 938, kickSpeed: 430 },
-    { id: 'target-left-2', bank: 'left', ax: 24, ay: 944, bx: 24, by: 976, kickSpeed: 430 },
-    { id: 'target-left-3', bank: 'left', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 430 },
-    { id: 'target-right-1', bank: 'right', ax: 308, ay: 1004, bx: 308, by: 1036, kickSpeed: 430 },
-    { id: 'target-right-2', bank: 'right', ax: 308, ay: 1042, bx: 308, by: 1074, kickSpeed: 430 },
+    { id: 'target-left-1', bank: 'left', ax: 24, ay: 906, bx: 24, by: 938, kickSpeed: 370 },
+    { id: 'target-left-2', bank: 'left', ax: 24, ay: 944, bx: 24, by: 976, kickSpeed: 370 },
+    { id: 'target-left-3', bank: 'left', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 370 },
+    { id: 'target-right-1', bank: 'right', ax: 308, ay: 1004, bx: 308, by: 1036, kickSpeed: 370 },
+    { id: 'target-right-2', bank: 'right', ax: 308, ay: 1042, bx: 308, by: 1074, kickSpeed: 370 },
     // Upper-deck flush standup targets (left x=20, right x=312; clearing all 4 activates 8s Overdrive)
     {
       id: 'target-upper-left-1',
@@ -824,7 +824,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       ay: 394,
       bx: 20,
       by: 418,
-      kickSpeed: 440,
+      kickSpeed: 380,
     },
     {
       id: 'target-upper-left-2',
@@ -833,7 +833,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       ay: 424,
       bx: 20,
       by: 448,
-      kickSpeed: 440,
+      kickSpeed: 380,
     },
     {
       id: 'target-upper-right-1',
@@ -842,7 +842,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       ay: 394,
       bx: 312,
       by: 418,
-      kickSpeed: 440,
+      kickSpeed: 380,
     },
     {
       id: 'target-upper-right-2',
@@ -851,7 +851,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       ay: 424,
       bx: 312,
       by: 448,
-      kickSpeed: 440,
+      kickSpeed: 380,
     },
   ];
 
@@ -883,8 +883,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     y: 956,
     radius: 16,
     holdSeconds: 0.4,
-    ejectVx: -410,
-    ejectVy: -760,
+    ejectVx: -355,
+    ejectVy: -650,
     cooldownSeconds: 1.6,
   };
 
@@ -904,7 +904,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     x: playfieldCenterX,
     y: 1058,
     radius: 7,
-    kickSpeed: 320,
+    kickSpeed: 280,
     durationSeconds: 8,
   };
 
@@ -1007,8 +1007,8 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       zone.id.startsWith('boost-return-rail-')
         ? {
             ...zone,
-            accelY: -1520,
-            maxUpwardSpeed: 1120,
+            accelY: -1280,
+            maxUpwardSpeed: 950,
             gravityScale: 0.28,
           }
         : zone,
@@ -1019,12 +1019,12 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '💎' },
     ],
     bumpers: [
-      { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 635, label: '💎' },
-      { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 635, label: '💎' },
-      { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 620, label: '💎' },
-      { id: 'bumper-lower-center', x: cx, y: 714, radius: 15, kickSpeed: 575, label: '💎' },
-      { id: 'bumper-lower-left', x: 114, y: 774, radius: 14, kickSpeed: 560, label: '💎' },
-      { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 560, label: '💎' },
+      { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
+      { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
+      { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 530, label: '💎' },
+      { id: 'bumper-lower-center', x: cx, y: 714, radius: 15, kickSpeed: 490, label: '💎' },
+      { id: 'bumper-lower-left', x: 114, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
+      { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
     ],
     prismReflectors: [
       {
@@ -1032,14 +1032,14 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
         p0: { x: base.left, y: 286 },
         p1: { x: base.left + 14, y: 316 },
         p2: { x: base.left, y: 346 },
-        kickSpeed: 660,
+        kickSpeed: 560,
       },
       {
         id: 'prism-reflector-right',
         p0: { x: base.dividerX, y: 286 },
         p1: { x: base.dividerX - 14, y: 316 },
         p2: { x: base.dividerX, y: 346 },
-        kickSpeed: 660,
+        kickSpeed: 560,
       },
     ],
     myceliumRing: {
@@ -1050,19 +1050,19 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     },
     slingshots: base.slingshots.map((s) => ({
       ...s,
-      kickSpeed: 650,
+      kickSpeed: 555,
     })),
     dropTargets: base.dropTargets.map((t) => ({
       ...t,
-      kickSpeed: 470,
+      kickSpeed: 405,
     })),
     guardPost: {
       ...base.guardPost,
       durationSeconds: 10,
-      kickSpeed: 350,
+      kickSpeed: 300,
     },
     postCaps: base.postCaps.map((p) =>
-      p.id.startsWith('post-lower-deflect-') ? { ...p, kickSpeed: 320 } : p,
+      p.id.startsWith('post-lower-deflect-') ? { ...p, kickSpeed: 280 } : p,
     ),
   };
 }
@@ -1087,8 +1087,8 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       zone.id.startsWith('boost-return-rail-')
         ? {
             ...zone,
-            accelY: -1400,
-            maxUpwardSpeed: 1060,
+            accelY: -1180,
+            maxUpwardSpeed: 900,
             gravityScale: 0.3,
           }
         : zone,
@@ -1099,19 +1099,19 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '✦' },
     ],
     bumpers: [
-      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 620, label: '✦' },
-      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 620, label: '✦' },
-      { id: 'bumper-lower-center', x: cx, y: 722, radius: 15, kickSpeed: 560, label: '✦' },
-      { id: 'bumper-lower-left', x: 112, y: 780, radius: 14, kickSpeed: 545, label: '✦' },
-      { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 545, label: '✦' },
+      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
+      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
+      { id: 'bumper-lower-center', x: cx, y: 722, radius: 15, kickSpeed: 480, label: '✦' },
+      { id: 'bumper-lower-left', x: 112, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
+      { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
     ],
     starWheel: {
       id: 'star-wheel-upper-center',
       x: cx,
       y: 332,
       radius: 18,
-      kickSpeed: 600,
-      spinImpulse: 220,
+      kickSpeed: 510,
+      spinImpulse: 185,
       angularVelocity: 2.4,
     },
     runeGates: [
@@ -1127,11 +1127,11 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     },
     slingshots: base.slingshots.map((s) => ({
       ...s,
-      kickSpeed: 640,
+      kickSpeed: 545,
     })),
     dropTargets: base.dropTargets.map((t) => ({
       ...t,
-      kickSpeed: 450,
+      kickSpeed: 390,
     })),
   };
 }

@@ -58,13 +58,13 @@ function getGuideCards(tableNumber: 1 | 2 | 3): readonly GuideCard[] {
       icon: '✨',
       accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
       title: '台面机关 · 全是正收益',
-      body: `${tableSpec.mechanics} 击杀怪物会在原位留下「残核撞柱」与星屑珠（撞满 3 次爆裂溅射敌怪）；射穿轨道口高速风车、击亮上层侧壁 4 靶开启 8s 轨道超载，或跟随地面发光追灯箭头交叉连击可发射星轨追踪弹！下层 🔥 暖心营地洞每阶段首次滚入即时回 +12 HP 与能量。`,
+      body: `${tableSpec.mechanics} 击杀怪物会在原位留下「残核撞柱」与星屑珠（撞满 3 次爆裂溅射敌怪）；射穿轨道口高速风车、击亮上层侧壁 4 靶开启 8s 轨道超载，或跟随地面发光追灯箭头交叉连击可发射星轨追踪弹！下层 🔥 暖心营地洞每阶段首次滚入即时回 +1❤ 与能量。`,
     },
     {
-      icon: '🛡️',
+      icon: '❤️',
       accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
-      title: '扣血来源 & 💖 怎么抓宠',
-      body: '仅两件事扣血：① 单球下层漏底 (-8 HP)；② 敌怪红圈蓄力转满出手（撞击可击退蓄力，最后 30% 红圈危险窗撞击/轨道电弧/放技能直接打断破防）。上层怪残血或破防冒粉色 💖 时，撞击上层发光粉色捕获环即可收服！',
+      title: '爱心生命 & 同层蓄力规则',
+      body: '顶部爱心代表小队生命，仅两件事扣心：① 单球下层漏底 (-1❤)；② 与弹珠同一层的敌怪红圈蓄满出手 (-0.5–1.5❤)。只有与弹珠同一层的怪物会蓄力攻击，球落回下层时上层怪会暂停蓄力；撞击可击退蓄力，最后 30% 红圈危险窗撞击/轨道电弧/放技能直接打断破防。上层怪冒粉色 💖 时撞击粉色捕获环即可收服！',
     },
   ];
 }
@@ -126,7 +126,7 @@ export function BattleGuideModal({
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 rounded-xl bg-[#f7ebd4] px-2 py-1.5 text-[10px] font-extrabold text-[#462c49]">
-          <span>🛡️ 血量</span>
+          <span>❤️ 爱心生命</span>
           <span>·</span>
           <span>💖 捕获</span>
           <span>·</span>
