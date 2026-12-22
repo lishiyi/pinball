@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ActiveDeck, CameraMode } from '../engine/cameraController';
 import type { ControlMode } from '../engine/tableSimulation';
 import { zhCN } from '../locales/zh-CN';
@@ -60,6 +60,13 @@ export function PauseModal({
 }: PauseModalProps) {
   const versionTapCountRef = useRef(0);
   const versionTapResetRef = useRef(0);
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setConfirmAbandon(false);
+    }
+  }, [visible]);
 
   if (!visible) return null;
 
@@ -91,7 +98,10 @@ export function PauseModal({
           <button
             type="button"
             data-testid="pause-resume-btn"
-            onClick={onResume}
+            onClick={() => {
+              setConfirmAbandon(false);
+              onResume();
+            }}
             className="sticker-btn w-full bg-[#5bd1a4] py-2.5 text-sm font-extrabold text-[#1d3a2f]"
           >
             ▶ {zhCN.m2.pauseResume}
@@ -203,14 +213,44 @@ export function PauseModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="pause-abandon-btn"
-            onClick={onAbandonRun}
-            className="sticker-btn mt-0.5 w-full bg-[#ff7b6b] py-2 text-xs font-extrabold text-[#fff8ec]"
-          >
-            🏳️ {zhCN.m2.pauseAbandon}
-          </button>
+          {confirmAbandon ? (
+            <div
+              data-testid="pause-abandon-confirm"
+              className="mt-0.5 rounded-xl border-2 border-[#ff7b6b] bg-[#fff4e6] p-2 text-center"
+            >
+              <p className="text-[11px] font-extrabold text-[#7a2320]">确认放弃当前探险进度？</p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  data-testid="pause-confirm-abandon-btn"
+                  onClick={() => {
+                    setConfirmAbandon(false);
+                    onAbandonRun();
+                  }}
+                  className="sticker-btn bg-[#ff7b6b] py-1.5 text-xs font-extrabold text-white"
+                >
+                  确认放弃
+                </button>
+                <button
+                  type="button"
+                  data-testid="pause-cancel-abandon-btn"
+                  onClick={() => setConfirmAbandon(false)}
+                  className="sticker-btn bg-[#f7ebd4] py-1.5 text-xs font-extrabold text-[#462c49]"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="pause-abandon-btn"
+              onClick={() => setConfirmAbandon(true)}
+              className="sticker-btn mt-0.5 w-full bg-[#ff7b6b] py-2 text-xs font-extrabold text-[#fff8ec]"
+            >
+              🏳️ {zhCN.m2.pauseAbandon}
+            </button>
+          )}
 
           <button
             type="button"

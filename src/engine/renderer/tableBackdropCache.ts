@@ -1072,15 +1072,15 @@ function drawSculptedBevelHousings(
     // Lower left & right standup target bank backing mounts
     [
       { x: left, y: 892 },
-      { x: 24, y: 906 },
-      { x: 24, y: 1014 },
+      { x: 22, y: 906 },
+      { x: 28, y: 1014 },
       { x: left, y: 1028 },
     ],
     [
-      { x: divX, y: 992 },
-      { x: 308, y: 1004 },
-      { x: 308, y: 1074 },
-      { x: divX, y: 1086 },
+      { x: divX, y: 986 },
+      { x: 310, y: 998 },
+      { x: 304, y: 1068 },
+      { x: divX, y: 1080 },
     ],
   ];
 

@@ -13,6 +13,13 @@ import {
 } from '../game/progression';
 import { computeCrc32, decodeSaveCode, encodeSaveCode, SAVE_CODE_PREFIX } from '../game/saveCodec';
 import {
+  SAVE_CORRUPT_BACKUP_KEY,
+  SAVE_CORRUPT_BACKUP_META_KEY,
+  SAVE_STORAGE_KEY,
+  SaveManager,
+} from '../game/saveManager';
+import type { StorageAdapter } from '../game/storageAdapter';
+import {
   AudioEngine,
   DUNGEON_BGM_TRACKS,
   getBgmThemeForTable,
@@ -271,5 +278,70 @@ describe('M4 offscreen glow cache, jelly motion, and 3 dungeon BGM tracks', () =
     internal.status = { ...engine.getStatus(), bgmPlaying: true, muted: false };
     engine.stopPreviewBgm();
     expect(engine.getStatus().bgmPlaying).toBe(false);
+  });
+
+  it('auto-backups corrupt JSON and unsupported higher-version saves without silent overwrite', async () => {
+    const store = new Map<string, string>();
+    const memoryStorage: StorageAdapter = {
+      async getItem(key) {
+        return store.get(key) ?? null;
+      },
+      async setItem(key, value) {
+        store.set(key, value);
+      },
+      async removeItem(key) {
+        store.delete(key);
+      },
+      async keys() {
+        return [...store.keys()];
+      },
+    };
+
+    const manager = new SaveManager(memoryStorage);
+
+    // 1. Corrupt JSON string is preserved verbatim in backup key & surfaced as corrupt_json
+    const brokenRaw = '{"saveVersion":2,"meta":{corrupt_json';
+    await memoryStorage.setItem(SAVE_STORAGE_KEY, brokenRaw);
+    const corruptLoaded = await manager.load();
+    expect(corruptLoaded).toBeNull();
+    expect(manager.getLastLoadIssue()?.kind).toBe('corrupt_json');
+    expect(store.get(SAVE_CORRUPT_BACKUP_KEY)).toBe(brokenRaw);
+    const meta1 = JSON.parse(store.get(SAVE_CORRUPT_BACKUP_META_KEY) ?? '{}') as {
+      reason?: string;
+    };
+    expect(meta1.reason).toBe('corrupt_json');
+
+    // 2. Empty primary key later must NOT overwrite or clear existing abnormal backup
+    await memoryStorage.removeItem(SAVE_STORAGE_KEY);
+    const emptyRes = await manager.loadWithStatus();
+    expect(emptyRes.save).toBeNull();
+    expect(emptyRes.issue).toBeNull();
+    expect(store.get(SAVE_CORRUPT_BACKUP_KEY)).toBe(brokenRaw);
+
+    // 3. Unknown higher saveVersion is backed up & reported as unsupported_version
+    const futureRaw = JSON.stringify({
+      saveVersion: 99,
+      updatedAt: Date.now(),
+      meta: { starterPicked: true },
+      activeRun: null,
+    });
+    await memoryStorage.setItem(SAVE_STORAGE_KEY, futureRaw);
+    const futureRes = await manager.loadWithStatus();
+    expect(futureRes.save).toBeNull();
+    expect(futureRes.issue?.kind).toBe('unsupported_version');
+    expect(futureRes.issue?.detectedVersion).toBe(99);
+    expect(store.get(SAVE_CORRUPT_BACKUP_KEY)).toBe(futureRaw);
+    const backup = await manager.getCorruptBackup();
+    expect(backup?.raw).toBe(futureRaw);
+    expect(backup?.meta?.reason).toBe('unsupported_version');
+    expect(backup?.meta?.detectedVersion).toBe(99);
+
+    // 4. Invalid schema (valid JSON, valid version, missing meta) is backed up as invalid_schema
+    const badSchemaRaw = JSON.stringify({ saveVersion: 2, meta: null });
+    await memoryStorage.setItem(SAVE_STORAGE_KEY, badSchemaRaw);
+    const badSchemaRes = await manager.loadWithStatus();
+    expect(badSchemaRes.save).toBeNull();
+    expect(badSchemaRes.issue?.kind).toBe('invalid_schema');
+    expect(store.get(SAVE_CORRUPT_BACKUP_KEY)).toBe(badSchemaRaw);
   });
 });

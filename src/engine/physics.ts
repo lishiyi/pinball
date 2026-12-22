@@ -18,6 +18,9 @@ export const TABLE_NUDGE_COOLDOWN_SECONDS = 2.5;
 export const LOOP_WINDOW_SECONDS = 4.2;
 export const LOOP_MIN_HITS = 8;
 export const LOOP_MIN_SPAN_SECONDS = 1.6;
+export const LOOP_BUMPER_FALLBACK_WINDOW_SECONDS = 6.0;
+export const LOOP_BUMPER_FALLBACK_HITS = 20;
+export const LOOP_BUMPER_FALLBACK_MAX_SPREAD = 48;
 export const KICK_SPEED_JITTER = 0.035;
 export const KICK_ANGLE_JITTER_RAD = 0.045;
 export const BUBBLE_SHIELD_DURATION = 1.5;
@@ -52,7 +55,9 @@ export interface BallState {
   /** Recent active-kicker group keys used to detect high-speed infinite bounce loops. */
   loopHitKeys: string[];
   loopHitTimes: number[];
+  loopHitXs: number[];
   loopHitYs: number[];
+  loopHitIsBumper: boolean[];
   loopLastHitTime: number;
   rapidTrapCount: number;
   rapidTrapLastX: number;
@@ -126,7 +131,9 @@ export interface PhysicsWorld {
 function resetBallLoopTracker(ball: BallState): void {
   ball.loopHitKeys.length = 0;
   ball.loopHitTimes.length = 0;
+  ball.loopHitXs.length = 0;
   ball.loopHitYs.length = 0;
+  ball.loopHitIsBumper.length = 0;
   ball.loopLastHitTime = -999;
   ball.rapidTrapCount = 0;
   ball.rapidTrapLastTime = -999;
@@ -164,7 +171,9 @@ export function createPhysicsWorld(
     stuckTimer: 0,
     loopHitKeys: [],
     loopHitTimes: [],
+    loopHitXs: [],
     loopHitYs: [],
+    loopHitIsBumper: [],
     loopLastHitTime: -999,
     rapidTrapCount: 0,
     rapidTrapLastX: 0,
@@ -291,7 +300,9 @@ export function spawnExtraBall(
     stuckTimer: 0,
     loopHitKeys: [],
     loopHitTimes: [],
+    loopHitXs: [],
     loopHitYs: [],
+    loopHitIsBumper: [],
     loopLastHitTime: -999,
     rapidTrapCount: 0,
     rapidTrapLastX: 0,
@@ -355,7 +366,21 @@ function normalizeLoopKey(colliderId: string): string {
   return colliderId;
 }
 
-function recordKickerHit(world: PhysicsWorld, ball: BallState, colliderId: string): void {
+function isBumperLoopCollider(colliderId: string, colliderTag?: string): boolean {
+  return (
+    colliderTag === 'bumper' ||
+    colliderTag === 'echo-bumper' ||
+    colliderId.startsWith('bumper-') ||
+    colliderId.startsWith('echo-bumper-')
+  );
+}
+
+function recordKickerHit(
+  world: PhysicsWorld,
+  ball: BallState,
+  colliderId: string,
+  colliderTag?: string,
+): void {
   const now = world.elapsedTime;
   const dtRapid = now - ball.rapidTrapLastTime;
   const distRapid = Math.hypot(ball.x - ball.rapidTrapLastX, ball.y - ball.rapidTrapLastY);
@@ -367,6 +392,11 @@ function recordKickerHit(world: PhysicsWorld, ball: BallState, colliderId: strin
   ball.rapidTrapLastX = ball.x;
   ball.rapidTrapLastY = ball.y;
   ball.rapidTrapLastTime = now;
+
+  // Enemy hits deal combat damage and mutate board state; never treat them as static geometry loops.
+  if (colliderTag === 'enemy') {
+    return;
+  }
 
   const key = normalizeLoopKey(colliderId);
   const lastIdx = ball.loopHitKeys.length - 1;
@@ -381,17 +411,22 @@ function recordKickerHit(world: PhysicsWorld, ball: BallState, colliderId: strin
 
   ball.loopHitKeys.push(key);
   ball.loopHitTimes.push(now);
+  ball.loopHitXs.push(ball.x);
   ball.loopHitYs.push(ball.y);
+  ball.loopHitIsBumper.push(isBumperLoopCollider(colliderId, colliderTag));
   ball.loopLastHitTime = now;
 
-  // Keep only hits within the rolling loop interval (and cap length at 14)
+  // Keep hits within the bumper fallback interval (and cap buffer length at 24)
   while (
     ball.loopHitTimes.length > 0 &&
-    (now - ball.loopHitTimes[0]! > LOOP_WINDOW_SECONDS || ball.loopHitTimes.length > 14)
+    (now - ball.loopHitTimes[0]! > LOOP_BUMPER_FALLBACK_WINDOW_SECONDS ||
+      ball.loopHitTimes.length > 24)
   ) {
     ball.loopHitKeys.shift();
     ball.loopHitTimes.shift();
+    ball.loopHitXs.shift();
     ball.loopHitYs.shift();
+    ball.loopHitIsBumper.shift();
   }
 }
 
@@ -414,30 +449,68 @@ function checkAndBreakBallLoop(
   // Case 1: High-frequency micro-trap (e.g. wedged in a tight corner or polygon pocket)
   const isRapidMicroTrap = ball.rapidTrapCount >= 18;
 
-  // Case 2: High-speed periodic bounce loop (e.g. slingshot-slingshot-target or bumper ping-pong)
+  // Case 2: High-speed periodic bounce loop on static kickers (excluding fun mushroom bumper combos)
   let isPeriodicLoop = false;
-  const hitCount = ball.loopHitKeys.length;
-  if (hitCount >= LOOP_MIN_HITS) {
-    const spanSec = now - ball.loopHitTimes[0]!;
-    if (spanSec >= LOOP_MIN_SPAN_SECONDS) {
-      let distinctCount = 0;
-      let minY = Number.POSITIVE_INFINITY;
-      let maxY = Number.NEGATIVE_INFINITY;
-      for (let i = 0; i < hitCount; i += 1) {
-        const k = ball.loopHitKeys[i]!;
-        let seen = false;
-        for (let j = 0; j < i; j += 1) {
-          if (ball.loopHitKeys[j] === k) {
-            seen = true;
-            break;
-          }
+  const totalHits = ball.loopHitKeys.length;
+  if (totalHits >= LOOP_MIN_HITS) {
+    let recentStart = totalHits;
+    let recentNonBumperCount = 0;
+
+    let allMinX = Number.POSITIVE_INFINITY;
+    let allMaxX = Number.NEGATIVE_INFINITY;
+    let allMinY = Number.POSITIVE_INFINITY;
+    let allMaxY = Number.NEGATIVE_INFINITY;
+
+    for (let i = 0; i < totalHits; i += 1) {
+      const hx = ball.loopHitXs[i]!;
+      const hy = ball.loopHitYs[i]!;
+      if (hx < allMinX) allMinX = hx;
+      if (hx > allMaxX) allMaxX = hx;
+      if (hy < allMinY) allMinY = hy;
+      if (hy > allMaxY) allMaxY = hy;
+
+      if (now - ball.loopHitTimes[i]! <= LOOP_WINDOW_SECONDS) {
+        if (recentStart === totalHits) recentStart = i;
+        if (!ball.loopHitIsBumper[i]) {
+          recentNonBumperCount += 1;
         }
-        if (!seen) distinctCount += 1;
-        const hy = ball.loopHitYs[i]!;
-        if (hy < minY) minY = hy;
-        if (hy > maxY) maxY = hy;
       }
-      if (distinctCount <= 3 || (hitCount >= 10 && distinctCount <= 4 && maxY - minY < 260)) {
+    }
+
+    const recentCount = totalHits - recentStart;
+    if (recentCount >= LOOP_MIN_HITS) {
+      const spanSec = now - ball.loopHitTimes[recentStart]!;
+      if (spanSec >= LOOP_MIN_SPAN_SECONDS) {
+        let distinctCount = 0;
+        for (let i = recentStart; i < totalHits; i += 1) {
+          const k = ball.loopHitKeys[i]!;
+          let seen = false;
+          for (let j = recentStart; j < i; j += 1) {
+            if (ball.loopHitKeys[j] === k) {
+              seen = true;
+              break;
+            }
+          }
+          if (!seen) distinctCount += 1;
+        }
+        const isTwoObjectStaticPingPong = distinctCount <= 2 && recentNonBumperCount >= 4;
+        const isThreeObjectStaticCycle = distinctCount === 3 && recentNonBumperCount >= 6;
+        if (isTwoObjectStaticPingPong || isThreeObjectStaticCycle) {
+          isPeriodicLoop = true;
+        }
+      }
+    }
+
+    if (!isPeriodicLoop && recentNonBumperCount < 4) {
+      // Pure bumper / echo-bumper cluster combo: never interrupt exciting pinball bumper chains
+      // unless truly trapped vibrating in a tiny stagnant pocket.
+      const fallbackSpan = now - ball.loopHitTimes[0]!;
+      if (
+        totalHits >= LOOP_BUMPER_FALLBACK_HITS &&
+        fallbackSpan >= 2.0 &&
+        allMaxX - allMinX < LOOP_BUMPER_FALLBACK_MAX_SPREAD &&
+        allMaxY - allMinY < LOOP_BUMPER_FALLBACK_MAX_SPREAD
+      ) {
         isPeriodicLoop = true;
       }
     }
@@ -1105,7 +1178,7 @@ export function stepPhysics(
           pass === 0 &&
           (cap.kickSpeed ?? 0) > 0
         ) {
-          recordKickerHit(world, ball, cap.id);
+          recordKickerHit(world, ball, cap.id, cap.tag);
         }
       }
       if (!ball.inLaunchLane) {
@@ -1121,7 +1194,7 @@ export function stepPhysics(
             ? resolveCircleCollision(ball, col, cb, kickerRng)
             : resolveSegmentCollision(ball, col, cb, kickerRng);
         if (hit && pass === 0 && !col.isSensor && (col.kickSpeed ?? 0) > 0) {
-          recordKickerHit(world, ball, col.id);
+          recordKickerHit(world, ball, col.id, col.tag);
         }
       }
     }
@@ -1147,7 +1220,7 @@ export function stepPhysics(
           clampBallSpeed(ball);
           ball.campHoldTimer = 0;
           ball.campHoleCooldown = campHole.cooldownSeconds;
-          recordKickerHit(world, ball, campHole.id);
+          recordKickerHit(world, ball, campHole.id, 'camp-hole');
           eventBus?.push('camp-hole-repeat', campHole.x, campHole.y, 5, 0, campHole.id);
         }
         callback?.onCampHoleTrigger?.(ball, isFirstHealMode);

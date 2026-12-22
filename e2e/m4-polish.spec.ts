@@ -121,4 +121,163 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       expect(failedResponses).toEqual([]);
     });
   }
+
+  test('backs up corrupt saves with recovery banner and enforces background pause, abandon confirm, extended bottom-bar flippers, and single opening hint on 375x667', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const corruptPayload = '{"saveVersion":2,"meta":{corrupt_e2e';
+    await page.addInitScript((raw: string) => {
+      window.localStorage.setItem('pokopinball:save_v1', raw);
+    }, corruptPayload);
+
+    await page.goto('./?debug=1');
+
+    // 1. Corrupt save banner appears on starter screen & raw string is preserved in backup key
+    await expect(page.getByTestId('save-recovery-banner')).toBeVisible();
+    const backedUp = await page.evaluate(() =>
+      window.localStorage.getItem('pokopinball:pinball_save_corrupt_backup'),
+    );
+    expect(backedUp).toBe(corruptPayload);
+    await page.getByTestId('dismiss-save-issue-btn').click();
+    await expect(page.getByTestId('save-recovery-banner')).toBeHidden();
+
+    // Remove init-script side effect by adopting starter and entering Table 1 Stage 1 battle
+    await page.getByTestId('starter-confirm-btn').click();
+    await expect(page.getByTestId('home-view')).toBeVisible();
+    await page.getByTestId('home-new-run-btn').click();
+    await page.getByTestId('enter-table-1-btn').click();
+    await expect(page.getByTestId('battle-guide-modal')).toBeVisible();
+    await page.getByTestId('battle-guide-close-btn').click();
+    await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+
+    // 2. Single merged opening launch hint pill (no overlapping battle-tip-toast, positioned high)
+    const openingHint = page.getByTestId('opening-launch-hint');
+    await expect(openingHint).toBeVisible();
+    await expect(page.getByTestId('battle-tip-toast')).toHaveCount(0);
+    const canvasBox = await page.getByTestId('pinball-canvas').boundingBox();
+    const hintBox = await openingHint.boundingBox();
+    expect(canvasBox).not.toBeNull();
+    expect(hintBox).not.toBeNull();
+    if (canvasBox && hintBox) {
+      // Must stay well above the lower flipper/drain half of the canvas
+      expect(hintBox.y + hintBox.height).toBeLessThan(canvasBox.y + canvasBox.height * 0.45);
+    }
+
+    // Launch ball and confirm opening hint fades away immediately
+    await page.evaluate(() => {
+      window.__PINBALL_DEBUG__?.actions?.launchBall?.();
+    });
+    await expect(openingHint).toBeHidden();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.atPlungerRest ?? true),
+      )
+      .toBe(false);
+
+    // 3. Extended bottom-bar touch drives left/right flippers without firing on squad skill button
+    const bottomBarBox = await page.getByTestId('battle-bottom-bar').boundingBox();
+    const skillSlotBox = await page.getByTestId('squad-skill-slot-0').boundingBox();
+    expect(bottomBarBox).not.toBeNull();
+    expect(skillSlotBox).not.toBeNull();
+
+    if (bottomBarBox && skillSlotBox) {
+      // Bottom-left blank edge -> left flipper
+      await page.mouse.move(bottomBarBox.x + 4, bottomBarBox.y + bottomBarBox.height - 3);
+      await page.mouse.down();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.leftPressed))
+        .toBe(true);
+      await page.mouse.up();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.leftPressed))
+        .toBe(false);
+
+      // Bottom-right blank edge -> right flipper
+      await page.mouse.move(
+        bottomBarBox.x + bottomBarBox.width - 4,
+        bottomBarBox.y + bottomBarBox.height - 2,
+      );
+      await page.mouse.down();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed))
+        .toBe(true);
+      await page.mouse.up();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed))
+        .toBe(false);
+
+      // Pressing squad skill button (even while disabled/charging) must NOT trigger flippers
+      await page.mouse.move(
+        skillSlotBox.x + skillSlotBox.width * 0.5,
+        skillSlotBox.y + skillSlotBox.height * 0.5,
+      );
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      const pressedOnSkill = await page.evaluate(() => {
+        const snap = window.__PINBALL_DEBUG__?.getSnapshot();
+        return {
+          left: snap?.stage.leftPressed ?? false,
+          right: snap?.stage.rightPressed ?? false,
+        };
+      });
+      await page.mouse.up();
+      expect(pressedOnSkill).toEqual({ left: false, right: false });
+    }
+
+    // 4. Background visibility hidden -> visible keeps game manually paused until user resumes
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused))
+      .toBe(true);
+
+    // Return to foreground: must STAY paused (ball must NOT auto-resume!)
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(120);
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+    const pausedAfterReturn = await page.evaluate(
+      () => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused,
+    );
+    expect(pausedAfterReturn).toBe(true);
+
+    // 5. PauseModal two-step inline abandon confirmation & auto-reset on cancel/close
+    await page.getByTestId('pause-abandon-btn').click();
+    await expect(page.getByTestId('pause-abandon-confirm')).toBeVisible();
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+
+    // Cancel returns to single abandon button
+    await page.getByTestId('pause-cancel-abandon-btn').click();
+    await expect(page.getByTestId('pause-abandon-confirm')).toBeHidden();
+    await expect(page.getByTestId('pause-abandon-btn')).toBeVisible();
+
+    // Opening confirm, resuming, and re-pausing must auto-reset confirm state
+    await page.getByTestId('pause-abandon-btn').click();
+    await expect(page.getByTestId('pause-abandon-confirm')).toBeVisible();
+    await page.getByTestId('pause-resume-btn').click();
+    await expect(page.getByTestId('pause-modal')).toBeHidden();
+    await expect
+      .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.paused))
+      .toBe(false);
+
+    await page.getByTestId('battle-pause-btn').click();
+    await expect(page.getByTestId('pause-abandon-confirm')).toBeHidden();
+    await page.getByTestId('pause-abandon-btn').click();
+    await page.getByTestId('pause-confirm-abandon-btn').click();
+    await expect(page.getByTestId('run-result-view')).toBeVisible();
+  });
 });

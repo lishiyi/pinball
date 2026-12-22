@@ -462,14 +462,14 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       active: true,
     },
 
-    // --- Lower Deck Left 3-Target Bank Bevels & Spacers (flush with outer wall x=14) ---
+    // --- Lower Deck Left 3-Target Bank Bevels & Spacers (slight upward slant breaks horizontal loops) ---
     {
       kind: 'segment',
       id: 'wall-target-bevel-top',
       tag: 'wall',
       ax: left,
       ay: 892,
-      bx: 24,
+      bx: 22,
       by: 906,
       restitution: 0.55,
       active: true,
@@ -489,9 +489,9 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-spacer-2',
       tag: 'wall',
-      ax: 24,
+      ax: 26,
       ay: 976,
-      bx: 24,
+      bx: 26,
       by: 982,
       restitution: 0.55,
       active: true,
@@ -500,7 +500,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-bevel-bot',
       tag: 'wall',
-      ax: 24,
+      ax: 28,
       ay: 1014,
       bx: left,
       by: 1028,
@@ -508,15 +508,15 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       active: true,
     },
 
-    // --- Lower Deck Right 2-Target Bank Bevels & Spacer (flush with dividerX=318) ---
+    // --- Lower Deck Right 2-Target Bank Bevels & Spacer (staggered upward & slanted to break loops) ---
     {
       kind: 'segment',
       id: 'wall-target-right-bevel-top',
       tag: 'wall',
       ax: dividerX,
-      ay: 992,
-      bx: 308,
-      by: 1004,
+      ay: 986,
+      bx: 310,
+      by: 998,
       restitution: 0.55,
       active: true,
     },
@@ -524,10 +524,10 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-right-spacer-1',
       tag: 'wall',
-      ax: 308,
-      ay: 1036,
-      bx: 308,
-      by: 1042,
+      ax: 307,
+      ay: 1030,
+      bx: 307,
+      by: 1036,
       restitution: 0.55,
       active: true,
     },
@@ -535,10 +535,10 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-right-bevel-bot',
       tag: 'wall',
-      ax: 308,
-      ay: 1074,
+      ax: 304,
+      ay: 1068,
       bx: dividerX,
-      by: 1086,
+      by: 1080,
       restitution: 0.55,
       active: true,
     },
@@ -761,16 +761,16 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   const slingshots: SlingshotMechanicConfig[] = [
     {
       id: 'slingshot-lower-left',
-      p0: { x: 78, y: 1084 },
-      p1: { x: 78, y: 1142 },
-      p2: { x: 106, y: 1164 },
+      p0: { x: 78, y: 1096 },
+      p1: { x: 78, y: 1146 },
+      p2: { x: 111, y: 1162 },
       kickSpeed: 530,
     },
     {
       id: 'slingshot-lower-right',
-      p0: { x: 254, y: 1084 },
-      p1: { x: 254, y: 1142 },
-      p2: { x: 226, y: 1164 },
+      p0: { x: 254, y: 1099 },
+      p1: { x: 254, y: 1148 },
+      p2: { x: 221, y: 1162 },
       kickSpeed: 530,
     },
   ];
@@ -811,11 +811,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   ];
 
   const dropTargets: DropTargetMechanicConfig[] = [
-    { id: 'target-left-1', bank: 'left', ax: 24, ay: 906, bx: 24, by: 938, kickSpeed: 370 },
-    { id: 'target-left-2', bank: 'left', ax: 24, ay: 944, bx: 24, by: 976, kickSpeed: 370 },
-    { id: 'target-left-3', bank: 'left', ax: 24, ay: 982, bx: 24, by: 1014, kickSpeed: 370 },
-    { id: 'target-right-1', bank: 'right', ax: 308, ay: 1004, bx: 308, by: 1036, kickSpeed: 370 },
-    { id: 'target-right-2', bank: 'right', ax: 308, ay: 1042, bx: 308, by: 1074, kickSpeed: 370 },
+    { id: 'target-left-1', bank: 'left', ax: 22, ay: 906, bx: 24, by: 938, kickSpeed: 370 },
+    { id: 'target-left-2', bank: 'left', ax: 24, ay: 944, bx: 26, by: 976, kickSpeed: 370 },
+    { id: 'target-left-3', bank: 'left', ax: 26, ay: 982, bx: 28, by: 1014, kickSpeed: 370 },
+    { id: 'target-right-1', bank: 'right', ax: 310, ay: 998, bx: 307, by: 1030, kickSpeed: 370 },
+    { id: 'target-right-2', bank: 'right', ax: 307, ay: 1036, bx: 304, by: 1068, kickSpeed: 370 },
     // Upper-deck flush standup targets (left x=20, right x=312; clearing all 4 activates 8s Overdrive)
     {
       id: 'target-upper-left-1',

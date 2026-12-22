@@ -43,9 +43,9 @@ flowchart LR
 | **M0–M2** | PWA 骨架、CI/Pages、480Hz 物理引擎、3 选 1 初始宠、捕获基础闭环、无头模拟脚本 | ✅ 已交付并真机验证 `360×640` 视口基础手感 |
 | **M2.5a** | `360×1280` 双层台（发射槽助推与升空换灯触控解绑）、双对挡板、单向防抖切屏相机与迷你楼层条、矮屏零盲区视口、无脱困模糊防卡球测试、性能埋点与 `PauseModal` 只读性能/镜头浮层 | ✅ 自动化通过（20 种子 × 45s 模糊测试 `0` 卡死）；⏳ **待真机实测记录**：iPhone Standalone 单球 `frameWorkP95Ms ≤ 8ms` & `frameDeltaP95Ms ≤ 18ms` |
 | **M2.5b** | 第 1 台 3 阶段任务链、整合休整弹窗 + 🔥 零暂停营地洞、M2 遗物每阶段化、三层新手引导、HUD 分流与跨层蓄力边缘预警、`ExpeditionView` 3 台巡礼、`saveVersion: 2` 与阶段级断点 | ✅ 工程与 CI/E2E 全绿；⏳ **待人工实测记录**：2–3 名零口头提示新手盲测 4 题 |
-| **M2.5c** | `Rank 1→5` 机制进化、宝箱/星辉双球 `Multiball`（硬上限 `2` 球、副球漏底不重生/不耗免伤/不清 `Combo`）、图鉴与入队/羁绊正交结算、`sim:balance` 100 局复验 | ✅ 100 局模拟台 1 中位 `6.30m`（normal）、脱困 `0.00 次/台`；⏳ **待真机实测记录**：双球 `frameWorkP95Ms ≤ 11ms` & `frameDeltaP95Ms ≤ 22ms` |
-| **M3** | 27 张绘本 WebP（~354 KB `< 450 KB`）、21 宠全可达（含起始宠捕获/孵蛋/糖果进化与 1–5★ 升星）、18 遗物、**第 2 台（水晶折射弹板/10s 晶石护柱）与第 3 台（旋转星轮/双符文门/星光传送涡流）**、营地 5 项星币升级、**3 个养成 `React.lazy` 弹窗** | ✅ 工程与自动化完成：3 台 × 20 种子 × 45s 无脱困模糊测试全绿、21 宠可达性单测全绿、100 局全 3 台平衡模拟全通（脱困 `0.00`）、CI 部署依赖 E2E |
-| **M4** | 离屏光晕环/星芒与果冻弹性动效、3 套地牢程序化 BGM、`SettingsModal`（`React.lazy` `5.50 KB` `< 15 KB` gzip）与 `PKP1.`（`deflate-raw` + CRC32 + `base64url`）存档码导入导出、多视口终验 | ✅ 工程与自动化完成：首屏静态入口 `~39.6 KB` gzip（不含 `vendor-react`，`PinballCanvas` + 物理渲染引擎 `~37.6 KB` 懒加载，由 `scripts/generate-version.mjs` 自动门禁 `< 45 KB`）、零 `shadowBlur`/`ctx.filter` 静态护栏、全量单测与 13 项多视口 E2E 全绿；⏳ **发布前真机闸门仍待关闭**（见 M2.5a/b/c 真机帧时间与新手盲测） |
+| **M2.5c** | `Rank 1→5` 机制进化、宝箱/星辉双球 `Multiball`（硬上限 `2` 球、副球漏底不重生/不耗免伤/不清 `Combo`）、图鉴与入队/羁绊正交结算、`sim:balance` 100 局复验 | ✅ 100 局模拟台 1 中位 `7.05m`（normal）/ `4.96m`（skilled），每台脱困均 `≤ 1.00 次/台`（normal `0.63`/台、skilled `0.64`/台，门禁自动校验），Rank 满级均值 `2.14m`（normal）/ `1.91m`（skilled）；⏳ **待真机实测记录**：双球 `frameWorkP95Ms ≤ 11ms` & `frameDeltaP95Ms ≤ 22ms` |
+| **M3** | 27 张绘本 WebP（~354 KB `< 450 KB`）、21 宠全可达（含起始宠捕获/孵蛋/糖果进化与 1–5★ 升星）、18 遗物、**第 2 台（水晶折射弹板/10s 晶石护柱）与第 3 台（旋转星轮/双符文门/星光传送涡流）**、营地 5 项星币升级、**3 个养成 `React.lazy` 弹窗** | ✅ 工程与自动化完成：3 台 × 20 种子 × 45s 无脱困模糊测试全绿、21 宠可达性单测全绿、100 局全 3 台平衡模拟全通（脱困门禁 `≤ 1.00 次/台` 通过：normal `0.63`/台、skilled `0.64`/台）、CI 部署依赖 E2E |
+| **M4** | 离屏光晕环/星芒与果冻弹性动效、3 套地牢程序化 BGM、`SettingsModal`（`React.lazy` `5.50 KB` `< 15 KB` gzip）与 `PKP1.`（`deflate-raw` + CRC32 + `base64url`）存档码导入导出、多视口终验 | ✅ 工程与自动化完成：首屏静态入口 `~42.5 KB` gzip（不含 `vendor-react`，`PinballCanvas` + 物理渲染引擎懒加载，由 `scripts/generate-version.mjs` 自动门禁 `< 45 KB`）、零 `shadowBlur`/`ctx.filter` 静态护栏、全量单测与多视口 E2E 全绿；⏳ **发布前真机闸门仍待关闭**（见 M2.5a/b/c 真机帧时间与新手盲测） |
 
 ---
 
@@ -105,7 +105,7 @@ flowchart LR
 docs/M2.5-spec.md                # 双层几何、数值平衡基线、回退预案与实测验收闸门文档
 scripts/
 ├── generate-version.mjs         # 生成 dist/version.json (SHA-256 增量清单)
-├── simulate-balance.ts          # 100 局全 3 台分台无头平衡 + 营地对照 + 脱困计数模拟
+├── simulate-balance.ts          # 100 局全 3 台分台无头平衡 + 营地对照 + 脱困门禁(≤1.0/台) + Rank Lv.5 耗时统计
 └── slice-sprites.py             # [M3] 3×3 图集与 Boss 单图自动抠图导出 WebP
 public/
 ├── manifest.webmanifest         # start_url & scope: '/pinball/', standalone

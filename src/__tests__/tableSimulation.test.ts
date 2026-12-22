@@ -1157,4 +1157,105 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       }
     }
   });
+
+  it('does not falsely trigger anti-loop escape during rapid lower 3-mushroom bumper chains, while still rescuing true dead-end loops', () => {
+    // 1. High-frequency lower 3-bumper chain (12 hits in ~2.4s) must NOT trigger forced loop escape
+    const bumperSim = createTableSimulation(640, 9301, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+    });
+    bumperSim.enemies.length = 0;
+    const lowerBumpers = bumperSim.layout.bumpers.filter((b) => b.id.startsWith('bumper-lower-'));
+    expect(lowerBumpers).toHaveLength(3);
+
+    let bumperHitCount = 0;
+    bumperSim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'bumper-hit') bumperHitCount += 1;
+    });
+
+    const ball = bumperSim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    for (let hitIdx = 0; hitIdx < 12; hitIdx += 1) {
+      const target = lowerBumpers[hitIdx % lowerBumpers.length]!;
+      // Place ball approaching the bumper edge and step 12 frames (0.2s) -> 12 hits across 2.4s
+      ball.x = target.x;
+      ball.y = target.y + target.radius + ball.radius + 3;
+      ball.vx = 0;
+      ball.vy = -420;
+      for (let f = 0; f < 12; f += 1) {
+        stepRoomFrame(bumperSim, 1 / 60, IDLE);
+        bumperSim.eventBus.flush();
+      }
+    }
+
+    expect(bumperHitCount).toBeGreaterThanOrEqual(10);
+    expect(bumperSim.world.loopBreakCount).toBe(0);
+    expect(bumperSim.world.breezeCount).toBe(0);
+
+    // 2. Genuine static-kicker dead-end loop (facing non-bumper kickers) MUST still be rescued
+    const trapSim = createTableSimulation(640, 9302, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+    });
+    trapSim.enemies.length = 0;
+    trapSim.world.dynamicColliders.push(
+      {
+        kind: 'segment',
+        id: 'deadend-wall-left',
+        tag: 'slingshot',
+        ax: 136,
+        ay: 840,
+        bx: 136,
+        by: 930,
+        restitution: 1,
+        kickSpeed: 300,
+        active: true,
+      },
+      {
+        kind: 'segment',
+        id: 'deadend-wall-right',
+        tag: 'slingshot',
+        ax: 196,
+        ay: 840,
+        bx: 196,
+        by: 930,
+        restitution: 1,
+        kickSpeed: 300,
+        active: true,
+      },
+      {
+        kind: 'segment',
+        id: 'deadend-floor',
+        tag: 'target',
+        ax: 136,
+        ay: 930,
+        bx: 196,
+        by: 930,
+        restitution: 1,
+        kickSpeed: 280,
+        active: true,
+      },
+    );
+
+    const trapBall = trapSim.world.ball;
+    trapBall.inLaunchLane = false;
+    trapBall.atPlungerRest = false;
+    trapBall.x = 166;
+    trapBall.y = 885;
+    trapBall.vx = 290;
+    trapBall.vy = 0;
+
+    for (let f = 0; f < 240; f += 1) {
+      stepRoomFrame(trapSim, 1 / 60, IDLE);
+      trapSim.eventBus.flush();
+      if (trapSim.world.loopBreakCount > 0) break;
+    }
+
+    expect(trapSim.world.loopBreakCount).toBeGreaterThanOrEqual(1);
+    expect(trapSim.world.breezeCount).toBeGreaterThanOrEqual(1);
+  });
 });

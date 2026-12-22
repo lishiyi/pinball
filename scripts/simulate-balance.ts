@@ -19,6 +19,7 @@ interface TableMetricBucket {
   entries: number;
   clears: number;
   durationsSec: number[];
+  rankMaxTimesSec: number[];
   totalDamageTaken: number;
   totalBreezeNudges: number;
 }
@@ -34,6 +35,7 @@ interface ProfileStats {
   totalMultiballs: number;
   finalRankCounts: Record<number, number>;
   durationsSec: number[];
+  rankMaxTimesSec: number[];
   perTable: Record<TableNumber, TableMetricBucket>;
 }
 
@@ -42,7 +44,14 @@ const FRAME_DT = 1 / 60;
 const IDLE_INPUT = { leftPressed: false, rightPressed: false, plungerHeld: false };
 
 function makeTableBucket(): TableMetricBucket {
-  return { entries: 0, clears: 0, durationsSec: [], totalDamageTaken: 0, totalBreezeNudges: 0 };
+  return {
+    entries: 0,
+    clears: 0,
+    durationsSec: [],
+    rankMaxTimesSec: [],
+    totalDamageTaken: 0,
+    totalBreezeNudges: 0,
+  };
 }
 
 function simulateFullRun(
@@ -75,6 +84,7 @@ function simulateFullRun(
   let cleared = false;
 
   const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
+  const perTableRankMaxTimeSec: Record<TableNumber, number | null> = { 1: null, 2: null, 3: null };
   const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
   const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
   const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false };
@@ -120,6 +130,9 @@ function simulateFullRun(
     for (let f = 0; f < maxFrames && sim.status === 'playing'; f += 1) {
       stepRoomFrame(sim, FRAME_DT, IDLE_INPUT);
       sim.eventBus.flush();
+      if (perTableRankMaxTimeSec[tbl] === null && sim.rankLevel >= 5) {
+        perTableRankMaxTimeSec[tbl] = perTableDuration[tbl] + sim.elapsedSeconds;
+      }
     }
 
     totalDurationSec += sim.elapsedSeconds;
@@ -182,6 +195,7 @@ function simulateFullRun(
     finalRankLevel,
     finalBondStacks,
     perTableDuration,
+    perTableRankMaxTimeSec,
     perTableDamage,
     perTableNudges,
     perTableEntered,
@@ -194,6 +208,13 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+function average(values: number[]): number {
+  if (values.length === 0) return 0;
+  let sum = 0;
+  for (const v of values) sum += v;
+  return sum / values.length;
 }
 
 function runBatch(
@@ -213,6 +234,7 @@ function runBatch(
     totalMultiballs: 0,
     finalRankCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
     durationsSec: [],
+    rankMaxTimesSec: [],
     perTable: {
       1: makeTableBucket(),
       2: makeTableBucket(),
@@ -240,6 +262,11 @@ function runBatch(
           b.clears += 1;
           b.durationsSec.push(res.perTableDuration[tbl]);
         }
+        const rankMaxSec = res.perTableRankMaxTimeSec[tbl];
+        if (rankMaxSec !== null) {
+          b.rankMaxTimesSec.push(rankMaxSec);
+          stats.rankMaxTimesSec.push(rankMaxSec);
+        }
         b.totalDamageTaken += res.perTableDamage[tbl];
         b.totalBreezeNudges += res.perTableNudges[tbl];
       }
@@ -249,14 +276,23 @@ function runBatch(
   return stats;
 }
 
+function getAvgNudgesPerTable(s: ProfileStats): number {
+  const totalEntries = s.perTable[1].entries + s.perTable[2].entries + s.perTable[3].entries;
+  return totalEntries > 0 ? s.totalBreezeNudges / totalEntries : 0;
+}
+
 function printBatch(label: string, s: ProfileStats): void {
   const clearRate = ((s.clears / s.runs) * 100).toFixed(1);
   const avgDmgTaken = (s.totalDamageTaken / s.runs).toFixed(1);
   const avgCaptures = (s.totalCaptures / s.runs).toFixed(2);
   const avgNudges = (s.totalBreezeNudges / s.runs).toFixed(2);
+  const avgNudgesPerTbl = getAvgNudgesPerTable(s).toFixed(2);
   const avgMulti = (s.totalMultiballs / s.runs).toFixed(2);
   const avgBond = (s.totalBondStacks / s.runs).toFixed(2);
   const medMin = (median(s.durationsSec) / 60).toFixed(2);
+  const rank5AvgMin =
+    s.rankMaxTimesSec.length > 0 ? (average(s.rankMaxTimesSec) / 60).toFixed(2) : '--';
+  const totalTableEntries = s.perTable[1].entries + s.perTable[2].entries + s.perTable[3].entries;
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
 
   const perTableSummary = ([1, 2, 3] as const)
@@ -265,27 +301,63 @@ function printBatch(label: string, s: ProfileStats): void {
       const tClear = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(0) : '0';
       const tMed = (median(b.durationsSec) / 60).toFixed(2);
       const tNudge = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
-      return `T${tbl}:${tClear}%/${tMed}m/n${tNudge}`;
+      const tRank5 =
+        b.rankMaxTimesSec.length > 0 ? (average(b.rankMaxTimesSec) / 60).toFixed(2) : '--';
+      return `T${tbl}:${tClear}%/${tMed}m/n${tNudge}/r5:${tRank5}m`;
     })
     .join(' | ');
 
   console.log(
-    `[${label.padEnd(15)}] runs=${s.runs} | 3-tbl=${clearRate}% | med=${medMin}m | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges} | ${perTableSummary} | [${rankDist}]`,
+    `[${label.padEnd(15)}] runs=${s.runs} | 3-tbl=${clearRate}% | med=${medMin}m | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
 }
 
 const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 50);
 const INCLUDE_CAMP_PRESET = process.env.SIM_CAMP === '1';
+const MAX_NUDGES_PER_TABLE = Number(process.env.SIM_MAX_NUDGE_PER_TABLE ?? 1.0);
+const ENFORCE_NUDGE_GATE = process.env.SIM_ENFORCE_NUDGE_GATE !== '0';
 
 console.log(
   `\n=== Poko Pinball Dungeon M3 Balance Simulation (${RUNS_PER_PROFILE * 2} full 3-Table runs, App-parity seeds, 360x1280) ===`,
 );
 
+const gateFailures: string[] = [];
 for (const profile of ['normal', 'skilled'] as const) {
-  printBatch(`fresh:${profile}`, runBatch(profile, RUNS_PER_PROFILE));
+  const label = `fresh:${profile}`;
+  const batch = runBatch(profile, RUNS_PER_PROFILE);
+  printBatch(label, batch);
+
+  const avgPerTbl = getAvgNudgesPerTable(batch);
+  if (avgPerTbl > MAX_NUDGES_PER_TABLE) {
+    gateFailures.push(
+      `${label} overall avg nudges/table=${avgPerTbl.toFixed(2)} > ${MAX_NUDGES_PER_TABLE.toFixed(2)}`,
+    );
+  }
+  for (const tbl of [1, 2, 3] as const) {
+    const b = batch.perTable[tbl];
+    const tAvg = b.entries > 0 ? b.totalBreezeNudges / b.entries : 0;
+    if (tAvg > MAX_NUDGES_PER_TABLE) {
+      gateFailures.push(
+        `${label} T${tbl} avg nudges/table=${tAvg.toFixed(2)} > ${MAX_NUDGES_PER_TABLE.toFixed(2)}`,
+      );
+    }
+  }
 }
 
 if (INCLUDE_CAMP_PRESET) {
   const midCamp: CampLevels = { tent: 2, wax: 2, cookie: 2, pocket: 2, nest: 2 };
   printBatch('camp2/2★:skill', runBatch('skilled', Math.min(25, RUNS_PER_PROFILE), midCamp, 2));
+}
+
+if (gateFailures.length > 0) {
+  console.error(
+    `[ESCAPE GATE FAIL] Threshold <= ${MAX_NUDGES_PER_TABLE.toFixed(2)}/table exceeded:\n- ${gateFailures.join('\n- ')}`,
+  );
+  if (ENFORCE_NUDGE_GATE) {
+    process.exitCode = 1;
+  }
+} else {
+  console.log(
+    `[ESCAPE GATE PASS] All normal/skilled tables stayed <= ${MAX_NUDGES_PER_TABLE.toFixed(2)} escapes/table.`,
+  );
 }

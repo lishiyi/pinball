@@ -11,6 +11,7 @@ import type {
   RoomFinishedOutcome,
 } from './components/PinballCanvas';
 import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
+import { SaveRecoveryBanner } from './components/SaveRecoveryBanner';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
 import { formatHeartsValue, HP_PER_HEART } from './data/biomes';
@@ -40,7 +41,7 @@ import {
   updateMetaSquad,
   upgradeCampFacility,
 } from './game/progression';
-import { saveManager } from './game/saveManager';
+import { type SaveLoadIssue, saveManager } from './game/saveManager';
 import type { SaveData } from './game/saveMigrations';
 import { type UpdateState, updateManager } from './game/updateManager';
 import { useViewportMetrics } from './hooks/useViewportMetrics';
@@ -181,6 +182,7 @@ export function App() {
   const [documentHidden, setDocumentHidden] = useState<boolean>(
     typeof document !== 'undefined' ? document.hidden : false,
   );
+  const [saveLoadIssue, setSaveLoadIssue] = useState<SaveLoadIssue | null>(null);
   const [restOutcomeToast, setRestOutcomeToast] = useState<{
     summary: string;
     hatchedCreatureId: string | null;
@@ -195,6 +197,8 @@ export function App() {
   }, [restOutcomeToast]);
 
   const canvasHandleRef = useRef<PinballCanvasHandle | null>(null);
+  const battleSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const activeUnpausedBattleRef = useRef(false);
   const { safeProbeRef, metrics, isLandscapeBlocked } = useViewportMetrics();
   const debugEnabled = isDebugQueryEnabled();
   const tableHeight = resolveViewportHeight(
@@ -211,11 +215,12 @@ export function App() {
     void saveManager.save(next);
   }, []);
 
-  // Boot: asynchronously load v2 save and resolve initial screen
+  // Boot: asynchronously load v2 save with corrupt/incompatible auto-backup detection
   useEffect(() => {
     let active = true;
-    void saveManager.load().then((loaded) => {
+    void saveManager.loadWithStatus().then(({ save: loaded, issue }) => {
       if (!active) return;
+      setSaveLoadIssue(issue);
       if (!loaded?.meta.starterPicked) {
         setSave(null);
         setPhase('starter');
@@ -237,13 +242,30 @@ export function App() {
     const unsubAudio = audioEngine.subscribe(setAudioStatus);
     const unsubUpdate = updateManager.subscribe(setUpdateState);
     const onVisibility = () => {
-      setDocumentHidden(document.hidden);
+      const hidden = document.visibilityState === 'hidden' || document.hidden;
+      setDocumentHidden(hidden);
+      if (hidden && activeUnpausedBattleRef.current) {
+        setManualPause(true);
+      }
+    };
+    const onPageHide = () => {
+      setDocumentHidden(true);
+      if (activeUnpausedBattleRef.current) {
+        setManualPause(true);
+      }
+    };
+    const onPageShow = () => {
+      setDocumentHidden(document.visibilityState === 'hidden' || document.hidden);
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       unsubAudio();
       unsubUpdate();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, []);
 
@@ -307,6 +329,35 @@ export function App() {
     guideOpen ||
     settingsOpen ||
     phase !== 'battle';
+  activeUnpausedBattleRef.current =
+    phase === 'battle' && !manualPause && !guideOpen && !settingsOpen && !isLandscapeBlocked;
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
+
+  useEffect(() => {
+    if (phase !== 'battle') return undefined;
+    const surface = battleSurfaceRef.current;
+    if (!surface) return undefined;
+    const interactiveSelector = 'button, a, input, [role="button"], [data-no-flipper="true"]';
+    const preventNativeTouch = (e: TouchEvent) => {
+      if (isPausedRef.current) return;
+      const target = e.target as Element | null;
+      if (target && typeof target.closest === 'function' && target.closest(interactiveSelector)) {
+        return;
+      }
+      e.preventDefault();
+    };
+    const preventSelect = (e: Event) => {
+      e.preventDefault();
+    };
+    surface.addEventListener('touchstart', preventNativeTouch, { passive: false });
+    surface.addEventListener('selectstart', preventSelect);
+    return () => {
+      surface.removeEventListener('touchstart', preventNativeTouch);
+      surface.removeEventListener('selectstart', preventSelect);
+    };
+  }, [phase]);
+
   const { scale, fittedW, fittedH } = computeAspectFit(stageBox, tableHeight);
 
   const activeBattleTable: 1 | 2 | 3 = battleConfig?.tableNumber ?? 1;
@@ -352,6 +403,7 @@ export function App() {
       setActiveMetaModal(null);
       setRunSummary(null);
       setSettingsOpen(false);
+      setSaveLoadIssue(null);
       commitSave(imported);
       if (!imported.meta.starterPicked) {
         setPhase('starter');
@@ -373,6 +425,7 @@ export function App() {
     setRunSummary(null);
     setRestOutcomeToast(null);
     setSettingsOpen(false);
+    setSaveLoadIssue(null);
     setSave(null);
     void saveManager.clear();
     setPhase('starter');
@@ -894,6 +947,10 @@ export function App() {
           </div>
         )}
 
+        {saveLoadIssue && (phase === 'starter' || phase === 'home') && (
+          <SaveRecoveryBanner issue={saveLoadIssue} onDismiss={() => setSaveLoadIssue(null)} />
+        )}
+
         {phase === 'starter' && <StarterPickerView onSelectStarter={handleSelectStarter} />}
 
         {phase === 'home' && save && (
@@ -940,44 +997,161 @@ export function App() {
         )}
 
         {phase === 'battle' && (
-          <Suspense
-            fallback={
-              <div className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#fff8ec]">
-                {zhCN.app.loadingBattle}
-              </div>
-            }
+          <div
+            ref={battleSurfaceRef}
+            data-testid="battle-touch-surface"
+            className="touch-canvas relative flex min-h-0 flex-1 flex-col overflow-hidden"
+            onPointerDown={(e) => canvasHandleRef.current?.handleSurfacePointerDown(e)}
+            onPointerMove={(e) => canvasHandleRef.current?.handleSurfacePointerMove(e)}
+            onPointerUp={(e) => canvasHandleRef.current?.handleSurfacePointerUpOrCancel(e)}
+            onPointerCancel={(e) => canvasHandleRef.current?.handleSurfacePointerUpOrCancel(e)}
+            onContextMenu={(e) => e.preventDefault()}
           >
-            <PinballCanvas
-              ref={canvasHandleRef}
-              tableHeight={tableHeight}
-              cameraMode={cameraMode}
-              showPerfOverlay={showPerfOverlay}
-              enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
-              seed={roomSeed}
-              roomKey={roomKey}
-              roomLabel={
-                !quickSandboxBattle && save?.activeRun
-                  ? `台${save.activeRun.tableNumber}·阶段${save.activeRun.stage}`
-                  : undefined
+            <Suspense
+              fallback={
+                <div className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#fff8ec]">
+                  {zhCN.app.loadingBattle}
+                </div>
               }
-              battleConfig={battleConfig}
-              controlMode={controlMode}
-              autoSkill={autoSkill}
-              autoFlipperBot={autoFlipperBot}
-              wireframe={wireframe}
-              debugEnabled={debugEnabled}
-              paused={isPaused}
-              stageBox={stageBox}
-              onStageBoxChange={setStageBox}
-              onHudUpdate={setHud}
-              onPerfUpdate={setPerfMetrics}
-              onRoomFinished={handleRoomFinished}
-              onSelectTableHeight={(h) => setDebugHeightOverride(h)}
-              onToggleAutoFlipperBot={setAutoFlipperBot}
-              onToggleWireframe={setWireframe}
-              onRerollSeed={handleRerollSeed}
-            />
-          </Suspense>
+            >
+              <PinballCanvas
+                ref={canvasHandleRef}
+                tableHeight={tableHeight}
+                cameraMode={cameraMode}
+                showPerfOverlay={showPerfOverlay}
+                enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
+                seed={roomSeed}
+                roomKey={roomKey}
+                roomLabel={
+                  !quickSandboxBattle && save?.activeRun
+                    ? `台${save.activeRun.tableNumber}·阶段${save.activeRun.stage}`
+                    : undefined
+                }
+                battleConfig={battleConfig}
+                controlMode={controlMode}
+                autoSkill={autoSkill}
+                autoFlipperBot={autoFlipperBot}
+                wireframe={wireframe}
+                debugEnabled={debugEnabled}
+                paused={isPaused}
+                stageBox={stageBox}
+                onStageBoxChange={setStageBox}
+                onHudUpdate={setHud}
+                onPerfUpdate={setPerfMetrics}
+                onRoomFinished={handleRoomFinished}
+                onSelectTableHeight={(h) => setDebugHeightOverride(h)}
+                onToggleAutoFlipperBot={setAutoFlipperBot}
+                onToggleWireframe={setWireframe}
+                onRerollSeed={handleRerollSeed}
+              />
+            </Suspense>
+
+            {/* Solid Battle Bottom Squad Skill Bar (64px + compact safe area bottom; non-button areas drive flippers) */}
+            <footer
+              data-testid="battle-bottom-bar"
+              className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/10"
+            >
+              <div className="flex h-[64px] items-center justify-between gap-2 px-2.5">
+                {/* Centered 1-3 Squad Member Skill Buttons */}
+                <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+                  {hud.squad.map((member) => {
+                    const pct = Math.min(100, Math.round((member.energy / member.maxEnergy) * 100));
+                    return (
+                      <div
+                        key={`${member.slotIndex}-${member.creatureId}`}
+                        data-no-flipper="true"
+                        className="flex min-w-0 flex-1 max-w-[104px]"
+                      >
+                        <button
+                          type="button"
+                          data-testid={`squad-skill-slot-${member.slotIndex}`}
+                          disabled={!member.ready}
+                          onClick={() => {
+                            void audioEngine.unlock();
+                            canvasHandleRef.current?.triggerSquadSkill(member.slotIndex);
+                          }}
+                          className={`sticker-btn flex h-[52px] min-w-0 flex-1 items-center gap-1.5 px-1.5 text-left ${
+                            member.ready
+                              ? 'bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
+                              : 'bg-[#3b2747] text-[#fff8ec]/90'
+                          }`}
+                        >
+                          <CreatureBadge creatureId={member.creatureId} size={28} />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[10px] font-extrabold leading-tight">
+                              {member.ready ? '⚡释放!' : member.name}
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+                              <div
+                                className="h-full rounded-full transition-all duration-100"
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor: member.ready ? '#23152a' : member.color,
+                                }}
+                              />
+                            </div>
+                            <div className="mt-0.5 text-[9px] font-bold opacity-80">
+                              Lv.{member.skillLevel} · {pct}%
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Compact Mode Switch + Table Nudge (+ Reset in sandbox/debug) */}
+                <div className="flex shrink-0 flex-col gap-1">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleToggleControlMode}
+                      className={`rounded-lg border border-white/20 px-2 py-1 text-[10px] font-extrabold ${
+                        controlMode === 'one-hand'
+                          ? 'bg-[#5bd1a4] text-[#23152a]'
+                          : 'bg-[#3b2747] text-[#fff8ec]'
+                      }`}
+                    >
+                      {controlMode === 'one-hand'
+                        ? `☝️${zhCN.m1.modeOneHand}`
+                        : `🙌${zhCN.m1.modeDual}`}
+                    </button>
+                    {(quickSandboxBattle || debugEnabled) && (
+                      <button
+                        type="button"
+                        aria-label={zhCN.m1.resetBall}
+                        title={zhCN.m1.resetBall}
+                        onClick={() => canvasHandleRef.current?.resetBall()}
+                        className="rounded-lg border border-white/20 bg-[#3b2747] px-1.5 py-1 text-[10px] font-extrabold text-[#fff8ec]"
+                      >
+                        🔄
+                      </button>
+                    )}
+                  </div>
+                  <div data-no-flipper="true" className="flex">
+                    <button
+                      type="button"
+                      data-testid="nudge-table-btn"
+                      disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
+                      onClick={() => {
+                        void audioEngine.unlock();
+                        canvasHandleRef.current?.nudgeTable();
+                      }}
+                      className={`w-full rounded-lg border px-2 py-1 text-[10px] font-extrabold transition-colors ${
+                        !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
+                          ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
+                          : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/45'
+                      }`}
+                    >
+                      {hud.nudgeCooldown > 0.05
+                        ? `📳${Math.ceil(hud.nudgeCooldown)}s`
+                        : `📳${zhCN.m1.nudgeTable}`}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </footer>
+          </div>
         )}
 
         {phase === 'm0-checklist' && (
@@ -1008,102 +1182,6 @@ export function App() {
           </div>
         )}
       </main>
-
-      {/* Solid Battle Bottom Squad Skill Bar (64px + compact safe area bottom) */}
-      {phase === 'battle' && (
-        <footer className="bottom-bar-solid shrink-0 border-t border-white/10">
-          <div className="flex h-[64px] items-center justify-between gap-2 px-2.5">
-            {/* Centered 1-3 Squad Member Skill Buttons */}
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-              {hud.squad.map((member) => {
-                const pct = Math.min(100, Math.round((member.energy / member.maxEnergy) * 100));
-                return (
-                  <button
-                    key={`${member.slotIndex}-${member.creatureId}`}
-                    type="button"
-                    data-testid={`squad-skill-slot-${member.slotIndex}`}
-                    disabled={!member.ready}
-                    onClick={() => {
-                      void audioEngine.unlock();
-                      canvasHandleRef.current?.triggerSquadSkill(member.slotIndex);
-                    }}
-                    className={`sticker-btn flex h-[52px] min-w-0 flex-1 max-w-[104px] items-center gap-1.5 px-1.5 text-left ${
-                      member.ready
-                        ? 'bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
-                        : 'bg-[#3b2747] text-[#fff8ec]/90'
-                    }`}
-                  >
-                    <CreatureBadge creatureId={member.creatureId} size={28} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[10px] font-extrabold leading-tight">
-                        {member.ready ? '⚡释放!' : member.name}
-                      </div>
-                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
-                        <div
-                          className="h-full rounded-full transition-all duration-100"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: member.ready ? '#23152a' : member.color,
-                          }}
-                        />
-                      </div>
-                      <div className="mt-0.5 text-[9px] font-bold opacity-80">
-                        Lv.{member.skillLevel} · {pct}%
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Compact Mode Switch + Table Nudge (+ Reset in sandbox/debug) */}
-            <div className="flex shrink-0 flex-col gap-1">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleToggleControlMode}
-                  className={`rounded-lg border border-white/20 px-2 py-1 text-[10px] font-extrabold ${
-                    controlMode === 'one-hand'
-                      ? 'bg-[#5bd1a4] text-[#23152a]'
-                      : 'bg-[#3b2747] text-[#fff8ec]'
-                  }`}
-                >
-                  {controlMode === 'one-hand' ? `☝️${zhCN.m1.modeOneHand}` : `🙌${zhCN.m1.modeDual}`}
-                </button>
-                {(quickSandboxBattle || debugEnabled) && (
-                  <button
-                    type="button"
-                    aria-label={zhCN.m1.resetBall}
-                    title={zhCN.m1.resetBall}
-                    onClick={() => canvasHandleRef.current?.resetBall()}
-                    className="rounded-lg border border-white/20 bg-[#3b2747] px-1.5 py-1 text-[10px] font-extrabold text-[#fff8ec]"
-                  >
-                    🔄
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                data-testid="nudge-table-btn"
-                disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
-                onClick={() => {
-                  void audioEngine.unlock();
-                  canvasHandleRef.current?.nudgeTable();
-                }}
-                className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition-colors ${
-                  !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
-                    ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
-                    : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/45'
-                }`}
-              >
-                {hud.nudgeCooldown > 0.05
-                  ? `📳${Math.ceil(hud.nudgeCooldown)}s`
-                  : `📳${zhCN.m1.nudgeTable}`}
-              </button>
-            </div>
-          </div>
-        </footer>
-      )}
 
       {guideOpen && phase === 'battle' && (
         <Suspense fallback={null}>
@@ -1189,7 +1267,10 @@ export function App() {
               ballCount: hud.ballCount,
               buildId: updateState.currentBuildId,
             }}
-            onResume={() => setManualPause(false)}
+            onResume={() => {
+              void audioEngine.unlock('pause-resume');
+              setManualPause(false);
+            }}
             onToggleMute={() => audioEngine.toggleMuted()}
             onToggleBgm={() => audioEngine.setBgmEnabled(!audioStatus.bgmEnabled)}
             onToggleControlMode={handleToggleControlMode}

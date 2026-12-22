@@ -48,9 +48,20 @@ export interface PerfSnapshot {
   readonly frameDeltaP95Ms: number;
 }
 
+export const INTERACTIVE_CONTROL_SELECTOR =
+  'button, a, input, [role="button"], [data-no-flipper="true"]';
+
+export function isInteractiveControlTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as Element).closest !== 'function') return false;
+  return (target as Element).closest(INTERACTIVE_CONTROL_SELECTOR) !== null;
+}
+
 export interface PinballCanvasHandle {
   getPhysicsDebugSnapshot: () => PinballPhysicsDebugSnapshot;
   getPressedState: () => { leftPressed: boolean; rightPressed: boolean };
+  handleSurfacePointerDown: (e: React.PointerEvent<HTMLElement>) => void;
+  handleSurfacePointerMove: (e: React.PointerEvent<HTMLElement>) => void;
+  handleSurfacePointerUpOrCancel: (e: React.PointerEvent<HTMLElement>) => void;
   launchBall: () => void;
   resetBall: () => void;
   nudgeTable: () => boolean;
@@ -166,6 +177,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const pausedRef = useRef(paused);
 
     const [activeToast, setActiveToast] = useState<string | null>(null);
+    const [openingHintDismissed, setOpeningHintDismissed] = useState(false);
     const [nudgeShakeActive, setNudgeShakeActive] = useState(false);
 
     const triggerCabinetShake = useRef(() => {
@@ -315,6 +327,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playRankUp();
             break;
           case 'ball-launched':
+            setOpeningHintDismissed(true);
+            audioEngine.playPlungerLaunch();
+            break;
           case 'camp-hole-eject':
             audioEngine.playPlungerLaunch();
             break;
@@ -336,11 +351,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       });
 
       const initialHud = getRoomHudSnapshot(sim);
+      setOpeningHintDismissed(false);
       setLocalHud(initialHud);
       onHudUpdateRef.current(initialHud);
-      if (initialHud.stage === 1 && initialHud.atPlungerRest) {
-        showToastOnce.current('launch', zhCN.m25b.toastLaunch);
-      }
 
       return () => {
         unsubEvents();
@@ -598,6 +611,89 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       };
     }, [onHudUpdate]);
 
+    const handleSurfacePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+      if (pausedRef.current) return;
+      if (isInteractiveControlTarget(e.target)) return;
+      e.preventDefault();
+      void audioEngine.unlock();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic/non-capturable pointer events cleanly.
+      }
+      const sim = simRef.current;
+      if (!sim) return;
+
+      setOpeningHintDismissed(true);
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      const isRightHalf = localX >= rect.width * 0.5;
+      // Only capture plunger gesture when sole ball is resting on the plunger spring;
+      // once launched and ascending the lane, touch immediately drives flippers & ★ Lane Change!
+      const canCapturePlunger =
+        sim.world.balls.length === 1 &&
+        sim.world.ball.atPlungerRest &&
+        plungerPointerRef.current === null;
+
+      if (controlModeRef.current === 'one-hand') {
+        if (canCapturePlunger) {
+          plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
+          return;
+        }
+        oneHandPointersRef.current.set(e.pointerId, { startY: e.clientY, swiped: false });
+        return;
+      }
+
+      if (isRightHalf) {
+        if (canCapturePlunger) {
+          plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
+        } else {
+          rightPointersRef.current.add(e.pointerId);
+        }
+      } else {
+        leftPointersRef.current.add(e.pointerId);
+      }
+    };
+
+    const handleSurfacePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+      if (controlModeRef.current !== 'one-hand') return;
+      const entry = oneHandPointersRef.current.get(e.pointerId);
+      if (!entry || entry.swiped) return;
+      if (e.clientY - entry.startY < -48) {
+        entry.swiped = true;
+        if (simRef.current) {
+          triggerSkillPulse(simRef.current);
+        }
+      }
+    };
+
+    const handleSurfacePointerUpOrCancel = (e: React.PointerEvent<HTMLElement>) => {
+      leftPointersRef.current.delete(e.pointerId);
+      rightPointersRef.current.delete(e.pointerId);
+      oneHandPointersRef.current.delete(e.pointerId);
+
+      const plungerPtr = plungerPointerRef.current;
+      if (plungerPtr && plungerPtr.id === e.pointerId) {
+        const heldMs = performance.now() - plungerPtr.downAt;
+        plungerPointerRef.current = null;
+        if (heldMs < 180) {
+          quickLaunchRef.current = true;
+        }
+      }
+    };
+
+    const surfaceHandlersRef = useRef({
+      down: handleSurfacePointerDown,
+      move: handleSurfacePointerMove,
+      up: handleSurfacePointerUpOrCancel,
+    });
+    surfaceHandlersRef.current = {
+      down: handleSurfacePointerDown,
+      move: handleSurfacePointerMove,
+      up: handleSurfacePointerUpOrCancel,
+    };
+
     useImperativeHandle(
       ref,
       () => ({
@@ -706,7 +802,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             rightPressed: sim?.world.flippers.right.pressed ?? false,
           };
         },
+        handleSurfacePointerDown: (e) => surfaceHandlersRef.current.down(e),
+        handleSurfacePointerMove: (e) => surfaceHandlersRef.current.move(e),
+        handleSurfacePointerUpOrCancel: (e) => surfaceHandlersRef.current.up(e),
         launchBall: () => {
+          setOpeningHintDismissed(true);
           quickLaunchRef.current = true;
         },
         resetBall: () => {
@@ -792,71 +892,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       [autoFlipperBot, cameraMode, controlMode, onHudUpdate, seed, tableHeight, wireframe],
     );
 
-    const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (pausedRef.current) return;
-      e.preventDefault();
-      void audioEngine.unlock();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const sim = simRef.current;
-      if (!sim) return;
-
-      const rect = e.currentTarget.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      const isRightHalf = localX >= rect.width * 0.5;
-      // Only capture plunger gesture when sole ball is resting on the plunger spring;
-      // once launched and ascending the lane, touch immediately drives flippers & ★ Lane Change!
-      const canCapturePlunger =
-        sim.world.balls.length === 1 &&
-        sim.world.ball.atPlungerRest &&
-        plungerPointerRef.current === null;
-
-      if (controlModeRef.current === 'one-hand') {
-        if (canCapturePlunger) {
-          plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
-          return;
-        }
-        oneHandPointersRef.current.set(e.pointerId, { startY: e.clientY, swiped: false });
-        return;
-      }
-
-      if (isRightHalf) {
-        if (canCapturePlunger) {
-          plungerPointerRef.current = { id: e.pointerId, downAt: performance.now() };
-        } else {
-          rightPointersRef.current.add(e.pointerId);
-        }
-      } else {
-        leftPointersRef.current.add(e.pointerId);
-      }
-    };
-
-    const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (controlModeRef.current !== 'one-hand') return;
-      const entry = oneHandPointersRef.current.get(e.pointerId);
-      if (!entry || entry.swiped) return;
-      if (e.clientY - entry.startY < -48) {
-        entry.swiped = true;
-        if (simRef.current) {
-          triggerSkillPulse(simRef.current);
-        }
-      }
-    };
-
-    const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
-      leftPointersRef.current.delete(e.pointerId);
-      rightPointersRef.current.delete(e.pointerId);
-      oneHandPointersRef.current.delete(e.pointerId);
-
-      const plungerPtr = plungerPointerRef.current;
-      if (plungerPtr && plungerPtr.id === e.pointerId) {
-        const heldMs = performance.now() - plungerPtr.downAt;
-        plungerPointerRef.current = null;
-        if (heldMs < 180) {
-          quickLaunchRef.current = true;
-        }
-      }
-    };
-
     const zoneLabel =
       localHud.lastShotZone === 'tip'
         ? zhCN.m1.shotZoneTip
@@ -876,6 +911,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         {debugEnabled && (
           <div
             data-testid="m1-debug-panel"
+            data-no-flipper="true"
             className="pointer-events-auto absolute top-1.5 right-1.5 left-1.5 z-20 flex flex-wrap items-center justify-between gap-1 rounded-xl border border-[#ffbe55]/50 bg-[#23152a]/95 px-2 py-1 text-[10px] font-bold text-[#fff8ec] shadow-md"
           >
             <div className="flex items-center gap-1.5">
@@ -944,10 +980,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               ref={canvasRef}
               data-testid="pinball-canvas"
               className="touch-canvas block h-full w-full"
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUpOrCancel}
-              onPointerCancel={handlePointerUpOrCancel}
               onContextMenu={(e) => e.preventDefault()}
             />
 
@@ -993,26 +1025,28 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Tier 2 First-Battle Non-Blocking Contextual Toast (3.2s auto-fade, never pauses ball) */}
-            {activeToast && !paused && (
+            {/* Merged single compact opening launch capsule (positioned high, clear of flippers & drain) */}
+            {localHud.atPlungerRest && !openingHintDismissed && !autoFlipperBot && !paused && (
               <div
-                data-testid="battle-tip-toast"
-                className="pointer-events-none absolute right-2 bottom-28 left-2 z-10 flex justify-center"
+                data-testid="opening-launch-hint"
+                className="pointer-events-none absolute top-9 right-2 left-2 z-10 flex justify-center transition-opacity duration-200"
               >
-                <span className="rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-1 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
-                  {activeToast}
+                <span className="max-w-full truncate rounded-full border border-[#ffbe55]/75 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
+                  {controlMode === 'one-hand'
+                    ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
+                    : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
                 </span>
               </div>
             )}
 
-            {/* Non-blocking launch lane instruction pill (hides immediately once ball launches upward) */}
-            {localHud.atPlungerRest && !autoFlipperBot && (
-              <div className="pointer-events-none absolute right-2 bottom-14 left-2 flex flex-col items-center gap-1">
-                <span className="rounded-full border border-[#5bd1a4]/60 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#5bd1a4]">
-                  Skill Shot 目标：{skillShotLabel}（升空可左右换灯）
-                </span>
-                <span className="rounded-full border border-[#ffbe55]/70 bg-[#23152a]/90 px-3 py-1 text-[11px] font-extrabold text-[#ffbe55] shadow">
-                  {controlMode === 'one-hand' ? zhCN.m1.launchHintOneHand : zhCN.m1.launchHintDual}
+            {/* Mid-battle contextual toast (never overlaps opening launch capsule or lower flippers) */}
+            {activeToast && !paused && !localHud.atPlungerRest && (
+              <div
+                data-testid="battle-tip-toast"
+                className="pointer-events-none absolute top-9 right-2 left-2 z-10 flex justify-center"
+              >
+                <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
+                  {activeToast}
                 </span>
               </div>
             )}
