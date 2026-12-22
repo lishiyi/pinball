@@ -23,6 +23,8 @@ export interface DamageContext {
   readonly skillPowerMult?: number;
   readonly rankDmgMult?: number;
   readonly breakPowerBonus?: number;
+  readonly isCrit?: boolean;
+  readonly enchantBreakCritBonus?: number;
 }
 
 export interface CombatModifier {
@@ -179,6 +181,14 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.breakPowerBonus && ctx.breakPowerBonus > 0) {
       modifierMult *= 1 + ctx.breakPowerBonus;
+    }
+    if (
+      !ctx.isSkill &&
+      ctx.enchantBreakCritBonus &&
+      ctx.enchantBreakCritBonus > 0 &&
+      (ctx.isBroken || ctx.isCrit || elementMult > 1)
+    ) {
+      modifierMult *= 1 + ctx.enchantBreakCritBonus;
     }
 
     const raw = ctx.isSkill

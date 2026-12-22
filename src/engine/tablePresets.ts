@@ -1,15 +1,20 @@
 import type {
+  BrazierMechanicConfig,
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
   DropTargetMechanicConfig,
+  GravityWellMechanicConfig,
   GuardPostMechanicConfig,
   KickbackMechanicConfig,
   MyceliumRingMechanicConfig,
+  PressurePlateMechanicConfig,
   PrismReflectorMechanicConfig,
+  PrismTurretMechanicConfig,
   RolloverMechanicConfig,
   RuneGateMechanicConfig,
   SlingshotMechanicConfig,
   SpinnerMechanicConfig,
+  SporeGeyserMechanicConfig,
   StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { SegmentCollider } from './mechanics/types';
@@ -105,6 +110,16 @@ export interface TwinDeckPresetData {
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
   readonly spinners: readonly SpinnerMechanicConfig[];
+  readonly pressurePlates: readonly PressurePlateMechanicConfig[];
+  readonly braziers: readonly BrazierMechanicConfig[];
+  readonly sporeGeyser?: SporeGeyserMechanicConfig;
+  readonly prismTurret?: PrismTurretMechanicConfig;
+  readonly gravityWell?: GravityWellMechanicConfig;
+  readonly chestSafeSlots: readonly Vec2[];
+  readonly curseSafeSlots: {
+    readonly upper: readonly Vec2[];
+    readonly lower: readonly Vec2[];
+  };
   readonly campHole: CampHoleConfig;
   readonly myceliumRing: MyceliumRingMechanicConfig;
   readonly guardPost: GuardPostMechanicConfig;
@@ -877,6 +892,66 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
   ];
 
+  // Zero-blocking embedded dungeon stone pressure plates (1 upper, 1 lower; 6s cooldown)
+  const pressurePlates: PressurePlateMechanicConfig[] = [
+    {
+      id: 'pressure-plate-upper',
+      deck: 'upper',
+      x: 118,
+      y: 488,
+      radius: 14,
+      cooldownSeconds: 6,
+    },
+    {
+      id: 'pressure-plate-lower',
+      deck: 'lower',
+      x: 218,
+      y: 1020,
+      radius: 14,
+      cooldownSeconds: 6,
+    },
+  ];
+
+  // Zero-blocking dungeon braziers (lighting all 3 activates 10s table-themed Enchanted Ball)
+  const braziers: BrazierMechanicConfig[] = [
+    { id: 'brazier-upper-outer', x: 62, y: 154, radius: 12, cooldownSeconds: 0.25 },
+    { id: 'brazier-mid-right', x: 268, y: 214, radius: 12, cooldownSeconds: 0.25 },
+    { id: 'brazier-mid-left', x: 72, y: 962, radius: 12, cooldownSeconds: 0.25 },
+  ];
+
+  // Table 1 unique pure force-field gimmick: periodic Spore Geyser (4s charge / 3s eruption)
+  const sporeGeyser: SporeGeyserMechanicConfig = {
+    id: 'spore-geyser',
+    x: 106,
+    y: 1024,
+    radius: 22,
+    chargeSeconds: 4,
+    eruptSeconds: 3,
+    forceX: -120,
+    forceY: -1280,
+    maxUpwardVy: -740,
+  };
+
+  // Verified zero-overlap, >=28u clearance safe slots for dynamic Sealed Dungeon Chest (r=15) & Curse Tile (r=22)
+  const chestSafeSlots: Vec2[] = [
+    { x: playfieldCenterX, y: 856 },
+    { x: playfieldCenterX, y: 412 },
+    { x: playfieldCenterX, y: 1126 },
+  ];
+
+  const curseSafeSlots = {
+    upper: [
+      { x: playfieldCenterX, y: 412 },
+      { x: 214, y: 488 },
+      { x: playfieldCenterX, y: 272 },
+    ],
+    lower: [
+      { x: playfieldCenterX, y: 856 },
+      { x: playfieldCenterX, y: 1126 },
+      { x: playfieldCenterX, y: 1008 },
+    ],
+  };
+
   const campHole: CampHoleConfig = {
     id: 'camp-hole',
     x: 268,
@@ -979,6 +1054,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     kickbacks,
     dropTargets,
     spinners,
+    pressurePlates,
+    braziers,
+    sporeGeyser,
+    chestSafeSlots,
+    curseSafeSlots,
     campHole,
     myceliumRing,
     guardPost,
@@ -992,6 +1072,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
  * Builds the M3 Table 2 (糖果水晶矿洞) 360x1280 twin-deck preset:
  * - Top 3 prism rollover channels (💎)
  * - Upper faceted Crystal Prism Reflector walls (left & right flanks) that refract shots & fire prism bolts
+ * - Rotating Prism Laser Turret at upper-center axis (166, 412) firing piercing crystal lasers
  * - High-speed one-way crystal acceleration return rails & 10s crystal guard post
  */
 export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
@@ -1026,6 +1107,39 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-lower-left', x: 114, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
       { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
     ],
+    braziers: [
+      { id: 'brazier-upper-outer', x: 270, y: 154, radius: 12, cooldownSeconds: 0.25 },
+      { id: 'brazier-mid-left', x: 64, y: 214, radius: 12, cooldownSeconds: 0.25 },
+      { id: 'brazier-lower-left', x: 72, y: 962, radius: 12, cooldownSeconds: 0.25 },
+    ],
+    sporeGeyser: undefined,
+    prismTurret: {
+      id: 'prism-turret',
+      x: cx,
+      y: 412,
+      radius: 13,
+      kickSpeed: 460,
+      angularVelocity: 1.15,
+      cooldownSeconds: 0.35,
+      initialAngle: -Math.PI * 0.5,
+    },
+    chestSafeSlots: [
+      { x: cx, y: 856 },
+      { x: 114, y: 1022 },
+      { x: cx, y: 1126 },
+    ],
+    curseSafeSlots: {
+      upper: [
+        { x: 214, y: 488 },
+        { x: cx, y: 488 },
+        { x: cx, y: 272 },
+      ],
+      lower: [
+        { x: 114, y: 1022 },
+        { x: cx, y: 856 },
+        { x: cx, y: 1126 },
+      ],
+    },
     prismReflectors: [
       {
         id: 'prism-reflector-left',
@@ -1071,6 +1185,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
  * Builds the M3 Table 3 (星光古堡遗迹) 360x1280 twin-deck preset:
  * - Top 3 starlight rune channels (✦)
  * - Upper Rotating Star-Wheel diverter (replaces upper center bumper) with tangential spin deflection
+ * - Astral Gravity Well at upper-center axis (166, 412) curving flyby shots with inner repulsion core
  * - Dual Rune Switch Gates (left & right upper orbits) triggering Twin Rune Resonance
  * - Lower 2-charge Starlight Warp Vortex (fires cosmic beam & warps ball directly to upper deck)
  */
@@ -1105,6 +1220,34 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-lower-left', x: 112, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
       { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
     ],
+    sporeGeyser: undefined,
+    gravityWell: {
+      id: 'gravity-well',
+      x: cx,
+      y: 412,
+      outerRadius: 56,
+      coreRadius: 12,
+      kickSpeed: 520,
+      pullAccel: 420,
+      tangentAccel: 210,
+    },
+    chestSafeSlots: [
+      { x: cx, y: 856 },
+      { x: 114, y: 1022 },
+      { x: cx, y: 1126 },
+    ],
+    curseSafeSlots: {
+      upper: [
+        { x: 118, y: 488 },
+        { x: 214, y: 488 },
+        { x: cx, y: 272 },
+      ],
+      lower: [
+        { x: 114, y: 1022 },
+        { x: cx, y: 856 },
+        { x: cx, y: 1126 },
+      ],
+    },
     starWheel: {
       id: 'star-wheel-upper-center',
       x: cx,

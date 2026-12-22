@@ -149,6 +149,12 @@ const INITIAL_HUD: RoomHudSnapshot = {
   rankEnergy: 0,
   rankProgress: 0,
   tableBondStacks: 0,
+  ballEnchantTimer: 0,
+  ballEnchantMaxDuration: 10,
+  ballEnchantKind: null,
+  litBraziers: 0,
+  totalBraziers: 3,
+  hasGhostBall: false,
 };
 
 export function App() {

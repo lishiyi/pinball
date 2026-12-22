@@ -52,6 +52,10 @@ export interface BallState {
   campHoldTimer: number;
   campHoleCooldown: number;
   stuckTimer: number;
+  /** True for temporary dungeon chest ghost balls (0 drain damage, auto-expires). */
+  isGhost: boolean;
+  /** Remaining lifetime in seconds for ghost balls (0 for normal balls). */
+  ghostTtl: number;
   /** Recent active-kicker group keys used to detect high-speed infinite bounce loops. */
   loopHitKeys: string[];
   loopHitTimes: number[];
@@ -88,6 +92,8 @@ export interface PhysicsContactCallback {
   ) => void;
   onFlipperHit?: (side: 'left' | 'right', shotZone: ShotZone, exitSpeed: number) => void;
   onCampHoleTrigger?: (ball: BallState, isFirstHealMode: boolean) => void;
+  /** Optional 480Hz substep force hook for pure force fields (Spore Geyser, Gravity Well). */
+  onSubstepForce?: (ball: BallState, dt: number) => void;
 }
 
 export interface PhysicsWorldOptions {
@@ -111,6 +117,8 @@ export interface PhysicsWorld {
   readonly allFlippers: FlipperState[];
   plunger: PlungerState;
   dynamicColliders: PhysicsCollider[];
+  /** Extra attack-only strike radius (u) applied exclusively to `enemy` colliders (e.g. Table 3 Starfall Enchant). */
+  enemyExtraHitRadius: number;
   disableBreezeNudge: boolean;
   campHoleInstantEject: boolean;
   accumulator: number;
@@ -169,6 +177,8 @@ export function createPhysicsWorld(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    isGhost: false,
+    ghostTtl: 0,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -214,6 +224,7 @@ export function createPhysicsWorld(
       lastLaunchSpeed: 0,
     },
     dynamicColliders: [...dynamicColliders],
+    enemyExtraHitRadius: 0,
     disableBreezeNudge: options?.disableBreezeNudge ?? false,
     campHoleInstantEject: false,
     accumulator: 0,
@@ -245,6 +256,8 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.campHoldTimer = 0;
   ball.campHoleCooldown = 0;
   ball.stuckTimer = 0;
+  ball.isGhost = false;
+  ball.ghostTtl = 0;
   resetBallLoopTracker(ball);
   world.balls = [ball];
   world.plunger.charge = 0;
@@ -275,6 +288,7 @@ export function spawnExtraBall(
   vx: number,
   vy: number,
   shieldSeconds = 0,
+  options?: { readonly isGhost?: boolean; readonly ghostTtl?: number },
 ): BallState | null {
   if (world.balls.length >= 2) {
     if (shieldSeconds > 0) {
@@ -284,6 +298,7 @@ export function spawnExtraBall(
   }
 
   const inheritedShield = Math.max(world.ball.bubbleShieldTimer, shieldSeconds);
+  const isGhost = options?.isGhost ?? false;
   const extra: BallState = {
     id: world.nextBallId,
     x,
@@ -298,6 +313,8 @@ export function spawnExtraBall(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    isGhost,
+    ghostTtl: isGhost ? (options?.ghostTtl ?? 12) : 0,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -370,8 +387,14 @@ function isBumperLoopCollider(colliderId: string, colliderTag?: string): boolean
   return (
     colliderTag === 'bumper' ||
     colliderTag === 'echo-bumper' ||
+    colliderTag === 'dungeon-chest' ||
+    colliderTag === 'prism-turret' ||
+    colliderTag === 'gravity-well-core' ||
     colliderId.startsWith('bumper-') ||
-    colliderId.startsWith('echo-bumper-')
+    colliderId.startsWith('echo-bumper-') ||
+    colliderId.startsWith('dungeon-chest-') ||
+    colliderId.startsWith('prism-turret') ||
+    colliderId.startsWith('gravity-well')
   );
 }
 
@@ -645,14 +668,16 @@ function resolveCircleCollision(
   circle: CircleCollider,
   callback?: PhysicsContactCallback,
   rng?: SeededRng,
+  extraHitRadius = 0,
 ): boolean {
   if (circle.active === false) return false;
 
   const dx = ball.x - circle.x;
   const dy = ball.y - circle.y;
-  const minDist = ball.radius + circle.radius;
+  const solidMinDist = ball.radius + circle.radius;
+  const strikeMinDist = solidMinDist + Math.max(0, extraHitRadius);
   const distSq = dx * dx + dy * dy;
-  if (distSq >= minDist * minDist) return false;
+  if (distSq >= strikeMinDist * strikeMinDist) return false;
 
   const dist = Math.sqrt(distSq);
   const nx = dist > 1e-7 ? dx / dist : 0;
@@ -663,7 +688,14 @@ function resolveCircleCollision(
     return true;
   }
 
-  const overlap = minDist - dist;
+  // Attack-only extended strike envelope (e.g. Table 3 Starfall Enchant): triggers combat hit
+  // without altering solid collision bounds or risking tunnel/jam geometry changes.
+  if (dist >= solidMinDist) {
+    callback?.onColliderHit?.(circle, Math.hypot(ball.vx, ball.vy), nx, ny, ball);
+    return false;
+  }
+
+  const overlap = solidMinDist - dist;
   ball.x += nx * overlap;
   ball.y += ny * overlap;
 
@@ -1086,6 +1118,32 @@ export function stepPhysics(
     const ball = world.balls[bIdx]!;
     if (ball.respawnTimer > 0) continue;
 
+    // Ghost ball expiration: vanish cleanly with zero HP penalty
+    if (ball.isGhost) {
+      ball.ghostTtl = Math.max(0, ball.ghostTtl - dt);
+      if (ball.ghostTtl <= 0) {
+        if (world.balls.length > 1) {
+          const carryShield = ball.bubbleShieldTimer;
+          world.balls.splice(bIdx, 1);
+          bIdx -= 1;
+          world.ball = world.balls[0]!;
+          if (carryShield > 0) {
+            grantBottomShield(world, carryShield);
+          }
+          continue;
+        }
+        // Sole ball was a ghost ball (primary already drained earlier): restore primary ball at launch lane with 0 penalty
+        ball.isGhost = false;
+        ball.ghostTtl = 0;
+        ball.respawnTimer = RESPAWN_DELAY_SECONDS;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        continue;
+      }
+    }
+
     if (ball.bubbleShieldTimer > 0) {
       ball.bubbleShieldTimer = Math.max(0, ball.bubbleShieldTimer - dt);
     }
@@ -1112,9 +1170,12 @@ export function stepPhysics(
       continue;
     }
 
-    // Integrate velocity with boost zones & low-gravity guide rails
+    // Integrate velocity with boost zones, 480Hz pure force fields (Spore Geyser / Gravity Well) & low-gravity guide rails
     const gravityScale = applyBoostZones(ball, layout, dt);
     ball.vy += GRAVITY * gravityScale * dt;
+    if (!ball.inLaunchLane && callback?.onSubstepForce) {
+      callback.onSubstepForce(ball, dt);
+    }
     ball.vx *= drag;
     ball.vy *= drag;
     clampBallSpeed(ball);
@@ -1189,9 +1250,13 @@ export function stepPhysics(
       }
       for (let i = 0; i < world.dynamicColliders.length; i += 1) {
         const col = world.dynamicColliders[i]!;
+        const extraR =
+          pass === 0 && col.kind === 'circle' && col.tag === 'enemy'
+            ? world.enemyExtraHitRadius
+            : 0;
         const hit =
           col.kind === 'circle'
-            ? resolveCircleCollision(ball, col, cb, kickerRng)
+            ? resolveCircleCollision(ball, col, cb, kickerRng, extraR)
             : resolveSegmentCollision(ball, col, cb, kickerRng);
         if (hit && pass === 0 && !col.isSensor && (col.kickSpeed ?? 0) > 0) {
           recordKickerHit(world, ball, col.id, col.tag);
@@ -1255,7 +1320,7 @@ export function stepPhysics(
     // Bottom bubble shield save & drain check
     // M2.5c Multiball rule: while >=2 balls are in play, draining one ball destroys it cleanly
     // (no respawn, 0 HP penalty, does NOT consume bottom shield / bubble_charm, keeps Combo intact).
-    // Only the final sole ball triggers bottom shield bounce -> bubble_charm -> -8 HP + Combo reset.
+    // Ghost balls NEVER incur HP penalty even if draining as the sole remaining ball.
     if (!ball.inLaunchLane && world.balls.length > 1) {
       if (ball.y > drainThresholdY) {
         const carryShield = ball.bubbleShieldTimer;
@@ -1267,6 +1332,17 @@ export function stepPhysics(
         }
         continue;
       }
+    } else if (!ball.inLaunchLane && ball.isGhost && ball.y > drainThresholdY) {
+      // Ghost ball draining alone: vanish & respawn normal ball with ZERO HP/drain penalty
+      ball.isGhost = false;
+      ball.ghostTtl = 0;
+      ball.respawnTimer = RESPAWN_DELAY_SECONDS;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.stuckTimer = 0;
+      world.stuckTimer = 0;
+      resetBallLoopTracker(ball);
+      continue;
     } else if (
       !ball.inLaunchLane &&
       ball.y > layout.height - 16 &&

@@ -1,17 +1,22 @@
 import type { TableNumber } from '../data/biomes';
 import type { TableHeightOption } from '../game/debugProbe';
 import type {
+  BrazierMechanicConfig,
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
   DropTargetMechanicConfig,
+  GravityWellMechanicConfig,
   GuardPostMechanicConfig,
   KickbackMechanicConfig,
   MyceliumRingMechanicConfig,
+  PressurePlateMechanicConfig,
   PrismReflectorMechanicConfig,
+  PrismTurretMechanicConfig,
   RolloverMechanicConfig,
   RuneGateMechanicConfig,
   SlingshotMechanicConfig,
   SpinnerMechanicConfig,
+  SporeGeyserMechanicConfig,
   StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, SegmentCollider } from './mechanics/types';
@@ -96,6 +101,16 @@ export interface TableLayout {
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
   readonly spinners?: readonly SpinnerMechanicConfig[];
+  readonly pressurePlates?: readonly PressurePlateMechanicConfig[];
+  readonly braziers?: readonly BrazierMechanicConfig[];
+  readonly sporeGeyser?: SporeGeyserMechanicConfig;
+  readonly prismTurret?: PrismTurretMechanicConfig;
+  readonly gravityWell?: GravityWellMechanicConfig;
+  readonly chestSafeSlots?: readonly Vec2[];
+  readonly curseSafeSlots?: {
+    readonly upper: readonly Vec2[];
+    readonly lower: readonly Vec2[];
+  };
   readonly campHole?: CampHoleConfig;
   readonly myceliumRing?: MyceliumRingMechanicConfig;
   readonly guardPost?: GuardPostMechanicConfig;
@@ -246,6 +261,13 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     kickbacks: preset.kickbacks,
     dropTargets: preset.dropTargets,
     spinners: preset.spinners,
+    pressurePlates: preset.pressurePlates,
+    braziers: preset.braziers,
+    sporeGeyser: preset.sporeGeyser,
+    prismTurret: preset.prismTurret,
+    gravityWell: preset.gravityWell,
+    chestSafeSlots: preset.chestSafeSlots,
+    curseSafeSlots: preset.curseSafeSlots,
     campHole: preset.campHole,
     myceliumRing: preset.myceliumRing,
     guardPost: preset.guardPost,

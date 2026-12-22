@@ -4,6 +4,16 @@ import type { SegmentCollider } from '../mechanics/types';
 import { getRankProgressFraction } from '../rankSystem';
 import { getActiveBallDecks, type RoomSimulation } from '../tableSimulation';
 import {
+  renderBrazier,
+  renderCurseTile,
+  renderDungeonChest,
+  renderGravityWell,
+  renderPressurePlate,
+  renderPrismLaserBeam,
+  renderPrismTurret,
+  renderSporeGeyser,
+} from './dungeonGimmickRenderer';
+import {
   renderBall,
   renderCampHole,
   renderCaptureProjectile,
@@ -462,7 +472,7 @@ export function renderPinballFrame(
     renderOneWayWireGate(ctx, g, true, artTheme.accent, sim.tableNumber);
   }
 
-  // 3. Built-in mechanics (rollovers, bumpers, slingshots, kickbacks, targets, mycelium ring, guard post, camp hole, capture ring)
+  // 3. Built-in mechanics (rollovers, bumpers, slingshots, kickbacks, targets, mycelium ring, guard post, camp hole, capture ring, dungeon gimmicks)
   for (let i = 0; i < sim.rollovers.length; i += 1) {
     const vis = sim.rollovers[i]!.getVisualState();
     const highlightSkillShot = sim.skillShotReady && i === sim.skillShotLaneIndex;
@@ -495,6 +505,16 @@ export function renderPinballFrame(
       renderStarWheel(ctx, vis, glowCache);
     } else if (vis.type === 'rune-gate') {
       renderRuneGate(ctx, vis, sim.elapsedSeconds, glowCache);
+    } else if (vis.type === 'pressure-plate') {
+      renderPressurePlate(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber);
+    } else if (vis.type === 'brazier') {
+      renderBrazier(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber);
+    } else if (vis.type === 'spore-geyser') {
+      renderSporeGeyser(ctx, vis, sim.elapsedSeconds, glowCache);
+    } else if (vis.type === 'prism-turret') {
+      renderPrismTurret(ctx, vis, glowCache);
+    } else if (vis.type === 'gravity-well') {
+      renderGravityWell(ctx, vis, glowCache);
     }
   }
   if (layout.campHole) {
@@ -519,7 +539,13 @@ export function renderPinballFrame(
     sim.tableNumber,
   );
 
-  // 3b. Dynamic aftermath Pickup Motes & Echo Bumpers (spawned on enemy defeats / Boss HP milestones)
+  // 3b. Dynamic dungeon Curse Tiles, Sealed Chest, Pickup Motes & Echo Bumpers
+  for (let i = 0; i < sim.curseTiles.length; i += 1) {
+    renderCurseTile(ctx, sim.curseTiles[i]!, sim.elapsedSeconds, glowCache);
+  }
+  if (sim.dungeonChest) {
+    renderDungeonChest(ctx, sim.dungeonChest, sim.elapsedSeconds, glowCache, sim.tableNumber);
+  }
   for (let i = 0; i < sim.pickupMotes.length; i += 1) {
     renderPickupMote(ctx, sim.pickupMotes[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
   }
@@ -542,11 +568,14 @@ export function renderPinballFrame(
     );
   }
 
-  // 4b. Flying heart capture ball, mycelium beam & cross-shot / echo homing beams
+  // 4b. Flying heart capture ball, mycelium beam, prism lasers & cross-shot / echo homing beams
   renderCaptureProjectile(ctx, sim.captureProjectile, glowCache);
   renderMyceliumBeam(ctx, sim.myceliumBeam, glowCache, sim.tableNumber);
   for (let i = 0; i < sim.homingBeams.length; i += 1) {
     renderMyceliumBeam(ctx, sim.homingBeams[i]!, glowCache, sim.tableNumber);
+  }
+  for (let i = 0; i < sim.prismLaserBeams.length; i += 1) {
+    renderPrismLaserBeam(ctx, sim.prismLaserBeams[i]!, glowCache);
   }
 
   // 5. Plunger & Lower + Upper Flippers
@@ -556,7 +585,8 @@ export function renderPinballFrame(
   if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft, sim.tableNumber);
   if (world.flippers.upperRight) renderFlipper(ctx, world.flippers.upperRight, sim.tableNumber);
 
-  // 6. Pinball(s) with per-ball chrome steel shading & tapered Rank-upgraded ribbon trails
+  // 6. Pinball(s) with per-ball chrome steel shading, Enchanted Ball aura & Ghost Ball translucency
+  const activeEnchantKind = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
     const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
@@ -570,6 +600,7 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       i > 0,
       sim.tableNumber,
+      activeEnchantKind,
     );
   }
 

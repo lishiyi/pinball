@@ -825,6 +825,15 @@ export function renderEnemy(
     ctx.fillText('撞击打断!', enemy.x, labelY);
     ctx.restore();
   }
+  if (enemy.freezeTimer > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(enemy.x, enemy.y, r + 4.5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(130, 224, 255, 0.9)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+  }
   if (eligible) {
     const heartBounce = Math.abs(Math.sin(elapsedSeconds * 6)) * 4;
     ctx.save();
@@ -839,6 +848,13 @@ export function renderEnemy(
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffbe55';
     ctx.fillText('★ 破防 ★', enemy.x, enemy.y - r - 8);
+    ctx.restore();
+  } else if (enemy.freezeTimer > 0) {
+    ctx.save();
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9eeaff';
+    ctx.fillText('❄️ 冻结', enemy.x, enemy.y - r - 8);
     ctx.restore();
   }
 
@@ -1138,13 +1154,30 @@ export function renderBall(
   elapsedSeconds = 0,
   isExtraBall = false,
   tableNumber: TableNumber = 1,
+  enchantKind: 'venom-fire' | 'frost-prism' | 'starfall' | null = null,
 ): void {
   if (ball.respawnTimer > 0) return;
 
   const theme = getTableArtTheme(tableNumber);
+  const isGhost = ball.isGhost;
   const isPrismatic = rankLevel >= 5;
   const isUpgradedTrail = rankLevel >= 2;
-  const ballCoreColor = isExtraBall ? '#6ec8ff' : leaderColor;
+  const enchantColor =
+    enchantKind === 'venom-fire'
+      ? '#4ee28a'
+      : enchantKind === 'frost-prism'
+        ? '#6ec8ff'
+        : enchantKind === 'starfall'
+          ? '#d6a4ff'
+          : null;
+  const ballCoreColor = isGhost
+    ? theme.accent
+    : (enchantColor ?? (isExtraBall ? '#6ec8ff' : leaderColor));
+
+  ctx.save();
+  if (isGhost) {
+    ctx.globalAlpha = 0.72 + 0.08 * Math.sin(elapsedSeconds * 10);
+  }
 
   // 1. Smooth tapered glowing light-ribbon trail (monotonically increasing width & alpha)
   if (trail.length >= 2) {
@@ -1158,17 +1191,25 @@ export function renderBall(
       const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
       if (segLen > 85) continue; // Guard against warp/respawn teleport jumps
 
-      const trailColor = isPrismatic
-        ? PRISMATIC_TRAIL_COLORS[
-            (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
-          ]!
-        : isUpgradedTrail && i % 2 === 1
-          ? '#ffe49e'
-          : ballCoreColor;
+      const trailColor =
+        enchantColor !== null
+          ? i % 2 === 1
+            ? theme.accentBright
+            : enchantColor
+          : isPrismatic
+            ? PRISMATIC_TRAIL_COLORS[
+                (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
+              ]!
+            : isUpgradedTrail && i % 2 === 1
+              ? '#ffe49e'
+              : ballCoreColor;
 
-      const width =
-        ball.radius * (0.28 + frac * (isPrismatic ? 1.35 : isUpgradedTrail ? 1.18 : 0.96));
-      const alpha = frac * frac * (isPrismatic ? 0.5 : isUpgradedTrail ? 0.38 : 0.26);
+      const widthBoost =
+        enchantColor !== null ? 1.38 : isPrismatic ? 1.35 : isUpgradedTrail ? 1.18 : 0.96;
+      const alphaBoost =
+        enchantColor !== null ? 0.56 : isPrismatic ? 0.5 : isUpgradedTrail ? 0.38 : 0.26;
+      const width = ball.radius * (0.28 + frac * widthBoost);
+      const alpha = frac * frac * alphaBoost;
 
       ctx.strokeStyle = hexToRgba(trailColor, alpha);
       ctx.lineWidth = width;
@@ -1196,32 +1237,36 @@ export function renderBall(
     glowCache,
     ball.x,
     ball.y,
-    isPrismatic ? '#ffbe55' : ballCoreColor,
-    ball.radius * (isPrismatic ? 2.65 : 2.1),
-    isPrismatic ? 0.55 : 0.36,
+    enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor),
+    ball.radius * (enchantColor ? 2.85 : isPrismatic ? 2.65 : 2.1),
+    enchantColor ? 0.62 : isPrismatic ? 0.55 : 0.36,
   );
-  if (isPrismatic || isExtraBall) {
+  if (enchantColor || isPrismatic || isExtraBall || isGhost) {
     drawRingGlow(
       ctx,
       glowCache,
       ball.x,
       ball.y,
-      isPrismatic ? '#ffbe55' : '#6ec8ff',
-      ball.radius + 4,
-      isPrismatic ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14 : 0.42,
-      1.8,
+      enchantColor ?? (isGhost ? theme.accent : isPrismatic ? '#ffbe55' : '#6ec8ff'),
+      ball.radius + (enchantColor ? 5 : 4),
+      enchantColor
+        ? 0.6 + Math.sin(elapsedSeconds * 12) * 0.16
+        : isPrismatic
+          ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
+          : 0.42,
+      enchantColor ? 2.2 : 1.8,
     );
   }
-  if (rankLevel >= 3 && trail.length >= 2) {
+  if ((rankLevel >= 3 || enchantColor !== null) && trail.length >= 2) {
     const sparkPt = trail[trail.length - 2]!;
     drawSparkle(
       ctx,
       glowCache,
       sparkPt.x,
       sparkPt.y,
-      isPrismatic ? '#ffbe55' : ballCoreColor,
-      isPrismatic ? 8 : 6,
-      isPrismatic ? 0.78 : 0.55,
+      enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor),
+      enchantColor || isPrismatic ? 8.5 : 6,
+      enchantColor || isPrismatic ? 0.82 : 0.55,
     );
   }
 
@@ -1229,7 +1274,7 @@ export function renderBall(
   ctx.save();
   ctx.beginPath();
   ctx.ellipse(ball.x + 3, ball.y + 4.5, ball.radius * 0.98, ball.radius * 0.84, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+  ctx.fillStyle = isGhost ? 'rgba(0, 0, 0, 0.22)' : 'rgba(0, 0, 0, 0.44)';
   ctx.fill();
   ctx.restore();
 
@@ -1244,6 +1289,12 @@ export function renderBall(
     ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
+    ctx.stroke();
+  } else if (enchantColor) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3.4, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = hexToRgba(enchantColor, 0.88);
     ctx.stroke();
   } else if (isPrismatic) {
     ctx.beginPath();
@@ -1262,9 +1313,9 @@ export function renderBall(
   // 3. Chrome steel sphere with off-center radial gradient (-0.32r, -0.35r)
   const steelGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.35, r * 0.06, 0, 0, r);
   steelGrad.addColorStop(0, '#ffffff');
-  steelGrad.addColorStop(0.24, isExtraBall ? '#e8f9ff' : '#eef3fa');
-  steelGrad.addColorStop(0.56, isExtraBall ? '#7ab8dc' : '#96a5ba');
-  steelGrad.addColorStop(0.84, '#36445c');
+  steelGrad.addColorStop(0.24, isGhost ? theme.accentBright : isExtraBall ? '#e8f9ff' : '#eef3fa');
+  steelGrad.addColorStop(0.56, isGhost ? theme.accent : isExtraBall ? '#7ab8dc' : '#96a5ba');
+  steelGrad.addColorStop(0.84, isGhost ? theme.accentDeep : '#36445c');
   steelGrad.addColorStop(1, '#1a2334');
 
   ctx.beginPath();
@@ -1272,10 +1323,13 @@ export function renderBall(
   ctx.fillStyle = steelGrad;
   ctx.fill();
 
-  // Subtle leader-color iridescent reflection band across chrome equator
+  // Subtle leader/enchant iridescent reflection band across chrome equator
   const tintGrad = ctx.createRadialGradient(-r * 0.12, -r * 0.12, r * 0.2, 0, 0, r);
   tintGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  tintGrad.addColorStop(0.58, hexToRgba(ballCoreColor, isExtraBall ? 0.34 : 0.24));
+  tintGrad.addColorStop(
+    0.58,
+    hexToRgba(ballCoreColor, enchantColor ? 0.44 : isExtraBall ? 0.34 : 0.24),
+  );
   tintGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = tintGrad;
   ctx.fill();
@@ -1285,14 +1339,14 @@ export function renderBall(
   ctx.arc(0, 0, r - 0.9, 0.08 * Math.PI, 0.56 * Math.PI);
   ctx.lineWidth = 1.65;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = hexToRgba(theme.ambientRim, 0.68);
+  ctx.strokeStyle = hexToRgba(enchantColor ?? theme.ambientRim, 0.72);
   ctx.stroke();
 
   // Crisp outer machined dark metallic edge
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.lineWidth = 1.25;
-  ctx.strokeStyle = 'rgba(12, 16, 26, 0.72)';
+  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.65) : 'rgba(12, 16, 26, 0.72)';
   ctx.stroke();
 
   // 5. Sharp miniature studio softbox specular highlight at top-left
@@ -1305,6 +1359,7 @@ export function renderBall(
   ctx.fill();
   ctx.restore();
 
+  ctx.restore();
   ctx.restore();
 }
 

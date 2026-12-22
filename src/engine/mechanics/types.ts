@@ -17,7 +17,13 @@ export type ColliderTag =
   | 'rune-gate'
   | 'echo-bumper'
   | 'pickup-mote'
-  | 'spinner';
+  | 'spinner'
+  | 'pressure-plate'
+  | 'curse-tile'
+  | 'brazier'
+  | 'dungeon-chest'
+  | 'prism-turret'
+  | 'gravity-well-core';
 
 export interface CircleCollider {
   readonly kind: 'circle';
@@ -95,6 +101,10 @@ export interface MechanicVisualState {
   readonly overdrive?: boolean;
   readonly bank?: string;
   readonly theme?: 'mycelium' | 'crystal' | 'vortex';
+  readonly deck?: 'upper' | 'lower';
+  readonly outerRadius?: number;
+  readonly phase?: 'charging' | 'erupting';
+  readonly phaseProgress?: number;
 }
 
 export type MechanicFactory<TConfig = unknown> = (config: TConfig) => TableMechanic;

@@ -128,8 +128,17 @@ export class AudioEngine {
   private battleBgmWanted = false;
   private manualPreviewActive = false;
   private lastSpinnerTickTime = -1;
+  private readonly lastSfxTimeByKey = new Map<string, number>();
 
   private status: AudioStatus;
+
+  private canPlayThrottled(key: string, minGapMs: number): boolean {
+    const nowMs = Date.now();
+    const prev = this.lastSfxTimeByKey.get(key) ?? -99999;
+    if (nowMs - prev < minGapMs) return false;
+    this.lastSfxTimeByKey.set(key, nowMs);
+    return true;
+  }
 
   constructor() {
     const prefs = loadAudioPrefs();
@@ -616,43 +625,14 @@ export class AudioEngine {
   /** Warm bouncy mushroom bumper pop. */
   playBumperPop(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(760, now + 0.07);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.32, now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.17);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 340, 520, 0, 0.16, 0.32, 760);
     });
   }
 
   /** Crisp wooden pinball flipper snap. */
   playFlipperClick(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(220, now);
-      osc.frequency.exponentialRampToValueAtTime(95, now + 0.065);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.35, now + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.08);
+      this.scheduleSfxTone(ctx, dest, 'sine', 220, 95, 0, 0.075, 0.35);
     });
   }
 
@@ -665,21 +645,7 @@ export class AudioEngine {
       }
       this.lastSpinnerTickTime = now;
 
-      // High-frequency metallic triangle flick
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(1820, now);
-      osc.frequency.exponentialRampToValueAtTime(920, now + 0.024);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.16, now + 0.003);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.03);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 1820, 920, 0, 0.028, 0.16);
 
       // Subtle short mechanical noise transient
       if (this.noiseBuffer) {
@@ -706,23 +672,8 @@ export class AudioEngine {
   /** Sparkling twin star-coin chime. */
   playCoinChime(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const notes = [1046.5, 1318.5]; // C6, E6
-      notes.forEach((freq, idx) => {
-        const start = now + idx * 0.065;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, start);
-
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.22, start + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
-
-        osc.connect(gain);
-        gain.connect(dest);
-        osc.start(start);
-        osc.stop(start + 0.24);
+      [1046.5, 1318.5].forEach((freq, idx) => {
+        this.scheduleSfxTone(ctx, dest, 'sine', freq, freq, idx * 0.065, 0.22, 0.22);
       });
     });
   }
@@ -730,23 +681,8 @@ export class AudioEngine {
   /** Dreamy heart-capture arpeggio. */
   playCaptureHeart(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const arp = [523.25, 659.25, 783.99, 987.77, 1046.5];
-      arp.forEach((freq, idx) => {
-        const start = now + idx * 0.055;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, start);
-
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.18, start + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
-
-        osc.connect(gain);
-        gain.connect(dest);
-        osc.start(start);
-        osc.stop(start + 0.3);
+      [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((freq, idx) => {
+        this.scheduleSfxTone(ctx, dest, 'triangle', freq, freq, idx * 0.055, 0.28, 0.18);
       });
     });
   }
@@ -754,24 +690,8 @@ export class AudioEngine {
   /** Shimmering chord sweep for creature ultimate skills. */
   playSkillPulse(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const chord = [440, 554.37, 659.25, 880];
-      chord.forEach((freq, idx) => {
-        const start = now + idx * 0.03;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, start);
-        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, start + 0.22);
-
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.18, start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
-
-        osc.connect(gain);
-        gain.connect(dest);
-        osc.start(start);
-        osc.stop(start + 0.34);
+      [440, 554.37, 659.25, 880].forEach((freq, idx) => {
+        this.scheduleSfxTone(ctx, dest, 'triangle', freq, freq * 1.12, idx * 0.03, 0.32, 0.18);
       });
     });
   }
@@ -779,23 +699,8 @@ export class AudioEngine {
   /** Bright triumphant fanfare for Rank Up and Multiball activation. */
   playRankUp(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const fanfare = [587.33, 739.99, 880.0, 1174.66];
-      fanfare.forEach((freq, idx) => {
-        const start = now + idx * 0.07;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, start);
-
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.22, start + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.3);
-
-        osc.connect(gain);
-        gain.connect(dest);
-        osc.start(start);
-        osc.stop(start + 0.32);
+      [587.33, 739.99, 880.0, 1174.66].forEach((freq, idx) => {
+        this.scheduleSfxTone(ctx, dest, 'triangle', freq, freq, idx * 0.07, 0.3, 0.22);
       });
     });
   }
@@ -803,98 +708,111 @@ export class AudioEngine {
   /** Soft bouncy monster hit thump (brighter pitch on high-speed critical hits). */
   playEnemyHit(strong = false): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = strong ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(strong ? 480 : 320, now);
-      osc.frequency.exponentialRampToValueAtTime(strong ? 860 : 540, now + 0.055);
-      osc.frequency.exponentialRampToValueAtTime(220, now + 0.13);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(strong ? 0.3 : 0.24, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.15);
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        strong ? 'triangle' : 'sine',
+        strong ? 480 : 320,
+        220,
+        0,
+        0.14,
+        strong ? 0.3 : 0.24,
+        strong ? 860 : 540,
+      );
     });
   }
 
   /** Springy plunger release twang. */
   playPlungerLaunch(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(190, now);
-      osc.frequency.exponentialRampToValueAtTime(640, now + 0.11);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.28, now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.15);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 190, 640, 0, 0.14, 0.28);
     });
   }
 
   /** Gentle descending cue when ball drains. */
   playDrainDrop(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.22);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.25);
+      this.scheduleSfxTone(ctx, dest, 'sine', 340, 140, 0, 0.24, 0.22);
     });
   }
 
   /** Tactile low cabinet thump + metallic spring rattle when nudging the table. */
   playTableNudge(): void {
     this.withReadySfxContext((ctx, dest) => {
-      const now = ctx.currentTime;
-      // 1) Low cabinet thump
-      const thump = ctx.createOscillator();
-      const thumpGain = ctx.createGain();
-      thump.type = 'triangle';
-      thump.frequency.setValueAtTime(145, now);
-      thump.frequency.exponentialRampToValueAtTime(52, now + 0.14);
-      thumpGain.gain.setValueAtTime(0.001, now);
-      thumpGain.gain.linearRampToValueAtTime(0.34, now + 0.008);
-      thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      thump.connect(thumpGain);
-      thumpGain.connect(dest);
-      thump.start(now);
-      thump.stop(now + 0.17);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 145, 52, 0, 0.16, 0.34);
+      this.scheduleSfxTone(ctx, dest, 'sine', 420, 260, 0.02, 0.14, 0.14);
+    });
+  }
 
-      // 2) Short metallic spring shimmer
-      const rattle = ctx.createOscillator();
-      const rattleGain = ctx.createGain();
-      rattle.type = 'sine';
-      rattle.frequency.setValueAtTime(420, now + 0.02);
-      rattle.frequency.exponentialRampToValueAtTime(260, now + 0.13);
-      rattleGain.gain.setValueAtTime(0.001, now + 0.02);
-      rattleGain.gain.linearRampToValueAtTime(0.14, now + 0.035);
-      rattleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      rattle.connect(rattleGain);
-      rattleGain.connect(dest);
-      rattle.start(now + 0.02);
-      rattle.stop(now + 0.16);
+  private scheduleSfxTone(
+    ctx: AudioContext,
+    dest: AudioNode,
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number,
+    delay: number,
+    dur: number,
+    peak: number,
+    midFreq?: number,
+  ): void {
+    const t0 = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, t0);
+    if (midFreq !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(midFreq, t0 + dur * 0.42);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + dur * 0.9);
+    } else if (endFreq !== startFreq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + dur * 0.85);
+    }
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(peak, t0 + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.01);
+  }
+
+  /** Crisp stone click + crossbow snap when stepping on a dungeon pressure plate. */
+  playPressurePlateTrigger(): void {
+    if (!this.canPlayThrottled('p', 70)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'triangle', 240, 110, 0, 0.075, 0.24);
+      this.scheduleSfxTone(ctx, dest, 'sawtooth', 620, 1120, 0.02, 0.1, 0.14);
+    });
+  }
+
+  /** Purifying counter-beam chime when dispelling a monster Curse Tile. */
+  playCurseDispel(): void {
+    if (!this.canPlayThrottled('c', 80)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      [523.25, 783.99, 1046.5].forEach((f, i) => {
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.08, i * 0.035, 0.2, 0.19);
+      });
+    });
+  }
+
+  /** Metallic padlock snap (or bright unseal triad) for Sealed Dungeon Chest. */
+  playChestLockBreak(unsealed = false): void {
+    if (!this.canPlayThrottled(unsealed ? 'u' : 'l', 60)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      if (!unsealed) {
+        this.scheduleSfxTone(ctx, dest, 'square', 740, 360, 0, 0.09, 0.16);
+        return;
+      }
+      [587.33, 880, 1174.66].forEach((f, i) => {
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f, i * 0.045, 0.26, 0.22);
+      });
+    });
+  }
+
+  /** Crystalline high-frequency refractive sweep for Table 2 Prism Laser Turret. */
+  playPrismLaser(): void {
+    if (!this.canPlayThrottled('r', 80)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'sine', 1480, 620, 0, 0.18, 0.2);
     });
   }
 

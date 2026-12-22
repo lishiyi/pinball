@@ -578,6 +578,27 @@ export class DropTargetMechanic implements TableMechanic {
     return this.lit;
   }
 
+  forceLight(): boolean {
+    if (this.lit) return false;
+    this.lit = true;
+    this.pulse = 1;
+    return true;
+  }
+
+  getSegment(): {
+    readonly ax: number;
+    readonly ay: number;
+    readonly bx: number;
+    readonly by: number;
+  } {
+    return {
+      ax: this.collider.ax,
+      ay: this.collider.ay,
+      bx: this.collider.bx,
+      by: this.collider.by,
+    };
+  }
+
   resetLit(): void {
     this.lit = false;
   }
@@ -1232,6 +1253,464 @@ export class SpinnerMechanic implements TableMechanic {
   }
 }
 
+export interface PressurePlateMechanicConfig {
+  id: string;
+  deck: 'upper' | 'lower';
+  x: number;
+  y: number;
+  radius: number;
+  cooldownSeconds?: number;
+}
+
+/**
+ * Embedded dungeon stone pressure plate (zero-blocking sensor).
+ * Uses 480Hz per-ball entry/exit edge-gating + 6s cooldown to fire a same-deck spike/bolt volley.
+ */
+export class PressurePlateMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'pressure-plate';
+  readonly deck: 'upper' | 'lower';
+  readonly cooldownSeconds: number;
+  private readonly collider: CircleCollider;
+  private readonly overlappingBallIds = new Set<number>();
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: PressurePlateMechanicConfig) {
+    this.id = config.id;
+    this.deck = config.deck;
+    this.cooldownSeconds = config.cooldownSeconds ?? 6;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'pressure-plate',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  syncBallPresence(balls: readonly SensorPresenceBall[]): void {
+    pruneExitedSensorBalls(this.overlappingBallIds, this.collider, balls);
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 3.2);
+  }
+
+  onBallInteract(ctx: BallInteractionContext): boolean {
+    if (this.overlappingBallIds.has(ctx.ballId)) return false;
+    this.overlappingBallIds.add(ctx.ballId);
+    if (this.cooldown > 0) return false;
+    this.cooldown = this.cooldownSeconds;
+    this.pulse = 1;
+    return true;
+  }
+
+  getCooldown(): number {
+    return this.cooldown;
+  }
+
+  isReady(): boolean {
+    return this.cooldown <= 0;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.cooldown <= 0,
+      remainingFraction: this.cooldown > 0 ? this.cooldown / this.cooldownSeconds : 0,
+      deck: this.deck,
+    };
+  }
+}
+
+export interface BrazierMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  cooldownSeconds?: number;
+}
+
+/**
+ * Embedded dungeon brazier sensor (zero-blocking).
+ * Lighting all 3 braziers extinguishes the chain and grants 10s table-themed Enchanted Ball.
+ */
+export class BrazierMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'brazier';
+  private readonly collider: CircleCollider;
+  private readonly cooldownSeconds: number;
+  private readonly overlappingBallIds = new Set<number>();
+  private lit = false;
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: BrazierMechanicConfig) {
+    this.id = config.id;
+    this.cooldownSeconds = config.cooldownSeconds ?? 0.25;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'brazier',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0,
+      isSensor: true,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  syncBallPresence(balls: readonly SensorPresenceBall[]): void {
+    pruneExitedSensorBalls(this.overlappingBallIds, this.collider, balls);
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 3.6);
+  }
+
+  onBallInteract(ctx: BallInteractionContext): boolean {
+    if (this.overlappingBallIds.has(ctx.ballId)) return false;
+    this.overlappingBallIds.add(ctx.ballId);
+    if (this.cooldown > 0 || this.lit) return false;
+    this.lit = true;
+    this.cooldown = this.cooldownSeconds;
+    this.pulse = 1;
+    return true;
+  }
+
+  isLit(): boolean {
+    return this.lit;
+  }
+
+  extinguish(): void {
+    this.lit = false;
+    this.pulse = 0.7;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.lit,
+    };
+  }
+}
+
+export interface SporeGeyserMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  chargeSeconds?: number;
+  eruptSeconds?: number;
+  forceX: number;
+  forceY: number;
+  maxUpwardVy: number;
+}
+
+/**
+ * Table 1 unique pure force-field gimmick: periodic Spore Geyser (4s charge / 3s eruption).
+ * Zero solid colliders; applies smooth capped upward airflow during eruption only.
+ */
+export class SporeGeyserMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'spore-geyser';
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly chargeSeconds: number;
+  readonly eruptSeconds: number;
+  readonly forceX: number;
+  readonly forceY: number;
+  readonly maxUpwardVy: number;
+  private cycleTimer = 0;
+  private pulse = 0;
+
+  constructor(config: SporeGeyserMechanicConfig) {
+    this.id = config.id;
+    this.x = config.x;
+    this.y = config.y;
+    this.radius = config.radius;
+    this.chargeSeconds = config.chargeSeconds ?? 4;
+    this.eruptSeconds = config.eruptSeconds ?? 3;
+    this.forceX = config.forceX;
+    this.forceY = config.forceY;
+    this.maxUpwardVy = config.maxUpwardVy;
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [];
+  }
+
+  update(dt: number): void {
+    const cycle = this.chargeSeconds + this.eruptSeconds;
+    this.cycleTimer = (this.cycleTimer + dt) % cycle;
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 3);
+  }
+
+  onBallInteract(): boolean {
+    return false;
+  }
+
+  isErupting(): boolean {
+    return this.cycleTimer >= this.chargeSeconds;
+  }
+
+  setCycleTime(seconds: number): void {
+    const cycle = this.chargeSeconds + this.eruptSeconds;
+    this.cycleTimer = ((seconds % cycle) + cycle) % cycle;
+  }
+
+  applyForceToBall(
+    ball: { x: number; y: number; vx: number; vy: number; radius: number },
+    dt: number,
+  ): boolean {
+    if (!this.isErupting()) return false;
+    const dx = ball.x - this.x;
+    const dy = ball.y - this.y;
+    const reach = this.radius + ball.radius;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > reach * reach) return false;
+
+    const dist = Math.sqrt(distSq);
+    const falloff = 0.55 + 0.45 * (1 - dist / reach);
+    if (ball.vy > this.maxUpwardVy) {
+      ball.vy = Math.max(this.maxUpwardVy, ball.vy + this.forceY * falloff * dt);
+    }
+    ball.vx += this.forceX * falloff * dt;
+    this.pulse = Math.max(this.pulse, 0.85);
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    const erupting = this.isErupting();
+    const phaseProgress = erupting
+      ? (this.cycleTimer - this.chargeSeconds) / this.eruptSeconds
+      : this.cycleTimer / this.chargeSeconds;
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.x,
+      y: this.y,
+      radius: this.radius,
+      pulse: this.pulse,
+      lit: erupting,
+      phase: erupting ? 'erupting' : 'charging',
+      phaseProgress,
+    };
+  }
+}
+
+export interface PrismTurretMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  kickSpeed: number;
+  angularVelocity: number;
+  cooldownSeconds?: number;
+  initialAngle?: number;
+}
+
+/**
+ * Table 2 unique gimmick: Rotating Prism Laser Turret.
+ * Slowly rotates an aiming pointer; when struck by a ball (0.35s cooldown), fires a piercing
+ * crystal laser along the pointer angle that damages enemies and remotely lights standup targets.
+ */
+export class PrismTurretMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'prism-turret';
+  readonly angularVelocity: number;
+  readonly cooldownSeconds: number;
+  private readonly collider: CircleCollider;
+  private angle: number;
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: PrismTurretMechanicConfig) {
+    this.id = config.id;
+    this.angularVelocity = config.angularVelocity;
+    this.cooldownSeconds = config.cooldownSeconds ?? 0.35;
+    this.angle = config.initialAngle ?? -Math.PI * 0.5;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'prism-turret',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0.85,
+      kickSpeed: config.kickSpeed,
+      isSensor: false,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  update(dt: number): void {
+    this.angle = (this.angle + this.angularVelocity * dt) % (Math.PI * 2);
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 4);
+  }
+
+  onBallInteract(): boolean {
+    if (this.cooldown > 0) return false;
+    this.cooldown = this.cooldownSeconds;
+    this.pulse = 1;
+    return true;
+  }
+
+  getAngle(): number {
+    return this.angle;
+  }
+
+  setAngle(angleRad: number): void {
+    this.angle = angleRad;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.cooldown <= 0,
+      angle: this.angle,
+    };
+  }
+}
+
+export interface GravityWellMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  outerRadius: number;
+  coreRadius: number;
+  kickSpeed: number;
+  pullAccel: number;
+  tangentAccel: number;
+}
+
+/**
+ * Table 3 unique gimmick: Astral Gravity Well.
+ * Outer pure force field gently bends flyby trajectories with centripetal + tangential slingshot
+ * assist, while the inner elastic repulsion core immediately kicks out balls to prevent trapping.
+ */
+export class GravityWellMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'gravity-well';
+  readonly outerRadius: number;
+  readonly pullAccel: number;
+  readonly tangentAccel: number;
+  private readonly collider: CircleCollider;
+  private swirlAngle = 0;
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: GravityWellMechanicConfig) {
+    this.id = config.id;
+    this.outerRadius = config.outerRadius;
+    this.pullAccel = config.pullAccel;
+    this.tangentAccel = config.tangentAccel;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'gravity-well-core',
+      x: config.x,
+      y: config.y,
+      radius: config.coreRadius,
+      restitution: 0.9,
+      kickSpeed: config.kickSpeed,
+      isSensor: false,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  update(dt: number): void {
+    this.swirlAngle = (this.swirlAngle + 1.8 * dt) % (Math.PI * 2);
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 3.8);
+  }
+
+  onBallInteract(): boolean {
+    if (this.cooldown > 0) return false;
+    this.cooldown = 0.08;
+    this.pulse = 1;
+    return true;
+  }
+
+  applyForceToBall(
+    ball: { x: number; y: number; vx: number; vy: number; radius: number },
+    dt: number,
+  ): boolean {
+    const dx = this.collider.x - ball.x;
+    const dy = this.collider.y - ball.y;
+    const distSq = dx * dx + dy * dy;
+    const minPullDist = this.collider.radius + ball.radius + 1;
+    if (distSq <= minPullDist * minPullDist || distSq >= this.outerRadius * this.outerRadius) {
+      return false;
+    }
+    const dist = Math.sqrt(distSq);
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const tx = -uy;
+    const ty = ux;
+    const span = Math.max(1, this.outerRadius - minPullDist);
+    const factor = Math.max(0.18, Math.min(1, 1 - (dist - minPullDist) / span));
+    ball.vx += (ux * this.pullAccel + tx * this.tangentAccel) * factor * dt;
+    ball.vy += (uy * this.pullAccel + ty * this.tangentAccel) * factor * dt;
+    return true;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      outerRadius: this.outerRadius,
+      pulse: this.pulse,
+      lit: true,
+      angle: this.swirlAngle,
+    };
+  }
+}
+
 export function createBuiltInMechanicRegistry(): MechanicRegistry {
   const registry = new MechanicRegistry();
   registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
@@ -1255,5 +1734,22 @@ export function createBuiltInMechanicRegistry(): MechanicRegistry {
   registry.register<StarWheelMechanicConfig>('star-wheel', (cfg) => new StarWheelMechanic(cfg));
   registry.register<RuneGateMechanicConfig>('rune-gate', (cfg) => new RuneGateMechanic(cfg));
   registry.register<SpinnerMechanicConfig>('spinner', (cfg) => new SpinnerMechanic(cfg));
+  registry.register<PressurePlateMechanicConfig>(
+    'pressure-plate',
+    (cfg) => new PressurePlateMechanic(cfg),
+  );
+  registry.register<BrazierMechanicConfig>('brazier', (cfg) => new BrazierMechanic(cfg));
+  registry.register<SporeGeyserMechanicConfig>(
+    'spore-geyser',
+    (cfg) => new SporeGeyserMechanic(cfg),
+  );
+  registry.register<PrismTurretMechanicConfig>(
+    'prism-turret',
+    (cfg) => new PrismTurretMechanic(cfg),
+  );
+  registry.register<GravityWellMechanicConfig>(
+    'gravity-well',
+    (cfg) => new GravityWellMechanic(cfg),
+  );
   return registry;
 }

@@ -275,7 +275,23 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'kickback-save':
           case 'target-hit':
           case 'echo-bumper-hit':
+          case 'gravity-well-pulse':
             audioEngine.playBumperPop();
+            break;
+          case 'pressure-plate-trigger':
+            audioEngine.playPressurePlateTrigger();
+            break;
+          case 'curse-tile-dispel':
+            audioEngine.playCurseDispel();
+            break;
+          case 'dungeon-chest-hit':
+            audioEngine.playChestLockBreak(false);
+            break;
+          case 'dungeon-chest-unseal':
+            audioEngine.playChestLockBreak(true);
+            break;
+          case 'prism-laser-fire':
+            audioEngine.playPrismLaser();
             break;
           case 'spinner-tick':
             audioEngine.playSpinnerTick();
@@ -287,6 +303,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'mycelium-charge':
           case 'guard-post-up':
           case 'pickup-mote':
+          case 'brazier-lit':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
@@ -319,6 +336,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             break;
           case 'skill-pulse':
           case 'overdrive-start':
+          case 'ball-enchant-start':
             audioEngine.playSkillPulse();
             break;
           case 'rank-up':
@@ -343,6 +361,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'ball-drained':
           case 'enemy-attack':
           case 'capture-fail':
+          case 'curse-tile-explode':
             audioEngine.playDrainDrop();
             break;
           default:

@@ -48,7 +48,19 @@ export type CombatEventKind =
   | 'spinner-tick'
   | 'overdrive-start'
   | 'cross-shot'
-  | 'passive-proc';
+  | 'passive-proc'
+  | 'pressure-plate-trigger'
+  | 'curse-tile-spawn'
+  | 'curse-tile-dispel'
+  | 'curse-tile-explode'
+  | 'brazier-lit'
+  | 'ball-enchant-start'
+  | 'enchant-proc'
+  | 'dungeon-chest-spawn'
+  | 'dungeon-chest-hit'
+  | 'dungeon-chest-unseal'
+  | 'prism-laser-fire'
+  | 'gravity-well-pulse';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

@@ -682,6 +682,150 @@ export class HudEffectsRenderer {
         }
         break;
       }
+      case 'pressure-plate-trigger': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const hitCount = Math.round(event.secondaryValue);
+        const dmg = Math.round(event.value);
+        this.spawnBurst(event.x, event.y, 12, color, 175);
+        this.spawnRing(event.x, event.y, 10, 48, '#ffbe55', 0.34, 2.8);
+        this.spawnText(
+          event.x,
+          event.y - 16,
+          hitCount > 0 ? `🏹 机关齐射 -${dmg}` : '🏹 机关触发!',
+          color,
+          0.98,
+          0.8,
+        );
+        break;
+      }
+      case 'curse-tile-spawn': {
+        this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
+        this.spawnText(event.x, event.y - 18, '☠ 诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);
+        break;
+      }
+      case 'curse-tile-dispel': {
+        const dmg = Math.round(event.value);
+        this.spawnBurst(event.x, event.y, 16, '#5bd1a4', 210);
+        this.spawnRing(event.x, event.y, 12, 54, '#e0aaff', 0.36, 3.0);
+        this.spawnText(
+          event.x,
+          event.y - 18,
+          dmg > 0 ? `✨ 陷阱反噬 -${dmg}` : '✨ 诅咒解除 +10能',
+          '#9effcc',
+          1.08,
+          0.95,
+        );
+        break;
+      }
+      case 'curse-tile-explode': {
+        this.spawnBurst(event.x, event.y, 14, '#ff4d6d', 180);
+        this.spawnRing(event.x, event.y, 12, 52, '#ff4d6d', 0.38, 3.0);
+        this.spawnText(event.x, event.y - 18, '☠ 诅咒爆发 +25%蓄力', '#ff8fa3', 0.96, 0.95);
+        break;
+      }
+      case 'brazier-lit': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#4ee28a';
+        const lit = Math.round(event.value);
+        const total = Math.round(event.secondaryValue);
+        this.spawnBurst(event.x, event.y, 8, color, 130);
+        this.spawnRing(event.x, event.y, 8, 28, '#ffbe55', 0.28, 2.0);
+        this.spawnText(event.x, event.y - 14, `🔥 火盆 ${lit}/${total}`, color, 0.9, 0.65);
+        break;
+      }
+      case 'ball-enchant-start': {
+        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#d6a4ff' : '#4ee28a';
+        const label =
+          tableNumber === 2
+            ? '💎 冰棱附魔 10s!'
+            : tableNumber === 3
+              ? '✦ 星陨附魔 10s!'
+              : '🍄 毒火附魔 10s!';
+        this.skillFlash = Math.max(this.skillFlash, 0.5);
+        this.spawnBurst(event.x, event.y, 18, color, 220);
+        this.spawnRing(event.x, event.y, 12, 62, color, 0.4, 3.4);
+        this.spawnText(166, Math.max(120, event.y - 18), label, color, 1.12, 1.1);
+        break;
+      }
+      case 'enchant-proc': {
+        const kind = Math.round(event.secondaryValue);
+        const dmg = Math.round(event.value);
+        if (kind === 1 && dmg > 0) {
+          this.spawnBurst(event.x, event.y, 8, '#4ee28a', 140);
+          this.spawnRing(event.x, event.y, 10, 40, '#4ee28a', 0.28, 2.4);
+          this.spawnText(event.x, event.y - 18, `🍄 毒火溅射 -${dmg}`, '#9effcc', 0.86, 0.65);
+        } else if (kind === 2) {
+          this.spawnBurst(event.x, event.y, 8, '#6ec8ff', 140);
+          this.spawnText(
+            event.x,
+            event.y - 18,
+            dmg > 0 ? `💎 冰棱折射 -${dmg}` : '❄️ 冻结 2s',
+            '#b8eeff',
+            0.86,
+            0.65,
+          );
+        } else if (kind === 3) {
+          this.spawnBurst(event.x, event.y, 7, '#d6a4ff', 135);
+          this.spawnRing(event.x, event.y, 8, 32, '#ffe47a', 0.24, 2.0);
+        }
+        break;
+      }
+      case 'dungeon-chest-spawn': {
+        this.spawnRing(event.x, event.y, 10, 42, '#ffbe55', 0.36, 2.6);
+        this.spawnText(event.x, event.y - 20, '🔒 封印宝箱出现!', '#ffd56b', 0.96, 0.9);
+        break;
+      }
+      case 'dungeon-chest-hit': {
+        const remaining = Math.round(event.value);
+        const broke = Math.round(event.secondaryValue);
+        this.spawnBurst(event.x, event.y, 9, '#ffbe55', 145);
+        this.spawnText(
+          event.x,
+          event.y - 16,
+          broke >= 2 ? `🔓 附魔破2锁 (${remaining})` : `🔓 破锁 (${remaining})`,
+          '#ffd56b',
+          0.9,
+          0.65,
+        );
+        break;
+      }
+      case 'dungeon-chest-unseal': {
+        const mode = Math.round(event.secondaryValue);
+        this.spawnBurst(event.x, event.y, 20, '#ffd56b', 230);
+        this.spawnRing(event.x, event.y, 12, 64, '#ffd56b', 0.42, 3.4);
+        const label =
+          mode === 1
+            ? '👻 幽灵副球 12s!'
+            : mode === 2
+              ? '💎 秘宝爆裂 +8币!'
+              : mode === 3
+                ? '💧 圣泉 +0.5❤'
+                : '💥 圣泉破防震荡!';
+        const color = mode === 3 ? '#6ec8ff' : mode === 1 ? '#d6a4ff' : '#ffd56b';
+        this.spawnText(event.x, event.y - 20, label, color, 1.12, 1.1);
+        break;
+      }
+      case 'prism-laser-fire': {
+        const hits = Math.round(event.value);
+        const lits = Math.round(event.secondaryValue);
+        this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 180);
+        this.spawnRing(event.x, event.y, 10, 38, '#e5f9ff', 0.28, 2.4);
+        if (hits > 0 || lits > 0) {
+          this.spawnText(
+            event.x,
+            event.y - 18,
+            lits > 0 ? `💠 棱镜贯射 · 亮${lits}靶!` : `💠 棱镜贯射 ×${hits}`,
+            '#b8eeff',
+            0.94,
+            0.75,
+          );
+        }
+        break;
+      }
+      case 'gravity-well-pulse': {
+        this.spawnBurst(event.x, event.y, 8, '#c490ff', 150);
+        this.spawnRing(event.x, event.y, 12, 36, '#e2c06b', 0.26, 2.2);
+        break;
+      }
       default:
         break;
     }
@@ -810,6 +954,60 @@ export class HudEffectsRenderer {
   renderScreenOverlay(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
     const w = sim.layout.width;
     const h = sim.camera.viewportHeight;
+
+    // Compact top-center Enchanted Ball countdown capsule (zero shadowBlur)
+    if (sim.ballEnchantTimer > 0 && sim.ballEnchantKind) {
+      const frac = Math.max(
+        0,
+        Math.min(1, sim.ballEnchantTimer / Math.max(1, sim.ballEnchantMaxDuration)),
+      );
+      const pillW = 128;
+      const pillH = 20;
+      const px = (w - pillW) * 0.5;
+      const py = 10;
+      const accent =
+        sim.ballEnchantKind === 'frost-prism'
+          ? '#6ec8ff'
+          : sim.ballEnchantKind === 'starfall'
+            ? '#d6a4ff'
+            : '#4ee28a';
+      const fillBg =
+        sim.ballEnchantKind === 'frost-prism'
+          ? 'rgba(110, 200, 255, 0.34)'
+          : sim.ballEnchantKind === 'starfall'
+            ? 'rgba(214, 164, 255, 0.34)'
+            : 'rgba(78, 226, 138, 0.34)';
+      const label =
+        sim.ballEnchantKind === 'frost-prism'
+          ? `💎 冰棱 ${sim.ballEnchantTimer.toFixed(1)}s`
+          : sim.ballEnchantKind === 'starfall'
+            ? `✦ 星陨 ${sim.ballEnchantTimer.toFixed(1)}s`
+            : `🍄 毒火 ${sim.ballEnchantTimer.toFixed(1)}s`;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(px, py, pillW, pillH, 10);
+      ctx.fillStyle = 'rgba(20, 16, 30, 0.82)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.roundRect(px + 1.5, py + 1.5, (pillW - 3) * frac, pillH - 3, 8.5);
+      ctx.fillStyle = fillBg;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.roundRect(px, py, pillW, pillH, 10);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.font = '800 10.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, px + pillW * 0.5, py + pillH * 0.5 + 0.5);
+      ctx.restore();
+    }
 
     // Screen-edge red danger pulse on enemy attack or drain
     if (this.damageEdgeFlash > 0) {

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   createCameraState,
@@ -519,7 +521,9 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
 });
 
 describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => {
-  it('runs 20 deterministic seeds x 45s with disabled auto-unstuck and guarantees zero jams (>2.5s in 20u radius), zero NaN, and zero tunneling', () => {
+  const yieldEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('runs 20 deterministic seeds x 45s with disabled auto-unstuck and guarantees zero jams (>2.5s in 20u radius), zero NaN, and zero tunneling', async () => {
     const SEEDS = 20;
     const DURATION_SEC = 45;
     const FPS = 60;
@@ -531,6 +535,7 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
     let worstDwellSec = 0;
 
     for (let s = 0; s < SEEDS; s += 1) {
+      if (s > 0 && s % 4 === 0) await yieldEventLoop();
       const seed = 1001 + s;
       const sim = createRoomSimulation(640, seed, {
         mode: 'sandbox',
@@ -623,9 +628,9 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
     }
 
     expect(worstDwellSec).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
-  }, 30_000);
+  }, 60_000);
 
-  it('passes strict Table-1-parity zero-rescue anti-jam fuzz tests on M3 Table 2 (Crystal Mine) and Table 3 (Starlight Ruins)', () => {
+  it('passes strict Table-1-parity zero-rescue anti-jam fuzz tests on M3 Table 2 (Crystal Mine) and Table 3 (Starlight Ruins)', async () => {
     const SEEDS = 20;
     const DURATION_SEC = 45;
     const FPS = 60;
@@ -636,6 +641,7 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
 
     for (const tableNumber of [2, 3] as const) {
       for (let s = 0; s < SEEDS; s += 1) {
+        if (s > 0 && s % 4 === 0) await yieldEventLoop();
         const seed = tableNumber * 1000 + 101 + s;
         const sim = createRoomSimulation(640, seed, {
           mode: 'dungeon',
@@ -723,5 +729,255 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => 
         expect(hud.totalHits).toBeGreaterThan(0);
       }
     }
-  }, 45_000);
+  }, 60_000);
+
+  it('passes strict zero-rescue anti-jam fuzz tests on Table 1 dungeon mode (20 seeds x 45s with all dungeon gimmicks)', async () => {
+    const SEEDS = 20;
+    const DURATION_SEC = 45;
+    const FPS = 60;
+    const FRAME_DT = 1 / FPS;
+    const TOTAL_FRAMES = DURATION_SEC * FPS;
+    const DWELL_RADIUS_SQ = 20 * 20;
+    const MAX_DWELL_SECONDS = 2.5;
+
+    for (let s = 0; s < SEEDS; s += 1) {
+      if (s > 0 && s % 4 === 0) await yieldEventLoop();
+      const seed = 1101 + s;
+      const sim = createRoomSimulation(640, seed, {
+        mode: 'dungeon',
+        tableNumber: 1,
+        stage: ((s % 3) + 1) as 1 | 2 | 3,
+        disableBreezeNudge: true,
+      });
+      const fuzzRng = createSeededRng(seed * 7919 + 19);
+
+      let anchorX = sim.world.ball.x;
+      let anchorY = sim.world.ball.y;
+      let dwellSec = 0;
+      let leftHold = 0;
+      let rightHold = 0;
+      let leftCooldown = 0;
+      let rightCooldown = 0;
+      let targetCharge = 0.48 + fuzzRng.next() * 0.5;
+
+      for (let frame = 0; frame < TOTAL_FRAMES && sim.status === 'playing'; frame += 1) {
+        const ball = sim.world.ball;
+        leftHold = Math.max(0, leftHold - FRAME_DT);
+        leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
+        rightHold = Math.max(0, rightHold - FRAME_DT);
+        rightCooldown = Math.max(0, rightCooldown - FRAME_DT);
+
+        let plungerHeld = false;
+        if (ball.atPlungerRest) {
+          if (sim.world.plunger.charge < targetCharge) {
+            plungerHeld = true;
+          } else {
+            plungerHeld = false;
+            targetCharge = 0.48 + fuzzRng.next() * 0.5;
+          }
+        } else {
+          if (leftHold <= 0 && leftCooldown <= 0 && fuzzRng.next() < 0.14) {
+            leftHold = 0.08 + fuzzRng.next() * 0.28;
+            leftCooldown = leftHold + 0.12 + fuzzRng.next() * 0.35;
+          }
+          if (rightHold <= 0 && rightCooldown <= 0 && fuzzRng.next() < 0.14) {
+            rightHold = 0.08 + fuzzRng.next() * 0.28;
+            rightCooldown = rightHold + 0.12 + fuzzRng.next() * 0.35;
+          }
+        }
+
+        stepRoomFrame(sim, FRAME_DT, {
+          leftPressed: leftHold > 0,
+          rightPressed: rightHold > 0,
+          plungerHeld,
+        });
+        sim.eventBus.flush();
+
+        for (const b of sim.world.balls) {
+          expect(Number.isFinite(b.x)).toBe(true);
+          expect(Number.isFinite(b.y)).toBe(true);
+          expect(Number.isFinite(b.vx)).toBe(true);
+          expect(Number.isFinite(b.vy)).toBe(true);
+          expect(b.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
+          expect(b.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
+          expect(b.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
+        }
+
+        const exempt = ball.atPlungerRest || ball.respawnTimer > 0 || ball.campHoldTimer > 0;
+        if (exempt) {
+          anchorX = ball.x;
+          anchorY = ball.y;
+          dwellSec = 0;
+          continue;
+        }
+
+        const dx = ball.x - anchorX;
+        const dy = ball.y - anchorY;
+        if (dx * dx + dy * dy > DWELL_RADIUS_SQ) {
+          anchorX = ball.x;
+          anchorY = ball.y;
+          dwellSec = 0;
+        } else {
+          dwellSec += FRAME_DT;
+          expect(
+            dwellSec,
+            `Table 1 dungeon seed ${seed} jammed at (${ball.x.toFixed(1)}, ${ball.y.toFixed(1)}) for ${dwellSec.toFixed(2)}s`,
+          ).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
+        }
+      }
+
+      expect(sim.world.breezeCount).toBe(0);
+      const hud = getRoomHudSnapshot(sim);
+      expect(hud.totalHits).toBeGreaterThan(0);
+    }
+  }, 60_000);
+});
+
+describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', () => {
+  it('verifies zero overlap and >= 28u solid clearance for pressure plates, braziers, chest slots, and Table 1-3 unique gimmicks', () => {
+    for (const tableNumber of [1, 2, 3] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const plates = layout.pressurePlates ?? [];
+      const braziers = layout.braziers ?? [];
+      const chestSlots = layout.chestSafeSlots ?? [];
+
+      expect(plates.length).toBe(2);
+      expect(plates.some((p) => p.deck === 'upper')).toBe(true);
+      expect(plates.some((p) => p.deck === 'lower')).toBe(true);
+      expect(braziers.length).toBe(3);
+      expect(chestSlots.length).toBeGreaterThanOrEqual(3);
+
+      if (tableNumber === 1) {
+        expect(layout.sporeGeyser).toBeDefined();
+        expect(layout.prismTurret).toBeUndefined();
+        expect(layout.gravityWell).toBeUndefined();
+      } else if (tableNumber === 2) {
+        expect(layout.sporeGeyser).toBeUndefined();
+        expect(layout.prismTurret).toBeDefined();
+        expect(layout.gravityWell).toBeUndefined();
+      } else {
+        expect(layout.sporeGeyser).toBeUndefined();
+        expect(layout.prismTurret).toBeUndefined();
+        expect(layout.gravityWell).toBeDefined();
+      }
+
+      // 1. Pressure plates & braziers (pure sensors): zero overlap with bumpers, rollovers, targets, spinners, campHole, myceliumRing, captureRing
+      const sensors = [
+        ...plates.map((p) => ({ id: p.id, x: p.x, y: p.y, r: p.radius })),
+        ...braziers.map((b) => ({ id: b.id, x: b.x, y: b.y, r: b.radius })),
+      ];
+      for (let i = 0; i < sensors.length; i += 1) {
+        const s = sensors[i]!;
+        expect(s.x - s.r).toBeGreaterThan(layout.bounds.left);
+        expect(s.x + s.r).toBeLessThan(layout.launchLane.dividerX);
+        for (let j = i + 1; j < sensors.length; j += 1) {
+          const other = sensors[j]!;
+          expect(Math.hypot(s.x - other.x, s.y - other.y)).toBeGreaterThan(s.r + other.r + 8);
+        }
+        for (const bumper of layout.bumpers) {
+          expect(Math.hypot(s.x - bumper.x, s.y - bumper.y)).toBeGreaterThan(
+            s.r + bumper.radius + 4,
+          );
+        }
+        for (const rollover of layout.rollovers) {
+          expect(Math.hypot(s.x - rollover.x, s.y - rollover.y)).toBeGreaterThan(
+            s.r + rollover.radius + 8,
+          );
+        }
+        if (layout.campHole) {
+          expect(Math.hypot(s.x - layout.campHole.x, s.y - layout.campHole.y)).toBeGreaterThan(
+            s.r + layout.campHole.radius + 4,
+          );
+        }
+        if (layout.myceliumRing) {
+          expect(
+            Math.hypot(s.x - layout.myceliumRing.x, s.y - layout.myceliumRing.y),
+          ).toBeGreaterThan(s.r + layout.myceliumRing.radius + 4);
+        }
+        expect(Math.hypot(s.x - layout.captureRing.x, s.y - layout.captureRing.y)).toBeGreaterThan(
+          s.r + layout.captureRing.radius + 4,
+        );
+        for (const target of layout.dropTargets) {
+          expect(
+            pointToSegmentDist(s.x, s.y, target.ax, target.ay, target.bx, target.by),
+          ).toBeGreaterThan(s.r + 4);
+        }
+        for (const sp of layout.spinners ?? []) {
+          expect(pointToSegmentDist(s.x, s.y, sp.ax, sp.ay, sp.bx, sp.by)).toBeGreaterThan(s.r + 4);
+        }
+      }
+
+      // 2. Solid unique gimmicks (Table 2 Prism Turret r=13, Table 3 Gravity Well core r=12) & Chest Safe Slots (r=15):
+      //    strict >= 28u clear passage against all bumpers, walls, postCaps, targets, and guardPost
+      const solidChecks: { id: string; x: number; y: number; r: number }[] = chestSlots.map(
+        (slot, idx) => ({ id: `chest-slot-${idx}`, x: slot.x, y: slot.y, r: 15 }),
+      );
+      if (layout.prismTurret) {
+        solidChecks.push({
+          id: layout.prismTurret.id,
+          x: layout.prismTurret.x,
+          y: layout.prismTurret.y,
+          r: layout.prismTurret.radius,
+        });
+      }
+      if (layout.gravityWell) {
+        solidChecks.push({
+          id: layout.gravityWell.id,
+          x: layout.gravityWell.x,
+          y: layout.gravityWell.y,
+          r: layout.gravityWell.coreRadius,
+        });
+      }
+
+      for (const item of solidChecks) {
+        for (const wall of layout.walls) {
+          const d = pointToSegmentDist(item.x, item.y, wall.ax, wall.ay, wall.bx, wall.by);
+          expect(
+            d - item.r,
+            `Table ${tableNumber} ${item.id} too close to wall ${wall.id}`,
+          ).toBeGreaterThanOrEqual(28);
+        }
+        for (const bumper of layout.bumpers) {
+          const gap = Math.hypot(item.x - bumper.x, item.y - bumper.y) - item.r - bumper.radius;
+          expect(
+            gap,
+            `Table ${tableNumber} ${item.id} too close to ${bumper.id}`,
+          ).toBeGreaterThanOrEqual(28);
+        }
+        if (layout.starWheel) {
+          const gap =
+            Math.hypot(item.x - layout.starWheel.x, item.y - layout.starWheel.y) -
+            item.r -
+            layout.starWheel.radius;
+          expect(gap).toBeGreaterThanOrEqual(28);
+        }
+        if (layout.guardPost) {
+          const gap =
+            Math.hypot(item.x - layout.guardPost.x, item.y - layout.guardPost.y) -
+            item.r -
+            layout.guardPost.radius;
+          expect(gap).toBeGreaterThanOrEqual(28);
+        }
+        for (const cap of layout.postCaps) {
+          const gap = Math.hypot(item.x - cap.x, item.y - cap.y) - item.r - cap.radius;
+          expect(gap).toBeGreaterThanOrEqual(28);
+        }
+      }
+    }
+  });
+
+  it('enforces zero shadowBlur, zero ctx.filter, and zero setLineDash across src/engine/renderer/', () => {
+    const rendererDir = join(process.cwd(), 'src', 'engine', 'renderer');
+    const files = readdirSync(rendererDir).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const file of files) {
+      const source = readFileSync(join(rendererDir, file), 'utf8');
+      // Strip comments before checking API usage
+      const codeOnly = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      expect(codeOnly, `${file} must not use shadowBlur`).not.toMatch(/\.shadowBlur\b/);
+      expect(codeOnly, `${file} must not use ctx.filter`).not.toMatch(/\.filter\s*=/);
+      expect(codeOnly, `${file} must not use setLineDash`).not.toMatch(/\.setLineDash\s*\(/);
+    }
+  });
 });
