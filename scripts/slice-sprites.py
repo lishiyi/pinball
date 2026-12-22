@@ -63,6 +63,12 @@ BOSS_SPECS: list[tuple[str, str]] = [
     ("m3_boss_star_dragon", "boss_star_dragon"),
 ]
 
+CHEST_SPECS: list[tuple[str, str]] = [
+    ("m3_chest_stardust", "chest_stardust"),
+    ("m3_chest_crystal", "chest_crystal"),
+    ("m3_chest_starlight", "chest_starlight"),
+]
+
 
 def find_source_file(src_dir: Path, prefix: str) -> Path:
     matches = sorted(
@@ -239,6 +245,72 @@ def build_contact_sheet(sprites: list[tuple[str, Path]], out_path: Path) -> None
     sheet.convert("RGB").save(out_path, "PNG")
 
 
+def remove_small_islands(rgba: Image.Image, min_ratio: float = 0.004) -> Image.Image:
+    """Drop tiny detached sparkle/fringe islands outside the main sticker silhouette."""
+    w, h = rgba.size
+    px = rgba.load()
+    visited = bytearray(w * h)
+    components: list[list[tuple[int, int]]] = []
+
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if visited[row + x] or px[x, y][3] == 0:
+                continue
+            comp: list[tuple[int, int]] = []
+            q: deque[tuple[int, int]] = deque([(x, y)])
+            visited[row + x] = 1
+            while q:
+                cx, cy = q.popleft()
+                comp.append((cx, cy))
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        idx = ny * w + nx
+                        if not visited[idx] and px[nx, ny][3] > 0:
+                            visited[idx] = 1
+                            q.append((nx, ny))
+            components.append(comp)
+
+    if len(components) <= 1:
+        return rgba
+
+    largest = max(len(c) for c in components)
+    min_pixels = max(24, int(largest * min_ratio))
+    for comp in components:
+        if len(comp) < min_pixels:
+            for x, y in comp:
+                px[x, y] = (0, 0, 0, 0)
+    return rgba
+
+
+def clean_outer_magenta_glow(rgba: Image.Image) -> Image.Image:
+    """Strip soft pink/magenta glow pixels outside the white sticker border."""
+    w, h = rgba.size
+    px = rgba.load()
+    q: deque[tuple[int, int]] = deque()
+    visited = bytearray(w * h)
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if px[x, y][3] == 0:
+                q.append((x, y))
+                visited[row + x] = 1
+
+    while q:
+        cx, cy = q.popleft()
+        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                idx = ny * w + nx
+                if visited[idx]:
+                    continue
+                r, g, b, a = px[nx, ny]
+                if a > 0 and (min(r, b) - g) >= 24 and b >= 110 and r >= 150:
+                    px[nx, ny] = (0, 0, 0, 0)
+                    visited[idx] = 1
+                    q.append((nx, ny))
+    return rgba
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--src", required=True, type=Path, help="Directory with raw sprite images")
@@ -254,45 +326,60 @@ def main() -> None:
         type=Path,
         help="Output path for QA contact sheet PNG",
     )
+    parser.add_argument(
+        "--only-chests",
+        action="store_true",
+        help="Export only the 3 Stage-2 chest mimic sprites and stitch all existing WebPs in --out",
+    )
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     exported: list[tuple[str, Path]] = []
-    total_bytes = 0
 
-    for prefix, cells in GRID_SPECS:
+    if not args.only_chests:
+        for prefix, cells in GRID_SPECS:
+            src_path = find_source_file(args.src, prefix)
+            sheet = Image.open(src_path).convert("RGB")
+            sw, sh = sheet.size
+            cell_w = sw / 3.0
+            cell_h = sh / 3.0
+            for row, col, sprite_id in cells:
+                x0 = int(round(col * cell_w))
+                y0 = int(round(row * cell_h))
+                x1 = int(round((col + 1) * cell_w))
+                y1 = int(round((row + 1) * cell_h))
+                cell_img = sheet.crop((x0, y0, x1, y1))
+                keyed = chroma_alpha_and_despill(cell_img)
+                final_img = trim_and_center(keyed, target_size=256, pad_ratio=0.04)
+                out_file = args.out / f"{sprite_id}.webp"
+                final_img.save(out_file, "WEBP", quality=80, method=6)
+                exported.append((sprite_id, out_file))
+
+        for prefix, boss_id in BOSS_SPECS:
+            src_path = find_source_file(args.src, prefix)
+            boss_img = Image.open(src_path).convert("RGB")
+            keyed = chroma_alpha_and_despill(boss_img)
+            final_img = trim_and_center(keyed, target_size=320, pad_ratio=0.04)
+            out_file = args.out / f"{boss_id}.webp"
+            final_img.save(out_file, "WEBP", quality=82, method=6)
+            exported.append((boss_id, out_file))
+
+    for prefix, chest_id in CHEST_SPECS:
         src_path = find_source_file(args.src, prefix)
-        sheet = Image.open(src_path).convert("RGB")
-        sw, sh = sheet.size
-        cell_w = sw / 3.0
-        cell_h = sh / 3.0
-        for row, col, sprite_id in cells:
-            x0 = int(round(col * cell_w))
-            y0 = int(round(row * cell_h))
-            x1 = int(round((col + 1) * cell_w))
-            y1 = int(round((row + 1) * cell_h))
-            cell_img = sheet.crop((x0, y0, x1, y1))
-            keyed = chroma_alpha_and_despill(cell_img)
-            final_img = trim_and_center(keyed, target_size=256, pad_ratio=0.04)
-            out_file = args.out / f"{sprite_id}.webp"
-            final_img.save(out_file, "WEBP", quality=80, method=6)
-            sz = out_file.stat().st_size
-            total_bytes += sz
-            exported.append((sprite_id, out_file))
+        chest_img = Image.open(src_path).convert("RGB")
+        keyed = remove_small_islands(
+            clean_outer_magenta_glow(chroma_alpha_and_despill(chest_img)),
+            min_ratio=0.008,
+        )
+        final_img = trim_and_center(keyed, target_size=256, pad_ratio=0.04)
+        out_file = args.out / f"{chest_id}.webp"
+        final_img.save(out_file, "WEBP", quality=80, method=6)
+        exported.append((chest_id, out_file))
 
-    for prefix, boss_id in BOSS_SPECS:
-        src_path = find_source_file(args.src, prefix)
-        boss_img = Image.open(src_path).convert("RGB")
-        keyed = chroma_alpha_and_despill(boss_img)
-        final_img = trim_and_center(keyed, target_size=320, pad_ratio=0.04)
-        out_file = args.out / f"{boss_id}.webp"
-        final_img.save(out_file, "WEBP", quality=82, method=6)
-        sz = out_file.stat().st_size
-        total_bytes += sz
-        exported.append((boss_id, out_file))
-
-    build_contact_sheet(exported, args.contact_sheet)
-    print(f"Exported {len(exported)} WebP sprites to {args.out}")
+    all_webps = sorted((p.stem, p) for p in args.out.glob("*.webp"))
+    total_bytes = sum(p.stat().st_size for _, p in all_webps)
+    build_contact_sheet(all_webps, args.contact_sheet)
+    print(f"Exported {len(exported)} WebP sprites to {args.out} ({len(all_webps)} total)")
     print(f"Total sprite bundle size: {total_bytes / 1024:.1f} KB (budget < 450 KB)")
     for name, path in exported:
         print(f"  - {name}.webp: {path.stat().st_size / 1024:.1f} KB")

@@ -679,7 +679,7 @@ export function renderEnemy(
   ctx.fillStyle = 'rgba(12, 6, 18, 0.34)';
   ctx.fill();
 
-  if (sprite && enemy.shape !== 'chest') {
+  if (sprite) {
     // Crisp pre-matted storybook sticker WebP sprite
     const drawSize = r * (enemy.isBoss ? 2.7 : 2.55);
     ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);

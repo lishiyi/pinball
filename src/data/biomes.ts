@@ -388,7 +388,7 @@ export function buildTable1StageEncounter(
         capturable: true,
       },
       {
-        creatureId: 'stardust_hamster',
+        creatureId: 'chest_stardust',
         x: 166,
         y: 856,
         deck: 'lower',
@@ -542,7 +542,7 @@ export function buildTable2StageEncounter(
         capturable: true,
       },
       {
-        creatureId: 'stardust_hamster',
+        creatureId: 'chest_crystal',
         x: 166,
         y: 856,
         deck: 'lower',
@@ -695,7 +695,7 @@ export function buildTable3StageEncounter(
         capturable: true,
       },
       {
-        creatureId: 'stardust_hamster',
+        creatureId: 'chest_starlight',
         x: 166,
         y: 856,
         deck: 'lower',
@@ -818,7 +818,7 @@ export function buildFloor1Encounter(
   if (roomType === 'treasure') {
     return [
       {
-        creatureId: 'stardust_hamster',
+        creatureId: 'chest_stardust',
         x: 166,
         yRatio: 0.22,
         radius: 22,

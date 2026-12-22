@@ -1,6 +1,7 @@
 export type ElementType = 'fire' | 'water' | 'leaf' | 'star';
 
-export type CreatureRarity = 'starter' | 'common' | 'rare' | 'boss_baby' | 'boss' | 'summon';
+export type CreatureRarity =
+  'starter' | 'common' | 'rare' | 'boss_baby' | 'boss' | 'summon' | 'chest';
 
 export type CreatureVectorShape =
   | 'fox'
@@ -844,6 +845,89 @@ export const CREATURES: Record<string, CreatureConfig> = {
       bonusCombo: 0,
     },
   },
+
+  // ================= 3 STAGE-2 CHEST MIMICS (non-collectible) =================
+  chest_stardust: {
+    id: 'chest_stardust',
+    name: '星尘宝箱怪',
+    element: 'star',
+    rarity: 'chest',
+    baseAtk: 10,
+    maxEnergy: 100,
+    capturable: false,
+    baseCaptureRate: 0,
+    color: '#ffbe55',
+    accentColor: '#fff8ec',
+    shape: 'chest',
+    spritePath: 'assets/creatures/chest_stardust.webp',
+    tagline: '荧光蘑菇林窟的调皮宝箱怪，击破可获得星币并触发双球连发',
+    skill: {
+      id: 'chest_stardust_noop',
+      name: '星尘金币雨',
+      description: '宝箱怪专属行为',
+      kind: 'star_burst',
+      damageMult: 1,
+      healAmount: 0,
+      shieldDuration: 0,
+      staggerFraction: 0,
+      forceBreak: false,
+      bonusCombo: 0,
+    },
+  },
+  chest_crystal: {
+    id: 'chest_crystal',
+    name: '水晶宝箱怪',
+    element: 'star',
+    rarity: 'chest',
+    baseAtk: 12,
+    maxEnergy: 100,
+    capturable: false,
+    baseCaptureRate: 0,
+    color: '#6ec8ff',
+    accentColor: '#fff8ec',
+    shape: 'chest',
+    spritePath: 'assets/creatures/chest_crystal.webp',
+    tagline: '糖果水晶矿洞的晶石宝箱怪，击破可获得星币并触发双球连发',
+    skill: {
+      id: 'chest_crystal_noop',
+      name: '晶糖宝藏爆',
+      description: '宝箱怪专属行为',
+      kind: 'star_burst',
+      damageMult: 1,
+      healAmount: 0,
+      shieldDuration: 0,
+      staggerFraction: 0,
+      forceBreak: false,
+      bonusCombo: 0,
+    },
+  },
+  chest_starlight: {
+    id: 'chest_starlight',
+    name: '星辉宝箱怪',
+    element: 'star',
+    rarity: 'chest',
+    baseAtk: 14,
+    maxEnergy: 100,
+    capturable: false,
+    baseCaptureRate: 0,
+    color: '#b58cff',
+    accentColor: '#fff4c7',
+    shape: 'chest',
+    spritePath: 'assets/creatures/chest_starlight.webp',
+    tagline: '星光古堡遗迹的星月宝箱怪，击破可获得星币并触发双球连发',
+    skill: {
+      id: 'chest_starlight_noop',
+      name: '星辉宝库启',
+      description: '宝箱怪专属行为',
+      kind: 'star_burst',
+      damageMult: 1,
+      healAmount: 0,
+      shieldDuration: 0,
+      staggerFraction: 0,
+      forceBreak: false,
+      bonusCombo: 0,
+    },
+  },
 };
 
 /** Ordered 21 collectible Pokedex IDs grouped by element (Fire 5, Water 6, Leaf 6, Star 4). */
@@ -898,7 +982,7 @@ export function getCreature(id: string): CreatureConfig {
 
 export function isFinalFormCreature(id: string): boolean {
   const c = getCreature(id);
-  return c.rarity !== 'boss' && c.rarity !== 'summon' && !c.evolvesTo;
+  return c.rarity !== 'boss' && c.rarity !== 'summon' && c.rarity !== 'chest' && !c.evolvesTo;
 }
 
 export function getCreatureStarLevel(
