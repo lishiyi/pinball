@@ -3,7 +3,7 @@
 ## 1. Token & Scope Guardrails (Mandatory)
 - **Never scan or read**: `package-lock.json`, `dist/`, `coverage/`, `public/assets/`.
 - **Large-file rule (> 30 KB)**: Never whole-file read; use `rg`/`grep` + targeted line ranges (±60 lines):
-  - `src/engine/tableSimulation.ts` (~88 KB), `src/engine/renderer/entityRenderer.ts` (~72 KB), `src/engine/renderer/tableBackdropCache.ts` (~40 KB), `src/App.tsx` (~38 KB), `src/components/PinballCanvas.tsx` (~36 KB), `src/platform/audio.ts` (~38 KB), `src/engine/mechanics/builtInMechanics.ts` (~33 KB), `src/engine/physics.ts` (~31 KB), and `src/data/creatures.ts` (~30 KB) — grep function/section names before targeted line reads.
+  - `src/engine/tableSimulation.ts` (~106 KB), `src/engine/renderer/entityRenderer.ts` (~73 KB), `src/App.tsx` (~50 KB), `src/data/creatures.ts` (~43 KB), `src/engine/physics.ts` (~43 KB), `src/components/PinballCanvas.tsx` (~41 KB), `src/engine/renderer/tableBackdropCache.ts` (~41 KB), `src/platform/audio.ts` (~38 KB), `src/engine/mechanics/builtInMechanics.ts` (~33 KB), and `src/engine/renderer/hudEffectsRenderer.ts` (~32 KB) — grep function/section names before targeted line reads.
   - Keep `src/engine/rankSystem.ts` and `PLAN.md` modular; add any file crossing 30 KB here.
 - **Surgical edits & concise output**: Touch only files in task scope; never reformat untouched files; summarize changes in <= 8 bullets without pasting long raw logs.
 - **Sandbox reuse**: Reuse the pre-started `http://127.0.0.1:5173/pinball/` dev server from `.agents/environment.json`; skip `npm ci` unless `package.json` changed.

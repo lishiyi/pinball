@@ -47,7 +47,8 @@ export type CombatEventKind =
   | 'pickup-mote'
   | 'spinner-tick'
   | 'overdrive-start'
-  | 'cross-shot';
+  | 'cross-shot'
+  | 'passive-proc';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

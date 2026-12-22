@@ -20,6 +20,7 @@ import {
   EGG_RARE_POOL,
   FLOOR1_EGG_POOL,
   getCreature,
+  getSquadSupportCoinMultiplier,
   MAX_CREATURE_STARS,
   MAX_SKILL_LEVEL,
   STARTER_IDS,
@@ -36,6 +37,7 @@ import {
   resolveStageCleared,
   startNewRun,
   starUpCreature,
+  swapSquadLeader,
   toggleSquadMember,
   upgradeCampFacility,
 } from '../game/progression';
@@ -147,10 +149,14 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       capturedIds: ['clover_cat'],
       chestBonusCoins: CHEST_BONUS_COINS,
     });
-    expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(
-      table1.stageCoins[2] + CHEST_BONUS_COINS,
-    );
     expect(save.activeRun!.squad).toEqual(['ember_fox', 'slime_drop', 'clover_cat']);
+    const supportCoinMult = getSquadSupportCoinMultiplier(
+      save.activeRun!.squad,
+      save.activeRun!.skillLevels,
+    );
+    expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(
+      Math.round((table1.stageCoins[2] + CHEST_BONUS_COINS) * supportCoinMult),
+    );
 
     // Unified Stage 2 Rest: heal +35%
     const hpBeforeRest = save.activeRun!.hp;
@@ -574,5 +580,43 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(bossSave.activeRun!.hp % 5).toBe(0);
     expect(crossRes.save.activeRun!.hp % 5).toBe(0);
     expect(crossRes.campSummary).toContain('❤');
+  });
+
+  it('swaps support directly with leader via swapSquadLeader and scales stage coins via coin_rank_boost support', () => {
+    expect(
+      swapSquadLeader(['ember_fox', 'bubble_otter', 'leaf_hedgehog'], 'leaf_hedgehog'),
+    ).toEqual(['leaf_hedgehog', 'bubble_otter', 'ember_fox']);
+    expect(swapSquadLeader(['ember_fox', 'bubble_otter'], 'ember_fox')).toEqual([
+      'ember_fox',
+      'bubble_otter',
+    ]);
+
+    const baseSave = startNewRun(createInitialSaveWithStarter('ember_fox'), 9192);
+    const boostedSave: typeof baseSave = {
+      ...baseSave,
+      activeRun: {
+        ...baseSave.activeRun!,
+        squad: ['ember_fox', 'clover_cat'],
+        skillLevels: { ember_fox: 1, clover_cat: 1 },
+        rankLevel: 1,
+        rankEnergy: 0,
+      },
+    };
+    const baseRes = resolveStageCleared(baseSave, {
+      endingHp: 90,
+      capturedIds: [],
+      rankLevel: 1,
+      rankEnergy: 0,
+    });
+    const boostRes = resolveStageCleared(boostedSave, {
+      endingHp: 90,
+      capturedIds: [],
+      rankLevel: 1,
+      rankEnergy: 0,
+    });
+
+    expect(boostRes.activeRun!.pendingStageRest!.coinsEarned).toBeGreaterThan(
+      baseRes.activeRun!.pendingStageRest!.coinsEarned,
+    );
   });
 });

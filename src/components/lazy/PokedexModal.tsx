@@ -125,11 +125,8 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
                 {isUnlocked ? selected.tagline : getUnlockHint(selectedId)}
               </p>
               {isUnlocked && (
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold text-[#462c49]">
+                <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-extrabold text-[#462c49]">
                   <span className="rounded-md bg-[#fff8ec] px-1.5 py-0.5">⚔️ 攻 {effectiveAtk}</span>
-                  <span className="rounded-md bg-[#fff8ec] px-1.5 py-0.5">
-                    ⚡ {selected.skill.name}
-                  </span>
                   <span className="rounded-md bg-[#ffbe55]/30 px-1.5 py-0.5">
                     🍬 糖果 {lineCandies}
                   </span>
@@ -137,6 +134,23 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
               )}
             </div>
           </div>
+
+          {isUnlocked && (
+            <div className="mt-2 space-y-1 rounded-xl bg-[#fff8ec] px-2 py-1.5 text-[10px] leading-snug text-[#462c49]">
+              <div>
+                <span className="font-extrabold">👑 作队长 · 必杀：</span>
+                <span className="font-bold">{selected.skill.name}</span>
+                <span className="text-[#5a385e]"> — {selected.skill.description}</span>
+              </div>
+              <div>
+                <span className="font-extrabold">✨ 作助战 · 被动：</span>
+                <span className="font-bold">
+                  {selected.passive.name}（{selected.passive.shortLabel}）
+                </span>
+                <span className="text-[#5a385e]"> — {selected.passive.description}</span>
+              </div>
+            </div>
+          )}
 
           {/* Evolution / Star-Up Action Row */}
           {isUnlocked && evolveTarget && !alreadyEvolved && (

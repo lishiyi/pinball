@@ -9,6 +9,7 @@ import {
   CHEST_SHIELD_SECONDS,
   DRAIN_DAMAGE_HP,
   getExpeditionTable,
+  HP_PER_HALF_HEART,
   type MapNodeType,
   type RoomEnemySpawn,
   roundToHalfHeart,
@@ -17,10 +18,15 @@ import {
   type TableStageNumber,
 } from '../data/biomes';
 import {
+  type CreaturePassiveKind,
   type CreatureVectorShape,
   type ElementType,
   getCreature,
   getCreatureStarLevel,
+  getPassiveEffectiveValue,
+  getPassiveFirstDrainMitigation,
+  getPassiveMechBonusEnergy,
+  getPassiveTriggerEvery,
   getScaledSkillEnergyCost,
   getScaledSkillPowerMult,
   hasStarElementBonus,
@@ -150,6 +156,7 @@ export interface SimEnemy {
 
 export interface SquadMemberSim {
   readonly slotIndex: number;
+  readonly role: 'leader' | 'support';
   readonly creatureId: string;
   readonly name: string;
   readonly element: ElementType;
@@ -157,22 +164,76 @@ export interface SquadMemberSim {
   readonly accentColor: string;
   readonly shape: CreatureVectorShape;
   readonly skillName: string;
+  readonly passiveShortLabel: string;
   readonly skillLevel: number;
   readonly maxEnergy: number;
   energy: number;
 }
 
-export interface SquadMemberHud {
-  readonly slotIndex: number;
+export interface SupportPassiveState {
+  readonly slotIndex: 1 | 2;
   readonly creatureId: string;
   readonly name: string;
   readonly element: ElementType;
   readonly color: string;
+  readonly passiveId: string;
+  readonly passiveName: string;
+  readonly shortLabel: string;
+  readonly kind: CreaturePassiveKind;
+  readonly level: number;
+  readonly effectiveValue: number;
+  readonly triggerEvery: number;
+  readonly cooldown: number;
+  readonly bonusEnergy: number;
+  readonly firstDrainMitigationHp: number;
+  comboAccumulator: number;
+  cooldownTimer: number;
+  procFlashTimer: number;
+  firstDrainShieldAvailable: boolean;
+  procCount: number;
+}
+
+export interface LeaderUltimateHud {
+  readonly creatureId: string;
+  readonly name: string;
+  readonly element: ElementType;
+  readonly color: string;
+  readonly accentColor: string;
   readonly skillName: string;
   readonly skillLevel: number;
   readonly energy: number;
   readonly maxEnergy: number;
   readonly ready: boolean;
+}
+
+export interface SupportPassiveHud {
+  readonly slotIndex: 1 | 2;
+  readonly creatureId: string;
+  readonly name: string;
+  readonly element: ElementType;
+  readonly color: string;
+  readonly passiveName: string;
+  readonly shortLabel: string;
+  readonly kind: CreaturePassiveKind;
+  readonly level: number;
+  readonly procActive: boolean;
+  readonly procFlashTimer: number;
+}
+
+export interface SquadMemberHud {
+  readonly slotIndex: number;
+  readonly role: 'leader' | 'support';
+  readonly creatureId: string;
+  readonly name: string;
+  readonly element: ElementType;
+  readonly color: string;
+  readonly skillName: string;
+  readonly passiveShortLabel: string;
+  readonly skillLevel: number;
+  readonly energy: number;
+  readonly maxEnergy: number;
+  readonly ready: boolean;
+  readonly procActive: boolean;
 }
 
 export interface ActiveCaptureProjectile {
@@ -262,6 +323,8 @@ export interface RoomHudSnapshot {
   captureRingActive: boolean;
   lockedCaptureTargetId: string | null;
   capturedCreatureIds: readonly string[];
+  leaderUltimate: LeaderUltimateHud | null;
+  supports: readonly SupportPassiveHud[];
   squad: readonly SquadMemberHud[];
   elapsedSeconds: number;
   damageTaken: number;
@@ -373,6 +436,7 @@ export interface RoomSimulation extends BotTimerState {
   lastSpinnerTriggerTime: { left: number; right: number };
   readonly homingBeams: ActiveHomingBeam[];
   readonly squad: SquadMemberSim[];
+  readonly supportPassives: SupportPassiveState[];
   readonly unlockedSet: Set<string>;
   readonly capturedCreatureIds: string[];
   readonly waxMultiplier: number;
@@ -382,6 +446,9 @@ export interface RoomSimulation extends BotTimerState {
   readonly leaderColor: string;
   readonly leaderAccentColor: string;
   starChargeMult: number;
+  supportUltChargeMult: number;
+  supportBreakPowerBonus: number;
+  supportRankMult: number;
   readonly campCaptureBonus: number;
   rankLevel: number;
   rankEnergy: number;
@@ -686,6 +753,7 @@ export function createRoomSimulation(
     const skillLevel = Math.max(1, Math.min(4, skillLevels[creatureId] ?? 1));
     return {
       slotIndex,
+      role: slotIndex === 0 ? 'leader' : 'support',
       creatureId,
       name: cfg.name,
       element: cfg.element,
@@ -693,11 +761,20 @@ export function createRoomSimulation(
       accentColor: cfg.accentColor,
       shape: cfg.shape,
       skillName: cfg.skill.name,
+      passiveShortLabel: cfg.passive.shortLabel,
       skillLevel,
       maxEnergy: getScaledSkillEnergyCost(cfg.maxEnergy, skillLevel),
       energy: 0,
     };
   });
+  const supportPassives: SupportPassiveState[] = [];
+  for (let i = 1; i < squad.length; i += 1) {
+    const member = squad[i]!;
+    supportPassives.push(
+      buildSupportPassiveState(i as 1 | 2, member.creatureId, member.skillLevel),
+    );
+  }
+  const initialPassiveBonuses = computeSupportPassiveAggregates(supportPassives);
 
   const leaderCfg = getCreature(squadIds[0] ?? 'ember_fox');
   const pipeline = new CombatPipeline(options?.relicIds ?? []);
@@ -795,6 +872,7 @@ export function createRoomSimulation(
     lastSpinnerTriggerTime: { left: -10, right: -10 },
     homingBeams: [],
     squad,
+    supportPassives,
     unlockedSet: new Set(options?.unlockedCreatureIds ?? squadIds),
     capturedCreatureIds: [],
     waxMultiplier,
@@ -808,6 +886,9 @@ export function createRoomSimulation(
     leaderColor: leaderCfg.color,
     leaderAccentColor: leaderCfg.accentColor,
     starChargeMult: hasStarElementBonus(squadIds) ? STAR_ELEMENT_ENERGY_BONUS : 1,
+    supportUltChargeMult: initialPassiveBonuses.ultChargeMult,
+    supportBreakPowerBonus: initialPassiveBonuses.breakPowerBonus,
+    supportRankMult: initialPassiveBonuses.rankMult,
     campCaptureBonus: options?.campCaptureBonus ?? 0,
     rankLevel: initialRankLevel,
     rankEnergy: initialRankEnergy,
@@ -863,6 +944,64 @@ export function createRoomSimulation(
 
 export const createTableSimulation = createRoomSimulation;
 
+function buildSupportPassiveState(
+  slotIndex: 1 | 2,
+  creatureId: string,
+  level: number,
+): SupportPassiveState {
+  const cfg = getCreature(creatureId);
+  const p = cfg.passive;
+  const clampedLevel = Math.max(1, Math.min(4, Math.floor(level)));
+  const firstDrainMitigationHp = getPassiveFirstDrainMitigation(p, clampedLevel);
+  return {
+    slotIndex,
+    creatureId,
+    name: cfg.name,
+    element: cfg.element,
+    color: cfg.color,
+    passiveId: p.id,
+    passiveName: p.name,
+    shortLabel: p.shortLabel,
+    kind: p.kind,
+    level: clampedLevel,
+    effectiveValue: getPassiveEffectiveValue(p, clampedLevel),
+    triggerEvery: getPassiveTriggerEvery(p, clampedLevel),
+    cooldown: p.cooldown ?? 0.4,
+    bonusEnergy: getPassiveMechBonusEnergy(p, clampedLevel),
+    firstDrainMitigationHp,
+    comboAccumulator: 0,
+    cooldownTimer: 0,
+    procFlashTimer: 0,
+    firstDrainShieldAvailable: p.kind === 'heart_sustain' && firstDrainMitigationHp > 0,
+    procCount: 0,
+  };
+}
+
+function computeSupportPassiveAggregates(passives: readonly SupportPassiveState[]): {
+  ultChargeMult: number;
+  breakPowerBonus: number;
+  rankMult: number;
+} {
+  let ultBonus = 0;
+  let breakPowerBonus = 0;
+  let rankBonus = 0;
+  for (let i = 0; i < passives.length; i += 1) {
+    const p = passives[i]!;
+    if (p.kind === 'ult_charge_boost') {
+      ultBonus += p.effectiveValue;
+    } else if (p.kind === 'break_power') {
+      breakPowerBonus += p.effectiveValue;
+    } else if (p.kind === 'coin_rank_boost') {
+      rankBonus += p.effectiveValue;
+    }
+  }
+  return {
+    ultChargeMult: 1 + ultBonus,
+    breakPowerBonus,
+    rankMult: 1 + rankBonus,
+  };
+}
+
 function recomputeSquadStats(sim: RoomSimulation): void {
   const ids = sim.squad.map((m) => m.creatureId);
   sim.baseAtk = getSquadBaseAttack(
@@ -871,6 +1010,88 @@ function recomputeSquadStats(sim: RoomSimulation): void {
     sim.creatureStars,
   );
   sim.starChargeMult = hasStarElementBonus(ids) ? STAR_ELEMENT_ENERGY_BONUS : 1;
+  const agg = computeSupportPassiveAggregates(sim.supportPassives);
+  sim.supportUltChargeMult = agg.ultChargeMult;
+  sim.supportBreakPowerBonus = agg.breakPowerBonus;
+  sim.supportRankMult = agg.rankMult;
+}
+
+function addCombo(sim: RoomSimulation, delta: number): void {
+  if (delta <= 0) return;
+  sim.combo += delta;
+  sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+
+  if (sim.status !== 'playing') return;
+  for (let i = 0; i < sim.supportPassives.length; i += 1) {
+    const p = sim.supportPassives[i]!;
+    if (p.kind !== 'combo_bolt') continue;
+    p.comboAccumulator += delta;
+    while (p.comboAccumulator >= p.triggerEvery && sim.status === 'playing') {
+      p.comboAccumulator -= p.triggerEvery;
+      const target = findPriorityAliveEnemy(sim);
+      if (!target) break;
+      const dmg = Math.max(
+        1,
+        Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
+      );
+      p.procFlashTimer = 0.7;
+      p.procCount += 1;
+      const originX = p.slotIndex === 1 ? 64 : sim.layout.width - 64;
+      const originY = sim.camera.cameraY + sim.camera.viewportHeight - 40;
+      sim.homingBeams.push({
+        startX: originX,
+        startY: originY,
+        endX: target.x,
+        endY: target.y,
+        elapsed: 0,
+        duration: 0.3,
+      });
+      interruptOrStaggerEnemy(sim, target, 0.2, true, false);
+      applyEnemyDamage(sim, target, dmg, true);
+      sim.eventBus.push('passive-proc', target.x, target.y, dmg, p.slotIndex, p.creatureId);
+    }
+  }
+}
+
+function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, originY: number): void {
+  if (sim.status !== 'playing') return;
+  for (let i = 0; i < sim.supportPassives.length; i += 1) {
+    const p = sim.supportPassives[i]!;
+    if (p.kind !== 'mech_synergy' || p.cooldownTimer > 0) continue;
+    p.cooldownTimer = p.cooldown;
+    p.procFlashTimer = 0.7;
+    p.procCount += 1;
+
+    if (p.bonusEnergy > 0) {
+      addSquadEnergy(sim, p.bonusEnergy);
+    }
+    const target = findPriorityAliveEnemy(sim);
+    let dmg = 0;
+    if (target) {
+      dmg = Math.max(
+        1,
+        Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
+      );
+      sim.homingBeams.push({
+        startX: originX,
+        startY: originY,
+        endX: target.x,
+        endY: target.y,
+        elapsed: 0,
+        duration: 0.28,
+      });
+      interruptOrStaggerEnemy(sim, target, 0.2, true, false);
+      applyEnemyDamage(sim, target, dmg, false);
+    }
+    sim.eventBus.push(
+      'passive-proc',
+      target ? target.x : originX,
+      target ? target.y : originY,
+      dmg,
+      p.slotIndex,
+      p.creatureId,
+    );
+  }
 }
 
 function findNextAliveEnemyIndex(enemies: readonly SimEnemy[], startAfter: number): number {
@@ -930,23 +1151,41 @@ function findNextEligibleEnemyIndexOnDecks(
   return -1;
 }
 
+/**
+ * Concentrates all battle energy into the single Leader Ultimate gauge (squad[0]),
+ * multiplied by Star-element bonus, support `ult_charge_boost` passives, and table Rank.
+ */
 function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
+  const leader = sim.squad[0];
+  if (!leader) {
+    sim.energy = 0;
+    return;
+  }
   const gain =
     (baseGain + sim.pipeline.relicSummary.extraEnergyOnCombo) *
     sim.starChargeMult *
+    sim.supportUltChargeMult *
     getRankChargeMultiplier(sim.rankLevel);
-  for (let i = 0; i < sim.squad.length; i += 1) {
-    const member = sim.squad[i]!;
-    member.energy = Math.min(member.maxEnergy, member.energy + gain);
+  leader.energy = Math.min(leader.maxEnergy, leader.energy + gain);
+  sim.energy = Math.min(100, Math.round((leader.energy / leader.maxEnergy) * 100));
+
+  // Briefly flash ult_charge_boost support badges on significant charge gains (throttled)
+  if (baseGain >= 4 && sim.supportUltChargeMult > 1) {
+    for (let i = 0; i < sim.supportPassives.length; i += 1) {
+      const p = sim.supportPassives[i]!;
+      if (p.kind === 'ult_charge_boost' && p.cooldownTimer <= 0) {
+        p.procFlashTimer = 0.7;
+        p.cooldownTimer = 2.0;
+        p.procCount += 1;
+      }
+    }
   }
-  const leader = sim.squad[0];
-  sim.energy = leader ? Math.min(100, Math.round((leader.energy / leader.maxEnergy) * 100)) : 0;
 }
 
 /**
  * Triggers 2-ball Multiball from the specified playfield position (never entering launch lane).
  * Enforces the global MAX_ACTIVE_BALLS (2) hard cap: if already at 2 balls, refreshes the 8s
- * bottom shield and pulses +25 full-squad energy instead.
+ * bottom shield and pulses +25 leader ultimate energy instead.
  */
 export function triggerMultiball(
   sim: RoomSimulation,
@@ -986,12 +1225,24 @@ export function triggerMultiball(
 }
 
 /**
- * Adds table Rank energy and triggers Rank Lv.2 -> Lv.5 mechanic evolutions without ever
- * resetting on ball drain.
+ * Adds table Rank energy (scaled by support `coin_rank_boost` passives) and triggers
+ * Rank Lv.2 -> Lv.5 mechanic evolutions without ever resetting on ball drain.
  */
 export function addTableRankEnergy(sim: RoomSimulation, amount: number): void {
   if (amount <= 0 || sim.status !== 'playing') return;
-  sim.rankEnergy += amount;
+  const scaledAmount =
+    sim.supportRankMult > 1 ? Math.max(1, Math.round(amount * sim.supportRankMult)) : amount;
+  sim.rankEnergy += scaledAmount;
+  if (sim.supportRankMult > 1 && amount >= 5) {
+    for (let i = 0; i < sim.supportPassives.length; i += 1) {
+      const p = sim.supportPassives[i]!;
+      if (p.kind === 'coin_rank_boost' && p.cooldownTimer <= 0) {
+        p.procFlashTimer = 0.7;
+        p.cooldownTimer = 2.0;
+        p.procCount += 1;
+      }
+    }
+  }
   const nextLevel = computeRankLevelFromEnergy(sim.rankEnergy);
   if (nextLevel <= sim.rankLevel) return;
 
@@ -1304,8 +1555,7 @@ function triggerCrossShot(
 ): void {
   sim.comboShotTarget.chainCount += 1;
   const chain = sim.comboShotTarget.chainCount;
-  sim.combo += 3;
-  sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+  addCombo(sim, 3);
   addSquadEnergy(sim, 8);
   addTableRankEnergy(sim, 12);
 
@@ -1333,6 +1583,8 @@ function triggerCrossShot(
     chain,
     hitKind,
   );
+
+  triggerMechSynergyPassives(sim, originX, originY);
 
   // Chain-light the next target guide point (orbit -> center-pad -> opposite orbit)
   if (sim.status === 'playing') {
@@ -1365,6 +1617,34 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
 
   if (sim.mode === 'dungeon') {
     if (sim.status === 'playing') {
+      // Apply support `heart_sustain` stage-clear heal (strictly quantized to 5-HP / 0.5❤ increments)
+      let sustainRaw = 0;
+      for (let i = 0; i < sim.supportPassives.length; i += 1) {
+        const p = sim.supportPassives[i]!;
+        if (p.kind === 'heart_sustain' && p.effectiveValue > 0) {
+          sustainRaw += p.effectiveValue;
+          p.procFlashTimer = 0.7;
+          p.procCount += 1;
+        }
+      }
+      const sustainHeal = sustainRaw > 0 ? roundToHalfHeart(sustainRaw, 0) : 0;
+      if (sustainHeal > 0) {
+        const beforeHp = sim.hp;
+        sim.hp = Math.min(sim.maxHp, sim.hp + sustainHeal);
+        const actualHeal = Math.max(0, sim.hp - beforeHp);
+        if (actualHeal > 0) {
+          const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
+          sim.eventBus.push(
+            'passive-proc',
+            sim.layout.playfieldCenterX,
+            sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
+            actualHeal,
+            healer?.slotIndex ?? 1,
+            healer?.creatureId ?? 'heart_sustain',
+          );
+        }
+      }
+
       sim.status = 'victory';
       clearDynamicAftermath(sim);
       sim.eventBus.push(
@@ -1568,23 +1848,20 @@ function spawnBossSporeling(sim: RoomSimulation): void {
 }
 
 /**
- * Triggers the active skill of a specific squad member slot (0..2).
+ * Triggers the Leader's active ultimate skill (slot 0 only).
+ * Support slots (1, 2) operate purely via automatic pinball passives and cannot be manually cast.
  */
 export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boolean {
   if (sim.status !== 'playing') return false;
-  const member = sim.squad[slotIndex];
+  if (slotIndex !== 0) return false;
+  const member = sim.squad[0];
   if (!member) return false;
 
-  const legacyReady = slotIndex === 0 && sim.energy >= 100;
+  const legacyReady = sim.energy >= 100;
   if (member.energy < member.maxEnergy && !legacyReady) return false;
 
   member.energy = 0;
-  if (slotIndex === 0) {
-    sim.energy = 0;
-  } else {
-    const leader = sim.squad[0];
-    sim.energy = leader ? Math.min(100, Math.round((leader.energy / leader.maxEnergy) * 100)) : 0;
-  }
+  sim.energy = 0;
 
   const cfg = getCreature(member.creatureId);
   const skill = cfg.skill;
@@ -1593,13 +1870,34 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const scaleFactor = 1 + (member.skillLevel - 1) * 0.2;
 
   if (skill.bonusCombo > 0) {
-    sim.combo += skill.bonusCombo;
-    sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+    addCombo(sim, skill.bonusCombo);
   }
 
   if (skill.healAmount > 0) {
     const heal = roundToHalfHeart(skill.healAmount * scaleFactor);
     sim.hp = Math.min(sim.maxHp, sim.hp + heal);
+  }
+
+  // Support `heart_sustain` resonance: gently heals +5 HP (0.5❤) on Leader Ult cast (15s cooldown)
+  if (sim.hp < sim.maxHp) {
+    for (let i = 0; i < sim.supportPassives.length; i += 1) {
+      const p = sim.supportPassives[i]!;
+      if (p.kind === 'heart_sustain' && p.cooldownTimer <= 0 && sim.hp < sim.maxHp) {
+        p.cooldownTimer = 15;
+        p.procFlashTimer = 0.7;
+        p.procCount += 1;
+        const resonanceHeal = HP_PER_HALF_HEART;
+        sim.hp = Math.min(sim.maxHp, sim.hp + resonanceHeal);
+        sim.eventBus.push(
+          'passive-proc',
+          sim.layout.playfieldCenterX,
+          sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
+          resonanceHeal,
+          p.slotIndex,
+          p.creatureId,
+        );
+      }
+    }
   }
 
   if (skill.shieldDuration > 0) {
@@ -1621,7 +1919,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
     if (!enemy.alive) continue;
-    // Any squad skill interrupts an enemy in the last 30% red danger zone!
+    // Leader ultimate interrupts any enemy in the last 30% red danger zone!
     interruptOrStaggerEnemy(sim, enemy, skill.staggerFraction, true, false);
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
@@ -1654,7 +1952,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     sim.layout.playfieldCenterX,
     sim.camera.cameraY + sim.camera.viewportHeight * 0.45,
     totalSkillDmg,
-    slotIndex,
+    0,
     member.creatureId,
   );
 
@@ -1663,19 +1961,10 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
 }
 
 /**
- * Triggers the first ready squad member's skill (preserves M1 single-button & swipe-up API).
+ * Triggers the Leader's active ultimate skill (single-button, keyboard & swipe-up API).
  */
 export function triggerSkillPulse(sim: RoomSimulation): boolean {
-  if (sim.energy >= 100) {
-    return triggerSquadSkill(sim, 0);
-  }
-  for (let i = 0; i < sim.squad.length; i += 1) {
-    const member = sim.squad[i]!;
-    if (member.energy >= member.maxEnergy) {
-      return triggerSquadSkill(sim, i);
-    }
-  }
-  return false;
+  return triggerSquadSkill(sim, 0);
 }
 
 function respawnWave(sim: RoomSimulation): void {
@@ -1743,8 +2032,7 @@ function isInReturnRailZone(x: number, y: number): boolean {
 
 function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
   sim.railArcCooldown = 1.2;
-  sim.combo += 2;
-  sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+  addCombo(sim, 2);
   addSquadEnergy(sim, 10);
   addTableRankEnergy(sim, RANK_ENERGY_REWARDS.railArc);
 
@@ -1879,8 +2167,7 @@ export function stepRoomFrame(
           : true;
 
         if (collider.tag === 'bumper' && collider.kind === 'circle') {
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           const bumperEnergy =
             mech instanceof MushroomBumperMechanic && mech.isUpperCore
@@ -1900,8 +2187,7 @@ export function stepRoomFrame(
           );
         } else if (collider.tag === 'guard-post' && collider.kind === 'circle') {
           if (!triggered) return;
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 3);
           sim.eventBus.push(
@@ -1913,8 +2199,7 @@ export function stepRoomFrame(
             collider.id,
           );
         } else if (collider.tag === 'slingshot') {
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 3);
           sim.eventBus.push(
@@ -1931,8 +2216,7 @@ export function stepRoomFrame(
             kb.discharge();
             hitBall.vy = -Math.max(kb.kickSpeed, Math.abs(hitBall.vy));
             hitBall.vx = kb.side === 'left' ? 140 : -140;
-            sim.combo += 1;
-            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addCombo(sim, 1);
             sim.totalHits += 1;
             addSquadEnergy(sim, 6);
             sim.eventBus.push('kickback-save', collider.x, collider.y, kb.kickSpeed, 0, kb.id);
@@ -1944,8 +2228,7 @@ export function stepRoomFrame(
           const isUpperTarget = bank === 'upper-left' || bank === 'upper-right';
 
           if (!isUpperTarget || !wasTargetLit) {
-            sim.combo += 1;
-            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addCombo(sim, 1);
             sim.totalHits += 1;
             addSquadEnergy(sim, 4);
           }
@@ -2001,8 +2284,7 @@ export function stepRoomFrame(
             armComboShot(sim, 'center-pad', 6);
             if (bank === 'left') {
               for (const kb of sim.kickbacks) kb.arm();
-              sim.combo += 2;
-              sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+              addCombo(sim, 2);
               addSquadEnergy(sim, 12);
               addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
               sim.eventBus.push(
@@ -2018,8 +2300,7 @@ export function stepRoomFrame(
                 (k) => k.id === 'kickback-right' || k.side === 'right',
               );
               rightKb?.arm();
-              sim.combo += 2;
-              sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+              addCombo(sim, 2);
               addSquadEnergy(sim, 10);
               addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
               sim.eventBus.push(
@@ -2040,8 +2321,7 @@ export function stepRoomFrame(
           }
         } else if (collider.tag === 'prism-reflector') {
           if (!triggered) return;
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 6);
           addTableRankEnergy(sim, 5);
@@ -2071,8 +2351,7 @@ export function stepRoomFrame(
             collider.id,
           );
         } else if (collider.tag === 'star-wheel' && collider.kind === 'circle') {
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           if (mech instanceof StarWheelMechanic) {
             const spinDir = mech.getSpinDirection();
@@ -2116,8 +2395,7 @@ export function stepRoomFrame(
 
           if (sim.runeGates.length > 0 && sim.runeGates.every((g) => g.isLit())) {
             for (const g of sim.runeGates) g.resetLit();
-            sim.combo += 3;
-            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addCombo(sim, 3);
             addSquadEnergy(sim, 16);
             addTableRankEnergy(sim, 20);
             const active = sim.enemies[sim.activeEnemyIndex];
@@ -2163,15 +2441,13 @@ export function stepRoomFrame(
 
           if (sim.skillShotReady && laneIdx === sim.skillShotLaneIndex) {
             sim.skillShotReady = false;
-            sim.combo += 3;
-            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addCombo(sim, 3);
             addSquadEnergy(sim, 16);
             sim.eventBus.push('skill-shot', collider.x, collider.y, 1, laneIdx, collider.id);
           }
 
           if (sim.rollovers.length > 0 && sim.rollovers.every((r) => r.isLit())) {
-            sim.combo += 3;
-            sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+            addCombo(sim, 3);
             addSquadEnergy(sim, 20);
             addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
             const active = sim.enemies[sim.activeEnemyIndex];
@@ -2187,12 +2463,12 @@ export function stepRoomFrame(
               0,
               'rollovers',
             );
+            triggerMechSynergyPassives(sim, sim.layout.playfieldCenterX, 108);
             for (const r of sim.rollovers) r.resetLit();
           }
         } else if (collider.tag === 'mycelium-ring' && collider.kind === 'circle') {
           if (!triggered || !sim.myceliumRing) return;
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 4);
 
@@ -2246,6 +2522,7 @@ export function stepRoomFrame(
               interrupted ? 1 : 0,
               target?.id ?? collider.id,
             );
+            triggerMechSynergyPassives(sim, collider.x, collider.y);
           } else {
             sim.eventBus.push(
               'mycelium-charge',
@@ -2278,8 +2555,7 @@ export function stepRoomFrame(
           echo.hitCooldown = ECHO_BUMPER_HIT_COOLDOWN;
           echo.hits += 1;
           echo.pulse = 1;
-          sim.combo += 2;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 2);
           sim.totalHits += 1;
           addSquadEnergy(sim, 5);
           sim.eventBus.push('echo-bumper-hit', echo.x, echo.y, echo.hits, echo.maxHits, echo.id);
@@ -2309,6 +2585,7 @@ export function stepRoomFrame(
               sim.chestBonusCoins += 2;
               sim.eventBus.push('echo-bumper-burst', ex, ey, 10, 0, 'empty');
             }
+            triggerMechSynergyPassives(sim, ex, ey);
           }
         } else if (collider.tag === 'pickup-mote' && collider.kind === 'circle') {
           const mote = sim.pickupMoteById.get(collider.id);
@@ -2317,8 +2594,7 @@ export function stepRoomFrame(
           const my = mote.y;
           const mid = mote.id;
           removePickupMote(sim, mid);
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 3);
           sim.chestBonusCoins += 1;
@@ -2369,13 +2645,15 @@ export function stepRoomFrame(
           if (!enemy?.alive || enemy.hitCooldown > 0) return;
 
           enemy.hitCooldown = 0.12;
-          sim.combo += 1;
-          sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+          addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 8);
 
-          // M2.5b: regular hits push back charge; ANY hit in last 30% red danger zone interrupts & breaks!
-          const staggerAmount = 0.12 + sim.pipeline.relicSummary.extraStaggerFraction;
+          // M2.5b: regular hits push back charge (boosted by support `break_power`);
+          // ANY hit in last 30% red danger zone interrupts & breaks!
+          const staggerAmount =
+            (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) *
+            (1 + sim.supportBreakPowerBonus);
           const highSpeedBreak = impactSpeed >= 1080;
           interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
 
@@ -2388,6 +2666,7 @@ export function stepRoomFrame(
             isBroken: enemy.broken,
             isBossOrElite: enemy.isBoss || enemy.isElite,
             rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
+            breakPowerBonus: sim.supportBreakPowerBonus,
           });
 
           applyEnemyDamage(
@@ -2396,6 +2675,25 @@ export function stepRoomFrame(
             breakdown.damage,
             impactSpeed >= 940 || breakdown.elementMult > 1 || enemy.broken,
           );
+
+          if (sim.supportBreakPowerBonus > 0) {
+            for (let i = 0; i < sim.supportPassives.length; i += 1) {
+              const p = sim.supportPassives[i]!;
+              if (p.kind === 'break_power' && p.cooldownTimer <= 0) {
+                p.procFlashTimer = 0.7;
+                p.cooldownTimer = 0.75;
+                p.procCount += 1;
+                sim.eventBus.push(
+                  'passive-proc',
+                  enemy.x,
+                  enemy.y,
+                  Math.round(p.effectiveValue * 100),
+                  p.slotIndex,
+                  p.creatureId,
+                );
+              }
+            }
+          }
         }
       },
     },
@@ -2415,6 +2713,15 @@ export function stepRoomFrame(
   if (sim.autoSkillCooldown > 0) {
     sim.autoSkillCooldown = Math.max(0, sim.autoSkillCooldown - simDt);
   }
+  for (let i = 0; i < sim.supportPassives.length; i += 1) {
+    const p = sim.supportPassives[i]!;
+    if (p.cooldownTimer > 0) {
+      p.cooldownTimer = Math.max(0, p.cooldownTimer - simDt);
+    }
+    if (p.procFlashTimer > 0) {
+      p.procFlashTimer = Math.max(0, p.procFlashTimer - simDt);
+    }
+  }
 
   // Update Overdrive timer (8s double spinner yield + 2-charge center pad)
   if (sim.overdriveTimer > 0) {
@@ -2433,12 +2740,12 @@ export function stepRoomFrame(
     if (ticksDone > 0 && sim.status === 'playing') {
       const vis = sp.getVisualState();
       for (let t = 0; t < ticksDone; t += 1) {
-        sim.combo += spinnerMult;
-        sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
+        addCombo(sim, spinnerMult);
         addSquadEnergy(sim, spinnerMult);
         addTableRankEnergy(sim, spinnerMult);
         sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerMult, sp.pendingTicks, sp.id);
       }
+      triggerMechSynergyPassives(sim, vis.x, vis.y);
     }
   }
 
@@ -2503,14 +2810,44 @@ export function stepRoomFrame(
     sim.prevBallDeck = curDeck;
   }
 
-  // Handle lower-deck drain penalty (with bubble_charm free drain save per stage)
+  // Handle lower-deck drain penalty (with bubble_charm free drain save & heart_sustain first-drain shield)
   if (sim.world.drainCount > prevDrainCount) {
     if (sim.freeDrainSavesLeft > 0) {
       sim.freeDrainSavesLeft -= 1;
       sim.eventBus.push('bubble-saved', sim.layout.playfieldCenterX, sim.layout.height - 20, 1);
     } else {
       sim.combo = 0;
-      applyTeamDamage(sim, DRAIN_DAMAGE_HP);
+      let drainDamage = DRAIN_DAMAGE_HP;
+      for (let i = 0; i < sim.supportPassives.length; i += 1) {
+        const p = sim.supportPassives[i]!;
+        if (
+          p.kind === 'heart_sustain' &&
+          p.firstDrainShieldAvailable &&
+          p.firstDrainMitigationHp > 0 &&
+          drainDamage > 0
+        ) {
+          const mitigation = roundToHalfHeart(
+            Math.min(drainDamage, p.firstDrainMitigationHp),
+            HP_PER_HALF_HEART,
+          );
+          p.firstDrainShieldAvailable = false;
+          p.procFlashTimer = 0.7;
+          p.procCount += 1;
+          drainDamage = roundToHalfHeart(Math.max(0, drainDamage - mitigation), 0);
+          grantBottomShield(sim.world, 3);
+          sim.eventBus.push(
+            'passive-proc',
+            sim.layout.playfieldCenterX,
+            sim.layout.height - 32,
+            mitigation,
+            p.slotIndex,
+            p.creatureId,
+          );
+        }
+      }
+      if (drainDamage > 0) {
+        applyTeamDamage(sim, drainDamage);
+      }
     }
   }
 
@@ -2574,8 +2911,10 @@ export function stepRoomFrame(
           const alreadyInSquad = sim.squad.some((m) => m.creatureId === enemy.creatureId);
           if (sim.squad.length < 3 && !alreadyInSquad) {
             const cfg = getCreature(enemy.creatureId);
+            const newSlotIndex = sim.squad.length;
             sim.squad.push({
-              slotIndex: sim.squad.length,
+              slotIndex: newSlotIndex,
+              role: 'support',
               creatureId: enemy.creatureId,
               name: cfg.name,
               element: cfg.element,
@@ -2583,10 +2922,14 @@ export function stepRoomFrame(
               accentColor: cfg.accentColor,
               shape: cfg.shape,
               skillName: cfg.skill.name,
+              passiveShortLabel: cfg.passive.shortLabel,
               skillLevel: 1,
               maxEnergy: getScaledSkillEnergyCost(cfg.maxEnergy, 1),
               energy: 0,
             });
+            if (newSlotIndex === 1 || newSlotIndex === 2) {
+              sim.supportPassives.push(buildSupportPassiveState(newSlotIndex, enemy.creatureId, 1));
+            }
             recomputeSquadStats(sim);
             sim.eventBus.push(
               'squad-joined',
@@ -2629,15 +2972,12 @@ export function stepRoomFrame(
   const activeBallDecks = getActiveBallDecks(sim);
   const hasBallInPlay = activeBallDecks.size > 0;
 
-  // Auto-skill trigger when enabled (0.35s global throttle prevents same-frame multi-casts)
+  // Auto-skill trigger for Leader ultimate when enabled (0.35s global throttle)
   if (sim.autoSkill && sim.autoSkillCooldown <= 0 && sim.status === 'playing' && hasBallInPlay) {
-    for (let i = 0; i < sim.squad.length; i += 1) {
-      const m = sim.squad[i]!;
-      if (m.energy >= m.maxEnergy) {
-        if (triggerSquadSkill(sim, i)) {
-          sim.autoSkillCooldown = 0.35;
-        }
-        break;
+    const leader = sim.squad[0];
+    if (leader && leader.energy >= leader.maxEnergy) {
+      if (triggerSquadSkill(sim, 0)) {
+        sim.autoSkillCooldown = 0.35;
       }
     }
   }
@@ -2791,6 +3131,36 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
   const stageTargetsRemaining =
     sim.stage === 3 && bossEnemy ? (bossEnemy.alive ? 1 : 0) : enemiesRemaining;
 
+  const leader = sim.squad[0];
+  const leaderUltimate: LeaderUltimateHud | null = leader
+    ? {
+        creatureId: leader.creatureId,
+        name: leader.name,
+        element: leader.element,
+        color: leader.color,
+        accentColor: leader.accentColor,
+        skillName: leader.skillName,
+        skillLevel: leader.skillLevel,
+        energy: Math.round(leader.energy),
+        maxEnergy: leader.maxEnergy,
+        ready: leader.energy >= leader.maxEnergy || sim.energy >= 100,
+      }
+    : null;
+
+  const supports: SupportPassiveHud[] = sim.supportPassives.map((p) => ({
+    slotIndex: p.slotIndex,
+    creatureId: p.creatureId,
+    name: p.name,
+    element: p.element,
+    color: p.color,
+    passiveName: p.passiveName,
+    shortLabel: p.shortLabel,
+    kind: p.kind,
+    level: p.level,
+    procActive: p.procFlashTimer > 0,
+    procFlashTimer: Number(p.procFlashTimer.toFixed(2)),
+  }));
+
   return {
     hp: sim.hp,
     maxHp: sim.maxHp,
@@ -2836,18 +3206,26 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     captureRingActive: sim.lockedCaptureTargetId !== null,
     lockedCaptureTargetId: sim.lockedCaptureTargetId,
     capturedCreatureIds: [...sim.capturedCreatureIds],
-    squad: sim.squad.map((m) => ({
-      slotIndex: m.slotIndex,
-      creatureId: m.creatureId,
-      name: m.name,
-      element: m.element,
-      color: m.color,
-      skillName: m.skillName,
-      skillLevel: m.skillLevel,
-      energy: Math.round(m.energy),
-      maxEnergy: m.maxEnergy,
-      ready: m.energy >= m.maxEnergy,
-    })),
+    leaderUltimate,
+    supports,
+    squad: sim.squad.map((m) => {
+      const passiveState = sim.supportPassives.find((p) => p.slotIndex === m.slotIndex);
+      return {
+        slotIndex: m.slotIndex,
+        role: m.role,
+        creatureId: m.creatureId,
+        name: m.name,
+        element: m.element,
+        color: m.color,
+        skillName: m.skillName,
+        passiveShortLabel: m.passiveShortLabel,
+        skillLevel: m.skillLevel,
+        energy: m.slotIndex === 0 ? Math.round(m.energy) : 0,
+        maxEnergy: m.maxEnergy,
+        ready: m.slotIndex === 0 && (m.energy >= m.maxEnergy || sim.energy >= 100),
+        procActive: Boolean(passiveState && passiveState.procFlashTimer > 0),
+      };
+    }),
     elapsedSeconds: Math.round(sim.elapsedSeconds),
     damageTaken: sim.damageTaken,
     worldHeight: sim.layout.worldHeight,

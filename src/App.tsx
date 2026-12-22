@@ -133,6 +133,8 @@ const INITIAL_HUD: RoomHudSnapshot = {
   captureRingActive: false,
   lockedCaptureTargetId: null,
   capturedCreatureIds: [],
+  leaderUltimate: null,
+  supports: [],
   squad: [],
   elapsedSeconds: 0,
   damageTaken: 0,
@@ -1046,110 +1048,158 @@ export function App() {
               />
             </Suspense>
 
-            {/* Solid Battle Bottom Squad Skill Bar (64px + compact safe area bottom; non-button areas drive flippers) */}
+            {/* Slim Battle Bottom Bar: Centered Leader Ultimate + Flanked pointer-events-none Support Badges */}
             <footer
               data-testid="battle-bottom-bar"
               className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/10"
             >
-              <div className="flex h-[64px] items-center justify-between gap-2 px-2.5">
-                {/* Centered 1-3 Squad Member Skill Buttons */}
-                <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-                  {hud.squad.map((member) => {
-                    const pct = Math.min(100, Math.round((member.energy / member.maxEnergy) * 100));
-                    return (
-                      <div
-                        key={`${member.slotIndex}-${member.creatureId}`}
-                        data-no-flipper="true"
-                        className="flex min-w-0 flex-1 max-w-[104px]"
-                      >
+              {(() => {
+                const leaderUlt = hud.leaderUltimate;
+                const leaderPct = leaderUlt
+                  ? Math.min(100, Math.round((leaderUlt.energy / leaderUlt.maxEnergy) * 100))
+                  : 0;
+                const leftSupport = hud.supports[0] ?? null;
+                const rightSupport = hud.supports[1] ?? null;
+                return (
+                  <div className="flex h-[64px] items-center justify-between gap-1 px-2">
+                    {/* Symmetrical Center Skill Cluster (sides & support badges pass touch straight to flippers) */}
+                    <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+                      {/* Left Support Mini-Badge (pure display, pointer-events-none -> drives left flipper) */}
+                      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-end">
+                        {leftSupport && (
+                          <div
+                            data-testid="support-badge-1"
+                            data-proc-active={leftSupport.procActive ? 'true' : 'false'}
+                            className={`flex max-w-[76px] items-center gap-1 rounded-full border px-1.5 py-1 transition-all duration-150 ${
+                              leftSupport.procActive
+                                ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
+                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
+                            }`}
+                          >
+                            <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
+                            <span className="truncate text-[9px] font-extrabold leading-none">
+                              {leftSupport.shortLabel}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Center Leader Ultimate Hero Button */}
+                      {leaderUlt && (
+                        <div data-no-flipper="true" className="flex shrink-0">
+                          <button
+                            type="button"
+                            data-testid="leader-ult-btn"
+                            disabled={!leaderUlt.ready}
+                            onClick={() => {
+                              void audioEngine.unlock();
+                              canvasHandleRef.current?.triggerSkill();
+                            }}
+                            className={`sticker-btn flex h-[54px] w-[132px] items-center gap-1.5 px-2 text-left transition-transform ${
+                              leaderUlt.ready
+                                ? 'animate-pulse bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
+                                : 'bg-[#3b2747] text-[#fff8ec]/95'
+                            }`}
+                          >
+                            <CreatureBadge creatureId={leaderUlt.creatureId} size={32} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-0.5 truncate text-[10px] font-extrabold leading-tight">
+                                <span>{leaderUlt.ready ? '⚡' : '👑'}</span>
+                                <span className="truncate">
+                                  {leaderUlt.ready ? '释放必杀!' : leaderUlt.skillName}
+                                </span>
+                              </div>
+                              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-black/45">
+                                <div
+                                  className="h-full rounded-full transition-all duration-100"
+                                  style={{
+                                    width: `${leaderPct}%`,
+                                    backgroundColor: leaderUlt.ready ? '#23152a' : leaderUlt.color,
+                                  }}
+                                />
+                              </div>
+                              <div className="mt-0.5 flex items-center justify-between text-[9px] font-bold opacity-85">
+                                <span className="truncate">Lv.{leaderUlt.skillLevel}</span>
+                                <span>{leaderPct}%</span>
+                              </div>
+                            </div>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Right Support Mini-Badge (pure display, pointer-events-none -> drives right flipper) */}
+                      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-start">
+                        {rightSupport && (
+                          <div
+                            data-testid="support-badge-2"
+                            data-proc-active={rightSupport.procActive ? 'true' : 'false'}
+                            className={`flex max-w-[76px] items-center gap-1 rounded-full border px-1.5 py-1 transition-all duration-150 ${
+                              rightSupport.procActive
+                                ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
+                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
+                            }`}
+                          >
+                            <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
+                            <span className="truncate text-[9px] font-extrabold leading-none">
+                              {rightSupport.shortLabel}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Compact Mode Switch + Table Nudge (+ Reset in sandbox/debug) */}
+                    <div className="flex shrink-0 flex-col gap-1">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          data-testid={`squad-skill-slot-${member.slotIndex}`}
-                          disabled={!member.ready}
-                          onClick={() => {
-                            void audioEngine.unlock();
-                            canvasHandleRef.current?.triggerSquadSkill(member.slotIndex);
-                          }}
-                          className={`sticker-btn flex h-[52px] min-w-0 flex-1 items-center gap-1.5 px-1.5 text-left ${
-                            member.ready
-                              ? 'bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
-                              : 'bg-[#3b2747] text-[#fff8ec]/90'
+                          onClick={handleToggleControlMode}
+                          className={`rounded-lg border border-white/20 px-1.5 py-1 text-[10px] font-extrabold ${
+                            controlMode === 'one-hand'
+                              ? 'bg-[#5bd1a4] text-[#23152a]'
+                              : 'bg-[#3b2747] text-[#fff8ec]'
                           }`}
                         >
-                          <CreatureBadge creatureId={member.creatureId} size={28} />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[10px] font-extrabold leading-tight">
-                              {member.ready ? '⚡释放!' : member.name}
-                            </div>
-                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
-                              <div
-                                className="h-full rounded-full transition-all duration-100"
-                                style={{
-                                  width: `${pct}%`,
-                                  backgroundColor: member.ready ? '#23152a' : member.color,
-                                }}
-                              />
-                            </div>
-                            <div className="mt-0.5 text-[9px] font-bold opacity-80">
-                              Lv.{member.skillLevel} · {pct}%
-                            </div>
-                          </div>
+                          {controlMode === 'one-hand'
+                            ? `☝️${zhCN.m1.modeOneHand}`
+                            : `🙌${zhCN.m1.modeDual}`}
+                        </button>
+                        {(quickSandboxBattle || debugEnabled) && (
+                          <button
+                            type="button"
+                            aria-label={zhCN.m1.resetBall}
+                            title={zhCN.m1.resetBall}
+                            onClick={() => canvasHandleRef.current?.resetBall()}
+                            className="rounded-lg border border-white/20 bg-[#3b2747] px-1.5 py-1 text-[10px] font-extrabold text-[#fff8ec]"
+                          >
+                            🔄
+                          </button>
+                        )}
+                      </div>
+                      <div data-no-flipper="true" className="flex">
+                        <button
+                          type="button"
+                          data-testid="nudge-table-btn"
+                          disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
+                          onClick={() => {
+                            void audioEngine.unlock();
+                            canvasHandleRef.current?.nudgeTable();
+                          }}
+                          className={`w-full rounded-lg border px-1.5 py-1 text-[10px] font-extrabold transition-colors ${
+                            !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
+                              ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
+                              : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/45'
+                          }`}
+                        >
+                          {hud.nudgeCooldown > 0.05
+                            ? `📳${Math.ceil(hud.nudgeCooldown)}s`
+                            : `📳${zhCN.m1.nudgeTable}`}
                         </button>
                       </div>
-                    );
-                  })}
-                </div>
-
-                {/* Compact Mode Switch + Table Nudge (+ Reset in sandbox/debug) */}
-                <div className="flex shrink-0 flex-col gap-1">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={handleToggleControlMode}
-                      className={`rounded-lg border border-white/20 px-2 py-1 text-[10px] font-extrabold ${
-                        controlMode === 'one-hand'
-                          ? 'bg-[#5bd1a4] text-[#23152a]'
-                          : 'bg-[#3b2747] text-[#fff8ec]'
-                      }`}
-                    >
-                      {controlMode === 'one-hand'
-                        ? `☝️${zhCN.m1.modeOneHand}`
-                        : `🙌${zhCN.m1.modeDual}`}
-                    </button>
-                    {(quickSandboxBattle || debugEnabled) && (
-                      <button
-                        type="button"
-                        aria-label={zhCN.m1.resetBall}
-                        title={zhCN.m1.resetBall}
-                        onClick={() => canvasHandleRef.current?.resetBall()}
-                        className="rounded-lg border border-white/20 bg-[#3b2747] px-1.5 py-1 text-[10px] font-extrabold text-[#fff8ec]"
-                      >
-                        🔄
-                      </button>
-                    )}
+                    </div>
                   </div>
-                  <div data-no-flipper="true" className="flex">
-                    <button
-                      type="button"
-                      data-testid="nudge-table-btn"
-                      disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
-                      onClick={() => {
-                        void audioEngine.unlock();
-                        canvasHandleRef.current?.nudgeTable();
-                      }}
-                      className={`w-full rounded-lg border px-2 py-1 text-[10px] font-extrabold transition-colors ${
-                        !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
-                          ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
-                          : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/45'
-                      }`}
-                    >
-                      {hud.nudgeCooldown > 0.05
-                        ? `📳${Math.ceil(hud.nudgeCooldown)}s`
-                        : `📳${zhCN.m1.nudgeTable}`}
-                    </button>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </footer>
           </div>
         )}

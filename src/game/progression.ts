@@ -31,6 +31,7 @@ import {
   getCreature,
   getCreatureStarLevel,
   getLineCandyCount,
+  getSquadSupportCoinMultiplier,
   getStarUpCandyCost,
   isFinalFormCreature,
   MAX_SKILL_LEVEL,
@@ -165,6 +166,20 @@ export function toggleSquadMember(squad: readonly string[], creatureId: string):
 
 export function promoteSquadLeader(squad: readonly string[], creatureId: string): string[] {
   return [creatureId, ...squad.filter((id) => id !== creatureId)].slice(0, 3);
+}
+
+/**
+ * Swaps a slotted support creature directly with the current Leader (slot 0),
+ * preserving the other support slot in place.
+ */
+export function swapSquadLeader(squad: readonly string[], creatureId: string): string[] {
+  const idx = squad.indexOf(creatureId);
+  if (idx <= 0) return [...squad];
+  const next = [...squad];
+  const prevLeader = next[0]!;
+  next[0] = creatureId;
+  next[idx] = prevLeader;
+  return next.slice(0, 3);
 }
 
 export function updateMetaSquad(save: SaveData, nextSquad: readonly string[]): SaveData {
@@ -470,9 +485,10 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const stageBaseCoins = tableCfg.stageCoins[clearedStage] ?? 20;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
+  const supportCoinMult = getSquadSupportCoinMultiplier(squad, skillLevels);
   const coinsAfterRank = Math.round(rawCoins * rankCoinMult);
   const rankBonusCoins = Math.max(0, coinsAfterRank - rawCoins);
-  const coinMult = rankCoinMult * pipeline.relicSummary.coinRewardMult;
+  const coinMult = rankCoinMult * pipeline.relicSummary.coinRewardMult * supportCoinMult;
   const coinsEarned = Math.round(rawCoins * coinMult);
   const relicBonusCoins = Math.max(0, coinsEarned - coinsAfterRank);
 

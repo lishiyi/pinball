@@ -8,7 +8,7 @@ import {
   getLineCandyCount,
   isFinalFormCreature,
 } from '../data/creatures';
-import { promoteSquadLeader, toggleSquadMember } from '../game/progression';
+import { swapSquadLeader, toggleSquadMember } from '../game/progression';
 import type { SaveData } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
@@ -40,6 +40,9 @@ export function HomeView({
   const { meta, activeRun } = save;
   const [confirmNewRun, setConfirmNewRun] = useState(false);
   const squad = meta.squad;
+  const [inspectedId, setInspectedId] = useState<string>(
+    squad[0] ?? meta.unlockedCreatures[0] ?? 'ember_fox',
+  );
   const totalCampLv =
     meta.campLevels.tent +
     meta.campLevels.wax +
@@ -53,13 +56,19 @@ export function HomeView({
   const toggleInSquad = (creatureId: string) => {
     void audioEngine.unlock();
     audioEngine.playFlipperClick();
+    setInspectedId(creatureId);
     onUpdateSquad(toggleSquadMember(squad, creatureId));
   };
 
-  const promoteLeader = (creatureId: string) => {
+  const swapWithLeader = (creatureId: string) => {
     void audioEngine.unlock();
+    setInspectedId(creatureId);
+    if (squad[0] === creatureId) {
+      audioEngine.playFlipperClick();
+      return;
+    }
     audioEngine.playCoinChime();
-    onUpdateSquad(promoteSquadLeader(squad, creatureId));
+    onUpdateSquad(swapSquadLeader(squad, creatureId));
   };
 
   return (
@@ -251,15 +260,18 @@ export function HomeView({
         <div className="mt-2 grid grid-cols-3 gap-2">
           {[0, 1, 2].map((slotIdx) => {
             const id = squad[slotIdx];
+            const isLeader = slotIdx === 0;
+            const slotBadge = isLeader ? '1号位 · 👑队长' : `${slotIdx + 1}号位 · ✨助战`;
             if (!id) {
               return (
                 <div
                   key={slotIdx}
-                  className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#5a385e]/35 bg-[#f7ebd4]/55 px-2 py-3 text-center"
+                  className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#5a385e]/35 bg-[#f7ebd4]/55 px-1.5 py-3 text-center"
                 >
-                  <span className="text-base opacity-45">＋</span>
-                  <span className="mt-0.5 text-[10px] font-bold text-[#5a385e]/60">
-                    {zhCN.m2.homeEmptySlot}
+                  <span className="text-[9px] font-extrabold text-[#5a385e]/70">{slotBadge}</span>
+                  <span className="mt-1 text-base opacity-45">＋</span>
+                  <span className="mt-0.5 text-[9px] font-bold text-[#5a385e]/60">
+                    {isLeader ? '释放必杀' : '提供被动'}
                   </span>
                 </div>
               );
@@ -271,15 +283,25 @@ export function HomeView({
               <button
                 key={id}
                 type="button"
-                onClick={() => promoteLeader(id)}
-                className="flex flex-col items-center rounded-xl border-2 border-[#462c49] bg-[#f7ebd4] p-2 text-center"
+                data-testid={`home-squad-slot-${slotIdx}`}
+                onClick={() => swapWithLeader(id)}
+                className={`flex flex-col items-center rounded-xl border-2 p-2 text-center transition-colors ${
+                  isLeader ? 'border-[#ffbe55] bg-[#fff4d8]' : 'border-[#462c49]/45 bg-[#f7ebd4]'
+                }`}
               >
-                <span className="mb-1 rounded-full bg-[#462c49] px-1.5 py-0.5 text-[9px] font-extrabold text-[#ffbe55]">
-                  {slotIdx === 0 ? '★ 队长' : `队员 ${slotIdx + 1}`}
+                <span
+                  className={`mb-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                    isLeader ? 'bg-[#462c49] text-[#ffbe55]' : 'bg-[#5a385e]/15 text-[#462c49]'
+                  }`}
+                >
+                  {slotBadge}
                 </span>
                 <CreatureBadge creatureId={id} size={40} />
                 <span className="mt-1 w-full truncate text-[11px] font-extrabold text-[#462c49]">
                   {elem.icon} {c.name}
+                </span>
+                <span className="w-full truncate text-[9px] font-bold text-[#5a385e]/85">
+                  {isLeader ? `⚡${c.skill.name}` : `✨${c.passive.shortLabel}`}
                 </span>
                 {isFinalFormCreature(id) && (
                   <span className="text-[9px] font-extrabold text-[#b36b00]">
@@ -290,6 +312,25 @@ export function HomeView({
             );
           })}
         </div>
+
+        {/* Selected Creature Dual Role Preview (Leader Ultimate + Support Passive) */}
+        {(() => {
+          const preview = getCreature(inspectedId);
+          return (
+            <div className="mt-2 rounded-xl border border-[#462c49]/15 bg-[#f7ebd4]/80 px-2.5 py-1.5 text-[10px] leading-snug text-[#462c49]">
+              <div className="font-extrabold">
+                {ELEMENT_META[preview.element].icon} {preview.name} · 队长/助战效果
+              </div>
+              <div className="mt-0.5 font-bold">
+                👑 作队长（必杀）：{preview.skill.name} — {preview.skill.description}
+              </div>
+              <div className="mt-0.5 font-bold text-[#5a385e]">
+                ✨ 作助战（被动）：{preview.passive.name}（{preview.passive.shortLabel}）—{' '}
+                {preview.passive.description}
+              </div>
+            </div>
+          );
+        })()}
       </section>
 
       {/* Unlocked Pokedex & Candies Quick Switch */}
@@ -320,8 +361,11 @@ export function HomeView({
                 <span className="mt-0.5 w-full truncate text-[10px] font-extrabold text-[#462c49]">
                   {c.name}
                 </span>
+                <span className="w-full truncate text-[9px] font-bold text-[#5a385e]/85">
+                  ✨{c.passive.shortLabel}
+                </span>
                 <span className="text-[9px] font-bold text-[#5a385e]/80">
-                  {inSquad ? '已上阵' : '点击上阵'}
+                  {inSquad ? (squad[0] === id ? '👑队长' : '✨助战') : '点击上阵'}
                   {candyCount > 0 ? ` · 🍬${candyCount}` : ''}
                 </span>
               </button>

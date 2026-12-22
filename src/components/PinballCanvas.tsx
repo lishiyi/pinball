@@ -442,7 +442,30 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         } else if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Slash') {
           keyboardRef.current.right = true;
         } else if (e.code === 'Space' || e.code === 'ArrowDown') {
-          keyboardRef.current.plunger = true;
+          const sim = simRef.current;
+          const atPlunger = sim && sim.world.balls.length === 1 && sim.world.ball.atPlungerRest;
+          if (e.code === 'Space' && !e.repeat && !pausedRef.current && sim && !atPlunger) {
+            if (triggerSkillPulse(sim)) {
+              sim.eventBus.flush();
+              const snap = getRoomHudSnapshot(sim);
+              setLocalHud(snap);
+              onHudUpdateRef.current(snap);
+            }
+          } else {
+            keyboardRef.current.plunger = true;
+          }
+        } else if (
+          !e.repeat &&
+          !pausedRef.current &&
+          (e.code === 'Digit1' || e.code === 'Enter' || e.code === 'KeyE')
+        ) {
+          const sim = simRef.current;
+          if (sim && triggerSkillPulse(sim)) {
+            sim.eventBus.flush();
+            const snap = getRoomHudSnapshot(sim);
+            setLocalHud(snap);
+            onHudUpdateRef.current(snap);
+          }
         } else if (
           !e.repeat &&
           !pausedRef.current &&
@@ -595,7 +618,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           };
           if (snapshot.captureRingActive) {
             showToastOnce.current('capture', zhCN.m25b.toastCapture);
-          } else if (snapshot.squad.some((m) => m.ready)) {
+          } else if (snapshot.leaderUltimate?.ready) {
             showToastOnce.current('skill', zhCN.m25b.toastSkill);
           }
           setLocalHud(snapshot);

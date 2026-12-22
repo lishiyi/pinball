@@ -22,6 +22,7 @@ export interface DamageContext {
   readonly isBossOrElite?: boolean;
   readonly skillPowerMult?: number;
   readonly rankDmgMult?: number;
+  readonly breakPowerBonus?: number;
 }
 
 export interface CombatModifier {
@@ -175,6 +176,9 @@ export class CombatPipeline {
       if (mod.modifyDamageMult) {
         modifierMult = mod.modifyDamageMult(modifierMult, ctx);
       }
+    }
+    if (!ctx.isSkill && ctx.breakPowerBonus && ctx.breakPowerBonus > 0) {
+      modifierMult *= 1 + ctx.breakPowerBonus;
     }
 
     const raw = ctx.isSkill

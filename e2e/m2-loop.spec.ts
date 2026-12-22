@@ -95,7 +95,7 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await expect(hpBadge.locator('[data-max-hearts]')).toHaveAttribute('data-max-hearts', '11');
       await expect(hpBadge.locator('svg[data-heart-state="full"]')).toHaveCount(11);
       await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段1/3');
-      await expect(page.getByTestId('squad-skill-slot-0')).toBeVisible();
+      await expect(page.getByTestId('leader-ult-btn')).toBeVisible();
 
       const battleMeta = await page.evaluate(() => ({
         snap: window.__PINBALL_DEBUG__?.getSnapshot() ?? null,

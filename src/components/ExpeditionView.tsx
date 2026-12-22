@@ -42,13 +42,14 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
       {/* Squad & Relics Strip */}
       <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#24182c] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {run.squad.map((id) => (
+          {run.squad.map((id, idx) => (
             <div
               key={id}
               className="flex items-center gap-1 rounded-full bg-[#3b2747] py-0.5 pr-2 pl-1"
             >
               <CreatureBadge creatureId={id} size={22} />
               <span className="text-[10px] font-bold text-[#fff8ec]">
+                {idx === 0 ? '👑' : '✨'}
                 {getCreature(id).name}
                 <span className="ml-0.5 text-[#ffbe55]">Lv{run.skillLevels[id] ?? 1}</span>
               </span>

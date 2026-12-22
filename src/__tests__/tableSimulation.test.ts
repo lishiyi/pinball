@@ -315,12 +315,22 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(triggerSquadSkill(sim, 0)).toBe(true);
     expect(ball.vy).toBe(120);
 
-    // 2. Lower playfield (y > 240) ascending (vy <= 0) -> no upward lift from star_burst
-    ball.y = 420;
-    ball.vy = -120;
-    sim.squad[1]!.energy = sim.squad[1]!.maxEnergy;
-    expect(triggerSquadSkill(sim, 1)).toBe(true);
-    expect(ball.vy).toBe(-120);
+    // 2. Support slot (index 1) cannot be manually cast; test star_burst with stardust_hamster as leader
+    expect(triggerSquadSkill(sim, 1)).toBe(false);
+    const starLeaderSim = createTableSimulation(640, 7002, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3,
+      squadIds: ['stardust_hamster', 'ember_fox'],
+      autoSkill: false,
+    });
+    starLeaderSim.world.ball.inLaunchLane = false;
+    starLeaderSim.world.ball.atPlungerRest = false;
+    starLeaderSim.world.ball.y = 420;
+    starLeaderSim.world.ball.vy = -120;
+    starLeaderSim.squad[0]!.energy = starLeaderSim.squad[0]!.maxEnergy;
+    expect(triggerSquadSkill(starLeaderSim, 0)).toBe(true);
+    expect(starLeaderSim.world.ball.vy).toBe(-120);
 
     // 3. Mid/lower playfield (y > 240) descending (vy > 0) -> upward lift applies!
     ball.y = 420;
@@ -329,15 +339,16 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(triggerSquadSkill(sim, 0)).toBe(true);
     expect(ball.vy).toBeLessThanOrEqual(-540);
 
-    // 4. autoSkill global 0.35s throttle prevents back-to-back multi-member firing
+    // 4. autoSkill global 0.35s throttle prevents back-to-back firing on consecutive frames
     sim.eventBus.flush();
     let skillPulses = 0;
     sim.eventBus.subscribe((ev) => {
       if (ev.kind === 'skill-pulse') skillPulses += 1;
     });
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
-    sim.squad[1]!.energy = sim.squad[1]!.maxEnergy;
     stepRoomFrame(sim, 1 / 60, IDLE);
+    // Refill immediately on the very next frame — throttle must still hold!
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
     expect(skillPulses).toBe(1);
@@ -1257,5 +1268,181 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     expect(trapSim.world.loopBreakCount).toBeGreaterThanOrEqual(1);
     expect(trapSim.world.breezeCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('concentrates all energy into Leader (slot 0) and rejects manual active casts on support slots 1 and 2', () => {
+    const sim = createTableSimulation(640, 8101, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+    });
+    const enemy = sim.enemies.find((e) => e.alive)!;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    // Collide ball with enemy to generate energy
+    ball.x = enemy.x - enemy.radius - ball.radius + 2;
+    ball.y = enemy.y;
+    ball.vx = 480;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(sim.squad[0]!.energy).toBeGreaterThan(0);
+    expect(sim.squad[1]!.energy).toBe(0);
+    expect(sim.squad[2]!.energy).toBe(0);
+
+    // Even if someone mutates support energy, manual cast on slots 1/2 must be rejected
+    sim.squad[1]!.energy = sim.squad[1]!.maxEnergy;
+    sim.squad[2]!.energy = sim.squad[2]!.maxEnergy;
+    expect(triggerSquadSkill(sim, 1)).toBe(false);
+    expect(triggerSquadSkill(sim, 2)).toBe(false);
+
+    const hud = getRoomHudSnapshot(sim);
+    expect(hud.leaderUltimate?.creatureId).toBe('ember_fox');
+    expect(hud.supports).toHaveLength(2);
+    expect(hud.supports[0]!.creatureId).toBe('bubble_otter');
+    expect(hud.supports[1]!.creatureId).toBe('leaf_hedgehog');
+    expect(hud.squad[1]!.ready).toBe(false);
+    expect(hud.squad[2]!.ready).toBe(false);
+  });
+
+  it('fires combo_bolt support passive homing shot after combo threshold and damages priority enemy', () => {
+    const sim = createTableSimulation(640, 8102, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3,
+      squadIds: ['bubble_otter', 'ember_fox'], // ember_fox in support slot 1 => combo_bolt (every 12 combos at Lv.1)
+    });
+    const support = sim.supportPassives[0]!;
+    expect(support.kind).toBe('combo_bolt');
+    const boss = sim.enemies.find((e) => e.alive)!;
+    const hpBefore = boss.hp;
+
+    let passiveProcs = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'passive-proc' && ev.targetId === 'ember_fox') passiveProcs += 1;
+    });
+
+    // Repeatedly hit a bumper or use spinner/rollover — easiest deterministic combo driver is leader ult bonusCombo
+    // or bumper hits. Here we bounce ball into a lower bumper 12 times.
+    const bumper = sim.layout.bumpers[0]!;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    for (let hit = 0; hit < support.triggerEvery; hit += 1) {
+      ball.x = bumper.x - bumper.radius - ball.radius + 1;
+      ball.y = bumper.y;
+      ball.vx = 420;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    expect(passiveProcs).toBeGreaterThanOrEqual(1);
+    expect(boss.hp).toBeLessThan(hpBefore);
+    expect(support.procCount).toBeGreaterThanOrEqual(1);
+    expect(support.procFlashTimer).toBeGreaterThan(0);
+  });
+
+  it('accelerates Leader energy charge with ult_charge_boost support passive', () => {
+    const baseSim = createTableSimulation(640, 8103, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'bubble_otter'],
+    });
+    const boostSim = createTableSimulation(640, 8103, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'stardust_hamster'], // star element + ult_charge_boost (+15%)
+    });
+
+    for (const s of [baseSim, boostSim]) {
+      const bumper = s.layout.bumpers[0]!;
+      const b = s.world.ball;
+      b.inLaunchLane = false;
+      b.atPlungerRest = false;
+      b.x = bumper.x - bumper.radius - b.radius + 1;
+      b.y = bumper.y;
+      b.vx = 420;
+      b.vy = 0;
+      stepRoomFrame(s, 1 / 60, IDLE);
+      s.eventBus.flush();
+    }
+
+    expect(boostSim.supportUltChargeMult).toBeGreaterThan(1);
+    expect(boostSim.squad[0]!.energy).toBeGreaterThan(baseSim.squad[0]!.energy);
+  });
+
+  it('applies heart_sustain first-drain mitigation and stage-clear heal in strict 5-HP multiples', () => {
+    const sim = createTableSimulation(640, 8104, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'bubble_otter'], // bubble_otter support => heart_sustain (5 HP drain shield + 5 HP stage heal)
+      hp: 80,
+      maxHp: 100,
+    });
+    const support = sim.supportPassives[0]!;
+    expect(support.kind).toBe('heart_sustain');
+    expect(support.firstDrainShieldAvailable).toBe(true);
+
+    // 1. Trigger first drain -> should lose only 5 HP (10 - 5) instead of 10 HP
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = sim.layout.playfieldCenterX;
+    ball.y = sim.layout.height + 24;
+    ball.vx = 0;
+    ball.vy = 400;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(sim.hp).toBe(80 - (DRAIN_DAMAGE_HP - HP_PER_HALF_HEART)); // 75 HP
+    expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
+    expect(support.firstDrainShieldAvailable).toBe(false);
+
+    // 2. Defeat all enemies via leader ultimate -> stage-clear sustain heal adds +5 HP (strictly multiple of 5)
+    for (const enemy of sim.enemies) {
+      enemy.hp = 1;
+    }
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    expect(triggerSquadSkill(sim, 0)).toBe(true);
+    sim.eventBus.flush();
+
+    expect(sim.status).toBe('victory');
+    expect(sim.hp).toBe(85); // 75 + 5 (ult resonance) + 5 (stage clear) = 85
+    expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
+  });
+
+  it('swaps active ultimate and support passive identities cleanly when swapping squad[0] and squad[1]', () => {
+    const simA = createTableSimulation(640, 8105, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'bubble_otter'],
+    });
+    const simB = createTableSimulation(640, 8105, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['bubble_otter', 'ember_fox'],
+    });
+
+    const hudA = getRoomHudSnapshot(simA);
+    const hudB = getRoomHudSnapshot(simB);
+
+    expect(hudA.leaderUltimate?.creatureId).toBe('ember_fox');
+    expect(hudA.leaderUltimate?.skillName).toBe(CREATURES.ember_fox!.skill.name);
+    expect(hudA.supports[0]?.creatureId).toBe('bubble_otter');
+    expect(hudA.supports[0]?.kind).toBe('heart_sustain');
+
+    expect(hudB.leaderUltimate?.creatureId).toBe('bubble_otter');
+    expect(hudB.leaderUltimate?.skillName).toBe(CREATURES.bubble_otter!.skill.name);
+    expect(hudB.supports[0]?.creatureId).toBe('ember_fox');
+    expect(hudB.supports[0]?.kind).toBe('combo_bolt');
   });
 });

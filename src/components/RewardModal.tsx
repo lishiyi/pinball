@@ -316,23 +316,26 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
               }`}
             >
               <div className="text-lg">⚡</div>
-              <div className="mt-0.5 text-[11px] font-extrabold">技能 +1 级</div>
+              <div className="mt-0.5 text-[11px] font-extrabold">强化技能 +1 级</div>
               <div className="text-[9px] font-bold opacity-85">
-                {allSkillsMaxed ? '全队已满级' : '威力+20%'}
+                {allSkillsMaxed ? '全队已满级' : '必杀/被动成长'}
               </div>
             </button>
           </div>
 
           {campKind === 'upgrade_skill' && !allSkillsMaxed && (
             <div className="flex flex-wrap justify-center gap-1.5 rounded-xl bg-[#24182c] p-2">
-              {run.squad.map((id) => {
+              {run.squad.map((id, idx) => {
                 const lv = run.skillLevels[id] ?? 1;
                 const maxed = lv >= MAX_SKILL_LEVEL;
                 const active = selectedSkillCreatureId === id;
+                const isLeader = idx === 0;
+                const roleTag = isLeader ? '👑 必杀' : '✨ 被动';
                 return (
                   <button
                     key={id}
                     type="button"
+                    data-testid={`rest-skill-target-${idx}`}
                     disabled={maxed}
                     onClick={() => setSelectedSkillCreatureId(id)}
                     className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-extrabold ${
@@ -343,7 +346,9 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                   >
                     <CreatureBadge creatureId={id} size={18} />
                     <span>{getCreature(id).name}</span>
-                    <span>{maxed ? 'MAX' : `Lv.${lv}→${lv + 1}`}</span>
+                    <span className="opacity-90">
+                      {roleTag} {maxed ? 'MAX' : `Lv.${lv}→Lv.${lv + 1}`}
+                    </span>
                   </button>
                 );
               })}

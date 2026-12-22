@@ -1,4 +1,5 @@
 import { formatHeartsText } from '../../data/biomes';
+import { getCreature } from '../../data/creatures';
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
@@ -644,6 +645,41 @@ export class HudEffectsRenderer {
           1.1,
           0.95,
         );
+        break;
+      }
+      case 'passive-proc': {
+        const creature = getCreature(event.targetId);
+        const kind = creature.passive.kind;
+        const val = Math.round(event.value);
+        const color = creature.color || '#ffbe55';
+        this.spawnBurst(event.x, event.y, 6, color, 110);
+        if (kind === 'combo_bolt') {
+          this.spawnRing(event.x, event.y, 8, 28, color, 0.24, 2.0);
+          this.spawnText(event.x, Math.max(88, event.y - 16), `✨追弹 -${val}`, color, 0.9, 0.65);
+        } else if (kind === 'mech_synergy') {
+          this.spawnRing(event.x, event.y, 8, 30, color, 0.24, 2.0);
+          this.spawnText(
+            event.x,
+            Math.max(88, event.y - 16),
+            val > 0 ? `✨共鸣 -${val}` : '✨机关共鸣',
+            color,
+            0.88,
+            0.65,
+          );
+        } else if (kind === 'heart_sustain') {
+          const hearts = val % 10 === 0 ? `${val / 10}` : (val / 10).toFixed(1);
+          this.spawnRing(event.x, event.y, 10, 34, '#6ec8ff', 0.28, 2.2);
+          this.spawnText(
+            event.x,
+            Math.max(88, event.y - 16),
+            `💧助战护心 ${hearts}❤`,
+            '#6ec8ff',
+            0.92,
+            0.75,
+          );
+        } else if (kind === 'break_power') {
+          this.spawnText(event.x, Math.max(88, event.y - 18), `💥破防+${val}%`, color, 0.82, 0.55);
+        }
         break;
       }
       default:

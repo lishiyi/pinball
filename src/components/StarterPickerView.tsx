@@ -62,8 +62,14 @@ export function StarterPickerView({ onSelectStarter }: StarterPickerViewProps) {
                 <p className="mt-0.5 text-[11px] font-semibold text-[#5a385e]/90">
                   {creature.tagline}
                 </p>
-                <div className="mt-1 rounded-lg bg-[#f7ebd4] px-2 py-1 text-[10px] font-bold text-[#462c49]">
-                  ⚡ {creature.skill.name}：{creature.skill.description}
+                <div className="mt-1 space-y-0.5 rounded-lg bg-[#f7ebd4] px-2 py-1 text-[10px] font-bold text-[#462c49]">
+                  <div>
+                    👑 作队长（必杀）：{creature.skill.name} — {creature.skill.description}
+                  </div>
+                  <div className="text-[#5a385e]">
+                    ✨ 作助战（被动）：{creature.passive.name}（{creature.passive.shortLabel}）—{' '}
+                    {creature.passive.description}
+                  </div>
                 </div>
               </div>
             </button>

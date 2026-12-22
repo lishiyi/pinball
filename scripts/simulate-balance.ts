@@ -1,6 +1,6 @@
 import type { TableNumber } from '../src/data/biomes.ts';
 import { getCampCaptureBonus, getCampWaxMultiplier } from '../src/data/campUpgrades.ts';
-import { STARTER_IDS } from '../src/data/creatures.ts';
+import { MAX_SKILL_LEVEL, STARTER_IDS } from '../src/data/creatures.ts';
 import {
   type BotSkillProfile,
   createTableSimulation,
@@ -164,12 +164,17 @@ function simulateFullRun(
     }
 
     const relicChoice = pending.relicChoices[0] ?? null;
+    const upgradableId = save.activeRun!.squad.find(
+      (id) => (save.activeRun!.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL,
+    );
     const campAction =
       save.activeRun!.hp < save.activeRun!.maxHp * 0.72
         ? ({ kind: 'heal' } as const)
         : save.activeRun!.squad.length < 3
           ? ({ kind: 'egg' } as const)
-          : ({ kind: 'upgrade_skill', creatureId: save.activeRun!.squad[0]! } as const);
+          : upgradableId
+            ? ({ kind: 'upgrade_skill', creatureId: upgradableId } as const)
+            : ({ kind: 'heal' } as const);
 
     const advanced = completeStageRestAndAdvance(save, {
       chosenRelicId: relicChoice,

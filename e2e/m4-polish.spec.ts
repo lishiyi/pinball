@@ -175,15 +175,21 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       )
       .toBe(false);
 
-    // 3. Extended bottom-bar touch drives left/right flippers without firing on squad skill button
+    // 3. Slim bottom-bar touch drives left/right flippers without firing on centered leader ultimate button
     const bottomBarBox = await page.getByTestId('battle-bottom-bar').boundingBox();
-    const skillSlotBox = await page.getByTestId('squad-skill-slot-0').boundingBox();
+    const leaderUltBox = await page.getByTestId('leader-ult-btn').boundingBox();
     expect(bottomBarBox).not.toBeNull();
-    expect(skillSlotBox).not.toBeNull();
+    expect(leaderUltBox).not.toBeNull();
+    // Old 3-slot manual skill buttons must not exist
+    await expect(page.getByTestId('squad-skill-slot-1')).toHaveCount(0);
+    await expect(page.getByTestId('squad-skill-slot-2')).toHaveCount(0);
 
-    if (bottomBarBox && skillSlotBox) {
-      // Bottom-left blank edge -> left flipper
-      await page.mouse.move(bottomBarBox.x + 4, bottomBarBox.y + bottomBarBox.height - 3);
+    if (bottomBarBox && leaderUltBox) {
+      // Bottom-left blank area beside centered leader ult button -> left flipper
+      await page.mouse.move(
+        bottomBarBox.x + Math.max(8, (leaderUltBox.x - bottomBarBox.x) * 0.5),
+        bottomBarBox.y + bottomBarBox.height * 0.5,
+      );
       await page.mouse.down();
       await expect
         .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.leftPressed))
@@ -193,10 +199,10 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
         .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.leftPressed))
         .toBe(false);
 
-      // Bottom-right blank edge -> right flipper
+      // Bottom-right blank area between leader ult button and right utility column -> right flipper
       await page.mouse.move(
-        bottomBarBox.x + bottomBarBox.width - 4,
-        bottomBarBox.y + bottomBarBox.height - 2,
+        leaderUltBox.x + leaderUltBox.width + 14,
+        bottomBarBox.y + bottomBarBox.height * 0.5,
       );
       await page.mouse.down();
       await expect
@@ -207,10 +213,10 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
         .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed))
         .toBe(false);
 
-      // Pressing squad skill button (even while disabled/charging) must NOT trigger flippers
+      // Pressing centered Leader Ultimate button (even while disabled/charging) must NOT trigger flippers
       await page.mouse.move(
-        skillSlotBox.x + skillSlotBox.width * 0.5,
-        skillSlotBox.y + skillSlotBox.height * 0.5,
+        leaderUltBox.x + leaderUltBox.width * 0.5,
+        leaderUltBox.y + leaderUltBox.height * 0.5,
       );
       await page.mouse.down();
       await page.waitForTimeout(80);
@@ -279,5 +285,102 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     await page.getByTestId('pause-abandon-btn').click();
     await page.getByTestId('pause-confirm-abandon-btn').click();
     await expect(page.getByTestId('run-result-view')).toBeVisible();
+  });
+
+  test('renders 1 Leader Ultimate + 2 pointer-events-none Support Badges and supports HomeView leader swap', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    // Seed a clean 3-pet meta save so HomeView & battle display full 1 Leader + 2 Support layout
+    const seededSave = {
+      saveVersion: 2,
+      updatedAt: Date.now(),
+      meta: {
+        starterPicked: true,
+        starCoins: 50,
+        unlockedCreatures: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+        candies: {},
+        squad: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+        firstClearFloors: [],
+        bestFloor: 0,
+        totalRuns: 1,
+        tutorialSeen: true,
+        campLevels: { tent: 0, wax: 0, cookie: 0, pocket: 0, nest: 0 },
+        creatureStars: {},
+        settings: { controlMode: 'dual', autoSkill: false },
+      },
+      activeRun: null,
+    };
+    await page.addInitScript((raw) => {
+      if (!window.sessionStorage.getItem('m4_3pet_seeded')) {
+        window.sessionStorage.setItem('m4_3pet_seeded', '1');
+        window.localStorage.setItem('pokopinball:save_v1', raw);
+      }
+    }, JSON.stringify(seededSave));
+
+    await page.goto('./?debug=1');
+    await expect(page.getByTestId('home-view')).toBeVisible();
+
+    // 1. Clicking support slot 1 swaps bubble_otter into Leader slot 0
+    await expect(page.getByTestId('home-squad-slot-0')).toContainText('小火狐');
+    await expect(page.getByTestId('home-squad-slot-1')).toContainText('泡泡獭');
+    await page.getByTestId('home-squad-slot-1').click();
+    await expect(page.getByTestId('home-squad-slot-0')).toContainText('泡泡獭');
+    await expect(page.getByTestId('home-squad-slot-1')).toContainText('小火狐');
+
+    // 2. Enter battle and verify centered leader-ult-btn + left/right support badges
+    await page.getByTestId('home-new-run-btn').click();
+    await page.getByTestId('enter-table-1-btn').click();
+    await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+    await page.evaluate(() => {
+      window.__PINBALL_DEBUG__?.actions?.launchBall?.();
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.atPlungerRest ?? true),
+      )
+      .toBe(false);
+
+    const leaderUlt = page.getByTestId('leader-ult-btn');
+    const support1 = page.getByTestId('support-badge-1');
+    const support2 = page.getByTestId('support-badge-2');
+    await expect(leaderUlt).toBeVisible();
+    await expect(support1).toBeVisible();
+    await expect(support2).toBeVisible();
+
+    // Verify no horizontal overflow on iPhone SE 375x667
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    );
+    expect(overflow).toBe(true);
+
+    // 3. Touching directly over support-badge-1 (pointer-events: none) drives LEFT flipper
+    const s1Box = await support1.boundingBox();
+    const s2Box = await support2.boundingBox();
+    expect(s1Box).not.toBeNull();
+    expect(s2Box).not.toBeNull();
+
+    if (s1Box && s2Box) {
+      await page.mouse.move(s1Box.x + s1Box.width * 0.5, s1Box.y + s1Box.height * 0.5);
+      await page.mouse.down();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.leftPressed))
+        .toBe(true);
+      await page.mouse.up();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.leftPressed))
+        .toBe(false);
+
+      // 4. Touching directly over support-badge-2 (pointer-events: none) drives RIGHT flipper
+      await page.mouse.move(s2Box.x + s2Box.width * 0.5, s2Box.y + s2Box.height * 0.5);
+      await page.mouse.down();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed))
+        .toBe(true);
+      await page.mouse.up();
+      await expect
+        .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed))
+        .toBe(false);
+    }
   });
 });
