@@ -488,9 +488,13 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const supportCoinMult = getSquadSupportCoinMultiplier(squad, skillLevels);
   const coinsAfterRank = Math.round(rawCoins * rankCoinMult);
   const rankBonusCoins = Math.max(0, coinsAfterRank - rawCoins);
+  const coinsAfterRelic = Math.round(
+    rawCoins * rankCoinMult * pipeline.relicSummary.coinRewardMult,
+  );
+  const relicBonusCoins = Math.max(0, coinsAfterRelic - coinsAfterRank);
   const coinMult = rankCoinMult * pipeline.relicSummary.coinRewardMult * supportCoinMult;
   const coinsEarned = Math.round(rawCoins * coinMult);
-  const relicBonusCoins = Math.max(0, coinsEarned - coinsAfterRank);
+  const supportBonusCoins = Math.max(0, coinsEarned - coinsAfterRelic);
 
   const relicChoices = isTableBoss
     ? []
@@ -510,6 +514,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     rankLevel: nextRankLevel,
     rankBonusCoins,
     relicBonusCoins,
+    supportBonusCoins,
     bondStacksGained,
     hpHealed: actualHealed,
     capturedIds: [...input.capturedIds],

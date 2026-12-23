@@ -79,4 +79,17 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
       }
     }
   });
+
+  it('strictly improves every collectible creature passive at each upgrade level Lv.1 -> Lv.4', () => {
+    for (const id of COLLECTIBLE_CREATURE_IDS) {
+      const c = getCreature(id);
+      for (let lv = 2; lv <= MAX_SKILL_LEVEL; lv += 1) {
+        const prev = getPassiveEffectiveValue(c.passive, lv - 1);
+        const curr = getPassiveEffectiveValue(c.passive, lv);
+        expect(curr, `${c.id} Lv.${lv - 1}->${lv} passive stalled at ${curr}`).toBeGreaterThan(
+          prev,
+        );
+      }
+    }
+  });
 });

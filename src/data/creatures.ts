@@ -353,10 +353,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'bubble_heart_sustain',
       name: '暖心泡泡护',
       shortLabel: '暖心续航',
-      description: '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（满级 +1❤）',
+      description:
+        '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
       kind: 'heart_sustain',
       baseValue: 5,
-      perLevelValue: 2,
+      perLevelValue: 5,
       firstDrainMitigationHp: 5,
     },
   },
@@ -391,10 +392,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'wave_heart_sustain',
       name: '潮汐护航',
       shortLabel: '暖心续航',
-      description: '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（Lv.2 起 +1❤）',
+      description:
+        '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +1❤（每级 +0.5❤，满级 +2.5❤）',
       kind: 'heart_sustain',
-      baseValue: 5,
-      perLevelValue: 2.5,
+      baseValue: 10,
+      perLevelValue: 5,
       firstDrainMitigationHp: 5,
     },
   },
@@ -429,10 +431,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'dew_heart_sustain',
       name: '清露滋养',
       shortLabel: '通关回血',
-      description: '每阶段通关额外回复 +0.5❤（满级 +1❤），且每场首次掉球减免 0.5❤ 并展开 3s 护盾',
+      description:
+        '每阶段通关额外回复 +0.5❤（每级 +0.5❤，满级 +2❤），且每场首次掉球减免 0.5❤ 并展开 3s 护盾',
       kind: 'heart_sustain',
       baseValue: 5,
-      perLevelValue: 2,
+      perLevelValue: 5,
       firstDrainMitigationHp: 5,
     },
   },
@@ -468,10 +471,10 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '珍珠圣露',
       shortLabel: '通关回血',
       description:
-        '每阶段通关额外回复 +0.5❤（Lv.2 起 +1❤），且每场首次掉球减免 0.5❤ 并展开 3s 护盾',
+        '每阶段通关额外回复 +1❤（每级 +0.5❤，满级 +2.5❤），且每场首次掉球减免 0.5❤ 并展开 3s 护盾',
       kind: 'heart_sustain',
-      baseValue: 5,
-      perLevelValue: 2.5,
+      baseValue: 10,
+      perLevelValue: 5,
       firstDrainMitigationHp: 5,
     },
   },
@@ -882,10 +885,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'cotton_heart_sustain',
       name: '柔云庇护',
       shortLabel: '暖心续航',
-      description: '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（满级 +1❤）',
+      description:
+        '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
       kind: 'heart_sustain',
       baseValue: 5,
-      perLevelValue: 2,
+      perLevelValue: 5,
       firstDrainMitigationHp: 5,
     },
   },
@@ -1416,13 +1420,13 @@ export function getScaledSkillEnergyCost(baseMaxEnergy: number, skillLevel: numb
 
 /**
  * Evaluates a support passive's scaled numeric value for Lv.1..4.
- * For `heart_sustain`, always quantizes strictly to 5-HP (0.5❤) increments capped at 10 HP (1❤).
+ * For `heart_sustain`, always quantizes strictly to 5-HP (0.5❤) increments capped at 25 HP (2.5❤).
  */
 export function getPassiveEffectiveValue(passive: CreaturePassive, skillLevel: number): number {
   const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
   const raw = passive.baseValue + (clamped - 1) * passive.perLevelValue;
   if (passive.kind === 'heart_sustain') {
-    return roundToHalfHeart(Math.min(10, raw), HP_PER_HALF_HEART);
+    return roundToHalfHeart(Math.min(25, raw), HP_PER_HALF_HEART);
   }
   return raw;
 }

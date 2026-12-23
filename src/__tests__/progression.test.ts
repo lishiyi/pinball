@@ -615,8 +615,43 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       rankEnergy: 0,
     });
 
-    expect(boostRes.activeRun!.pendingStageRest!.coinsEarned).toBeGreaterThan(
+    const boostPending = boostRes.activeRun!.pendingStageRest!;
+    expect(boostPending.coinsEarned).toBeGreaterThan(
       baseRes.activeRun!.pendingStageRest!.coinsEarned,
+    );
+    expect(boostPending.relicBonusCoins).toBe(0);
+    expect(boostPending.supportBonusCoins).toBe(
+      boostPending.coinsEarned - baseRes.activeRun!.pendingStageRest!.coinsEarned,
+    );
+
+    // Combined lucky_coin relic + clover_cat support attributes each bonus separately
+    const bothSave: typeof baseSave = {
+      ...boostedSave,
+      activeRun: {
+        ...boostedSave.activeRun!,
+        relicIds: ['lucky_coin'],
+      },
+    };
+    const bothRes = resolveStageCleared(bothSave, {
+      endingHp: 90,
+      capturedIds: [],
+      rankLevel: 1,
+      rankEnergy: 0,
+    });
+    const bothPending = bothRes.activeRun!.pendingStageRest!;
+    const table1Base = getExpeditionTable(1).stageCoins[1];
+    expect(bothPending.relicBonusCoins).toBeGreaterThan(0);
+    expect(bothPending.supportBonusCoins).toBeGreaterThan(0);
+    expect(
+      table1Base +
+        (bothPending.rankBonusCoins ?? 0) +
+        (bothPending.relicBonusCoins ?? 0) +
+        (bothPending.supportBonusCoins ?? 0),
+    ).toBe(bothPending.coinsEarned);
+
+    const migrated = migrateSave(bothRes);
+    expect(migrated?.activeRun?.pendingStageRest?.supportBonusCoins).toBe(
+      bothPending.supportBonusCoins,
     );
   });
 });

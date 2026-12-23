@@ -106,6 +106,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
               ? `（★Lv.${reward.rankLevel ?? run.rankLevel} +${reward.rankBonusCoins}）`
               : ''}
             {(reward.relicBonusCoins ?? 0) > 0 ? `（遗物 +${reward.relicBonusCoins}）` : ''}
+            {(reward.supportBonusCoins ?? 0) > 0 ? `（辅助 +${reward.supportBonusCoins}）` : ''}
           </span>
           {!reward.isTableBoss && (
             <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#215942]">

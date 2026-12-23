@@ -8,6 +8,7 @@ export const CAPTURE_RING_BASE_COOLDOWN = 1.2;
 export const CAPTURE_SHAKE_DURATION = 0.8;
 export const CAPTURE_FAIL_COOLDOWN = 4.0;
 export const MERCY_BREAK_DURATION = 4.8;
+export const MERCY_INVULN_DURATION = 0.8;
 
 export interface CapturableEnemyLike {
   readonly id: string;

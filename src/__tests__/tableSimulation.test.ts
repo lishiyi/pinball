@@ -17,6 +17,7 @@ import {
 import {
   MAX_ACTIVE_BALLS,
   MULTIBALL_SHIELD_SECONDS,
+  RANK_ENERGY_REWARDS,
   RANK_GOLDEN_BUMPER_KICK_MULT,
   RANK_THRESHOLDS,
 } from '../engine/rankSystem';
@@ -1585,12 +1586,12 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.curseTiles.length).toBe(1);
 
     const hpTeamBefore = sim.hp;
-    // Move ball to lower deck so boss pauses normal charging; let curse tile expire cleanly
+    // Move ball to lower deck -> upper-deck curse tile TTL must pause while unreachable
     ball.x = 166;
     ball.y = 840;
     ball.vx = 0;
     ball.vy = 0;
-    boss.chargeProgress = 0.4;
+    boss.chargeProgress = 0.8;
     sim.curseTiles[0]!.ttl = 0.05;
     let exploded = false;
     sim.eventBus.subscribe((ev) => {
@@ -1599,12 +1600,27 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     stepRoomFrame(sim, 0.1, IDLE);
     sim.eventBus.flush();
 
+    expect(exploded).toBe(false);
+    expect(sim.curseTiles.length).toBe(1);
+    expect(sim.curseTiles[0]!.ttl).toBeCloseTo(0.05, 4);
+    expect(boss.chargeProgress).toBeCloseTo(0.8, 4);
+
+    // Return ball to upper deck (away from curse tile) -> TTL expires, charge boosts by +0.25 capped at 0.90
+    ball.x = 166;
+    ball.y = 580;
+    ball.vx = 0;
+    ball.vy = 0;
+    boss.freezeTimer = 1.0; // Isolate curse timeout boost from normal boss charge advance
+    stepRoomFrame(sim, 0.1, IDLE);
+    sim.eventBus.flush();
+
     expect(exploded).toBe(true);
     expect(sim.curseTiles.length).toBe(0);
-    expect(boss.chargeProgress).toBeCloseTo(0.65, 2);
-    expect(sim.hp).toBe(hpTeamBefore); // Never deals direct cross-deck HP damage
+    expect(boss.chargeProgress).toBeCloseTo(0.9, 2);
+    expect(sim.hp).toBe(hpTeamBefore); // Never deals direct HP damage or instant unreactable attack
 
     // clearDynamicAftermath clears active curse tiles
+    boss.freezeTimer = 0;
     sim.elapsedSeconds += 12;
     ball.x = 166;
     ball.y = 460;
@@ -1923,5 +1939,177 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(Math.hypot(b3.x - wellVis.x, b3.y - wellVis.y)).toBeGreaterThan(
       wellVis.radius + b3.radius,
     );
+  });
+
+  it('prevents combo_bolt follow-up shots from piercing first-capture mercy protection via mercyInvulnTimer', () => {
+    const sim = createTableSimulation(640, 9201, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['bubble_otter', 'ember_fox'], // ember_fox in support slot 1 => combo_bolt
+      unlockedCreatureIds: ['bubble_otter', 'ember_fox'],
+      disableBreezeNudge: true,
+    });
+
+    const wild = sim.enemies.find(
+      (e) => e.alive && e.capturable && !sim.unlockedSet.has(e.creatureId),
+    )!;
+    expect(wild).toBeDefined();
+    // Put combo_bolt 1 combo away from firing so the colliding hit's addCombo triggers combo_bolt immediately
+    const boltSupport = sim.supportPassives.find((p) => p.kind === 'combo_bolt')!;
+    boltSupport.comboAccumulator = boltSupport.triggerEvery - 1;
+
+    // Make enemy low enough that combo_bolt triggers mercy-break (leaving 1 HP)
+    wild.hp = 5;
+    // Ensure wild is the priority enemy for combo_bolt
+    for (const e of sim.enemies) {
+      if (e.id !== wild.id) {
+        e.alive = false;
+        e.collider.active = false;
+      }
+    }
+
+    let mercyCount = 0;
+    let defeatCount = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'mercy-break' && ev.targetId === wild.id) mercyCount += 1;
+      if (ev.kind === 'enemy-defeated' && ev.targetId === wild.id) defeatCount += 1;
+    });
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = wild.x - wild.radius - ball.radius + 3;
+    ball.y = wild.y;
+    ball.vx = 540;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(mercyCount).toBe(1);
+    expect(defeatCount).toBe(0);
+    expect(wild.alive).toBe(true);
+    expect(wild.hp).toBe(1);
+    expect(wild.mercyInvulnTimer).toBeGreaterThan(0.5);
+
+    // After mercy invulnerability window expires, a follow-up hit can finish the enemy
+    for (let f = 0; f < 60; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+    }
+    expect(wild.mercyInvulnTimer).toBe(0);
+    wild.hitCooldown = 0;
+    ball.x = wild.x - wild.radius - ball.radius + 3;
+    ball.y = wild.y;
+    ball.vx = 540;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(defeatCount).toBe(1);
+    expect(wild.alive).toBe(false);
+  });
+
+  it('never defeats a Stage-2 chest mimic twice when combo_bolt kills it during ball collision', () => {
+    const sim = createTableSimulation(640, 9202, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 2,
+      squadIds: ['bubble_otter', 'ember_fox'],
+      unlockedCreatureIds: ['bubble_otter', 'ember_fox'],
+      disableBreezeNudge: true,
+    });
+
+    const chest = sim.enemies.find((e) => e.alive && e.isChest)!;
+    expect(chest).toBeDefined();
+    for (const e of sim.enemies) {
+      if (e.id !== chest.id) {
+        e.alive = false;
+        e.collider.active = false;
+      }
+    }
+
+    const boltSupport = sim.supportPassives.find((p) => p.kind === 'combo_bolt')!;
+    boltSupport.comboAccumulator = boltSupport.triggerEvery - 1;
+    chest.hp = 5;
+
+    let defeatCount = 0;
+    let chestBrokenCount = 0;
+    let multiballCount = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'enemy-defeated' && ev.targetId === chest.id) defeatCount += 1;
+      if (ev.kind === 'chest-opened' && ev.targetId === chest.id) chestBrokenCount += 1;
+      if (ev.kind === 'multiball-start') multiballCount += 1;
+    });
+
+    const rankBefore = sim.rankEnergy;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = chest.x - chest.radius - ball.radius + 3;
+    ball.y = chest.y;
+    ball.vx = 520;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(defeatCount).toBe(1);
+    expect(chestBrokenCount).toBe(1);
+    expect(multiballCount).toBe(1);
+    expect(sim.chestBonusCoins).toBe(CHEST_BONUS_COINS);
+    expect(sim.rankEnergy - rankBefore).toBe(RANK_ENERGY_REWARDS.eliteOrChest);
+  });
+
+  it('accumulates fractional Rank energy so small spinner ticks preserve support rank bonuses', () => {
+    const sim = createTableSimulation(640, 9203, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'clover_cat'], // clover_cat Lv.1 => +22% rank energy boost
+    });
+    expect(sim.supportRankMult).toBeCloseTo(1.22, 4);
+
+    // 50 single-point spinner ticks * 1.22 = 61 exact energy (previously rounded to 50)
+    for (let i = 0; i < 50; i += 1) {
+      addTableRankEnergy(sim, 1);
+    }
+    expect(sim.rankEnergy).toBe(61);
+  });
+
+  it('respawns an unopened Sealed Dungeon Chest after resetRoomBall without duplicating an opened chest', () => {
+    const sim = createTableSimulation(640, 9204, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+    });
+    for (let f = 0; f < 190; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+    }
+    expect(sim.dungeonChest).not.toBeNull();
+    expect(sim.dungeonChestSpawnedThisStage).toBe(true);
+
+    // Reset while unopened -> clears current chest and allows respawn on next step
+    resetRoomBall(sim);
+    expect(sim.dungeonChest).toBeNull();
+    expect(sim.dungeonChestSpawnedThisStage).toBe(false);
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.dungeonChest).not.toBeNull();
+    expect(sim.dungeonChestSpawnedThisStage).toBe(true);
+
+    // Open chest via final lock hit, then reset -> must NOT spawn a second chest in the same stage
+    const chest = sim.dungeonChest!;
+    chest.locks = 1;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = chest.x - chest.radius - ball.radius + 3;
+    ball.y = chest.y;
+    ball.vx = 420;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.dungeonChest).toBeNull();
+    resetRoomBall(sim);
+    expect(sim.dungeonChestSpawnedThisStage).toBe(true);
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    expect(sim.dungeonChest).toBeNull();
   });
 });

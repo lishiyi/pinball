@@ -55,6 +55,7 @@ import {
   computeCaptureRate,
   evaluateMercyBreak,
   MERCY_BREAK_DURATION,
+  MERCY_INVULN_DURATION,
   selectCaptureTarget,
 } from './captureSystem';
 import { CombatEventBus } from './combatEvents';
@@ -148,6 +149,7 @@ export interface SimEnemy {
   broken: boolean;
   breakTimer: number;
   mercyBreakTriggered: boolean;
+  mercyInvulnTimer: number;
   captureCooldown: number;
   captureShakeTimer: number;
   pendingCaptureSuccess: boolean;
@@ -518,6 +520,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly campCaptureBonus: number;
   rankLevel: number;
   rankEnergy: number;
+  rankEnergyFraction: number;
   rank5MultiballTriggered: boolean;
   tableBondStacks: number;
   viewportHeight: number;
@@ -602,6 +605,7 @@ function buildEnemyFromStageSpawn(spawn: StageEnemySpawn, index: number): SimEne
     broken: false,
     breakTimer: 0,
     mercyBreakTriggered: false,
+    mercyInvulnTimer: 0,
     captureCooldown: 0,
     captureShakeTimer: 0,
     pendingCaptureSuccess: false,
@@ -700,6 +704,7 @@ function createSandboxEnemies(layout: TableLayout): SimEnemy[] {
       broken: false,
       breakTimer: 0,
       mercyBreakTriggered: false,
+      mercyInvulnTimer: 0,
       captureCooldown: 0,
       captureShakeTimer: 0,
       pendingCaptureSuccess: false,
@@ -1003,6 +1008,7 @@ export function createRoomSimulation(
     campCaptureBonus: options?.campCaptureBonus ?? 0,
     rankLevel: initialRankLevel,
     rankEnergy: initialRankEnergy,
+    rankEnergyFraction: 0,
     rank5MultiballTriggered: initialRankLevel >= RANK_MAX_DMG_LEVEL,
     tableBondStacks: initialBondStacks,
     viewportHeight,
@@ -1341,9 +1347,13 @@ export function triggerMultiball(
  */
 export function addTableRankEnergy(sim: RoomSimulation, amount: number): void {
   if (amount <= 0 || sim.status !== 'playing') return;
-  const scaledAmount =
-    sim.supportRankMult > 1 ? Math.max(1, Math.round(amount * sim.supportRankMult)) : amount;
-  sim.rankEnergy += scaledAmount;
+  const exactGain = sim.supportRankMult > 1 ? amount * sim.supportRankMult : amount;
+  const total = sim.rankEnergyFraction + exactGain;
+  const wholeGain = Math.floor(total + 1e-9);
+  sim.rankEnergyFraction = Math.max(0, total - wholeGain);
+  if (wholeGain > 0) {
+    sim.rankEnergy += wholeGain;
+  }
   if (sim.supportRankMult > 1 && amount >= 5) {
     for (let i = 0; i < sim.supportPassives.length; i += 1) {
       const p = sim.supportPassives[i]!;
@@ -2236,6 +2246,7 @@ function applyEnemyDamage(
   rawDamage: number,
   isCrit: boolean,
 ): void {
+  if (!enemy.alive || enemy.mercyInvulnTimer > 0) return;
   const mercy = evaluateMercyBreak(enemy, rawDamage, sim.unlockedSet);
   enemy.hp = Math.max(0, enemy.hp - mercy.finalDamage);
   enemy.hitFlash = 1;
@@ -2245,6 +2256,7 @@ function applyEnemyDamage(
 
   if (mercy.triggeredMercy) {
     enemy.mercyBreakTriggered = true;
+    enemy.mercyInvulnTimer = MERCY_INVULN_DURATION;
     enemy.broken = true;
     enemy.breakTimer = MERCY_BREAK_DURATION;
     enemy.chargeProgress = 0;
@@ -2516,6 +2528,7 @@ function respawnWave(sim: RoomSimulation): void {
     enemy.broken = false;
     enemy.breakTimer = 0;
     enemy.mercyBreakTriggered = false;
+    enemy.mercyInvulnTimer = 0;
     enemy.captureCooldown = 0;
     enemy.captureShakeTimer = 0;
     enemy.chargeProgress = 0;
@@ -2527,7 +2540,11 @@ function respawnWave(sim: RoomSimulation): void {
 }
 
 export function resetRoomBall(sim: RoomSimulation): void {
+  const hadUnopenedChest = sim.dungeonChest !== null;
   clearDynamicAftermath(sim);
+  if (hadUnopenedChest) {
+    sim.dungeonChestSpawnedThisStage = false;
+  }
   resetBallToLaunchLane(sim.world);
   sim.ballTrail.length = 0;
   sim.ballTrails.clear();
@@ -3346,6 +3363,7 @@ export function stepRoomFrame(
           addCombo(sim, 1);
           sim.totalHits += 1;
           addSquadEnergy(sim, 8);
+          if (!enemy.alive) return;
 
           // M2.5b: regular hits push back charge (boosted by support `break_power`);
           // ANY hit in last 30% red danger zone interrupts & breaks!
@@ -3556,10 +3574,15 @@ export function stepRoomFrame(
     }
   }
 
-  // Update Curse Tiles TTL -> timeout boosts caster charge by +0.25 without cross-deck HP loss
+  const activeBallDecks = getActiveBallDecks(sim);
+
+  // Update Curse Tiles TTL -> pause while no live ball occupies that deck;
+  // timeout boosts caster charge by +0.25 (capped at 0.90 so returning players still have reaction time)
   for (let i = sim.curseTiles.length - 1; i >= 0; i -= 1) {
     const curse = sim.curseTiles[i]!;
-    curse.ttl -= simDt;
+    if (activeBallDecks.has(curse.deck)) {
+      curse.ttl -= simDt;
+    }
     if (curse.ttl <= 0 || curse.dispelled) {
       const cx = curse.x;
       const cy = curse.y;
@@ -3569,7 +3592,10 @@ export function stepRoomFrame(
       if (!wasDispelled && sim.status === 'playing') {
         const caster = sim.enemyById.get(casterId);
         if (caster?.alive) {
-          caster.chargeProgress = Math.min(1, caster.chargeProgress + 0.25);
+          caster.chargeProgress = Math.max(
+            caster.chargeProgress,
+            Math.min(0.9, caster.chargeProgress + 0.25),
+          );
         }
         sim.eventBus.push('curse-tile-explode', cx, cy, 25, 0, casterId);
       }
@@ -3706,6 +3732,9 @@ export function stepRoomFrame(
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
     if (enemy.hitCooldown > 0) enemy.hitCooldown = Math.max(0, enemy.hitCooldown - simDt);
+    if (enemy.mercyInvulnTimer > 0) {
+      enemy.mercyInvulnTimer = Math.max(0, enemy.mercyInvulnTimer - simDt);
+    }
     if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - simDt * 5.5);
     if (enemy.squash > 0) enemy.squash = Math.max(0, enemy.squash - simDt * 6.5);
     if (enemy.freezeTimer > 0) enemy.freezeTimer = Math.max(0, enemy.freezeTimer - simDt);
@@ -3796,7 +3825,6 @@ export function stepRoomFrame(
     }
   }
 
-  const activeBallDecks = getActiveBallDecks(sim);
   const hasBallInPlay = activeBallDecks.size > 0;
 
   // Auto-skill trigger for Leader ultimate when enabled (0.35s global throttle)
