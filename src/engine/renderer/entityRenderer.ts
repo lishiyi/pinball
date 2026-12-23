@@ -826,12 +826,59 @@ export function renderEnemy(
     ctx.restore();
   }
   if (enemy.freezeTimer > 0) {
+    const iceR = r + 5.2;
     ctx.save();
+    ctx.translate(enemy.x, enemy.y);
+
+    // Translucent frosted ice-crystal hexagon shell
     ctx.beginPath();
-    ctx.arc(enemy.x, enemy.y, r + 4.5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(130, 224, 255, 0.9)';
-    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 6; i += 1) {
+      const a = -Math.PI / 6 + (i * Math.PI) / 3;
+      const px = Math.cos(a) * iceR;
+      const py = Math.sin(a) * iceR;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const frostGrad = ctx.createLinearGradient(-iceR, -iceR, iceR, iceR);
+    frostGrad.addColorStop(0, 'rgba(232, 252, 255, 0.34)');
+    frostGrad.addColorStop(0.5, 'rgba(110, 200, 255, 0.16)');
+    frostGrad.addColorStop(1, 'rgba(46, 128, 196, 0.28)');
+    ctx.fillStyle = frostGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(208, 246, 255, 0.92)';
+    ctx.lineWidth = 1.9;
+    ctx.lineJoin = 'round';
     ctx.stroke();
+
+    // Top-left bright specular ice bevel ridge
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(-Math.PI * 0.83) * (iceR - 1.5), Math.sin(-Math.PI * 0.83) * (iceR - 1.5));
+    ctx.lineTo(Math.cos(-Math.PI * 0.5) * (iceR - 1.5), Math.sin(-Math.PI * 0.5) * (iceR - 1.5));
+    ctx.lineTo(Math.cos(-Math.PI * 0.17) * (iceR - 1.5), Math.sin(-Math.PI * 0.17) * (iceR - 1.5));
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // 4 miniature outward frost crystal spikes at diagonal corners
+    for (let i = 0; i < 4; i += 1) {
+      const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(iceR - 1.5, -2.4);
+      ctx.lineTo(iceR + 4.2, 0);
+      ctx.lineTo(iceR - 1.5, 2.4);
+      ctx.closePath();
+      ctx.fillStyle = '#d8f7ff';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(54, 140, 206, 0.85)';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
   }
   if (eligible) {
@@ -851,10 +898,19 @@ export function renderEnemy(
     ctx.restore();
   } else if (enemy.freezeTimer > 0) {
     ctx.save();
-    ctx.font = 'bold 10px sans-serif';
+    const badgeY = enemy.y - r - 12;
+    ctx.beginPath();
+    ctx.roundRect(enemy.x - 24, badgeY - 7.5, 48, 15, 7.5);
+    ctx.fillStyle = 'rgba(18, 42, 72, 0.88)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180, 240, 255, 0.88)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.font = 'bold 9.5px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#9eeaff';
-    ctx.fillText('❄️ 冻结', enemy.x, enemy.y - r - 8);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#e8fbff';
+    ctx.fillText('❄️ 冻结', enemy.x, badgeY + 0.5);
     ctx.restore();
   }
 
@@ -1291,11 +1347,58 @@ export function renderBall(
     ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
     ctx.stroke();
   } else if (enchantColor) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 3.4, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = hexToRgba(enchantColor, 0.88);
-    ctx.stroke();
+    // Rotating segmented elemental aura arcs + 3 orbiting elemental glints (zero setLineDash)
+    const spin = elapsedSeconds * 4.6;
+    const orbitR = r + 4.0;
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(enchantColor, 0.82);
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i += 1) {
+      const a0 = spin + (i * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, orbitR, a0, a0 + 1.15);
+      ctx.stroke();
+
+      const gx = Math.cos(a0 + 1.28) * orbitR;
+      const gy = Math.sin(a0 + 1.28) * orbitR;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(a0 + 1.28);
+      if (enchantKind === 'frost-prism') {
+        // Faceted ice diamond glint
+        ctx.fillStyle = '#e8fbff';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.5);
+        ctx.lineTo(1.8, 0);
+        ctx.lineTo(0, 2.5);
+        ctx.lineTo(-1.8, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (enchantKind === 'starfall') {
+        // 4-point gilded star spark
+        ctx.fillStyle = '#fff2be';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.8);
+        ctx.lineTo(0.85, -0.85);
+        ctx.lineTo(2.8, 0);
+        ctx.lineTo(0.85, 0.85);
+        ctx.lineTo(0, 2.8);
+        ctx.lineTo(-0.85, 0.85);
+        ctx.lineTo(-2.8, 0);
+        ctx.lineTo(-0.85, -0.85);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Venom-fire glowing ember wisp
+        ctx.fillStyle = '#d8ff9e';
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
   } else if (isPrismatic) {
     ctx.beginPath();
     ctx.arc(0, 0, r + 3, 0, Math.PI * 2);

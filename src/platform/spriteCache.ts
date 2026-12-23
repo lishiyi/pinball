@@ -10,11 +10,21 @@ interface CachedSpriteEntry {
 
 const spriteEntries = new Map<string, CachedSpriteEntry>();
 
+const PROP_SPRITE_PATHS: Readonly<Record<string, string>> = {
+  sealed_chest_t1: 'assets/props/sealed_chest_t1.webp',
+  sealed_chest_t2: 'assets/props/sealed_chest_t2.webp',
+  sealed_chest_t3: 'assets/props/sealed_chest_t3.webp',
+};
+
 /**
- * Resolves a creature's versioned WebP URL (?v=<8-char-hash>) via updateManager.
+ * Resolves a creature or dungeon prop's versioned WebP URL (?v=<8-char-hash>) via updateManager.
  */
-export function resolveCreatureSpriteUrl(creatureId: string): string {
-  const cfg = getCreature(creatureId);
+export function resolveCreatureSpriteUrl(spriteId: string): string {
+  const propPath = PROP_SPRITE_PATHS[spriteId];
+  if (propPath) {
+    return updateManager.resolveMediaUrl(propPath);
+  }
+  const cfg = getCreature(spriteId);
   return updateManager.resolveMediaUrl(cfg.spritePath);
 }
 

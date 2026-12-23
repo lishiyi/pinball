@@ -512,7 +512,7 @@ export function renderPinballFrame(
     } else if (vis.type === 'spore-geyser') {
       renderSporeGeyser(ctx, vis, sim.elapsedSeconds, glowCache);
     } else if (vis.type === 'prism-turret') {
-      renderPrismTurret(ctx, vis, glowCache);
+      renderPrismTurret(ctx, vis, glowCache, sim.elapsedSeconds);
     } else if (vis.type === 'gravity-well') {
       renderGravityWell(ctx, vis, glowCache);
     }
@@ -544,7 +544,14 @@ export function renderPinballFrame(
     renderCurseTile(ctx, sim.curseTiles[i]!, sim.elapsedSeconds, glowCache);
   }
   if (sim.dungeonChest) {
-    renderDungeonChest(ctx, sim.dungeonChest, sim.elapsedSeconds, glowCache, sim.tableNumber);
+    renderDungeonChest(
+      ctx,
+      sim.dungeonChest,
+      sim.elapsedSeconds,
+      glowCache,
+      sim.tableNumber,
+      spriteLookup?.(`sealed_chest_t${sim.tableNumber}`),
+    );
   }
   for (let i = 0; i < sim.pickupMotes.length; i += 1) {
     renderPickupMote(ctx, sim.pickupMotes[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);

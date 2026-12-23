@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { TableNumber } from '../data/biomes';
@@ -151,10 +151,67 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
         tableNumber,
         wireframe: true,
       });
-      // Populate dynamic visual states (ball trail, plunger charge, combo shot, bubble shield)
+      // Populate dynamic visual states (ball trail, plunger charge, combo shot, bubble shield,
+      // plus 2c43f19 dungeon gimmicks: curse tiles, sealed chest, enchant, frozen enemy, prism laser)
       sim.ballTrail.push({ x: 160, y: 920 }, { x: 164, y: 900 }, { x: 168, y: 880 });
       sim.world.plunger.charge = 0.72;
       sim.world.ball.bubbleShieldTimer = 4;
+      sim.ballEnchantTimer = 6.5;
+      sim.ballEnchantKind =
+        tableNumber === 2 ? 'frost-prism' : tableNumber === 3 ? 'starfall' : 'venom-fire';
+      sim.curseTiles.push({
+        id: 'test-curse',
+        deck: 'lower',
+        x: 166,
+        y: 856,
+        radius: 22,
+        ttl: 2.2,
+        maxTtl: 8,
+        casterId: sim.enemies[0]?.id ?? 'enemy-0',
+        dispelled: false,
+        collider: {
+          kind: 'circle',
+          id: 'test-curse',
+          tag: 'curse-tile',
+          x: 166,
+          y: 856,
+          radius: 22,
+          restitution: 0,
+          isSensor: true,
+        },
+      });
+      sim.dungeonChest = {
+        id: 'test-chest',
+        x: 166,
+        y: 412,
+        radius: 15,
+        locks: 2,
+        maxLocks: 3,
+        hitCooldown: 0,
+        pulse: 0.4,
+        collider: {
+          kind: 'circle',
+          id: 'test-chest',
+          tag: 'dungeon-chest',
+          x: 166,
+          y: 412,
+          radius: 15,
+          restitution: 0.9,
+        },
+      };
+      if (tableNumber === 2) {
+        sim.prismLaserBeams.push({
+          startX: 166,
+          startY: 412,
+          endX: 300,
+          endY: 260,
+          elapsed: 0.08,
+          duration: 0.28,
+        });
+      }
+      if (sim.enemies[0]) {
+        sim.enemies[0].freezeTimer = 1.5;
+      }
       sim.lockedCaptureTargetId = sim.enemies[0]?.id ?? null;
       sim.comboShotTarget = {
         target: 'center-pad',
@@ -165,7 +222,24 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
 
       const effects = new HudEffectsRenderer();
       const { ctx, calls } = createMock2dContext();
+      const fakeSprite = {} as unknown as CanvasImageSource;
 
+      // Render once with sprite lookup (exercises WebP sticker sealed chest path)
+      expect(() =>
+        renderPinballFrame(
+          ctx,
+          sim,
+          glowCache,
+          effects,
+          360,
+          640,
+          2,
+          () => fakeSprite,
+          backdropCache,
+        ),
+      ).not.toThrow();
+
+      // Render again without sprite lookup (exercises Canvas 2D miniature fallback path)
       expect(() =>
         renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
       ).not.toThrow();
@@ -178,6 +252,25 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       expect(() => renderStaticTableBackdrop(direct.ctx, sim.layout)).not.toThrow();
       expect(direct.calls.setLineDash ?? 0).toBe(0);
     }
+  });
+
+  it('ships 3 table-themed sealed dungeon chest WebP sticker sprites under 65 KB combined', () => {
+    let totalBytes = 0;
+    for (const tableNumber of [1, 2, 3] as readonly TableNumber[]) {
+      const spritePath = join(
+        resolve(process.cwd()),
+        'public',
+        'assets',
+        'props',
+        `sealed_chest_t${tableNumber}.webp`,
+      );
+      expect(existsSync(spritePath), `Missing prop sprite ${spritePath}`).toBe(true);
+      const size = statSync(spritePath).size;
+      expect(size).toBeGreaterThan(1024);
+      expect(size).toBeLessThan(25 * 1024);
+      totalBytes += size;
+    }
+    expect(totalBytes).toBeLessThan(65 * 1024);
   });
 
   it('keeps src/engine/renderer/ completely free of shadowBlur, ctx.filter, and setLineDash calls', () => {

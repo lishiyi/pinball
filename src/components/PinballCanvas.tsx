@@ -262,6 +262,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       preloadCreatureSprites([
         ...sim.enemies.map((e) => e.creatureId),
         ...sim.squad.map((m) => m.creatureId),
+        `sealed_chest_t${sim.tableNumber}`,
       ]);
 
       const unsubEvents = sim.eventBus.subscribe((event) => {

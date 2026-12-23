@@ -3,6 +3,7 @@ import { getCreature } from '../../data/creatures';
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
+import { getTableArtTheme, hexToRgba } from './playfieldInserts';
 
 interface ParticleSlot {
   active: boolean;
@@ -955,56 +956,88 @@ export class HudEffectsRenderer {
     const w = sim.layout.width;
     const h = sim.camera.viewportHeight;
 
-    // Compact top-center Enchanted Ball countdown capsule (zero shadowBlur)
+    // Beveled tabletop-metallic Enchanted Ball countdown plaque (zero shadowBlur)
     if (sim.ballEnchantTimer > 0 && sim.ballEnchantKind) {
+      const theme = getTableArtTheme(sim.tableNumber);
       const frac = Math.max(
         0,
         Math.min(1, sim.ballEnchantTimer / Math.max(1, sim.ballEnchantMaxDuration)),
       );
-      const pillW = 128;
-      const pillH = 20;
+      const pillW = 136;
+      const pillH = 22;
       const px = (w - pillW) * 0.5;
-      const py = 10;
+      const py = 9;
       const accent =
         sim.ballEnchantKind === 'frost-prism'
           ? '#6ec8ff'
           : sim.ballEnchantKind === 'starfall'
             ? '#d6a4ff'
             : '#4ee28a';
-      const fillBg =
-        sim.ballEnchantKind === 'frost-prism'
-          ? 'rgba(110, 200, 255, 0.34)'
-          : sim.ballEnchantKind === 'starfall'
-            ? 'rgba(214, 164, 255, 0.34)'
-            : 'rgba(78, 226, 138, 0.34)';
       const label =
         sim.ballEnchantKind === 'frost-prism'
-          ? `💎 冰棱 ${sim.ballEnchantTimer.toFixed(1)}s`
+          ? `💎 冰棱附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
           : sim.ballEnchantKind === 'starfall'
-            ? `✦ 星陨 ${sim.ballEnchantTimer.toFixed(1)}s`
-            : `🍄 毒火 ${sim.ballEnchantTimer.toFixed(1)}s`;
+            ? `✦ 星陨附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
+            : `🍄 毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
 
       ctx.save();
+
+      // Subtle soft drop shadow below plaque
       ctx.beginPath();
-      ctx.roundRect(px, py, pillW, pillH, 10);
-      ctx.fillStyle = 'rgba(20, 16, 30, 0.82)';
+      ctx.roundRect(px + 1, py + 2.5, pillW, pillH, 11);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.fill();
 
+      // Outer beveled metallic frame (bronze / titanium / gilded brass)
+      const frameGrad = ctx.createLinearGradient(px, py, px, py + pillH);
+      frameGrad.addColorStop(0, theme.metalHighlight);
+      frameGrad.addColorStop(0.5, theme.metalLight);
+      frameGrad.addColorStop(1, theme.metalDark);
       ctx.beginPath();
-      ctx.roundRect(px + 1.5, py + 1.5, (pillW - 3) * frac, pillH - 3, 8.5);
-      ctx.fillStyle = fillBg;
+      ctx.roundRect(px - 1.2, py - 1.2, pillW + 2.4, pillH + 2.4, 12.2);
+      ctx.fillStyle = frameGrad;
       ctx.fill();
 
+      // Dark recessed velvet-obsidian interior
       ctx.beginPath();
-      ctx.roundRect(px, py, pillW, pillH, 10);
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.5;
+      ctx.roundRect(px, py, pillW, pillH, 11);
+      ctx.fillStyle = 'rgba(18, 13, 28, 0.92)';
+      ctx.fill();
+
+      // Backlit elemental countdown fill bar
+      const fillW = Math.max(0, (pillW - 4) * frac);
+      if (fillW > 2) {
+        const barGrad = ctx.createLinearGradient(px, py, px, py + pillH);
+        barGrad.addColorStop(0, hexToRgba(accent, 0.62));
+        barGrad.addColorStop(0.55, hexToRgba(accent, 0.36));
+        barGrad.addColorStop(1, hexToRgba(theme.accentDeep, 0.55));
+        ctx.beginPath();
+        ctx.roundRect(px + 2, py + 2, fillW, pillH - 4, 9);
+        ctx.fillStyle = barGrad;
+        ctx.fill();
+      }
+
+      // Top glossy acrylic catch-light strip
+      ctx.beginPath();
+      ctx.roundRect(px + 5, py + 2.2, pillW - 10, pillH * 0.36, 5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fill();
+
+      // Crisp inner elemental glow rim
+      ctx.beginPath();
+      ctx.roundRect(px + 0.5, py + 0.5, pillW - 1, pillH - 1, 10.5);
+      ctx.strokeStyle = hexToRgba(accent, 0.85);
+      ctx.lineWidth = 1.1;
       ctx.stroke();
 
+      // High-contrast outlined label text
       ctx.font = '800 10.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = 'rgba(14, 10, 24, 0.85)';
+      ctx.strokeText(label, px + pillW * 0.5, py + pillH * 0.5 + 0.5);
+      ctx.fillStyle = '#fffdf5';
       ctx.fillText(label, px + pillW * 0.5, py + pillH * 0.5 + 0.5);
       ctx.restore();
     }
