@@ -1,0 +1,104 @@
+/**
+ * Lightweight BGM track metadata, shared types, and musical scale utilities.
+ * Kept tiny (<1 KB gzip) so the main entry bundle never eagerly loads full
+ * 16-bar procedural scores or the Web Audio synthesizer graph before unlock.
+ */
+
+export type BgmTheme = 'table1' | 'table2' | 'table3' | 'camp';
+
+export type BgmIntensity = 'normal' | 'boss' | 'multiball' | 'boss_multiball';
+
+export type BgmPercHit = 'kick' | 'hat' | 'rim' | 'kick+hat' | 'snare' | 'openhat' | null;
+
+export type BgmSourceMode = 'procedural' | 'external';
+
+export type BgmScaleMode = 'major' | 'dorian' | 'minor';
+
+export type BgmStingerType = 'boss_intro' | 'victory' | 'defeat';
+
+export interface BgmTrackMeta {
+  readonly id: BgmTheme;
+  readonly tableNumber: 1 | 2 | 3 | 0;
+  readonly name: string;
+  readonly shortLabel: string;
+  readonly mood: string;
+  readonly scaleRootMidi: number;
+  readonly scaleMode: BgmScaleMode;
+}
+
+export const DUNGEON_BGM_META: readonly BgmTrackMeta[] = [
+  {
+    id: 'table1',
+    tableNumber: 1,
+    name: '荧光蘑菇林窟',
+    shortLabel: '台1 菌菇',
+    mood: '118 BPM · 明亮木琴 · 16小节',
+    scaleRootMidi: 60, // C4
+    scaleMode: 'major',
+  },
+  {
+    id: 'table2',
+    tableNumber: 2,
+    name: '糖果水晶矿洞',
+    shortLabel: '台2 晶洞',
+    mood: '124 BPM · 多利亚钟琴 · 16小节',
+    scaleRootMidi: 62, // D4
+    scaleMode: 'dorian',
+  },
+  {
+    id: 'table3',
+    tableNumber: 3,
+    name: '星光古堡遗迹',
+    shortLabel: '台3 星殿',
+    mood: '130 BPM · 星际小调 · 16小节',
+    scaleRootMidi: 67, // G4
+    scaleMode: 'minor',
+  },
+];
+
+export const CAMP_BGM_META: BgmTrackMeta = {
+  id: 'camp',
+  tableNumber: 0,
+  name: '星光暖火营地',
+  shortLabel: '营地氛围',
+  mood: '92 BPM · 暖木竖琴 · 休整氛围',
+  scaleRootMidi: 65, // F4
+  scaleMode: 'major',
+};
+
+export const ALL_BGM_META: readonly BgmTrackMeta[] = [...DUNGEON_BGM_META, CAMP_BGM_META];
+
+const SCALE_INTERVALS: Readonly<Record<BgmScaleMode, readonly number[]>> = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+};
+
+export function midiToFreq(midi: number): number {
+  return Number((440 * 2 ** ((midi - 69) / 12)).toFixed(2));
+}
+
+/**
+ * Resolves a musical scale degree (0-based, supports negative and >6 values) into Hz
+ * for the given track's key and mode.
+ */
+export function getScaleDegreeFreq(
+  meta: Pick<BgmTrackMeta, 'scaleRootMidi' | 'scaleMode'>,
+  degree: number,
+  octaveShift = 0,
+): number {
+  const intervals = SCALE_INTERVALS[meta.scaleMode];
+  const len = intervals.length;
+  const wrappedIdx = ((degree % len) + len) % len;
+  const octaveOffset = Math.floor(degree / len) + octaveShift;
+  const midi = meta.scaleRootMidi + octaveOffset * 12 + intervals[wrappedIdx]!;
+  return midiToFreq(midi);
+}
+
+export function getBgmThemeForTable(tableNumber: 1 | 2 | 3): BgmTheme {
+  return tableNumber === 2 ? 'table2' : tableNumber === 3 ? 'table3' : 'table1';
+}
+
+export function getBgmTrackMeta(theme: BgmTheme): BgmTrackMeta {
+  return ALL_BGM_META.find((t) => t.id === theme) ?? DUNGEON_BGM_META[0]!;
+}

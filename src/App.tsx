@@ -381,22 +381,41 @@ export function App() {
   const activeBattleIntensity: BgmIntensity =
     phase !== 'battle'
       ? 'normal'
-      : hud.ballCount > 1
-        ? 'multiball'
-        : isBossPhase
-          ? 'boss'
-          : 'normal';
+      : isBossPhase && hud.ballCount > 1
+        ? 'boss_multiball'
+        : hud.ballCount > 1
+          ? 'multiball'
+          : isBossPhase
+            ? 'boss'
+            : 'normal';
+
+  const prevBossActiveRef = useRef(false);
+  useEffect(() => {
+    const bossActiveNow = phase === 'battle' && !isPaused && isBossPhase;
+    if (bossActiveNow && !prevBossActiveRef.current) {
+      audioEngine.playStinger('boss_intro', activeBattleTable);
+    }
+    prevBossActiveRef.current = bossActiveNow;
+  }, [activeBattleTable, isBossPhase, isPaused, phase]);
 
   useEffect(() => {
     const battlePlaying = phase === 'battle' && !isPaused;
+    const ambientScene =
+      (phase === 'home' || phase === 'map' || phase === 'reward') && !settingsOpen && !isPaused;
+
     if (battlePlaying) {
+      audioEngine.setAmbientBgmActive(false);
       audioEngine.setBgmContext({
         tableNumber: activeBattleTable,
         intensity: activeBattleIntensity,
       });
+      audioEngine.setBattleBgmActive(true, activeBattleTable, activeBattleIntensity);
+      return;
     }
-    audioEngine.setBattleBgmActive(battlePlaying, activeBattleTable, activeBattleIntensity);
-  }, [activeBattleIntensity, activeBattleTable, isPaused, phase]);
+
+    audioEngine.setBattleBgmActive(false, activeBattleTable, activeBattleIntensity);
+    audioEngine.setAmbientBgmActive(ambientScene);
+  }, [activeBattleIntensity, activeBattleTable, isPaused, phase, settingsOpen]);
 
   // Handlers
   const handleSelectStarter = useCallback(
@@ -526,6 +545,7 @@ export function App() {
       if (!save?.activeRun) return;
       const run = save.activeRun;
       if (outcome.status === 'victory') {
+        audioEngine.playStinger('victory', run.tableNumber);
         const next = resolveStageCleared(save, {
           endingHp: outcome.hp,
           capturedIds: outcome.capturedIds,
@@ -537,6 +557,7 @@ export function App() {
         commitSave(next);
         setPhase('reward');
       } else {
+        audioEngine.playStinger('defeat', run.tableNumber);
         setRunSummary({
           victory: false,
           tableNumber: run.tableNumber,
@@ -573,6 +594,7 @@ export function App() {
       }
 
       if (runCompleted) {
+        audioEngine.playStinger('victory', run.tableNumber);
         const unlockedBabies = [...(run.bossBabiesUnlockedInRun ?? [])];
         if (
           pending.bossFirstClearBabyId &&

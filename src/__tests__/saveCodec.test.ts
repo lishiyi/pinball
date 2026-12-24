@@ -19,12 +19,8 @@ import {
   SaveManager,
 } from '../game/saveManager';
 import type { StorageAdapter } from '../game/storageAdapter';
-import {
-  AudioEngine,
-  DUNGEON_BGM_TRACKS,
-  getBgmThemeForTable,
-  getBgmTrackSpec,
-} from '../platform/audio';
+import { AudioEngine, getBgmThemeForTable } from '../platform/audio';
+import { DUNGEON_BGM_TRACKS, getBgmTrackSpec } from '../platform/bgmTracks';
 
 function createMockCanvasFactory() {
   let created = 0;

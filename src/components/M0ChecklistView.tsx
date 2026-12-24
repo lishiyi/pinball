@@ -2,7 +2,7 @@ import type { UpdateState } from '../game/updateManager';
 import { updateManager } from '../game/updateManager';
 import type { ViewportMetrics } from '../hooks/useViewportMetrics';
 import { zhCN } from '../locales/zh-CN';
-import { type AudioStatus, audioEngine, DUNGEON_BGM_TRACKS } from '../platform/audio';
+import { type AudioStatus, audioEngine, DUNGEON_BGM_META } from '../platform/audio';
 
 interface M0ChecklistViewProps {
   metrics: ViewportMetrics;
@@ -61,7 +61,7 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
         </div>
 
         <div className="mt-2 grid grid-cols-3 gap-1.5">
-          {DUNGEON_BGM_TRACKS.map((track) => {
+          {DUNGEON_BGM_META.map((track) => {
             const playing = audioStatus.bgmPlaying && audioStatus.bgmTheme === track.id;
             return (
               <button

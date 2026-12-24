@@ -6,12 +6,7 @@ import { decodeSaveCode, encodeSaveCode } from '../../game/saveCodec';
 import type { SaveData } from '../../game/saveMigrations';
 import { type UpdateState, updateManager } from '../../game/updateManager';
 import { zhCN } from '../../locales/zh-CN';
-import {
-  type AudioStatus,
-  audioEngine,
-  DUNGEON_BGM_TRACKS,
-  getBgmTrackSpec,
-} from '../../platform/audio';
+import { ALL_BGM_META, type AudioStatus, audioEngine, getBgmTrackMeta } from '../../platform/audio';
 import { CAMERA_MODE_OPTIONS, copyTextToClipboard, useModalEscape } from '../uiUtils';
 
 export interface SettingsModalProps {
@@ -66,7 +61,7 @@ export default function SettingsModal({
     };
   }, []);
 
-  const activeBgmTrack = getBgmTrackSpec(audioStatus.bgmTheme);
+  const activeBgmTrack = getBgmTrackMeta(audioStatus.bgmTheme);
 
   const handleGenerateExport = async () => {
     if (!save) return;
@@ -160,10 +155,10 @@ export default function SettingsModal({
         {/* Scrollable Content with subtle bottom fade cue */}
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-0.5 pb-5">
-            {/* 1. Audio & 3 Procedural Dungeon BGMs */}
+            {/* 1. Audio & Procedural Dungeon + Camp BGMs */}
             <section className="rounded-2xl border-2 border-[#462c49]/18 bg-[#fff8ec] p-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-extrabold text-[#462c49]">🎵 音频与 3 套地牢 BGM</h3>
+                <h3 className="text-xs font-extrabold text-[#462c49]">🎵 音频与地牢 BGM</h3>
                 <span className="shrink-0 rounded-full bg-[#f7ebd4] px-2 py-0.5 text-[10px] font-extrabold text-[#5a385e]">
                   {audioStatus.bgmPlaying ? `播放中 · ${activeBgmTrack.shortLabel}` : '已停止'}
                 </span>
@@ -221,8 +216,8 @@ export default function SettingsModal({
                 </span>
               </div>
 
-              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                {DUNGEON_BGM_TRACKS.map((track) => {
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                {ALL_BGM_META.map((track) => {
                   const isPlaying = audioStatus.bgmPlaying && audioStatus.bgmTheme === track.id;
                   return (
                     <button
