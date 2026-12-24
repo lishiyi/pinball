@@ -13,6 +13,7 @@ import { swapSquadLeader, toggleSquadMember } from '../../game/progression';
 import type { SaveData } from '../../game/saveMigrations';
 import { audioEngine } from '../../platform/audio';
 import { CreatureBadge } from '../CreatureBadge';
+import { useModalEscape } from '../uiUtils';
 
 export interface SquadModalProps {
   save: SaveData;
@@ -21,11 +22,12 @@ export interface SquadModalProps {
 }
 
 function getSlotRoleLabel(slotIdx: number): string {
-  if (slotIdx === 0) return '1号位 · 👑队长';
-  return `${slotIdx + 1}号位 · ✨助战`;
+  if (slotIdx === 0) return '1号 · 👑队长';
+  return `${slotIdx + 1}号 · ✨助战`;
 }
 
 export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalProps) {
+  useModalEscape(onClose);
   const { meta, activeRun } = save;
   const squad = meta.squad;
   const [selectedId, setSelectedId] = useState<string>(
@@ -57,15 +59,24 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
   return (
     <div
       data-testid="squad-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 p-3 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="出战小队编成"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          audioEngine.playFlipperClick();
+          onClose();
+        }
+      }}
+      className="modal-backdrop fixed inset-0 z-40 flex items-center justify-center bg-black/72 backdrop-blur-xs"
     >
       <div className="sticker-card flex max-h-[88dvh] w-full max-w-[390px] flex-col overflow-hidden p-3">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 pb-2">
-          <div>
-            <h2 className="text-base font-extrabold text-[#462c49]">🛡️ 出战小队编成</h2>
-            <p className="text-[11px] font-bold text-[#5a385e]/85">
-              1号位队长放必杀 · 2/3号位助战自动触发被动（点击助战可互换队长）
+        <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-extrabold text-[#462c49]">🛡️ 出战小队编成</h2>
+            <p className="text-[11px] leading-snug font-bold text-[#5a385e]/85">
+              1号位放必杀 · 2/3号位被动（点助战互换队长）
             </p>
           </div>
           <button
@@ -75,20 +86,20 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
               audioEngine.playFlipperClick();
               onClose();
             }}
-            className="sticker-btn bg-[#f7ebd4] px-2.5 py-1 text-xs font-extrabold text-[#462c49]"
+            className="sticker-btn min-h-[36px] shrink-0 whitespace-nowrap bg-[#f7ebd4] px-3 py-1.5 text-xs font-extrabold text-[#462c49]"
           >
             完成
           </button>
         </div>
 
         {activeRun && (
-          <div className="mb-2 rounded-lg bg-[#6ec8ff]/20 px-2.5 py-1 text-[10px] font-bold text-[#2b4d6e]">
+          <div className="mb-2 shrink-0 rounded-lg bg-[#6ec8ff]/20 px-2.5 py-1.5 text-[11px] font-bold text-[#2b4d6e]">
             💡 当前有进行中的探险，编队调整将在下次新探险生效
           </div>
         )}
 
         {/* Squad Stats Bar */}
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[#f7ebd4] px-2.5 py-1.5 text-[11px] font-extrabold text-[#462c49]">
+        <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[#f7ebd4] px-2.5 py-1.5 text-[11px] font-extrabold text-[#462c49]">
           <span>⚔️ 综合撞击攻：{weightedAtk}</span>
           <span>🔥→🌿→💧→🔥 1.35×</span>
           {hasStarBonus && (
@@ -99,7 +110,7 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
         </div>
 
         {/* Active 3 Squad Slots */}
-        <div className="mb-2 grid grid-cols-3 gap-2">
+        <div className="mb-2 grid shrink-0 grid-cols-3 gap-2">
           {[0, 1, 2].map((slotIdx) => {
             const id = squad[slotIdx];
             const isLeader = slotIdx === 0;
@@ -109,11 +120,11 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
                   key={slotIdx}
                   className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#5a385e]/35 bg-[#f7ebd4]/60 px-1.5 py-3 text-center"
                 >
-                  <span className="text-[9px] font-extrabold text-[#5a385e]/70">
+                  <span className="text-[10px] font-extrabold text-[#5a385e]/75">
                     {getSlotRoleLabel(slotIdx)}
                   </span>
                   <span className="mt-1 text-base opacity-45">＋</span>
-                  <span className="mt-0.5 text-[9px] font-bold text-[#5a385e]/60">
+                  <span className="mt-0.5 text-[10px] font-bold text-[#5a385e]/70">
                     {isLeader ? '释放必杀' : '提供被动'}
                   </span>
                 </div>
@@ -128,39 +139,41 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
             return (
               <div
                 key={id}
-                onClick={() => setSelectedId(id)}
                 className={`flex flex-col items-center rounded-xl border-2 p-1.5 text-center ${
-                  isLeader ? 'border-[#ffbe55] bg-[#fff4d8]' : 'border-[#462c49]/40 bg-[#fff8ec]'
+                  isLeader ? 'border-[#ffbe55] bg-[#fff4d8]' : 'border-[#462c49]/35 bg-[#fff8ec]'
                 }`}
               >
-                <span
-                  className={`mb-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                    isLeader ? 'bg-[#462c49] text-[#ffbe55]' : 'bg-[#5a385e]/15 text-[#462c49]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => (isLeader ? setSelectedId(id) : swapWithLeader(id))}
+                  className="flex w-full flex-col items-center text-center"
                 >
-                  {getSlotRoleLabel(slotIdx)}
-                </span>
-                <CreatureBadge creatureId={id} size={40} />
-                <span className="mt-0.5 w-full truncate text-[11px] font-extrabold text-[#462c49]">
-                  {elem.icon} {c.name}
-                </span>
-                <span className="w-full truncate text-[9px] font-bold text-[#5a385e]/85">
-                  {isLeader ? `⚡${c.skill.name}` : `✨${c.passive.shortLabel}`}
-                </span>
-                <span className="text-[9px] font-bold text-[#5a385e]/70">
-                  攻 {atk}
-                  {isFinalFormCreature(id) ? ` · ${stars}★` : ''}
-                </span>
-                <div className="mt-1 flex w-full gap-1">
+                  <span
+                    className={`mb-1 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      isLeader ? 'bg-[#462c49] text-[#ffbe55]' : 'bg-[#5a385e]/15 text-[#462c49]'
+                    }`}
+                  >
+                    {getSlotRoleLabel(slotIdx)}
+                  </span>
+                  <CreatureBadge creatureId={id} size={40} />
+                  <span className="mt-0.5 w-full truncate text-[11px] font-extrabold text-[#462c49]">
+                    {elem.icon} {c.name}
+                  </span>
+                  <span className="w-full truncate text-[10px] font-bold text-[#5a385e]/85">
+                    {isLeader ? `⚡${c.skill.name}` : `✨${c.passive.shortLabel}`}
+                  </span>
+                  <span className="text-[10px] font-bold text-[#5a385e]/75">
+                    攻 {atk}
+                    {isFinalFormCreature(id) ? ` · ${stars}★` : ''}
+                  </span>
+                </button>
+                <div className="mt-1.5 flex w-full gap-1">
                   {!isLeader && (
                     <button
                       type="button"
                       data-testid={`squad-swap-leader-${slotIdx}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        swapWithLeader(id);
-                      }}
-                      className="flex-1 rounded-lg bg-[#ffbe55] py-0.5 text-[9px] font-extrabold text-[#23152a]"
+                      onClick={() => swapWithLeader(id)}
+                      className="min-h-[28px] flex-1 rounded-lg bg-[#ffbe55] px-1 py-1 text-[10px] font-extrabold text-[#23152a]"
                     >
                       换队长
                     </button>
@@ -168,11 +181,8 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
                   {squad.length > 1 && (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleInSquad(id);
-                      }}
-                      className="flex-1 rounded-lg bg-[#f7ebd4] py-0.5 text-[9px] font-extrabold text-[#5a385e]"
+                      onClick={() => toggleInSquad(id)}
+                      className="min-h-[28px] flex-1 rounded-lg bg-[#f7ebd4] px-1 py-1 text-[10px] font-extrabold text-[#462c49]"
                     >
                       下阵
                     </button>
@@ -184,7 +194,7 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
         </div>
 
         {/* Dual Role Preview Card (Leader Ultimate + Support Passive) */}
-        <div className="mb-2 rounded-xl border border-[#462c49]/20 bg-[#f7ebd4]/85 px-2.5 py-1.5 text-[10px] leading-snug text-[#462c49]">
+        <div className="mb-2 shrink-0 rounded-xl border border-[#462c49]/20 bg-[#f7ebd4]/85 px-2.5 py-1.5 text-[11px] leading-snug text-[#462c49]">
           <div className="font-extrabold">
             {ELEMENT_META[previewCreature.element].icon} {previewCreature.name} · 定位详情
           </div>
@@ -198,11 +208,11 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
         </div>
 
         {/* Unlocked Roster Picker */}
-        <div className="mb-1 flex items-center justify-between px-0.5">
+        <div className="mb-1 flex shrink-0 items-center justify-between px-0.5">
           <h3 className="text-xs font-extrabold text-[#462c49]">
             已解锁萌宠（{meta.unlockedCreatures.length}）
           </h3>
-          <span className="text-[10px] font-bold text-[#5a385e]/75">点击切换上阵</span>
+          <span className="text-[10px] font-bold text-[#5a385e]/80">点击切换上阵</span>
         </div>
 
         <div className="touch-scroll grid min-h-0 flex-1 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 pb-1">
@@ -224,16 +234,21 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
                 <span className="mt-0.5 w-full truncate text-[10px] font-extrabold text-[#462c49]">
                   {ELEMENT_META[c.element].icon} {c.name}
                 </span>
-                <span className="w-full truncate text-[9px] font-bold text-[#5a385e]/85">
+                <span className="w-full truncate text-[10px] font-bold text-[#5a385e]/85">
                   ✨{c.passive.shortLabel}
                 </span>
-                <span className="text-[9px] font-bold text-[#5a385e]/75">
+                <span className="text-[10px] font-bold text-[#5a385e]/80">
                   {inSquad ? '已上阵' : '点此上阵'}
                   {isFinalFormCreature(id) ? ` · ${stars}★` : ''}
                 </span>
               </button>
             );
           })}
+          {meta.unlockedCreatures.length < 3 && (
+            <div className="col-span-2 flex items-center justify-center rounded-xl border-2 border-dashed border-[#462c49]/18 bg-[#f7ebd4]/50 p-2 text-center text-[11px] leading-snug font-bold text-[#5a385e]/80">
+              在弹珠台上层捕获萌宠或休整孵蛋，即可解锁更多助战伙伴！
+            </div>
+          )}
         </div>
       </div>
     </div>

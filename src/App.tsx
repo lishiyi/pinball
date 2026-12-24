@@ -1,16 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CreatureBadge } from './components/CreatureBadge';
-import { ExpeditionView } from './components/ExpeditionView';
 import { HeartBar } from './components/HeartBar';
 import { HomeView } from './components/HomeView';
 import { LandscapeGuard } from './components/LandscapeGuard';
-import { computeAspectFit, type StageBox, TABLE_WIDTH } from './components/M0StagePreview';
 import type {
   PerfSnapshot,
   PinballCanvasHandle,
   RoomFinishedOutcome,
 } from './components/PinballCanvas';
-import { RunResultView, type RunSummaryInfo } from './components/RunResultView';
+import type { RunSummaryInfo } from './components/RunResultView';
 import { SaveRecoveryBanner } from './components/SaveRecoveryBanner';
 import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -18,6 +16,7 @@ import { formatHeartsValue, HP_PER_HEART } from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraController';
+import { computeAspectFit, type StageBox, TABLE_WIDTH } from './engine/stageFit';
 import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/tableSimulation';
 import {
   installPinballDebugProbe,
@@ -50,6 +49,12 @@ import { type AudioStatus, audioEngine, type BgmIntensity } from './platform/aud
 
 const PinballCanvas = lazy(() =>
   import('./components/PinballCanvas').then((m) => ({ default: m.PinballCanvas })),
+);
+const ExpeditionView = lazy(() =>
+  import('./components/ExpeditionView').then((m) => ({ default: m.ExpeditionView })),
+);
+const RunResultView = lazy(() =>
+  import('./components/RunResultView').then((m) => ({ default: m.RunResultView })),
 );
 const BattleGuideModal = lazy(() =>
   import('./components/BattleGuideModal').then((m) => ({ default: m.BattleGuideModal })),
@@ -789,16 +794,15 @@ export function App() {
 
   const objectiveLabel = useMemo(() => {
     if (quickSandboxBattle) {
-      return `W${hud.wave} · 🎯 ${hud.enemiesRemaining}`;
+      return `W${hud.wave} · 🎯${hud.enemiesRemaining}`;
     }
     if (hud.stage === 3 && hud.bossHpRatio !== null) {
       const pct = Math.ceil(hud.bossHpRatio * 100);
-      return `阶段3/3 · 👑 ${hud.bossName ?? '大菇王'} ${pct}%`;
+      return `阶段3/3 · 👑${pct}%`;
     }
-    return `阶段${hud.stage}/3 · 🎯 剩余 ${hud.stageTargetsRemaining}/${hud.stageTargetTotal}`;
+    return `阶段${hud.stage}/3 · 🎯${hud.stageTargetsRemaining}/${hud.stageTargetTotal}`;
   }, [
     hud.bossHpRatio,
-    hud.bossName,
     hud.enemiesRemaining,
     hud.stage,
     hud.stageTargetTotal,
@@ -818,7 +822,11 @@ export function App() {
 
       {/* Solid Opaque Sticky Top Bar */}
       <header className="top-bar-solid shrink-0 border-b border-white/10">
-        <div className="flex h-[42px] items-center justify-between gap-1.5 px-2.5">
+        <div
+          className={`flex h-[46px] items-center justify-between gap-1 px-2 ${
+            phase === 'battle' ? 'mx-auto w-full max-w-[520px]' : 'mx-auto w-full max-w-[460px]'
+          }`}
+        >
           {phase === 'battle' ? (
             <div className="flex min-w-0 flex-1 items-center gap-1">
               {/* Zero-collision discrete HeartBar pill + low-HP pulse + damage shake */}
@@ -838,12 +846,12 @@ export function App() {
               {/* Stage Objective Pill (🎯 / 👑) */}
               <span
                 data-testid="battle-objective-pill"
-                className="min-w-0 truncate rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-2 py-0.5 text-[10px] font-extrabold text-[#ffbe55]"
+                className="min-w-0 flex-1 truncate rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-1.5 py-0.5 text-center text-[10px] font-extrabold text-[#ffbe55]"
               >
                 {objectiveLabel}
               </span>
 
-              {/* Compact Rank ★ & Multiball ×2 pill (zero overflow on iPhone SE 375px) */}
+              {/* Compact Rank ★ & Multiball ×2 pill */}
               <span
                 data-testid="battle-rank-pill"
                 className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${
@@ -867,7 +875,7 @@ export function App() {
                 <h1 className="truncate text-sm font-extrabold tracking-wide text-[#fff8ec]">
                   {zhCN.app.name}
                 </h1>
-                {phase === 'map' || phase === 'reward' ? (
+                {(phase === 'map' || phase === 'reward') && (
                   <div className="flex shrink-0 items-center gap-1 text-[11px] font-extrabold">
                     <span className="rounded-full bg-[#ff5c77]/25 px-2 py-0.5 text-[#ffd4dc]">
                       ❤️ {formatHeartsValue(displayHp)}/{formatHeartsValue(displayMaxHp)}
@@ -876,10 +884,6 @@ export function App() {
                       ⭐ {save?.meta.starCoins ?? 0}
                     </span>
                   </div>
-                ) : (
-                  <span className="shrink-0 rounded-full bg-[#ffbe55]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#ffbe55]">
-                    {zhCN.app.milestoneBadge}
-                  </span>
                 )}
               </div>
             </div>
@@ -896,15 +900,16 @@ export function App() {
                     setGuideFirstVisit(false);
                     setGuideOpen(true);
                   }}
-                  className="sticker-btn bg-[#ffbe55] px-2 py-1 text-[11px] font-extrabold text-[#23152a]"
+                  className="sticker-btn flex h-[34px] w-[32px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#ffbe55]"
                 >
                   ?
                 </button>
                 <button
                   type="button"
                   data-testid="battle-pause-btn"
+                  aria-label="暂停游戏"
                   onClick={() => setManualPause(true)}
-                  className="sticker-btn bg-[#3b2747] px-2 py-1 text-[11px] font-extrabold text-[#fff8ec]"
+                  className="sticker-btn flex h-[34px] w-[32px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#fff8ec]"
                 >
                   ⏸
                 </button>
@@ -913,11 +918,11 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setPhase(save?.meta.starterPicked ? 'home' : 'starter')}
-                className="sticker-btn bg-[#3b2747] px-2 py-1 text-[11px] font-extrabold text-[#fff8ec]"
+                className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
               >
                 {zhCN.m1.tabPlay}
               </button>
-            ) : (
+            ) : phase !== 'home' ? (
               <button
                 type="button"
                 data-testid="header-settings-btn"
@@ -927,16 +932,18 @@ export function App() {
                   audioEngine.playFlipperClick();
                   setSettingsOpen(true);
                 }}
-                className="sticker-btn bg-[#3b2747] px-2 py-1 text-[11px] font-extrabold text-[#fff8ec]"
+                className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
               >
                 ⚙️ {zhCN.m4.settingsButton}
               </button>
-            )}
+            ) : null}
             <button
               type="button"
               onClick={() => audioEngine.toggleMuted()}
               aria-label={audioStatus.muted ? '取消静音' : '静音'}
-              className="sticker-btn bg-[#fff8ec] px-2 py-1 text-[11px] font-extrabold text-[#462c49]"
+              className={`sticker-btn flex h-[34px] w-[34px] items-center justify-center text-xs font-extrabold ${
+                audioStatus.muted ? 'bg-[#2d1f36] text-[#f7ebd4]/60' : 'bg-[#3b2747] text-[#ffbe55]'
+              }`}
             >
               {audioStatus.muted ? '🔇' : '🔊'}
             </button>
@@ -976,11 +983,13 @@ export function App() {
         )}
 
         {phase === 'map' && save?.activeRun && (
-          <ExpeditionView
-            run={save.activeRun}
-            onEnterActiveTable={handleEnterActiveTable}
-            onReturnHome={() => setPhase('home')}
-          />
+          <Suspense fallback={null}>
+            <ExpeditionView
+              run={save.activeRun}
+              onEnterActiveTable={handleEnterActiveTable}
+              onReturnHome={() => setPhase('home')}
+            />
+          </Suspense>
         )}
 
         {phase === 'reward' && save?.activeRun?.pendingStageRest && (
@@ -995,13 +1004,15 @@ export function App() {
         )}
 
         {phase === 'result' && runSummary && (
-          <RunResultView
-            summary={runSummary}
-            onReturnHome={() => {
-              setRunSummary(null);
-              setPhase('home');
-            }}
-          />
+          <Suspense fallback={null}>
+            <RunResultView
+              summary={runSummary}
+              onReturnHome={() => {
+                setRunSummary(null);
+                setPhase('home');
+              }}
+            />
+          </Suspense>
         )}
 
         {phase === 'battle' && (
@@ -1054,7 +1065,7 @@ export function App() {
               />
             </Suspense>
 
-            {/* Slim Battle Bottom Bar: Centered Leader Ultimate + Flanked pointer-events-none Support Badges */}
+            {/* Symmetrical Battle Bottom Bar: Far-Left Nudge | Center Leader Ult (+ Support Badges) | Far-Right Mode */}
             <footer
               data-testid="battle-bottom-bar"
               className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/10"
@@ -1067,139 +1078,137 @@ export function App() {
                 const leftSupport = hud.supports[0] ?? null;
                 const rightSupport = hud.supports[1] ?? null;
                 return (
-                  <div className="flex h-[64px] items-center justify-between gap-1 px-2">
-                    {/* Symmetrical Center Skill Cluster (sides & support badges pass touch straight to flippers) */}
-                    <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-                      {/* Left Support Mini-Badge (pure display, pointer-events-none -> drives left flipper) */}
+                  <div className="mx-auto grid h-[64px] w-full max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-1 px-2">
+                    {/* Left Wing: Far-left Nudge button + inner pass-through Left Support badge */}
+                    <div className="flex min-w-0 items-center justify-between gap-1">
+                      <div data-no-flipper="true" className="flex shrink-0">
+                        <button
+                          type="button"
+                          data-testid="nudge-table-btn"
+                          aria-label={zhCN.m1.nudgeTable}
+                          disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
+                          onClick={() => {
+                            void audioEngine.unlock();
+                            canvasHandleRef.current?.nudgeTable();
+                          }}
+                          className={`flex h-[46px] w-[46px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
+                            !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
+                              ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
+                              : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/50'
+                          }`}
+                        >
+                          <span className="text-sm leading-none">🫨</span>
+                          <span className="mt-0.5">
+                            {hud.nudgeCooldown > 0.05
+                              ? `${Math.ceil(hud.nudgeCooldown)}s`
+                              : zhCN.m1.nudgeTable}
+                          </span>
+                        </button>
+                      </div>
+
                       <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-end">
                         {leftSupport && (
                           <div
                             data-testid="support-badge-1"
                             data-proc-active={leftSupport.procActive ? 'true' : 'false'}
-                            className={`flex max-w-[76px] items-center gap-1 rounded-full border px-1.5 py-1 transition-all duration-150 ${
+                            className={`flex max-w-[66px] items-center gap-0.5 rounded-full border px-1 py-0.5 transition-all duration-150 ${
                               leftSupport.procActive
                                 ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
                                 : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
                             }`}
                           >
-                            <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
-                            <span className="truncate text-[9px] font-extrabold leading-none">
+                            <CreatureBadge creatureId={leftSupport.creatureId} size={20} />
+                            <span className="truncate text-[10px] font-extrabold leading-none">
                               {leftSupport.shortLabel}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Center Leader Ultimate Hero Button */}
-                      {leaderUlt && (
-                        <div data-no-flipper="true" className="flex shrink-0">
-                          <button
-                            type="button"
-                            data-testid="leader-ult-btn"
-                            disabled={!leaderUlt.ready}
-                            onClick={() => {
-                              void audioEngine.unlock();
-                              canvasHandleRef.current?.triggerSkill();
-                            }}
-                            className={`sticker-btn flex h-[54px] w-[132px] items-center gap-1.5 px-2 text-left transition-transform ${
-                              leaderUlt.ready
-                                ? 'animate-pulse bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
-                                : 'bg-[#3b2747] text-[#fff8ec]/95'
-                            }`}
-                          >
-                            <CreatureBadge creatureId={leaderUlt.creatureId} size={32} />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-0.5 truncate text-[10px] font-extrabold leading-tight">
-                                <span>{leaderUlt.ready ? '⚡' : '👑'}</span>
-                                <span className="truncate">
-                                  {leaderUlt.ready ? '释放必杀!' : leaderUlt.skillName}
-                                </span>
-                              </div>
-                              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-black/45">
-                                <div
-                                  className="h-full rounded-full transition-all duration-100"
-                                  style={{
-                                    width: `${leaderPct}%`,
-                                    backgroundColor: leaderUlt.ready ? '#23152a' : leaderUlt.color,
-                                  }}
-                                />
-                              </div>
-                              <div className="mt-0.5 flex items-center justify-between text-[9px] font-bold opacity-85">
-                                <span className="truncate">Lv.{leaderUlt.skillLevel}</span>
-                                <span>{leaderPct}%</span>
-                              </div>
-                            </div>
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Right Support Mini-Badge (pure display, pointer-events-none -> drives right flipper) */}
-                      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-start">
-                        {rightSupport && (
-                          <div
-                            data-testid="support-badge-2"
-                            data-proc-active={rightSupport.procActive ? 'true' : 'false'}
-                            className={`flex max-w-[76px] items-center gap-1 rounded-full border px-1.5 py-1 transition-all duration-150 ${
-                              rightSupport.procActive
-                                ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
-                            }`}
-                          >
-                            <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
-                            <span className="truncate text-[9px] font-extrabold leading-none">
-                              {rightSupport.shortLabel}
                             </span>
                           </div>
                         )}
                       </div>
                     </div>
 
-                    {/* Compact Mode Switch + Table Nudge (+ Reset in sandbox/debug) */}
-                    <div className="flex shrink-0 flex-col gap-1">
-                      <div className="flex items-center gap-1">
+                    {/* Strictly Centered Leader Ultimate Hero Button */}
+                    <div data-no-flipper="true" className="flex shrink-0 justify-center">
+                      {leaderUlt && (
+                        <button
+                          type="button"
+                          data-testid="leader-ult-btn"
+                          disabled={!leaderUlt.ready}
+                          onClick={() => {
+                            void audioEngine.unlock();
+                            canvasHandleRef.current?.triggerSkill();
+                          }}
+                          className={`sticker-btn flex h-[54px] w-[132px] items-center gap-1.5 px-2 text-left transition-transform ${
+                            leaderUlt.ready
+                              ? 'animate-pulse bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
+                              : 'bg-[#3b2747] text-[#fff8ec]/95'
+                          }`}
+                        >
+                          <CreatureBadge creatureId={leaderUlt.creatureId} size={32} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-0.5 truncate text-[10px] font-extrabold leading-tight">
+                              <span>{leaderUlt.ready ? '⚡' : '👑'}</span>
+                              <span className="truncate">
+                                {leaderUlt.ready ? '释放必杀!' : leaderUlt.skillName}
+                              </span>
+                            </div>
+                            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-black/45">
+                              <div
+                                className="h-full rounded-full transition-all duration-100"
+                                style={{
+                                  width: `${leaderPct}%`,
+                                  backgroundColor: leaderUlt.ready ? '#23152a' : leaderUlt.color,
+                                }}
+                              />
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold opacity-85">
+                              <span className="truncate">Lv.{leaderUlt.skillLevel}</span>
+                              <span>{leaderPct}%</span>
+                            </div>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Right Wing: inner pass-through Right Support badge + Far-right Mode Toggle */}
+                    <div className="flex min-w-0 items-center justify-between gap-1">
+                      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-start">
+                        {rightSupport && (
+                          <div
+                            data-testid="support-badge-2"
+                            data-proc-active={rightSupport.procActive ? 'true' : 'false'}
+                            className={`flex max-w-[66px] items-center gap-0.5 rounded-full border px-1 py-0.5 transition-all duration-150 ${
+                              rightSupport.procActive
+                                ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
+                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
+                            }`}
+                          >
+                            <CreatureBadge creatureId={rightSupport.creatureId} size={20} />
+                            <span className="truncate text-[10px] font-extrabold leading-none">
+                              {rightSupport.shortLabel}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div data-no-flipper="true" className="flex shrink-0">
                         <button
                           type="button"
                           onClick={handleToggleControlMode}
-                          className={`rounded-lg border border-white/20 px-1.5 py-1 text-[10px] font-extrabold ${
+                          aria-label={
+                            controlMode === 'one-hand' ? '切换为双手模式' : '切换为单手模式'
+                          }
+                          className={`flex h-[46px] w-[46px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
                             controlMode === 'one-hand'
-                              ? 'bg-[#5bd1a4] text-[#23152a]'
-                              : 'bg-[#3b2747] text-[#fff8ec]'
+                              ? 'border-[#5bd1a4]/80 bg-[#5bd1a4] text-[#1d3a2f]'
+                              : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
                           }`}
                         >
-                          {controlMode === 'one-hand'
-                            ? `☝️${zhCN.m1.modeOneHand}`
-                            : `🙌${zhCN.m1.modeDual}`}
-                        </button>
-                        {(quickSandboxBattle || debugEnabled) && (
-                          <button
-                            type="button"
-                            aria-label={zhCN.m1.resetBall}
-                            title={zhCN.m1.resetBall}
-                            onClick={() => canvasHandleRef.current?.resetBall()}
-                            className="rounded-lg border border-white/20 bg-[#3b2747] px-1.5 py-1 text-[10px] font-extrabold text-[#fff8ec]"
-                          >
-                            🔄
-                          </button>
-                        )}
-                      </div>
-                      <div data-no-flipper="true" className="flex">
-                        <button
-                          type="button"
-                          data-testid="nudge-table-btn"
-                          disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
-                          onClick={() => {
-                            void audioEngine.unlock();
-                            canvasHandleRef.current?.nudgeTable();
-                          }}
-                          className={`w-full rounded-lg border px-1.5 py-1 text-[10px] font-extrabold transition-colors ${
-                            !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
-                              ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
-                              : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/45'
-                          }`}
-                        >
-                          {hud.nudgeCooldown > 0.05
-                            ? `📳${Math.ceil(hud.nudgeCooldown)}s`
-                            : `📳${zhCN.m1.nudgeTable}`}
+                          <span className="text-sm leading-none">
+                            {controlMode === 'one-hand' ? '☝️' : '🙌'}
+                          </span>
+                          <span className="mt-0.5">
+                            {controlMode === 'one-hand' ? zhCN.m1.modeOneHand : zhCN.m1.modeDual}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -1225,11 +1234,11 @@ export function App() {
           <UpdateBanner state={updateState} onApply={() => void updateManager.applyUpdate()} />
         )}
 
-        {/* Non-blocking 3.5s stage rest outcome banner (egg hatch / skill / heal summary) */}
+        {/* Non-blocking 3.5s stage rest outcome banner (safe-area aware) */}
         {restOutcomeToast && (
           <div
             data-testid="rest-outcome-toast"
-            className="pointer-events-none fixed top-14 left-1/2 z-40 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-[#ffbe55] bg-[#2a1935]/95 px-3.5 py-2 text-xs font-extrabold text-[#fff8ec] shadow-lg"
+            className="pointer-events-none fixed top-[calc(var(--safe-top)+52px)] left-1/2 z-[45] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-[#ffbe55] bg-[#2a1935]/95 px-3.5 py-2 text-xs font-extrabold text-[#fff8ec] shadow-lg"
           >
             {restOutcomeToast.hatchedCreatureId && (
               <CreatureBadge creatureId={restOutcomeToast.hatchedCreatureId} size={22} />
@@ -1306,6 +1315,7 @@ export function App() {
         <Suspense fallback={null}>
           <PauseModal
             visible={true}
+            debugEnabled={debugEnabled}
             muted={audioStatus.muted}
             bgmEnabled={audioStatus.bgmEnabled}
             controlMode={controlMode}

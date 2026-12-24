@@ -15,6 +15,7 @@ import {
 import type { SaveData } from '../../game/saveMigrations';
 import { audioEngine } from '../../platform/audio';
 import { CreatureBadge } from '../CreatureBadge';
+import { useModalEscape } from '../uiUtils';
 
 export interface PokedexModalProps {
   save: SaveData;
@@ -47,6 +48,7 @@ function getUnlockHint(id: string): string {
 }
 
 export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: PokedexModalProps) {
+  useModalEscape(onClose);
   const unlockedSet = new Set(save.meta.unlockedCreatures);
   const unlockedCount = COLLECTIBLE_CREATURE_IDS.filter((id) => unlockedSet.has(id)).length;
   const [filter, setFilter] = useState<ElementFilter>('all');
@@ -73,13 +75,24 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
   return (
     <div
       data-testid="pokedex-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 p-3 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="萌宠图鉴"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          audioEngine.playFlipperClick();
+          onClose();
+        }
+      }}
+      className="modal-backdrop fixed inset-0 z-40 flex items-center justify-center bg-black/72 backdrop-blur-xs"
     >
       <div className="sticker-card flex max-h-[88dvh] w-full max-w-[390px] flex-col overflow-hidden p-3">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 pb-2">
-          <div>
-            <h2 className="text-base font-extrabold text-[#462c49]">📖 萌宠图鉴 · 进化与升星</h2>
+        <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-extrabold text-[#462c49]">
+              📖 萌宠图鉴 · 进化与升星
+            </h2>
             <p className="text-[11px] font-bold text-[#5a385e]/85">
               已收录 {unlockedCount} / {COLLECTIBLE_CREATURE_IDS.length} 只原创萌宠
             </p>
@@ -91,17 +104,17 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
               audioEngine.playFlipperClick();
               onClose();
             }}
-            className="sticker-btn bg-[#f7ebd4] px-2.5 py-1 text-xs font-extrabold text-[#462c49]"
+            className="sticker-btn min-h-[36px] shrink-0 whitespace-nowrap bg-[#f7ebd4] px-3 py-1.5 text-xs font-extrabold text-[#462c49]"
           >
             关闭
           </button>
         </div>
 
         {/* Selected Detail Drawer */}
-        <div className="mb-2 rounded-2xl border-2 border-[#462c49]/20 bg-[#f7ebd4] p-2.5">
+        <div className="mb-2 shrink-0 rounded-2xl border-2 border-[#462c49]/20 bg-[#f7ebd4] p-2.5">
           <div className="flex items-start gap-2.5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border-2 border-[#462c49]/25 bg-[#fff8ec]">
-              <CreatureBadge creatureId={selectedId} size={56} silhouette={!isUnlocked} />
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#462c49]/25 bg-[#fff8ec]">
+              <CreatureBadge creatureId={selectedId} size={50} silhouette={!isUnlocked} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1">
@@ -121,7 +134,7 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 text-[10px] font-semibold text-[#5a385e]/90">
+              <p className="mt-0.5 text-[11px] leading-snug font-semibold text-[#5a385e]/90">
                 {isUnlocked ? selected.tagline : getUnlockHint(selectedId)}
               </p>
               {isUnlocked && (
@@ -164,20 +177,20 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
                 onEvolve(selectedId);
                 setSelectedId(evolveTarget.id);
               }}
-              className={`sticker-btn mt-2 w-full py-1.5 text-xs font-extrabold ${
+              className={`sticker-btn mt-2 min-h-[38px] w-full py-1.5 text-xs font-extrabold ${
                 lineCandies >= EVOLVE_CANDY_COST
                   ? 'bg-[#ffbe55] text-[#23152a]'
-                  : 'bg-[#e5d8c3] text-[#5a385e]/60 opacity-70'
+                  : 'bg-[#dfd2be] text-[#462c49]/80'
               }`}
             >
-              ✨ 进化为「{evolveTarget.name}」（耗 🍬{EVOLVE_CANDY_COST} · 攻 +25%）
+              ✨ 进化为「{evolveTarget.name}」（🍬 {lineCandies}/{EVOLVE_CANDY_COST} · 攻 +25%）
             </button>
           )}
           {isUnlocked && evolveTarget && alreadyEvolved && (
             <button
               type="button"
               onClick={() => setSelectedId(evolveTarget.id)}
-              className="mt-2 w-full rounded-xl border border-[#5bd1a4] bg-[#5bd1a4]/20 py-1 text-[11px] font-extrabold text-[#215942]"
+              className="mt-2 min-h-[36px] w-full rounded-xl border border-[#5bd1a4] bg-[#5bd1a4]/20 py-1.5 text-[11px] font-extrabold text-[#215942]"
             >
               ✅ 已进化为「{evolveTarget.name}」· 点此查看终阶升星 →
             </button>
@@ -192,31 +205,31 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
                 audioEngine.playCoinChime();
                 onStarUp(selectedId);
               }}
-              className={`sticker-btn mt-2 w-full py-1.5 text-xs font-extrabold ${
+              className={`sticker-btn mt-2 min-h-[38px] w-full py-1.5 text-xs font-extrabold ${
                 lineCandies >= starCost
                   ? 'bg-[#5bd1a4] text-[#1d3a2f]'
-                  : 'bg-[#e5d8c3] text-[#5a385e]/60 opacity-70'
+                  : 'bg-[#dfd2be] text-[#462c49]/80'
               }`}
             >
-              ⭐ 升星至 {stars + 1}★（耗 🍬{starCost} · 攻 +8% / 技 +6%）
+              ⭐ 升星至 {stars + 1}★（🍬 {lineCandies}/{starCost} · 攻 +8% / 技 +6%）
             </button>
           )}
           {isUnlocked && finalForm && starCost === null && (
-            <div className="mt-2 rounded-xl bg-[#ffbe55]/30 py-1 text-center text-[11px] font-extrabold text-[#462c49]">
+            <div className="mt-2 rounded-xl bg-[#ffbe55]/30 py-1.5 text-center text-[11px] font-extrabold text-[#462c49]">
               🏆 已达满阶 5★（攻 +32% · 技 +24%）
             </div>
           )}
         </div>
 
-        {/* Element Filter Tabs */}
-        <div className="mb-2 flex gap-1 overflow-x-auto pb-0.5">
+        {/* Element Filter Tabs (shrink-0 prevents short-screen vertical collapse) */}
+        <div className="mb-2 flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
           {FILTER_TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
-                filter === tab.id ? 'bg-[#462c49] text-[#ffbe55]' : 'bg-[#f7ebd4] text-[#462c49]/80'
+              className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-extrabold transition-colors ${
+                filter === tab.id ? 'bg-[#462c49] text-[#ffbe55]' : 'bg-[#f7ebd4] text-[#462c49]/85'
               }`}
             >
               {tab.label}
@@ -224,55 +237,62 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
           ))}
         </div>
 
-        {/* 21-Creature Scrollable Grid */}
-        <div className="touch-scroll grid min-h-0 flex-1 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 pb-1">
-          {visibleIds.map((id) => {
-            const c = getCreature(id);
-            const unlocked = unlockedSet.has(id);
-            const selectedNow = id === selectedId;
-            const cStars = getCreatureStarLevel(save.meta.creatureStars, id);
-            const cCandies = getLineCandyCount(save.meta.candies, id);
-            const canAct =
-              unlocked &&
-              ((c.evolvesTo && !unlockedSet.has(c.evolvesTo) && cCandies >= EVOLVE_CANDY_COST) ||
-                (isFinalFormCreature(id) && (getStarUpCandyCost(cStars) ?? Infinity) <= cCandies));
+        {/* 21-Creature Scrollable Grid with bottom fade cue */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="touch-scroll grid min-h-0 flex-1 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 pb-4">
+            {visibleIds.map((id) => {
+              const c = getCreature(id);
+              const unlocked = unlockedSet.has(id);
+              const selectedNow = id === selectedId;
+              const cStars = getCreatureStarLevel(save.meta.creatureStars, id);
+              const cCandies = getLineCandyCount(save.meta.candies, id);
+              const canAct =
+                unlocked &&
+                ((c.evolvesTo && !unlockedSet.has(c.evolvesTo) && cCandies >= EVOLVE_CANDY_COST) ||
+                  (isFinalFormCreature(id) &&
+                    (getStarUpCandyCost(cStars) ?? Infinity) <= cCandies));
 
-            return (
-              <button
-                key={id}
-                type="button"
-                data-testid={`pokedex-card-${id}`}
-                onClick={() => {
-                  audioEngine.playFlipperClick();
-                  setSelectedId(id);
-                }}
-                className={`relative flex flex-col items-center rounded-xl border-2 p-1.5 text-center transition-all ${
-                  selectedNow
-                    ? 'border-[#ff7b6b] bg-[#ffbe55]/30'
-                    : unlocked
-                      ? 'border-[#462c49]/25 bg-[#fff8ec]'
-                      : 'border-dashed border-[#462c49]/20 bg-[#f7ebd4]/65'
-                }`}
-              >
-                {canAct && (
-                  <span className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-[#ff5454]" />
-                )}
-                <CreatureBadge creatureId={id} size={42} silhouette={!unlocked} />
-                <span className="mt-0.5 w-full truncate text-[10px] font-extrabold text-[#462c49]">
-                  {unlocked ? c.name : '未收录'}
-                </span>
-                <span className="text-[9px] font-bold text-[#5a385e]/75">
-                  {unlocked
-                    ? isFinalFormCreature(id)
-                      ? `${cStars}★${cCandies > 0 ? ` · 🍬${cCandies}` : ''}`
-                      : cCandies > 0
-                        ? `🍬${cCandies}/5`
-                        : '可进化'
-                    : ELEMENT_META[c.element].icon}
-                </span>
-              </button>
-            );
-          })}
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`pokedex-card-${id}`}
+                  onClick={() => {
+                    audioEngine.playFlipperClick();
+                    setSelectedId(id);
+                  }}
+                  className={`relative flex flex-col items-center rounded-xl border-2 p-1.5 text-center transition-all ${
+                    selectedNow
+                      ? 'border-[#ff7b6b] bg-[#ffbe55]/30'
+                      : unlocked
+                        ? 'border-[#462c49]/25 bg-[#fff8ec]'
+                        : 'border-dashed border-[#462c49]/20 bg-[#f7ebd4]/65'
+                  }`}
+                >
+                  {canAct && (
+                    <span className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-[#ff5454]" />
+                  )}
+                  <CreatureBadge creatureId={id} size={42} silhouette={!unlocked} />
+                  <span className="mt-0.5 w-full truncate text-[10px] font-extrabold text-[#462c49]">
+                    {unlocked ? c.name : '未收录'}
+                  </span>
+                  <span className="text-[10px] font-bold text-[#5a385e]/80">
+                    {unlocked
+                      ? isFinalFormCreature(id)
+                        ? `${cStars}★${cCandies > 0 ? ` · 🍬${cCandies}` : ''}`
+                        : cCandies > 0
+                          ? `🍬${cCandies}/5`
+                          : '可进化'
+                      : ELEMENT_META[c.element].icon}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 bottom-0 left-0 h-5 bg-gradient-to-t from-[#fff8ec] to-transparent"
+          />
         </div>
       </div>
     </div>

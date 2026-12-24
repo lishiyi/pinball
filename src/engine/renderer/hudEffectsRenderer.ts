@@ -1,5 +1,6 @@
 import { formatHeartsText } from '../../data/biomes';
 import { getCreature } from '../../data/creatures';
+import { DECK_SPLIT_Y } from '../cameraController';
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
@@ -963,10 +964,18 @@ export class HudEffectsRenderer {
         0,
         Math.min(1, sim.ballEnchantTimer / Math.max(1, sim.ballEnchantMaxDuration)),
       );
+      const hasTopCue =
+        sim.layout.isTwinDeck &&
+        ((sim.camera.mode !== 'continuous' &&
+          sim.camera.activeDeck === 'lower' &&
+          sim.enemies.some((e) => e.alive && e.y < DECK_SPLIT_Y) &&
+          !sim.enemies.some((e) => e.alive && e.y >= DECK_SPLIT_Y)) ||
+          (sim.camera.mode === 'continuous' &&
+            sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
       const pillW = 136;
       const pillH = 22;
       const px = (w - pillW) * 0.5;
-      const py = 9;
+      const py = hasTopCue ? 34 : 9;
       const accent =
         sim.ballEnchantKind === 'frost-prism'
           ? '#6ec8ff'

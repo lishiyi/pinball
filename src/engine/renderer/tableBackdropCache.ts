@@ -730,11 +730,15 @@ function drawTwinDeckBridgeAndEaves(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Subtle engraved deck divider caption above the inlay
-  ctx.fillStyle = 'rgba(255, 248, 236, 0.34)';
-  ctx.font = 'bold 8.5px sans-serif';
+  // Engraved deck divider caption above the inlay with crisp high-contrast outline
+  ctx.font = 'bold 9.5px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(18, 10, 26, 0.72)';
+  ctx.strokeText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.78)';
   ctx.fillText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
 
   ctx.restore();

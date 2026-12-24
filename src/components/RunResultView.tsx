@@ -20,9 +20,9 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
   return (
     <div
       data-testid="run-result-view"
-      className="touch-scroll flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-4 py-4"
+      className="touch-scroll mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-4 py-4"
     >
-      <div className="sticker-card w-full max-w-[330px] p-4 text-center">
+      <div className="sticker-card w-full max-w-[350px] p-4 text-center">
         <div className="text-4xl">{summary.victory ? '🏆' : '💫'}</div>
         <h2 className="mt-1.5 text-lg font-extrabold text-[#462c49]">
           {summary.victory
@@ -33,12 +33,12 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
         </h2>
 
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold">
-          <div className="rounded-xl bg-[#f7ebd4] p-2 text-[#462c49]">
-            <div className="text-[10px] opacity-70">完成阶段</div>
+          <div className="rounded-xl bg-[#f7ebd4] p-2.5 text-[#462c49]">
+            <div className="text-[11px] opacity-75">完成阶段</div>
             <div className="mt-0.5 text-base">{summary.stagesCleared} 阶段</div>
           </div>
-          <div className="rounded-xl bg-[#f7ebd4] p-2 text-[#462c49]">
-            <div className="text-[10px] opacity-70">获得星星币</div>
+          <div className="rounded-xl bg-[#f7ebd4] p-2.5 text-[#462c49]">
+            <div className="text-[11px] opacity-75">获得星币</div>
             <div className="mt-0.5 text-base">⭐ +{summary.coinsEarned}</div>
           </div>
         </div>
@@ -73,7 +73,7 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
           type="button"
           data-testid="result-return-home-btn"
           onClick={onReturnHome}
-          className="sticker-btn mt-4 w-full bg-[#ffbe55] py-2.5 text-sm font-extrabold text-[#23152a]"
+          className="sticker-btn mt-4 min-h-[44px] w-full bg-[#ffbe55] py-2.5 text-sm font-extrabold text-[#23152a]"
         >
           🏕️ {zhCN.m2.resultReturnHome}
         </button>

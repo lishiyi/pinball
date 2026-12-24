@@ -12,7 +12,7 @@ interface M0ChecklistViewProps {
 
 export function M0ChecklistView({ metrics, audioStatus, updateState }: M0ChecklistViewProps) {
   return (
-    <div className="touch-scroll flex-1 space-y-3 overflow-y-auto px-3 py-3">
+    <div className="touch-scroll mx-auto w-full max-w-[460px] flex-1 space-y-3 overflow-y-auto px-3 py-3">
       {/* iOS Safari non-standalone install tip */}
       {!metrics.standalone && (
         <section className="rounded-2xl border-2 border-[#ffbe55]/60 bg-[#3f2a4c]/90 px-3 py-2.5 text-[#fff8ec]">

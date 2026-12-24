@@ -4,7 +4,8 @@ import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { OffscreenGlowCache } from '../engine/renderer/offscreenCache';
 import { TableBackdropCache } from '../engine/renderer/tableBackdropCache';
-import { TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
+import { computeAspectFit, type StageBox } from '../engine/stageFit';
+import { TABLE_HEIGHT_OPTIONS } from '../engine/tableBuilder';
 import {
   addTableRankEnergy,
   type ControlMode,
@@ -30,7 +31,6 @@ import { FramePerfTracker } from '../game/perfTracker';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
-import { computeAspectFit, type StageBox } from './M0StagePreview';
 
 export interface RoomFinishedOutcome {
   readonly status: 'victory' | 'defeat';
@@ -178,6 +178,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     const [activeToast, setActiveToast] = useState<string | null>(null);
     const [openingHintDismissed, setOpeningHintDismissed] = useState(false);
+    const prevAtPlungerRestRef = useRef(true);
     const [nudgeShakeActive, setNudgeShakeActive] = useState(false);
 
     const triggerCabinetShake = useRef(() => {
@@ -222,6 +223,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       frameWorkP95Ms: 0,
       frameDeltaP95Ms: 0,
     });
+
+    useEffect(() => {
+      if (!prevAtPlungerRestRef.current && localHud.atPlungerRest) {
+        setOpeningHintDismissed(false);
+      }
+      prevAtPlungerRestRef.current = localHud.atPlungerRest;
+    }, [localHud.atPlungerRest]);
 
     tableHeightRef.current = tableHeight;
     cameraModeRef.current = cameraMode;
@@ -456,15 +464,30 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     // Desktop keyboard support
     useEffect(() => {
+      const isEditableTarget = (target: EventTarget | null): boolean => {
+        if (!(target instanceof HTMLElement)) return false;
+        const tag = target.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+      };
       const handleKeyDown = (e: KeyboardEvent) => {
+        if (isEditableTarget(e.target)) return;
+        if (pausedRef.current) {
+          keyboardRef.current.left = false;
+          keyboardRef.current.right = false;
+          keyboardRef.current.plunger = false;
+          return;
+        }
         if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyZ') {
+          e.preventDefault();
           keyboardRef.current.left = true;
         } else if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Slash') {
+          e.preventDefault();
           keyboardRef.current.right = true;
         } else if (e.code === 'Space' || e.code === 'ArrowDown') {
+          e.preventDefault();
           const sim = simRef.current;
           const atPlunger = sim && sim.world.balls.length === 1 && sim.world.ball.atPlungerRest;
-          if (e.code === 'Space' && !e.repeat && !pausedRef.current && sim && !atPlunger) {
+          if (e.code === 'Space' && !e.repeat && sim && !atPlunger) {
             if (triggerSkillPulse(sim)) {
               sim.eventBus.flush();
               const snap = getRoomHudSnapshot(sim);
@@ -474,11 +497,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           } else {
             keyboardRef.current.plunger = true;
           }
-        } else if (
-          !e.repeat &&
-          !pausedRef.current &&
-          (e.code === 'Digit1' || e.code === 'Enter' || e.code === 'KeyE')
-        ) {
+        } else if (!e.repeat && (e.code === 'Digit1' || e.code === 'Enter' || e.code === 'KeyE')) {
+          e.preventDefault();
           const sim = simRef.current;
           if (sim && triggerSkillPulse(sim)) {
             sim.eventBus.flush();
@@ -488,12 +508,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           }
         } else if (
           !e.repeat &&
-          !pausedRef.current &&
           (e.code === 'ArrowUp' ||
             e.code === 'KeyW' ||
             e.code === 'ShiftLeft' ||
             e.code === 'ShiftRight')
         ) {
+          e.preventDefault();
           const sim = simRef.current;
           if (sim && triggerTableNudge(sim)) {
             sim.eventBus.flush();
@@ -950,12 +970,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     return (
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Compact ?debug=1 floating HUD strip */}
+        {/* Compact ?debug=1 HUD strip (sits cleanly above stage container, never occludes playfield arch) */}
         {debugEnabled && (
           <div
             data-testid="m1-debug-panel"
             data-no-flipper="true"
-            className="pointer-events-auto absolute top-1.5 right-1.5 left-1.5 z-20 flex flex-wrap items-center justify-between gap-1 rounded-xl border border-[#ffbe55]/50 bg-[#23152a]/95 px-2 py-1 text-[10px] font-bold text-[#fff8ec] shadow-md"
+            className="pointer-events-auto mx-1.5 mt-1 flex shrink-0 flex-wrap items-center justify-between gap-1 rounded-xl border border-[#ffbe55]/50 bg-[#23152a]/95 px-2 py-1 text-[10px] font-bold text-[#fff8ec] shadow-md"
           >
             <div className="flex items-center gap-1.5">
               <span className="rounded bg-white/10 px-1.5 py-0.5 text-[#5bd1a4]">
@@ -970,6 +990,22 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                 className="rounded border border-white/20 bg-white/10 px-1.5 py-0.5 text-[#f7ebd4]"
               >
                 {zhCN.m1.debugSeed}:{seed}
+              </button>
+              <button
+                type="button"
+                aria-label={zhCN.m1.resetBall}
+                title={zhCN.m1.resetBall}
+                onClick={() => {
+                  const sim = simRef.current;
+                  if (!sim) return;
+                  resetRoomBall(sim);
+                  const snap = getRoomHudSnapshot(sim);
+                  setLocalHud(snap);
+                  onHudUpdateRef.current(snap);
+                }}
+                className="rounded border border-white/20 bg-white/10 px-1.5 py-0.5 text-[#fff8ec]"
+              >
+                🔄 重置球
               </button>
             </div>
 
@@ -1030,7 +1066,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             {showPerfOverlay && (
               <div
                 data-testid="perf-overlay"
-                className="pointer-events-none absolute top-2 right-2 z-10 rounded-lg border border-[#ffbe55]/45 bg-[#1b0f24]/85 px-2 py-1 font-mono text-[9px] font-bold leading-snug text-[#fff8ec]"
+                className="pointer-events-none absolute top-2 right-2 z-10 rounded-lg border border-[#ffbe55]/45 bg-[#1b0f24]/88 px-2 py-1 font-mono text-[10px] font-bold leading-snug text-[#fff8ec]"
               >
                 <div className="flex items-center gap-1.5">
                   <span
@@ -1052,29 +1088,33 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                     Δ95:{localPerf.frameDeltaP95Ms.toFixed(1)}ms
                   </span>
                 </div>
-                <div className="text-[8px] text-[#f7ebd4]/85">
-                  sub:{localHud.substeps} · b:{localHud.ballCount} · nudge:{localHud.breezeCount} ·
-                  cam:{Math.round(localHud.cameraY)}
+                <div className="text-[10px] text-[#f7ebd4]/85">
+                  sub:{localHud.substeps} · b:{localHud.ballCount} · cam:
+                  {Math.round(localHud.cameraY)}
                 </div>
               </div>
             )}
 
-            {/* Capture Ring active callout pill */}
-            {localHud.captureRingActive && !localHud.inLaunchLane && !showPerfOverlay && (
-              <div className="pointer-events-none absolute top-2 right-2 flex justify-end">
-                <span className="rounded-full border border-[#ff99c8]/80 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8]">
+            {/* Capture Ring active callout pill (always visible even when perf overlay is enabled) */}
+            {localHud.captureRingActive && !localHud.inLaunchLane && (
+              <div
+                className={`pointer-events-none absolute right-2 z-10 flex justify-end ${
+                  showPerfOverlay ? 'top-12' : 'top-2'
+                }`}
+              >
+                <span className="rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8]">
                   {zhCN.m2.captureHint}
                 </span>
               </div>
             )}
 
-            {/* Merged single compact opening launch capsule (positioned high, clear of flippers & drain) */}
+            {/* Merged single compact opening launch capsule (positioned clear of top lanes & lower flippers) */}
             {localHud.atPlungerRest && !openingHintDismissed && !autoFlipperBot && !paused && (
               <div
                 data-testid="opening-launch-hint"
-                className="pointer-events-none absolute top-9 right-2 left-2 z-10 flex justify-center transition-opacity duration-200"
+                className="pointer-events-none absolute top-11 right-2 left-2 z-10 flex justify-center transition-opacity duration-200"
               >
-                <span className="max-w-full truncate rounded-full border border-[#ffbe55]/75 bg-[#23152a]/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
+                <span className="max-w-full truncate rounded-full border border-[#ffbe55]/75 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
                   {controlMode === 'one-hand'
                     ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
                     : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
@@ -1086,7 +1126,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             {activeToast && !paused && !localHud.atPlungerRest && (
               <div
                 data-testid="battle-tip-toast"
-                className="pointer-events-none absolute top-9 right-2 left-2 z-10 flex justify-center"
+                className="pointer-events-none absolute top-11 right-2 left-2 z-10 flex justify-center"
               >
                 <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
                   {activeToast}
@@ -1094,26 +1134,18 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Subtle room, active deck & bond tag inside top-left of playfield */}
-            <div className="pointer-events-none absolute top-2 left-4 flex items-center gap-1.5 text-[10px] font-extrabold text-[#fff8ec]/85">
+            {/* Minimal active-deck badge inside top-left of playfield (stage & bond already shown elsewhere) */}
+            <div className="pointer-events-none absolute top-2 left-3 flex items-center gap-1 text-[10px] font-extrabold text-[#fff8ec]/90">
               <span
-                className={`rounded px-1 py-0.2 ${
+                className={`rounded-md px-1.5 py-0.5 ${
                   localHud.activeDeck === 'upper'
-                    ? 'bg-[#5bd1a4]/25 text-[#5bd1a4]'
-                    : 'bg-[#ffbe55]/25 text-[#ffbe55]'
+                    ? 'bg-[#1a3a2f]/85 text-[#5bd1a4]'
+                    : 'bg-[#3a2818]/85 text-[#ffbe55]'
                 }`}
               >
                 {localHud.activeDeck === 'upper' ? '上层' : '下层'}
               </span>
-              <span>{roomLabel ?? `W${localHud.wave}`}</span>
-              {localHud.tableBondStacks > 0 && (
-                <span className="rounded bg-[#ff99c8]/25 px-1 text-[#ff99c8]">
-                  💞+{localHud.tableBondStacks * 8}%
-                </span>
-              )}
-              <span className="opacity-65">
-                {TABLE_WIDTH}×{localHud.viewportHeight}
-              </span>
+              {!roomLabel && <span className="opacity-75">W{localHud.wave}</span>}
             </div>
           </div>
         </div>

@@ -101,12 +101,20 @@ textarea,
   padding-top: var(--safe-top);
 }
 
-/* Compact opaque bottom dock: preserves Home Indicator clearance without excess dead void */
+/* Compact opaque bottom dock: preserves full Home Indicator clearance */
 .bottom-bar-solid {
   position: relative;
   z-index: 30;
   background-color: var(--poko-bg-bar);
-  padding-bottom: max(6px, calc(var(--safe-bottom) - 10px));
+  padding-bottom: max(6px, var(--safe-bottom));
+}
+
+/* Unified safe-area-aware modal backdrop (avoids notch & Home Indicator clipping) */
+.modal-backdrop {
+  padding-top: max(12px, var(--safe-top));
+  padding-bottom: max(12px, var(--safe-bottom));
+  padding-left: max(12px, var(--safe-left));
+  padding-right: max(12px, var(--safe-right));
 }
 
 /* Fine-grained touch-action: none ONLY on pinball canvas/playfield touch surface */
