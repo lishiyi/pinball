@@ -217,6 +217,7 @@ export interface LeaderUltimateHud {
   readonly energy: number;
   readonly maxEnergy: number;
   readonly ready: boolean;
+  readonly hasValidTarget: boolean;
 }
 
 export interface SupportPassiveHud {
@@ -2895,6 +2896,22 @@ function spawnBossSporeling(sim: RoomSimulation): void {
   sim.eventBus.push('boss-summon', spawned.x, spawned.y, 1, 0, spawned.id);
 }
 
+function isPureDefensiveSkill(skill: ReturnType<typeof getCreature>['skill']): boolean {
+  return (
+    skill.damageMult <= 0 &&
+    !skill.forceBreak &&
+    skill.staggerFraction <= 0 &&
+    (skill.healAmount > 0 || skill.shieldDuration > 0)
+  );
+}
+
+function hasLeaderUltimateTarget(sim: RoomSimulation, creatureId: string): boolean {
+  const skill = getCreature(creatureId).skill;
+  if (isPureDefensiveSkill(skill)) return true;
+  const activeDeck = sim.camera.activeDeck;
+  return sim.enemies.some((e) => e.alive && e.deck === activeDeck);
+}
+
 /**
  * Triggers the Leader's active ultimate skill manually (slot 0 only).
  * Strictly scoped to `sim.camera.activeDeck`: offensive/control ultimates refuse to fire
@@ -2912,11 +2929,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const skill = cfg.skill;
   const activeDeck = sim.camera.activeDeck;
   const sameDeckEnemies = sim.enemies.filter((e) => e.alive && e.deck === activeDeck);
-  const isPureDefensive =
-    skill.damageMult <= 0 &&
-    !skill.forceBreak &&
-    skill.staggerFraction <= 0 &&
-    (skill.healAmount > 0 || skill.shieldDuration > 0);
+  const isPureDefensive = isPureDefensiveSkill(skill);
 
   // Anti-whiff protection: never cross-deck attack and never burn energy when active deck has no targets
   if (!isPureDefensive && sameDeckEnemies.length === 0) {
@@ -4561,6 +4574,7 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
         energy: Math.round(leader.energy),
         maxEnergy: leader.maxEnergy,
         ready: leader.energy >= leader.maxEnergy || sim.energy >= 100,
+        hasValidTarget: hasLeaderUltimateTarget(sim, leader.creatureId),
       }
     : null;
 

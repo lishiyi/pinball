@@ -1142,6 +1142,8 @@ export function App() {
                     ? 100
                     : Math.min(100, Math.round((leaderUlt.energy / leaderUlt.maxEnergy) * 100))
                   : 0;
+                const leaderCastable = Boolean(leaderUlt?.ready && leaderUlt.hasValidTarget);
+                const leaderStandby = Boolean(leaderUlt?.ready && !leaderUlt.hasValidTarget);
                 const leftSupport = hud.supports[0] ?? null;
                 const rightSupport = hud.supports[1] ?? null;
                 return (
@@ -1197,7 +1199,7 @@ export function App() {
                     <div data-no-flipper="true" className="relative flex shrink-0 justify-center">
                       {leaderUlt && (
                         <>
-                          {leaderUlt.ready && (
+                          {leaderCastable && (
                             <span
                               aria-hidden="true"
                               className="ult-ready-ring pointer-events-none absolute -inset-1 rounded-[18px] border-2 border-[#ffe58f]"
@@ -1207,18 +1209,21 @@ export function App() {
                             type="button"
                             data-testid="leader-ult-btn"
                             data-ready={leaderUlt.ready ? 'true' : 'false'}
+                            data-castable={leaderCastable ? 'true' : 'false'}
                             disabled={!leaderUlt.ready}
                             onClick={() => {
                               void audioEngine.unlock();
                               canvasHandleRef.current?.triggerSkill();
                             }}
                             className={`sticker-btn relative flex h-[54px] w-[132px] items-center gap-1.5 overflow-hidden px-2 text-left transition-transform ${
-                              leaderUlt.ready
+                              leaderCastable
                                 ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
-                                : 'bg-[#3b2747] text-[#fff8ec]/95'
+                                : leaderStandby
+                                  ? 'border-[#ffbe55]/45 bg-[#4c382c] text-[#f7ebd4]/85 opacity-85'
+                                  : 'bg-[#3b2747] text-[#fff8ec]/95'
                             }`}
                           >
-                            {leaderUlt.ready && (
+                            {leaderCastable && (
                               <span
                                 aria-hidden="true"
                                 className="ult-ready-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2"
@@ -1228,31 +1233,43 @@ export function App() {
                             <div className="relative z-10 min-w-0 flex-1">
                               <div
                                 className={`flex items-center gap-0.5 truncate leading-tight ${
-                                  leaderUlt.ready
+                                  leaderCastable
                                     ? 'text-[11px] font-black tracking-tight'
-                                    : 'text-[10px] font-extrabold'
+                                    : leaderStandby
+                                      ? 'text-[10px] font-bold text-[#ffcf7d]/90'
+                                      : 'text-[10px] font-extrabold'
                                 }`}
                               >
                                 <span
-                                  className={leaderUlt.ready ? 'inline-block animate-bounce' : ''}
+                                  className={leaderCastable ? 'inline-block animate-bounce' : ''}
                                 >
                                   {leaderUlt.ready ? '⚡' : '👑'}
                                 </span>
                                 <span className="truncate">
-                                  {leaderUlt.ready ? '释放必杀!' : leaderUlt.skillName}
+                                  {leaderCastable
+                                    ? '释放必杀!'
+                                    : leaderStandby
+                                      ? '本层无目标'
+                                      : leaderUlt.skillName}
                                 </span>
                               </div>
                               <div
                                 className={`mt-1 h-2 w-full overflow-hidden rounded-full ${
-                                  leaderUlt.ready
+                                  leaderCastable
                                     ? 'bg-[#5c3008]/35 ring-1 ring-[#5c3008]/45'
-                                    : 'bg-black/45'
+                                    : leaderStandby
+                                      ? 'bg-black/40 ring-1 ring-[#ffbe55]/30'
+                                      : 'bg-black/45'
                                 }`}
                               >
                                 <div
                                   data-testid="leader-ult-bar-fill"
                                   className={`h-full rounded-full transition-all duration-100 ${
-                                    leaderUlt.ready ? 'ult-ready-bar-fill' : ''
+                                    leaderCastable
+                                      ? 'ult-ready-bar-fill'
+                                      : leaderStandby
+                                        ? 'bg-[#ffbe55]/75'
+                                        : ''
                                   }`}
                                   style={{
                                     width: `${leaderPct}%`,
@@ -1264,10 +1281,12 @@ export function App() {
                                 <span className="truncate opacity-85">
                                   Lv.{leaderUlt.skillLevel}
                                 </span>
-                                {leaderUlt.ready ? (
+                                {leaderCastable ? (
                                   <span className="rounded bg-[#23152a] px-1 py-px text-[9px] font-black leading-none text-[#ffe58f]">
                                     100%
                                   </span>
+                                ) : leaderStandby ? (
+                                  <span className="text-[#ffcf7d]/85">100%</span>
                                 ) : (
                                   <span className="opacity-85">{leaderPct}%</span>
                                 )}

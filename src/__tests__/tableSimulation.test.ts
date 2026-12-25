@@ -1456,6 +1456,36 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(hudB.supports[0]?.kind).toBe('combo_bolt');
   });
 
+  it('reports leaderUltimate.hasValidTarget accurately across active decks', () => {
+    const sim = createTableSimulation(640, 8106, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox', 'bubble_otter'],
+    });
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    sim.energy = 100;
+    sim.camera.activeDeck = 'lower';
+
+    expect(getRoomHudSnapshot(sim).leaderUltimate?.ready).toBe(true);
+    expect(getRoomHudSnapshot(sim).leaderUltimate?.hasValidTarget).toBe(true);
+
+    // Clear all lower-deck enemies while keeping upper-deck enemies alive
+    for (const enemy of sim.enemies) {
+      if (enemy.deck === 'lower') {
+        enemy.alive = false;
+        enemy.hp = 0;
+      }
+    }
+    const lowerEmptyHud = getRoomHudSnapshot(sim);
+    expect(lowerEmptyHud.leaderUltimate?.ready).toBe(true);
+    expect(lowerEmptyHud.leaderUltimate?.hasValidTarget).toBe(false);
+
+    // Switching camera to upper deck restores valid targets
+    sim.camera.activeDeck = 'upper';
+    expect(getRoomHudSnapshot(sim).leaderUltimate?.hasValidTarget).toBe(true);
+  });
+
   it('triggers Pressure Plate once via 480Hz edge-gating with 6s cooldown and damages only same-deck enemies', () => {
     const sim = createTableSimulation(640, 9101, {
       mode: 'dungeon',
