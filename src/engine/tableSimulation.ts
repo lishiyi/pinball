@@ -17,6 +17,9 @@ import {
   type StageEnemySpawn,
   type TableNumber,
   type TableStageNumber,
+  WAVE_CLEAR_HEAL_HP,
+  WAVE_TRANSITION_DURATION,
+  WAVES_PER_TABLE,
 } from '../data/biomes';
 import {
   type CreaturePassiveKind,
@@ -282,7 +285,6 @@ export interface RoomBattleConfig {
   readonly carryShieldSeconds?: number;
   readonly autoFlipperBot?: boolean;
   readonly botProfile?: BotSkillProfile;
-  readonly autoSkill?: boolean;
   readonly wireframe?: boolean;
   readonly controlMode?: ControlMode;
   readonly cameraMode?: CameraMode;
@@ -296,6 +298,12 @@ export interface RoomHudSnapshot {
   maxCombo: number;
   energy: number;
   wave: number;
+  waveIndex: 0 | 1 | 2;
+  wavesPerTable: number;
+  waveTransitionTimer: number;
+  waveBannerText: string;
+  waveCoinsEarned: number;
+  wavesCleared: number;
   tableNumber: TableNumber;
   stage: TableStageNumber;
   stageTargetTotal: number;
@@ -384,22 +392,34 @@ export interface SimDungeonChest {
   readonly collider: CircleCollider;
 }
 
-export interface ActivePrismLaser {
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
+export type ArcProjectileStyle = 'spore' | 'crystal-shard' | 'star-meteor' | 'curse-counter';
+
+export interface ActiveArcProjectile {
+  readonly startX: number;
+  readonly startY: number;
+  readonly ctrlX: number;
+  readonly ctrlY: number;
+  readonly endX: number;
+  readonly endY: number;
+  readonly style: ArcProjectileStyle;
   elapsed: number;
-  duration: number;
+  readonly duration: number;
 }
 
-export interface ActiveMyceliumBeam {
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
+export interface ActiveResonanceWave {
+  readonly x: number;
+  readonly y: number;
+  readonly maxRadius: number;
+  readonly color: string;
+  readonly accentColor: string;
   elapsed: number;
-  duration: number;
+  readonly duration: number;
+}
+
+export interface ActiveFrostArc {
+  readonly points: readonly { readonly x: number; readonly y: number }[];
+  elapsed: number;
+  readonly duration: number;
 }
 
 export interface SimEchoBumper {
@@ -438,20 +458,19 @@ export interface ComboShotTargetState {
   chainCount: number;
 }
 
-export interface ActiveHomingBeam {
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  elapsed: number;
-  duration: number;
-}
-
 export interface RoomSimulation extends BotTimerState {
   readonly mode: RoomMode;
   readonly tableNumber: TableNumber;
-  readonly stage: TableStageNumber;
-  readonly stageTargetTotal: number;
+  stage: TableStageNumber;
+  stageTargetTotal: number;
+  readonly continuousWaves: boolean;
+  readonly tableVariantBase: number;
+  waveIndex: 0 | 1 | 2;
+  waveTransitionTimer: number;
+  waveBannerText: string;
+  pendingWaveSpawns: readonly StageEnemySpawn[];
+  waveCoinsEarned: number;
+  wavesCleared: number;
   readonly roomType: Exclude<MapNodeType, 'bonfire'>;
   readonly floor: number;
   readonly roomsClearedThisRun: number;
@@ -495,7 +514,9 @@ export interface RoomSimulation extends BotTimerState {
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;
   dungeonChestCounter: number;
-  readonly prismLaserBeams: ActivePrismLaser[];
+  readonly arcProjectiles: ActiveArcProjectile[];
+  readonly resonanceWaves: ActiveResonanceWave[];
+  readonly frostArcs: ActiveFrostArc[];
   echoSpawnCounter: number;
   bossEchoMilestones: number;
   overdriveTimer: number;
@@ -503,7 +524,6 @@ export interface RoomSimulation extends BotTimerState {
   upperTargetGuideSide: 'upper-left' | 'upper-right' | null;
   comboShotTarget: ComboShotTargetState;
   lastSpinnerTriggerTime: { left: number; right: number };
-  readonly homingBeams: ActiveHomingBeam[];
   readonly squad: SquadMemberSim[];
   readonly supportPassives: SupportPassiveState[];
   readonly unlockedSet: Set<string>;
@@ -527,8 +547,8 @@ export interface RoomSimulation extends BotTimerState {
   viewportHeight: number;
   autoFlipperBot: boolean;
   botProfile: BotSkillProfile;
-  autoSkill: boolean;
-  autoSkillCooldown: number;
+  wasLeaderUltReady: boolean;
+  railBoostTimer: number;
   wireframe: boolean;
   controlMode: ControlMode;
   status: RoomStatus;
@@ -552,7 +572,6 @@ export interface RoomSimulation extends BotTimerState {
   isSteppingPhysics: boolean;
   readonly pendingDynamicColliderRemovals: Set<string>;
   captureProjectile: ActiveCaptureProjectile | null;
-  myceliumBeam: ActiveMyceliumBeam | null;
   bossSummonCounter: number;
   waveRespawnTimer: number;
   skillShotLaneIndex: number;
@@ -929,11 +948,24 @@ export function createRoomSimulation(
   const rawHp = options?.hp ?? maxHp;
   const startHp = rawHp <= 0 ? 0 : Math.min(maxHp, roundToHalfHeart(rawHp, HP_PER_HALF_HEART));
 
+  const continuousWaves =
+    mode === 'dungeon' && (options?.stage !== undefined || options?.roomType === undefined);
+  const tableVariantBase = options?.variantIndex ?? seed;
+  const initialWaveIndex = (stage - 1) as 0 | 1 | 2;
+
   return {
     mode,
     tableNumber,
     stage,
     stageTargetTotal,
+    continuousWaves,
+    tableVariantBase,
+    waveIndex: initialWaveIndex,
+    waveTransitionTimer: 0,
+    waveBannerText: '',
+    pendingWaveSpawns: [],
+    waveCoinsEarned: 0,
+    wavesCleared: 0,
     roomType,
     floor,
     roomsClearedThisRun: options?.roomsClearedThisRun ?? Math.max(0, stage - 1),
@@ -977,7 +1009,9 @@ export function createRoomSimulation(
     dungeonChestSpawnedThisStage: false,
     dungeonChestSpawnDelay: 3.0,
     dungeonChestCounter: 0,
-    prismLaserBeams: [],
+    arcProjectiles: [],
+    resonanceWaves: [],
+    frostArcs: [],
     echoSpawnCounter: 0,
     bossEchoMilestones: 0,
     overdriveTimer: 0,
@@ -990,7 +1024,6 @@ export function createRoomSimulation(
       chainCount: 0,
     },
     lastSpinnerTriggerTime: { left: -10, right: -10 },
-    homingBeams: [],
     squad,
     supportPassives,
     unlockedSet: new Set(options?.unlockedCreatureIds ?? squadIds),
@@ -1018,8 +1051,8 @@ export function createRoomSimulation(
     viewportHeight,
     autoFlipperBot: options?.autoFlipperBot ?? false,
     botProfile: options?.botProfile ?? 'skilled',
-    autoSkill: options?.autoSkill ?? false,
-    autoSkillCooldown: 0,
+    wasLeaderUltReady: false,
+    railBoostTimer: 0,
     wireframe: options?.wireframe ?? false,
     controlMode: options?.controlMode ?? 'dual',
     status: 'playing',
@@ -1035,14 +1068,13 @@ export function createRoomSimulation(
     combo: 0,
     maxCombo: 0,
     energy: 0,
-    wave: 1,
+    wave: stage,
     totalHits: 0,
     activeEnemyIndex: 0,
     lockedCaptureTargetId: null,
     isSteppingPhysics: false,
     pendingDynamicColliderRemovals: new Set<string>(),
     captureProjectile: null,
-    myceliumBeam: null,
     bossSummonCounter: 0,
     waveRespawnTimer: 0,
     skillShotLaneIndex: 1,
@@ -1066,6 +1098,100 @@ export function createRoomSimulation(
 }
 
 export const createTableSimulation = createRoomSimulation;
+
+function getDefaultArcStyle(tableNumber: TableNumber): ArcProjectileStyle {
+  if (tableNumber === 2) return 'crystal-shard';
+  if (tableNumber === 3) return 'star-meteor';
+  return 'spore';
+}
+
+function getTableThemeRippleColors(tableNumber: TableNumber): { color: string; accent: string } {
+  if (tableNumber === 2) return { color: '#6ec8ff', accent: '#ff99c8' };
+  if (tableNumber === 3) return { color: '#c490ff', accent: '#ffdf7a' };
+  return { color: '#5bd1a4', accent: '#ffbe55' };
+}
+
+function spawnArcProjectile(
+  sim: RoomSimulation,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  style: ArcProjectileStyle = getDefaultArcStyle(sim.tableNumber),
+  duration = 0.23,
+  curveSign?: -1 | 1,
+): void {
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist = Math.hypot(dx, dy);
+  const nx = dist > 1e-3 ? -dy / dist : 0;
+  const ny = dist > 1e-3 ? dx / dist : -1;
+  const sign: -1 | 1 = curveSign ?? (sim.arcProjectiles.length % 2 === 0 ? 1 : -1);
+  const archOffset = clamp(dist * 0.28, 22, 58) * sign;
+  const ctrlX = (startX + endX) * 0.5 + nx * archOffset;
+  const ctrlY = (startY + endY) * 0.5 + ny * archOffset;
+  sim.arcProjectiles.push({
+    startX,
+    startY,
+    ctrlX,
+    ctrlY,
+    endX,
+    endY,
+    style,
+    elapsed: 0,
+    duration,
+  });
+}
+
+function spawnResonanceWave(
+  sim: RoomSimulation,
+  x: number,
+  y: number,
+  maxRadius: number,
+  color: string,
+  accentColor: string,
+  duration = 0.34,
+): void {
+  sim.resonanceWaves.push({
+    x,
+    y,
+    maxRadius,
+    color,
+    accentColor,
+    elapsed: 0,
+    duration,
+  });
+}
+
+function spawnFrostArc(
+  sim: RoomSimulation,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+): void {
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist = Math.max(1, Math.hypot(dx, dy));
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const segments = 5;
+  const points: { x: number; y: number }[] = [{ x: startX, y: startY }];
+  for (let i = 1; i < segments; i += 1) {
+    const t = i / segments;
+    const jitter = (i % 2 === 0 ? 1 : -1) * (8 + sim.combatRng.next() * 7);
+    points.push({
+      x: startX + dx * t + nx * jitter,
+      y: startY + dy * t + ny * jitter,
+    });
+  }
+  points.push({ x: endX, y: endY });
+  sim.frostArcs.push({
+    points,
+    elapsed: 0,
+    duration: 0.18,
+  });
+}
 
 function buildSupportPassiveState(
   slotIndex: 1 | 2,
@@ -1170,7 +1296,7 @@ function addCombo(sim: RoomSimulation, delta: number, options?: AddComboOptions)
       p.procFlashTimer = 0.7;
       p.procCount += 1;
       const originX = p.slotIndex === 1 ? 64 : sim.layout.width - 64;
-      const originY = sim.camera.cameraY + sim.camera.viewportHeight - 40;
+      const originY = comboDeck === 'upper' ? 560 : 1200;
       if (!target) {
         addSquadEnergy(sim, 4);
         sim.chestBonusCoins += 1;
@@ -1181,14 +1307,16 @@ function addCombo(sim: RoomSimulation, delta: number, options?: AddComboOptions)
         1,
         Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
       );
-      sim.homingBeams.push({
-        startX: originX,
-        startY: originY,
-        endX: target.x,
-        endY: target.y,
-        elapsed: 0,
-        duration: 0.3,
-      });
+      spawnArcProjectile(
+        sim,
+        originX,
+        originY,
+        target.x,
+        target.y,
+        getDefaultArcStyle(sim.tableNumber),
+        0.24,
+        p.slotIndex === 1 ? -1 : 1,
+      );
       interruptOrStaggerEnemy(sim, target, 0.2, true, false);
       applyEnemyDamage(sim, target, dmg, true);
       sim.eventBus.push('passive-proc', target.x, target.y, dmg, p.slotIndex, p.creatureId);
@@ -1216,14 +1344,15 @@ function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, origin
         1,
         Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
       );
-      sim.homingBeams.push({
-        startX: originX,
-        startY: originY,
-        endX: target.x,
-        endY: target.y,
-        elapsed: 0,
-        duration: 0.28,
-      });
+      spawnArcProjectile(
+        sim,
+        originX,
+        originY,
+        target.x,
+        target.y,
+        getDefaultArcStyle(sim.tableNumber),
+        0.23,
+      );
       interruptOrStaggerEnemy(sim, target, 0.2, true, false);
       applyEnemyDamage(sim, target, dmg, false);
     } else {
@@ -1298,10 +1427,29 @@ function findNextEligibleEnemyIndexOnDecks(
   return -1;
 }
 
+function syncLeaderUltReadyCue(sim: RoomSimulation): void {
+  const leader = sim.squad[0];
+  if (!leader) return;
+  const isReadyNow = leader.energy >= leader.maxEnergy;
+  if (isReadyNow && !sim.wasLeaderUltReady) {
+    sim.wasLeaderUltReady = true;
+    sim.eventBus.push(
+      'skill-ready',
+      sim.layout.playfieldCenterX,
+      sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
+      100,
+      0,
+      leader.creatureId,
+    );
+  } else if (!isReadyNow) {
+    sim.wasLeaderUltReady = false;
+  }
+}
+
 /**
  * Concentrates all battle energy into the single Leader Ultimate gauge (squad[0]),
  * multiplied by Star-element bonus, support `ult_charge_boost` passives, and table Rank.
- * Relic `extraEnergyOnCombo` is intentionally NOT added here; it triggers only on real combo advances.
+ * Emits a one-shot `'skill-ready'` cue when the gauge transitions from not-full to full.
  */
 function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
   if (baseGain <= 0) return;
@@ -1317,6 +1465,7 @@ function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
     getRankChargeMultiplier(sim.rankLevel);
   leader.energy = Math.min(leader.maxEnergy, leader.energy + gain);
   sim.energy = Math.min(100, Math.floor((leader.energy / leader.maxEnergy) * 100));
+  syncLeaderUltReadyCue(sim);
 
   // Briefly flash ult_charge_boost support badges on significant charge gains (throttled)
   if (baseGain >= 4 && sim.supportUltChargeMult > 1) {
@@ -1503,9 +1652,19 @@ function removePickupMote(sim: RoomSimulation, id: string): void {
   sim.pickupMoteById.delete(id);
 }
 
+function clearCurseTiles(sim: RoomSimulation): void {
+  while (sim.curseTiles.length > 0) {
+    const curse = sim.curseTiles.pop()!;
+    curse.dispelled = true;
+    curse.collider.active = false;
+    removeDynamicCollider(sim, curse.collider.id);
+  }
+  sim.curseTileById.clear();
+}
+
 /**
- * Safely clears all temporary aftermath entities (Echo Bumpers, Pickup Motes, homing beams,
- * overdrive, and cross-shot chains) on stage rest, stage switch, wave reset, or room reset.
+ * Safely clears all temporary aftermath entities (Echo Bumpers, Pickup Motes, arc projectiles,
+ * resonance waves, frost arcs, overdrive, and cross-shot chains) on stage/table finish or room reset.
  */
 export function clearDynamicAftermath(sim: RoomSimulation): void {
   while (sim.echoBumpers.length > 0) {
@@ -1523,13 +1682,7 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   }
   sim.pickupMoteById.clear();
 
-  while (sim.curseTiles.length > 0) {
-    const curse = sim.curseTiles.pop()!;
-    curse.dispelled = true;
-    curse.collider.active = false;
-    removeDynamicCollider(sim, curse.collider.id);
-  }
-  sim.curseTileById.clear();
+  clearCurseTiles(sim);
 
   if (sim.dungeonChest) {
     sim.dungeonChest.collider.active = false;
@@ -1553,8 +1706,10 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
     sim.world.ball = sim.world.balls[0]!;
   }
 
-  sim.homingBeams.length = 0;
-  sim.prismLaserBeams.length = 0;
+  sim.arcProjectiles.length = 0;
+  sim.resonanceWaves.length = 0;
+  sim.frostArcs.length = 0;
+  sim.railBoostTimer = 0;
   sim.overdriveTimer = 0;
   sim.upperTargetGuideSide = null;
   sim.myceliumRing?.setChargeStep(1);
@@ -1815,6 +1970,7 @@ export function unsealDungeonChest(
 
   const chestDeck: ActiveDeck = cy < DECK_SPLIT_Y ? 'upper' : 'lower';
   const shockDmg = Math.max(1, Math.round(sim.baseAtk * 1.0));
+  spawnResonanceWave(sim, cx, cy, 130, '#6ec8ff', '#ffd56b', 0.38);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const e = sim.enemies[i]!;
     if (!e.alive || e.deck !== chestDeck) continue;
@@ -1856,120 +2012,126 @@ function handleUpperTargetBankProgress(
   }
 }
 
-function raySegmentIntersectDistance(
-  ox: number,
-  oy: number,
-  dx: number,
-  dy: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number | null {
-  const sx = bx - ax;
-  const sy = by - ay;
-  const denom = dx * sy - dy * sx;
-  if (Math.abs(denom) < 1e-7) return null;
-  const qpx = ax - ox;
-  const qpy = ay - oy;
-  const t = (qpx * sy - qpy * sx) / denom;
-  const u = (qpx * dy - qpy * dx) / denom;
-  if (t > 0 && u >= -0.05 && u <= 1.05) {
-    return t;
-  }
-  return null;
-}
+const CRYSTAL_PRISM_WAVE_RADIUS = 125;
 
-export function firePrismTurretLaser(
+/**
+ * Table 2 signature Crystal Resonance Prism:
+ * 1) Emits a local circular crystal resonance wave (radius 125u, strictly same-deck)
+ *    dealing AoE damage and shaving enemy charge bars.
+ * 2) Launches 2 curved Crystal Shards toward nearby same-deck alive enemies or unlit standup targets.
+ */
+export function triggerCrystalPrismResonance(
   sim: RoomSimulation,
   originX: number,
   originY: number,
-  angleRad: number,
-): { hitEnemies: number; litTargets: number } {
-  const dx = Math.cos(angleRad);
-  const dy = Math.sin(angleRad);
-  const minX = sim.layout.bounds.left;
-  const maxX = sim.layout.launchLane.dividerX;
-  const minY = sim.layout.bounds.top;
-  const maxY = DECK_SPLIT_Y - 16;
+  _angleRad = 0,
+): { hitEnemies: number; litTargets: number; shardsLaunched: number } {
+  const sourceDeck = deckFromY(originY);
+  spawnResonanceWave(sim, originX, originY, CRYSTAL_PRISM_WAVE_RADIUS, '#6ec8ff', '#ff99c8', 0.34);
 
-  let tMax = 420;
-  if (Math.abs(dx) > 1e-6) {
-    const tx = dx > 0 ? (maxX - originX) / dx : (minX - originX) / dx;
-    if (tx > 0) tMax = Math.min(tMax, tx);
-  }
-  if (Math.abs(dy) > 1e-6) {
-    const ty = dy > 0 ? (maxY - originY) / dy : (minY - originY) / dy;
-    if (ty > 0) tMax = Math.min(tMax, ty);
-  }
-
-  const endX = originX + dx * tMax;
-  const endY = originY + dy * tMax;
-  sim.prismLaserBeams.push({
-    startX: originX,
-    startY: originY,
-    endX,
-    endY,
-    elapsed: 0,
-    duration: 0.3,
-  });
-
-  // 1. Damage all alive upper-deck enemies intersecting the crystal laser ray
-  const laserDmg = Math.max(1, Math.round(sim.baseAtk * 0.9));
-  let hitEnemies = 0;
+  // 1. Local circular resonance wave (125u, strictly same-deck)
+  const waveDmg = Math.max(1, Math.round(sim.baseAtk * 0.72));
+  const hitEnemyIds = new Set<string>();
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const e = sim.enemies[i]!;
-    if (!e.alive || e.deck !== 'upper') continue;
-    const ex = e.x - originX;
-    const ey = e.y - originY;
-    const proj = ex * dx + ey * dy;
-    if (proj <= 0 || proj > tMax + e.radius) continue;
-    const perpDist = Math.abs(ex * dy - ey * dx);
-    if (perpDist <= e.radius + 4) {
-      hitEnemies += 1;
-      applyEnemyDamage(sim, e, laserDmg, true);
+    if (!e.alive || e.deck !== sourceDeck) continue;
+    const dist = Math.hypot(e.x - originX, e.y - originY);
+    if (dist <= CRYSTAL_PRISM_WAVE_RADIUS + e.radius) {
+      hitEnemyIds.add(e.id);
+      e.chargeProgress = Math.max(0, e.chargeProgress - 0.18);
+      applyEnemyDamage(sim, e, waveDmg, false);
     }
   }
 
-  // 2. Remotely light any unlit upper-deck standup targets crossed by the laser
-  let litTargets = 0;
-  for (let i = 0; i < sim.dropTargets.length; i += 1) {
-    const target = sim.dropTargets[i]!;
-    if (target.bank !== 'upper-left' && target.bank !== 'upper-right') continue;
-    if (target.isLit()) continue;
-    const seg = target.getSegment();
-    const hitDist = raySegmentIntersectDistance(
-      originX,
-      originY,
-      dx,
-      dy,
-      seg.ax,
-      seg.ay,
-      seg.bx,
-      seg.by,
+  // 2. Launch 2 curved Crystal Shards toward nearby same-deck alive enemies or unlit same-deck standup targets
+  const shardDmg = Math.max(1, Math.round(sim.baseAtk * 0.52));
+  const sameDeckEnemies = sim.enemies
+    .filter((e) => e.alive && e.deck === sourceDeck)
+    .sort(
+      (a, b) => Math.hypot(a.x - originX, a.y - originY) - Math.hypot(b.x - originX, b.y - originY),
     );
-    if (hitDist !== null && hitDist <= tMax + 10) {
-      if (target.forceLight()) {
-        litTargets += 1;
-        const midX = (seg.ax + seg.bx) * 0.5;
-        const midY = (seg.ay + seg.by) * 0.5;
-        addCombo(sim, 1, { deck: 'upper' });
-        addSquadEnergy(sim, 4);
-        sim.eventBus.push('target-hit', midX, midY, 500, sim.combo, target.id);
+  const sameDeckUnlitTargets = sim.dropTargets
+    .filter((t) => {
+      const isUpper = t.bank === 'upper-left' || t.bank === 'upper-right';
+      return (sourceDeck === 'upper' ? isUpper : !isUpper) && !t.isLit();
+    })
+    .sort((a, b) => {
+      const sa = a.getSegment();
+      const sb = b.getSegment();
+      const da = Math.hypot((sa.ax + sa.bx) * 0.5 - originX, (sa.ay + sa.by) * 0.5 - originY);
+      const db = Math.hypot((sb.ax + sb.bx) * 0.5 - originX, (sb.ay + sb.by) * 0.5 - originY);
+      return da - db;
+    });
+
+  let shardsLaunched = 0;
+  let litTargets = 0;
+
+  // Assign up to 2 shards across distinct same-deck enemies first
+  for (let i = 0; i < sameDeckEnemies.length && shardsLaunched < 2; i += 1) {
+    const target = sameDeckEnemies[i]!;
+    if (!target.alive) continue;
+    const sign: -1 | 1 = shardsLaunched % 2 === 0 ? -1 : 1;
+    spawnArcProjectile(sim, originX, originY, target.x, target.y, 'crystal-shard', 0.23, sign);
+    hitEnemyIds.add(target.id);
+    applyEnemyDamage(sim, target, shardDmg, true);
+    shardsLaunched += 1;
+  }
+
+  // Remaining shard slots light unlit same-deck standup targets
+  for (let i = 0; i < sameDeckUnlitTargets.length && shardsLaunched < 2; i += 1) {
+    const target = sameDeckUnlitTargets[i]!;
+    if (target.isLit()) continue;
+    if (target.forceLight()) {
+      litTargets += 1;
+      const seg = target.getSegment();
+      const midX = (seg.ax + seg.bx) * 0.5;
+      const midY = (seg.ay + seg.by) * 0.5;
+      const sign: -1 | 1 = shardsLaunched % 2 === 0 ? -1 : 1;
+      spawnArcProjectile(sim, originX, originY, midX, midY, 'crystal-shard', 0.22, sign);
+      addCombo(sim, 1, { deck: sourceDeck });
+      addSquadEnergy(sim, 4);
+      sim.eventBus.push('target-hit', midX, midY, 500, sim.combo, target.id);
+      if (target.bank === 'upper-left' || target.bank === 'upper-right') {
         handleUpperTargetBankProgress(sim, target.bank, false, midX, midY);
       }
+      shardsLaunched += 1;
     }
   }
 
-  if (hitEnemies === 0) {
+  // If 1 shard remains and an alive same-deck enemy still stands, curve the 2nd shard to it
+  if (shardsLaunched < 2) {
+    const fallbackEnemy = sim.enemies.find((e) => e.alive && e.deck === sourceDeck);
+    if (fallbackEnemy) {
+      const sign: -1 | 1 = shardsLaunched % 2 === 0 ? -1 : 1;
+      spawnArcProjectile(
+        sim,
+        originX,
+        originY,
+        fallbackEnemy.x,
+        fallbackEnemy.y,
+        'crystal-shard',
+        0.24,
+        sign,
+      );
+      hitEnemyIds.add(fallbackEnemy.id);
+      applyEnemyDamage(sim, fallbackEnemy, shardDmg, true);
+      shardsLaunched += 1;
+    }
+  }
+
+  const hitEnemies = hitEnemyIds.size;
+  if (hitEnemies === 0 && litTargets === 0) {
     addSquadEnergy(sim, 4);
     sim.chestBonusCoins += 1;
   }
 
   sim.eventBus.push('prism-laser-fire', originX, originY, hitEnemies, litTargets, 'prism-turret');
   triggerMechSynergyPassives(sim, originX, originY);
-  return { hitEnemies, litTargets };
+  return { hitEnemies, litTargets, shardsLaunched };
 }
+
+/** Backward-compatible alias for Table 2 Crystal Resonance Prism trigger. */
+export const firePrismTurretLaser = triggerCrystalPrismResonance;
 
 function findPriorityAliveEnemy(
   sim: RoomSimulation,
@@ -2249,25 +2411,26 @@ function triggerCrossShot(
   const chain = sim.comboShotTarget.chainCount;
   const triggerDeck = deckFromY(originY);
   addCombo(sim, 3, { deck: triggerDeck });
-  addSquadEnergy(sim, 8);
   addTableRankEnergy(sim, 12);
 
   const target = findPriorityAliveEnemy(sim, triggerDeck);
   let dmg = 0;
   if (target) {
+    addSquadEnergy(sim, 8);
     const mult = 1.1 + Math.min(chain, 3) * 0.15;
     dmg = Math.max(1, Math.round(sim.baseAtk * mult));
     applyEnemyDamage(sim, target, dmg, true);
-    sim.homingBeams.push({
-      startX: originX,
-      startY: originY,
-      endX: target.x,
-      endY: target.y,
-      elapsed: 0,
-      duration: 0.34,
-    });
+    spawnArcProjectile(
+      sim,
+      originX,
+      originY,
+      target.x,
+      target.y,
+      getDefaultArcStyle(sim.tableNumber),
+      0.25,
+    );
   } else {
-    addSquadEnergy(sim, 6);
+    addSquadEnergy(sim, 12);
     sim.chestBonusCoins += 2;
   }
 
@@ -2307,13 +2470,146 @@ function handleOrbitCrossShot(
   }
 }
 
+function pushBallsOutOfSpawnedEnemies(sim: RoomSimulation, newEnemies: readonly SimEnemy[]): void {
+  const minX = sim.layout.bounds.left + 12;
+  const maxX = sim.layout.launchLane.dividerX - 12;
+  const minY = sim.layout.bounds.top + 12;
+  const maxY = sim.layout.worldHeight - 40;
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < sim.world.balls.length; i += 1) {
+      const b = sim.world.balls[i]!;
+      if (b.respawnTimer > 0 || b.inLaunchLane) continue;
+      for (let j = 0; j < newEnemies.length; j += 1) {
+        const e = newEnemies[j]!;
+        if (!e.alive) continue;
+        const minDist = e.radius + b.radius + 6;
+        const dx = b.x - e.x;
+        const dy = b.y - e.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < minDist) {
+          let nx = dist > 1e-4 ? dx / dist : 0;
+          let ny = dist > 1e-4 ? dy / dist : 1;
+          if (!Number.isFinite(nx) || !Number.isFinite(ny) || (nx === 0 && ny === 0)) {
+            nx = 0;
+            ny = 1;
+          }
+          b.x = clamp(e.x + nx * minDist, minX, maxX);
+          b.y = clamp(e.y + ny * minDist, minY, maxY);
+          const radialVel = b.vx * nx + b.vy * ny;
+          if (!Number.isFinite(radialVel) || radialVel < 260) {
+            const pushBoost = Number.isFinite(radialVel) ? 260 - radialVel : 260;
+            b.vx = (Number.isFinite(b.vx) ? b.vx : 0) + nx * pushBoost;
+            b.vy = (Number.isFinite(b.vy) ? b.vy : 0) + ny * pushBoost;
+            const spd = Math.hypot(b.vx, b.vy);
+            if (spd > MAX_BALL_SPEED) {
+              const s = MAX_BALL_SPEED / spd;
+              b.vx *= s;
+              b.vy *= s;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+function pruneOverlappingEchoBumpers(sim: RoomSimulation, newEnemies: readonly SimEnemy[]): void {
+  for (let i = sim.echoBumpers.length - 1; i >= 0; i -= 1) {
+    const echo = sim.echoBumpers[i]!;
+    const overlaps = newEnemies.some(
+      (e) =>
+        e.alive &&
+        Math.hypot(echo.x - e.x, echo.y - e.y) < echo.radius + e.radius + ECHO_BUMPER_MIN_CLEARANCE,
+    );
+    if (overlaps) {
+      removeEchoBumper(sim, echo.id);
+    }
+  }
+}
+
+function spawnNextContinuousWave(sim: RoomSimulation): void {
+  const nextWaveIndex = Math.min(WAVES_PER_TABLE - 1, sim.waveIndex + 1) as 0 | 1 | 2;
+  const nextStage = (nextWaveIndex + 1) as TableStageNumber;
+
+  // Remove previous wave enemy colliders cleanly
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const old = sim.enemies[i]!;
+    old.collider.active = false;
+    removeDynamicCollider(sim, old.collider.id);
+  }
+  sim.enemies.length = 0;
+  sim.enemyById.clear();
+
+  const spawns =
+    sim.pendingWaveSpawns.length > 0
+      ? sim.pendingWaveSpawns
+      : buildTableStageEncounter(sim.tableNumber, nextStage, sim.tableVariantBase + nextStage * 31);
+
+  const spawnedEnemies = spawns.map((spawn, idx) =>
+    buildEnemyFromStageSpawn(spawn, nextWaveIndex * 10 + idx),
+  );
+  for (let i = 0; i < spawnedEnemies.length; i += 1) {
+    const e = spawnedEnemies[i]!;
+    sim.enemies.push(e);
+    sim.enemyById.set(e.id, e);
+    sim.world.dynamicColliders.push(e.collider);
+  }
+
+  sim.waveIndex = nextWaveIndex;
+  sim.stage = nextStage;
+  sim.wave = nextStage;
+  sim.stageTargetTotal = nextStage === 3 ? 1 : spawnedEnemies.length;
+  sim.activeEnemyIndex = 0;
+  sim.bossSummonCounter = 0;
+  sim.bossEchoMilestones = 0;
+  sim.pendingWaveSpawns = [];
+  sim.waveBannerText = '';
+
+  // Safe anti-overlap ball push-out & overlapping EchoBumper cleanup
+  pushBallsOutOfSpawnedEnemies(sim, spawnedEnemies);
+  pruneOverlappingEchoBumpers(sim, spawnedEnemies);
+
+  // Refresh Sealed Dungeon Chest eligibility if previous chest was unsealed or overlaps new spawns
+  if (sim.dungeonChest) {
+    const chestOverlaps = spawnedEnemies.some(
+      (e) =>
+        e.alive &&
+        Math.hypot(sim.dungeonChest!.x - e.x, sim.dungeonChest!.y - e.y) <
+          sim.dungeonChest!.radius + e.radius + 20,
+    );
+    if (chestOverlaps) {
+      removeDungeonChest(sim);
+    }
+  }
+  if (sim.dungeonChest === null) {
+    sim.dungeonChestSpawnedThisStage = false;
+    sim.dungeonChestSpawnDelay = sim.elapsedSeconds + 3.0;
+  }
+}
+
 function checkRoomOrWaveCleared(sim: RoomSimulation): void {
   const anyAlive = sim.enemies.some((e) => e.alive);
   if (anyAlive) return;
 
   if (sim.mode === 'dungeon') {
-    if (sim.status === 'playing') {
-      // Apply support `heart_sustain` stage-clear heal (strictly quantized to 5-HP / 0.5❤ increments)
+    if (sim.status !== 'playing') return;
+
+    // Continuous 3-wave table combat: Wave 1 & Wave 2 clear transition smoothly without pausing ball physics
+    if (sim.continuousWaves && sim.waveIndex < WAVES_PER_TABLE - 1) {
+      if (sim.waveTransitionTimer > 0) return;
+
+      const clearedWaveStage = (sim.waveIndex + 1) as TableStageNumber;
+      const nextStage = (sim.waveIndex + 2) as TableStageNumber;
+      const tableCfg = getExpeditionTable(sim.tableNumber);
+
+      sim.wavesCleared += 1;
+      sim.waveCoinsEarned += tableCfg.stageCoins[clearedWaveStage] ?? 20;
+
+      // Clear enemy curse traps from the cleared wave while keeping balls, motes, and table mechanics live
+      clearCurseTiles(sim);
+
+      // Wave-clear sustain: base +5 HP (0.5❤) + capped heart_sustain bonus (strict 5-HP atomicity)
       let sustainRaw = 0;
       for (let i = 0; i < sim.supportPassives.length; i += 1) {
         const p = sim.supportPassives[i]!;
@@ -2323,40 +2619,94 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
           p.procCount += 1;
         }
       }
-      const sustainHeal = sustainRaw > 0 ? roundToHalfHeart(sustainRaw, 0) : 0;
-      if (sustainHeal > 0) {
-        const beforeHp = sim.hp;
-        sim.hp = Math.min(sim.maxHp, sim.hp + sustainHeal);
-        const actualHeal = Math.max(0, sim.hp - beforeHp);
-        if (actualHeal > 0) {
-          const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
-          sim.eventBus.push(
-            'passive-proc',
-            sim.layout.playfieldCenterX,
-            sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
-            actualHeal,
-            healer?.slotIndex ?? 1,
-            healer?.creatureId ?? 'heart_sustain',
-          );
-        }
+      const supportBonusHeal =
+        sustainRaw > 0 ? roundToHalfHeart(Math.min(HP_PER_HALF_HEART, sustainRaw), 0) : 0;
+      const totalWaveHeal = roundToHalfHeart(WAVE_CLEAR_HEAL_HP + supportBonusHeal, 0);
+      const beforeHp = sim.hp;
+      if (totalWaveHeal > 0) {
+        sim.hp = Math.min(sim.maxHp, roundToHalfHeart(sim.hp + totalWaveHeal, HP_PER_HALF_HEART));
+      }
+      const actualHeal = Math.max(0, sim.hp - beforeHp);
+      if (supportBonusHeal > 0 && actualHeal > WAVE_CLEAR_HEAL_HP) {
+        const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
+        sim.eventBus.push(
+          'passive-proc',
+          sim.layout.playfieldCenterX,
+          sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
+          actualHeal - WAVE_CLEAR_HEAL_HP,
+          healer?.slotIndex ?? 1,
+          healer?.creatureId ?? 'heart_sustain',
+        );
       }
 
-      sim.status = 'victory';
-      clearDynamicAftermath(sim);
+      sim.pendingWaveSpawns = buildTableStageEncounter(
+        sim.tableNumber,
+        nextStage,
+        sim.tableVariantBase + nextStage * 31,
+      );
+      sim.waveTransitionTimer = WAVE_TRANSITION_DURATION;
+      sim.waveBannerText =
+        sim.waveIndex === 0
+          ? '✨ 第 1 波清除 · 精英来袭！'
+          : `⚠️ 第 2 波清除 · ${tableCfg.bossName}降临！`;
+
       sim.eventBus.push(
-        'stage-cleared',
+        'wave-cleared',
         sim.layout.playfieldCenterX,
         sim.camera.cameraY + sim.camera.viewportHeight * 0.35,
-        sim.stage,
-        sim.capturedCreatureIds.length,
+        clearedWaveStage,
+        actualHeal,
+        'table-wave',
       );
-      sim.eventBus.push(
-        'room-cleared',
-        sim.layout.playfieldCenterX,
-        sim.layout.height * 0.32,
-        sim.capturedCreatureIds.length,
-      );
+      return;
     }
+
+    // Wave 3 (Boss) cleared — or legacy non-continuous single-room clear -> table victory!
+    sim.wavesCleared += 1;
+
+    // Apply support `heart_sustain` table-clear heal (strictly quantized to 5-HP / 0.5❤ increments)
+    let sustainRaw = 0;
+    for (let i = 0; i < sim.supportPassives.length; i += 1) {
+      const p = sim.supportPassives[i]!;
+      if (p.kind === 'heart_sustain' && p.effectiveValue > 0) {
+        sustainRaw += p.effectiveValue;
+        p.procFlashTimer = 0.7;
+        p.procCount += 1;
+      }
+    }
+    const sustainHeal = sustainRaw > 0 ? roundToHalfHeart(sustainRaw, 0) : 0;
+    if (sustainHeal > 0) {
+      const beforeHp = sim.hp;
+      sim.hp = Math.min(sim.maxHp, sim.hp + sustainHeal);
+      const actualHeal = Math.max(0, sim.hp - beforeHp);
+      if (actualHeal > 0) {
+        const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
+        sim.eventBus.push(
+          'passive-proc',
+          sim.layout.playfieldCenterX,
+          sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
+          actualHeal,
+          healer?.slotIndex ?? 1,
+          healer?.creatureId ?? 'heart_sustain',
+        );
+      }
+    }
+
+    sim.status = 'victory';
+    clearDynamicAftermath(sim);
+    sim.eventBus.push(
+      'stage-cleared',
+      sim.layout.playfieldCenterX,
+      sim.camera.cameraY + sim.camera.viewportHeight * 0.35,
+      sim.stage,
+      sim.capturedCreatureIds.length,
+    );
+    sim.eventBus.push(
+      'room-cleared',
+      sim.layout.playfieldCenterX,
+      sim.layout.height * 0.32,
+      sim.capturedCreatureIds.length,
+    );
     return;
   }
 
@@ -2384,7 +2734,7 @@ function triggerChestBreakBonus(sim: RoomSimulation, chest: SimEnemy): void {
     CHEST_SHIELD_SECONDS,
     chest.id,
   );
-  // M2.5c: breaking the Stage 2 chest immediately ejects a 2nd ball in place (capped at 2)
+  // M2.5c: breaking the Wave 2 chest immediately ejects a 2nd ball in place (capped at 2)
   triggerMultiball(sim, chest.x, chest.y, 'chest');
 }
 
@@ -2441,7 +2791,7 @@ function applyEnemyDamage(
       addTableRankEnergy(sim, RANK_ENERGY_REWARDS.normalEnemy);
     }
 
-    // Stage 3 Boss defeat immediately clears any remaining summons and completes the table
+    // Wave 3 Boss defeat immediately clears any remaining summons and completes the table
     if (enemy.isBoss) {
       for (const other of sim.enemies) {
         if (other.alive) {
@@ -2546,8 +2896,9 @@ function spawnBossSporeling(sim: RoomSimulation): void {
 }
 
 /**
- * Triggers the Leader's active ultimate skill (slot 0 only).
- * Support slots (1, 2) operate purely via automatic pinball passives and cannot be manually cast.
+ * Triggers the Leader's active ultimate skill manually (slot 0 only).
+ * Strictly scoped to `sim.camera.activeDeck`: offensive/control ultimates refuse to fire
+ * (without consuming energy) if no alive enemy exists on the current active deck.
  */
 export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boolean {
   if (sim.status !== 'playing') return false;
@@ -2557,17 +2908,39 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
 
   if (member.energy < member.maxEnergy) return false;
 
-  member.energy = 0;
-  sim.energy = 0;
-
   const cfg = getCreature(member.creatureId);
   const skill = cfg.skill;
+  const activeDeck = sim.camera.activeDeck;
+  const sameDeckEnemies = sim.enemies.filter((e) => e.alive && e.deck === activeDeck);
+  const isPureDefensive =
+    skill.damageMult <= 0 &&
+    !skill.forceBreak &&
+    skill.staggerFraction <= 0 &&
+    (skill.healAmount > 0 || skill.shieldDuration > 0);
+
+  // Anti-whiff protection: never cross-deck attack and never burn energy when active deck has no targets
+  if (!isPureDefensive && sameDeckEnemies.length === 0) {
+    sim.eventBus.push(
+      'skill-blocked',
+      sim.layout.playfieldCenterX,
+      sim.camera.cameraY + sim.camera.viewportHeight * 0.48,
+      0,
+      activeDeck === 'lower' ? 1 : 2,
+      member.creatureId,
+    );
+    return false;
+  }
+
+  member.energy = 0;
+  sim.energy = 0;
+  sim.wasLeaderUltReady = false;
+
   const starLevel = getCreatureStarLevel(sim.creatureStars, member.creatureId);
   const scaledMult = getScaledSkillPowerMult(skill.damageMult, member.skillLevel, starLevel);
   const scaleFactor = 1 + (member.skillLevel - 1) * 0.2;
 
   if (skill.bonusCombo > 0) {
-    addCombo(sim, skill.bonusCombo, { grantRelicEnergy: false });
+    addCombo(sim, skill.bonusCombo, { grantRelicEnergy: false, deck: activeDeck });
   }
 
   if (skill.healAmount > 0) {
@@ -2602,10 +2975,10 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     grantBottomShield(sim.world, shieldSec);
   }
 
-  // Force break on active charging enemy if skill supports it
-  if (skill.forceBreak) {
+  // Force break strictly on active deck's charging enemy
+  if (skill.forceBreak && sameDeckEnemies.length > 0) {
     const active = sim.enemies[sim.activeEnemyIndex];
-    const target = active?.alive ? active : sim.enemies.find((e) => e.alive);
+    const target = active?.alive && active.deck === activeDeck ? active : sameDeckEnemies[0];
     if (target) {
       interruptOrStaggerEnemy(sim, target, 0, true, true);
     }
@@ -2615,8 +2988,8 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const rankDmgMult = getRankDmgMultiplier(sim.rankLevel);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
-    if (!enemy.alive) continue;
-    // Leader ultimate interrupts any enemy in the last 30% red danger zone!
+    if (!enemy.alive || enemy.deck !== activeDeck) continue;
+    // Leader ultimate interrupts any same-deck enemy in the last 30% red danger zone!
     interruptOrStaggerEnemy(sim, enemy, skill.staggerFraction, true, false);
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
@@ -3048,20 +3421,15 @@ export function stepRoomFrame(
             addSquadEnergy(sim, 6);
             addTableRankEnergy(sim, 5);
             const vis = mech?.getVisualState();
-            const reflectorDeck = deckFromY(vis ? vis.y : hitBall.y);
-            const upperTarget = findPriorityAliveEnemy(sim, reflectorDeck);
+            const originX = vis ? vis.x : hitBall.x;
+            const originY = vis ? vis.y : hitBall.y;
+            const reflectorDeck = deckFromY(originY);
+            const target = findPriorityAliveEnemy(sim, reflectorDeck);
             let prismDmg = 0;
-            if (upperTarget) {
+            if (target) {
               prismDmg = Math.max(1, Math.round(sim.baseAtk * 0.65));
-              applyEnemyDamage(sim, upperTarget, prismDmg, false);
-              sim.myceliumBeam = {
-                startX: vis ? vis.x : hitBall.x,
-                startY: vis ? vis.y : hitBall.y,
-                endX: upperTarget.x,
-                endY: upperTarget.y,
-                elapsed: 0,
-                duration: 0.24,
-              };
+              applyEnemyDamage(sim, target, prismDmg, false);
+              spawnArcProjectile(sim, originX, originY, target.x, target.y, 'crystal-shard', 0.22);
             } else {
               addSquadEnergy(sim, 4);
               sim.chestBonusCoins += 1;
@@ -3130,14 +3498,15 @@ export function stepRoomFrame(
                 interrupted = interruptOrStaggerEnemy(sim, target, 0.4, true, false);
                 dmg = Math.max(1, Math.round(sim.baseAtk * 1.4));
                 applyEnemyDamage(sim, target, dmg, interrupted);
-                sim.myceliumBeam = {
-                  startX: collider.x,
-                  startY: collider.y,
-                  endX: target.x,
-                  endY: target.y,
-                  elapsed: 0,
-                  duration: 0.34,
-                };
+                spawnArcProjectile(
+                  sim,
+                  collider.x,
+                  collider.y,
+                  target.x,
+                  target.y,
+                  'star-meteor',
+                  0.25,
+                );
               } else {
                 addSquadEnergy(sim, 6);
                 sim.chestBonusCoins += 2;
@@ -3216,34 +3585,54 @@ export function stepRoomFrame(
                   sim.ballTrail.length = 0;
                 }
               }
-              const target = findPriorityAliveEnemy(sim, 'upper');
 
-              let interrupted = false;
-              let beamDmg = 0;
+              // Strictly same-deck targeting (never shoot across decks to upper enemies!)
+              const ringDeck = deckFromY(collider.y);
+              const target = findPriorityAliveEnemy(sim, ringDeck);
+
               if (target) {
-                interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
-                beamDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
+                const interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
+                const beamDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
                 applyEnemyDamage(sim, target, beamDmg, interrupted);
-                sim.myceliumBeam = {
-                  startX: collider.x,
-                  startY: collider.y,
-                  endX: target.x,
-                  endY: target.y,
-                  elapsed: 0,
-                  duration: 0.38,
-                };
+                spawnArcProjectile(
+                  sim,
+                  collider.x,
+                  collider.y,
+                  target.x,
+                  target.y,
+                  getDefaultArcStyle(sim.tableNumber),
+                  0.24,
+                );
+                sim.eventBus.push(
+                  'mycelium-burst',
+                  target.x,
+                  target.y,
+                  beamDmg,
+                  interrupted ? 1 : 0,
+                  target.id,
+                );
               } else {
-                addSquadEnergy(sim, 6);
-                sim.chestBonusCoins += 2;
+                // Upward Assault Charge Boost: +12 Leader energy + raise/extend Guard Post + upward rail boost
+                addSquadEnergy(sim, 12);
+                sim.railBoostTimer = 6.0;
+                if (sim.guardPost) {
+                  const dur = sim.guardPost.getDefaultDuration();
+                  sim.guardPost.activate(dur);
+                  const gpVis = sim.guardPost.getVisualState();
+                  sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
+                }
+                const ripple = getTableThemeRippleColors(sim.tableNumber);
+                spawnResonanceWave(
+                  sim,
+                  collider.x,
+                  collider.y,
+                  84,
+                  ripple.color,
+                  ripple.accent,
+                  0.34,
+                );
+                sim.eventBus.push('mycelium-burst', collider.x, collider.y, 12, 2, 'upward-boost');
               }
-              sim.eventBus.push(
-                'mycelium-burst',
-                target ? target.x : collider.x,
-                target ? target.y : collider.y,
-                beamDmg,
-                interrupted ? 1 : 0,
-                target?.id ?? collider.id,
-              );
               triggerMechSynergyPassives(sim, collider.x, collider.y);
             } else {
               sim.eventBus.push(
@@ -3287,20 +3676,24 @@ export function stepRoomFrame(
               const ey = echo.y;
               removeEchoBumper(sim, echo.id);
 
+              const ripple = getTableThemeRippleColors(sim.tableNumber);
+              spawnResonanceWave(sim, ex, ey, 72, ripple.color, ripple.accent, 0.3);
+
               const echoDeck: ActiveDeck = ey < DECK_SPLIT_Y ? 'upper' : 'lower';
               const target = findPriorityAliveEnemy(sim, echoDeck);
               if (target) {
                 const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
                 target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
                 applyEnemyDamage(sim, target, splashDmg, false);
-                sim.homingBeams.push({
-                  startX: ex,
-                  startY: ey,
-                  endX: target.x,
-                  endY: target.y,
-                  elapsed: 0,
-                  duration: 0.28,
-                });
+                spawnArcProjectile(
+                  sim,
+                  ex,
+                  ey,
+                  target.x,
+                  target.y,
+                  getDefaultArcStyle(sim.tableNumber),
+                  0.22,
+                );
                 sim.eventBus.push('echo-bumper-burst', ex, ey, splashDmg, 1, target.id);
               } else {
                 addSquadEnergy(sim, 10);
@@ -3315,6 +3708,8 @@ export function stepRoomFrame(
             if (!plate) return;
             addCombo(sim, 2, { deck: plate.deck });
             sim.totalHits += 1;
+            const ripple = getTableThemeRippleColors(sim.tableNumber);
+            spawnResonanceWave(sim, collider.x, collider.y, 112, ripple.color, ripple.accent, 0.32);
             const plateDmg = Math.max(1, Math.round(sim.baseAtk * 0.75));
             let hitCount = 0;
             for (let i = 0; i < sim.enemies.length; i += 1) {
@@ -3323,14 +3718,6 @@ export function stepRoomFrame(
               hitCount += 1;
               e.chargeProgress = Math.max(0, e.chargeProgress - 0.15);
               applyEnemyDamage(sim, e, plateDmg, false);
-              sim.homingBeams.push({
-                startX: collider.x,
-                startY: collider.y,
-                endX: e.x,
-                endY: e.y,
-                elapsed: 0,
-                duration: 0.24,
-              });
             }
             if (hitCount === 0) {
               addSquadEnergy(sim, 4);
@@ -3362,14 +3749,7 @@ export function stepRoomFrame(
               counterDmg = Math.max(2, Math.round(sim.baseAtk * 1.35));
               target.chargeProgress = Math.max(0, target.chargeProgress - 0.3);
               applyEnemyDamage(sim, target, counterDmg, true);
-              sim.homingBeams.push({
-                startX: cx,
-                startY: cy,
-                endX: target.x,
-                endY: target.y,
-                elapsed: 0,
-                duration: 0.3,
-              });
+              spawnArcProjectile(sim, cx, cy, target.x, target.y, 'curse-counter', 0.24);
             } else {
               addSquadEnergy(sim, 4);
               sim.chestBonusCoins += 1;
@@ -3448,10 +3828,11 @@ export function stepRoomFrame(
             }
           } else if (collider.tag === 'prism-turret' && collider.kind === 'circle') {
             if (!triggered || !sim.prismTurret) return;
-            addCombo(sim, 1, { deck: 'upper' });
+            const prismDeck = deckFromY(collider.y);
+            addCombo(sim, 1, { deck: prismDeck });
             sim.totalHits += 1;
             addSquadEnergy(sim, 4);
-            firePrismTurretLaser(sim, collider.x, collider.y, sim.prismTurret.getAngle());
+            triggerCrystalPrismResonance(sim, collider.x, collider.y, sim.prismTurret.getAngle());
           } else if (collider.tag === 'gravity-well-core' && collider.kind === 'circle') {
             if (!triggered) return;
             addCombo(sim, 1, { deck: hitDeck });
@@ -3562,20 +3943,14 @@ export function stepRoomFrame(
             // Table-specific Enchanted Ball procs (strictly same-deck)
             if (activeEnchant === 'venom-fire') {
               const splashDmg = Math.max(1, Math.round(breakdown.damage * 0.5));
+              spawnResonanceWave(sim, enemy.x, enemy.y, 72, '#4ee28a', '#ff9f43', 0.28);
               let splashed = 0;
               for (let i = 0; i < sim.enemies.length; i += 1) {
                 const other = sim.enemies[i]!;
                 if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
                 splashed += 1;
                 applyEnemyDamage(sim, other, splashDmg, false);
-                sim.homingBeams.push({
-                  startX: enemy.x,
-                  startY: enemy.y,
-                  endX: other.x,
-                  endY: other.y,
-                  elapsed: 0,
-                  duration: 0.22,
-                });
+                spawnArcProjectile(sim, enemy.x, enemy.y, other.x, other.y, 'spore', 0.21);
               }
               sim.eventBus.push(
                 'enchant-proc',
@@ -3605,14 +3980,19 @@ export function stepRoomFrame(
               if (nearest) {
                 refractDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
                 applyEnemyDamage(sim, nearest, refractDmg, false);
-                sim.homingBeams.push({
-                  startX: enemy.x,
-                  startY: enemy.y,
-                  endX: nearest.x,
-                  endY: nearest.y,
-                  elapsed: 0,
-                  duration: 0.24,
-                });
+                if (bestDistSq <= 160 * 160) {
+                  spawnFrostArc(sim, enemy.x, enemy.y, nearest.x, nearest.y);
+                } else {
+                  spawnArcProjectile(
+                    sim,
+                    enemy.x,
+                    enemy.y,
+                    nearest.x,
+                    nearest.y,
+                    'crystal-shard',
+                    0.22,
+                  );
+                }
               }
               sim.eventBus.push(
                 'enchant-proc',
@@ -3666,8 +4046,8 @@ export function stepRoomFrame(
   if (sim.railArcCooldown > 0) {
     sim.railArcCooldown = Math.max(0, sim.railArcCooldown - simDt);
   }
-  if (sim.autoSkillCooldown > 0) {
-    sim.autoSkillCooldown = Math.max(0, sim.autoSkillCooldown - simDt);
+  if (sim.railBoostTimer > 0) {
+    sim.railBoostTimer = Math.max(0, sim.railBoostTimer - simDt);
   }
   for (let i = 0; i < sim.supportPassives.length; i += 1) {
     const p = sim.supportPassives[i]!;
@@ -3714,7 +4094,7 @@ export function stepRoomFrame(
   }
 
   // Update Cross-Shot Combo Insert countdown
-  if (sim.comboShotTarget.timer > 0) {
+  if (sim.comboShotTarget.timer > 0 && sim.waveTransitionTimer <= 0) {
     sim.comboShotTarget.timer = Math.max(0, sim.comboShotTarget.timer - simDt);
     if (sim.comboShotTarget.timer === 0) {
       sim.comboShotTarget.target = null;
@@ -3802,6 +4182,10 @@ export function stepRoomFrame(
       continue;
     }
     if (isInReturnRailZone(b.x, b.y) && b.vy < -80) {
+      if (sim.railBoostTimer > 0 && b.vy > -820) {
+        b.vy = -820;
+        sim.railBoostTimer = 0;
+      }
       sim.ballInReturnRailIds.add(b.id);
     } else if (sim.ballInReturnRailIds.has(b.id) && b.y < 512) {
       sim.ballInReturnRailIds.delete(b.id);
@@ -3835,7 +4219,10 @@ export function stepRoomFrame(
       sim.freeDrainSavesLeft -= 1;
       sim.eventBus.push('bubble-saved', sim.layout.playfieldCenterX, sim.layout.height - 20, 1);
     } else {
-      sim.combo = 0;
+      // Preserve combo during wave transition grace buffer
+      if (sim.waveTransitionTimer <= 0) {
+        sim.combo = 0;
+      }
       let drainDamage = DRAIN_DAMAGE_HP;
       for (let i = 0; i < sim.supportPassives.length; i += 1) {
         const p = sim.supportPassives[i]!;
@@ -3875,31 +4262,32 @@ export function stepRoomFrame(
     mech.update(simDt);
   }
 
-  // Update flying capture ball, mycelium beam, homing beams & prism laser beams
+  // Update flying capture ball, curved arc projectiles, resonance waves & frost crackle arcs
   if (sim.captureProjectile) {
     sim.captureProjectile.elapsed += simDt;
     if (sim.captureProjectile.elapsed >= sim.captureProjectile.duration) {
       sim.captureProjectile = null;
     }
   }
-  if (sim.myceliumBeam) {
-    sim.myceliumBeam.elapsed += simDt;
-    if (sim.myceliumBeam.elapsed >= sim.myceliumBeam.duration) {
-      sim.myceliumBeam = null;
+  for (let i = sim.arcProjectiles.length - 1; i >= 0; i -= 1) {
+    const proj = sim.arcProjectiles[i]!;
+    proj.elapsed += simDt;
+    if (proj.elapsed >= proj.duration) {
+      sim.arcProjectiles.splice(i, 1);
     }
   }
-  for (let i = sim.homingBeams.length - 1; i >= 0; i -= 1) {
-    const beam = sim.homingBeams[i]!;
-    beam.elapsed += simDt;
-    if (beam.elapsed >= beam.duration) {
-      sim.homingBeams.splice(i, 1);
+  for (let i = sim.resonanceWaves.length - 1; i >= 0; i -= 1) {
+    const wave = sim.resonanceWaves[i]!;
+    wave.elapsed += simDt;
+    if (wave.elapsed >= wave.duration) {
+      sim.resonanceWaves.splice(i, 1);
     }
   }
-  for (let i = sim.prismLaserBeams.length - 1; i >= 0; i -= 1) {
-    const laser = sim.prismLaserBeams[i]!;
-    laser.elapsed += simDt;
-    if (laser.elapsed >= laser.duration) {
-      sim.prismLaserBeams.splice(i, 1);
+  for (let i = sim.frostArcs.length - 1; i >= 0; i -= 1) {
+    const arc = sim.frostArcs[i]!;
+    arc.elapsed += simDt;
+    if (arc.elapsed >= arc.duration) {
+      sim.frostArcs.splice(i, 1);
     }
   }
 
@@ -4000,22 +4388,16 @@ export function stepRoomFrame(
     }
   }
 
-  const hasBallInPlay = activeBallDecks.size > 0;
-
-  // Auto-skill trigger for Leader ultimate when enabled (1.5s global throttle)
-  if (sim.autoSkill && sim.autoSkillCooldown <= 0 && sim.status === 'playing' && hasBallInPlay) {
-    const leader = sim.squad[0];
-    if (leader && leader.energy >= leader.maxEnergy) {
-      if (triggerSquadSkill(sim, 0)) {
-        sim.autoSkillCooldown = 1.5;
-      }
-    }
-  }
-
-  // Same-deck single-enemy action queue: only an enemy on a deck with a live in-play ball charges.
-  // Off-deck enemies pause in place (preserving chargeProgress) and never attack across decks.
+  // Same-deck single-enemy action queue & continuous 3-wave transition timer:
+  // Leader Ultimate is strictly manual-only (never auto-cast!).
   if (sim.status === 'playing') {
-    if (sim.mode === 'sandbox' && sim.waveRespawnTimer > 0) {
+    syncLeaderUltReadyCue(sim);
+    if (sim.waveTransitionTimer > 0) {
+      sim.waveTransitionTimer = Math.max(0, sim.waveTransitionTimer - simDt);
+      if (sim.waveTransitionTimer === 0) {
+        spawnNextContinuousWave(sim);
+      }
+    } else if (sim.mode === 'sandbox' && sim.waveRespawnTimer > 0) {
       sim.waveRespawnTimer = Math.max(0, sim.waveRespawnTimer - simDt);
       if (sim.waveRespawnTimer === 0) {
         respawnWave(sim);
@@ -4203,6 +4585,12 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     maxCombo: sim.maxCombo,
     energy: Math.round(sim.energy),
     wave: sim.wave,
+    waveIndex: sim.waveIndex,
+    wavesPerTable: WAVES_PER_TABLE,
+    waveTransitionTimer: Number(sim.waveTransitionTimer.toFixed(2)),
+    waveBannerText: sim.waveBannerText,
+    waveCoinsEarned: sim.waveCoinsEarned,
+    wavesCleared: sim.wavesCleared,
     tableNumber: sim.tableNumber,
     stage: sim.stage,
     stageTargetTotal: sim.stageTargetTotal,

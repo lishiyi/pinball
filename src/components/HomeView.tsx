@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatHeartsValue } from '../data/biomes';
+import { formatHeartsValue, TOTAL_TABLES } from '../data/biomes';
 import {
   COLLECTIBLE_CREATURE_IDS,
   ELEMENT_META,
@@ -85,7 +85,7 @@ export function HomeView({
             </span>
             {meta.firstClearFloors.length > 0 && (
               <span className="whitespace-nowrap rounded-full bg-[#5bd1a4]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#1d543e]">
-                🏆 已首通 {meta.firstClearFloors.length}/3 台
+                🏆 已首通 {meta.firstClearFloors.length}/{TOTAL_TABLES} 台
               </span>
             )}
           </div>
@@ -107,7 +107,7 @@ export function HomeView({
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-extrabold">▶ {zhCN.m2.homeContinue}</div>
                 <div className="truncate text-[11px] font-bold opacity-85">
-                  第 {activeRun.tableNumber} 台 · 阶段 {activeRun.stage}/3 · ❤️{' '}
+                  第 {activeRun.tableNumber} 台 · 第 {activeRun.stage}/3 波 · ❤️{' '}
                   {formatHeartsValue(activeRun.hp)}/{formatHeartsValue(activeRun.maxHp)} · 遗物{' '}
                   {activeRun.relicIds.length}
                 </div>

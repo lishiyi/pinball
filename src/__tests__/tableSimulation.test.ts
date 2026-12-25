@@ -6,6 +6,8 @@ import {
   CHEST_SHIELD_SECONDS,
   DRAIN_DAMAGE_HP,
   HP_PER_HALF_HEART,
+  WAVE_CLEAR_HEAL_HP,
+  WAVE_TRANSITION_DURATION,
 } from '../data/biomes';
 import { CREATURES } from '../data/creatures';
 import {
@@ -83,6 +85,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     const target = sim.enemies[0]!;
     target.chargeProgress = DANGER_CHARGE_THRESHOLD + 0.08;
+    sim.camera.activeDeck = target.deck;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
 
     // Triggering squad skill interrupts danger-window enemy immediately
@@ -152,6 +155,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     const chest = s2.enemies.find((e) => e.isChest)!;
     expect(chest).toBeDefined();
     chest.hp = 1;
+    s2.camera.activeDeck = chest.deck;
     s2.squad[0]!.energy = s2.squad[0]!.maxEnergy;
     triggerSquadSkill(s2, 0);
 
@@ -169,6 +173,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(s3.enemies.length).toBeGreaterThanOrEqual(2);
     const boss = s3.enemies.find((e) => e.isBoss)!;
     boss.hp = 1;
+    s3.camera.activeDeck = boss.deck;
     s3.squad[0]!.energy = s3.squad[0]!.maxEnergy;
     triggerSquadSkill(s3, 0);
 
@@ -237,7 +242,6 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       tableNumber: 1,
       stage: 3,
       squadIds: ['ember_fox'],
-      autoSkill: true,
     });
     // Disable skill-shot bonus on lane 0 (default skillShotLaneIndex is 1)
     const rollover = sim.rollovers[0]!;
@@ -299,17 +303,17 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.squad[0]!.energy).toBe(10);
   });
 
-  it('restricts aoe_scorch and star_burst upward lift to descending balls below y=240 and throttles autoSkill', () => {
+  it('restricts aoe_scorch and star_burst upward lift to descending balls below y=240 and never auto-casts ultimates', () => {
     const sim = createTableSimulation(640, 7002, {
       mode: 'dungeon',
       tableNumber: 1,
       stage: 3,
       squadIds: ['ember_fox', 'stardust_hamster'],
-      autoSkill: true,
     });
     const ball = sim.world.ball;
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
+    sim.camera.activeDeck = 'upper';
 
     // 1. Upper playfield (y <= 240) descending -> no upward lift from aoe_scorch
     ball.x = 166;
@@ -326,10 +330,10 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       tableNumber: 1,
       stage: 3,
       squadIds: ['stardust_hamster', 'ember_fox'],
-      autoSkill: false,
     });
     starLeaderSim.world.ball.inLaunchLane = false;
     starLeaderSim.world.ball.atPlungerRest = false;
+    starLeaderSim.camera.activeDeck = 'upper';
     starLeaderSim.world.ball.y = 420;
     starLeaderSim.world.ball.vy = -120;
     starLeaderSim.squad[0]!.energy = starLeaderSim.squad[0]!.maxEnergy;
@@ -343,7 +347,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(triggerSquadSkill(sim, 0)).toBe(true);
     expect(ball.vy).toBeLessThanOrEqual(-540);
 
-    // 4. autoSkill global 0.35s throttle prevents back-to-back firing on consecutive frames
+    // 4. Full energy never auto-fires on stepped frames (pure manual cast)
     sim.eventBus.flush();
     let skillPulses = 0;
     sim.eventBus.subscribe((ev) => {
@@ -351,15 +355,12 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     });
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     stepRoomFrame(sim, 1 / 60, IDLE);
-    // Refill immediately on the very next frame — throttle must still hold!
-    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
-    expect(skillPulses).toBe(1);
-    expect(sim.autoSkillCooldown).toBeGreaterThan(0);
+    expect(skillPulses).toBe(0);
   });
 
-  it('fires remote mycelium spore beam after 3 independent passes, damaging upper enemy and interrupting danger charge', () => {
+  it('triggers lower-deck mycelium spore arc projectile on lower enemies and never crosses to upper enemies', () => {
     const sim = createTableSimulation(640, 7003, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -369,8 +370,10 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.myceliumRing).not.toBeNull();
     const ringVis = sim.myceliumRing!.getVisualState();
     const upperElite = sim.enemies.find((e) => e.deck === 'upper')!;
-    const hpBefore = upperElite.hp;
-    upperElite.chargeProgress = DANGER_CHARGE_THRESHOLD + 0.05;
+    const lowerEnemy = sim.enemies.find((e) => e.deck === 'lower')!;
+    const upperHpBefore = upperElite.hp;
+    const lowerHpBefore = lowerEnemy.hp;
+    lowerEnemy.chargeProgress = DANGER_CHARGE_THRESHOLD + 0.05;
 
     let burstEvents = 0;
     sim.eventBus.subscribe((ev) => {
@@ -409,10 +412,11 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     const expectedDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
     expect(burstEvents).toBe(1);
     expect(sim.myceliumRing!.getCharges()).toBe(0);
-    expect(upperElite.hp).toBe(hpBefore - expectedDmg);
-    expect(upperElite.broken).toBe(true);
-    expect(upperElite.chargeProgress).toBe(0);
-    expect(sim.myceliumBeam).not.toBeNull();
+    expect(lowerEnemy.hp).toBe(Math.max(0, lowerHpBefore - expectedDmg));
+    expect(lowerEnemy.broken).toBe(true);
+    expect(lowerEnemy.chargeProgress).toBe(0);
+    expect(upperElite.hp).toBe(upperHpBefore);
+    expect(sim.arcProjectiles.length).toBeGreaterThan(0);
   });
 
   it('clears right 2-target bank independently to arm kickback-right and raise timed center guard post for 8s', () => {
@@ -676,7 +680,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     sim.eventBus.flush();
 
     expect(upperEnemy.hp).toBeLessThan(hpBefore);
-    expect(sim.myceliumBeam).not.toBeNull();
+    expect(sim.arcProjectiles.length).toBeGreaterThan(0);
 
     // Clearing right target bank raises the Table 2 guard post for its configured 10s
     const rightTargets = sim.dropTargets.filter((t) => t.bank === 'right');
@@ -943,6 +947,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     const boss = bossSim.enemies.find((e) => e.isBoss)!;
     expect(bossSim.echoBumpers.length).toBe(0);
     boss.hp = Math.round(boss.maxHp * 0.67);
+    bossSim.camera.activeDeck = boss.deck;
     bossSim.squad[0]!.energy = bossSim.squad[0]!.maxEnergy;
     triggerSquadSkill(bossSim, 0);
     expect(bossSim.echoBumpers.length).toBe(1);
@@ -1385,7 +1390,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     const sim = createTableSimulation(640, 8104, {
       mode: 'dungeon',
       tableNumber: 1,
-      stage: 1,
+      stage: 3,
       squadIds: ['ember_fox', 'bubble_otter'], // bubble_otter support => heart_sustain (5 HP drain shield + 5 HP stage heal)
       hp: 80,
       maxHp: 100,
@@ -1409,10 +1414,11 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
     expect(support.firstDrainShieldAvailable).toBe(false);
 
-    // 2. Defeat all enemies via leader ultimate -> stage-clear sustain heal adds +5 HP (strictly multiple of 5)
+    // 2. Defeat Wave 3 Boss via leader ultimate on upper deck -> stage-clear sustain heal adds +5 HP (strictly multiple of 5)
     for (const enemy of sim.enemies) {
       enemy.hp = 1;
     }
+    sim.camera.activeDeck = 'upper';
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     expect(triggerSquadSkill(sim, 0)).toBe(true);
     sim.eventBus.flush();
@@ -1872,7 +1878,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     stepRoomFrame(sim1, 0.1, IDLE);
     expect(b1.vy).toBeLessThan(80); // Net upward lift beats gravity
 
-    // 2. Table 2 Prism Laser Turret: rotates, fires piercing laser along angle hitting upper enemy & remotely lighting upper standup target
+    // 2. Table 2 Crystal Resonance Prism: emits 125u same-deck resonance wave + 2 curved crystal shards
     const sim2 = createTableSimulation(640, 9109, {
       mode: 'dungeon',
       tableNumber: 2,
@@ -1884,12 +1890,10 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     stepRoomFrame(sim2, 0.5, IDLE);
     expect(turret.getAngle()).not.toBeCloseTo(initialAngle, 3);
 
-    // Aim turret directly left (angle = Math.PI) toward upper-left enemy (82, 408) & upper-left target (x=20, y=394..418)
-    turret.setAngle(Math.PI);
-    const leftEnemy = sim2.enemies.find((e) => e.alive && e.deck === 'upper' && e.x < 120)!;
-    const upperLeftTarget = sim2.dropTargets.find((t) => t.id === 'target-upper-left-1')!;
-    expect(upperLeftTarget.isLit()).toBe(false);
-    const leftEnemyHpBefore = leftEnemy.hp;
+    const upperEnemy = sim2.enemies.find((e) => e.alive && e.deck === 'upper')!;
+    const lowerEnemy = sim2.enemies.find((e) => e.alive && e.deck === 'lower')!;
+    const upperEnemyHpBefore = upperEnemy.hp;
+    const lowerEnemyHpBefore = lowerEnemy.hp;
     const turretVis = turret.getVisualState();
 
     const b2 = sim2.world.ball;
@@ -1902,11 +1906,10 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     stepRoomFrame(sim2, 1 / 60, IDLE);
     sim2.eventBus.flush();
 
-    expect(leftEnemy.hp).toBe(
-      Math.max(0, leftEnemyHpBefore - Math.max(1, Math.round(sim2.baseAtk * 0.9))),
-    );
-    expect(upperLeftTarget.isLit()).toBe(true);
-    expect(sim2.prismLaserBeams.length).toBeGreaterThan(0);
+    expect(upperEnemy.hp).toBeLessThan(upperEnemyHpBefore);
+    expect(lowerEnemy.hp).toBe(lowerEnemyHpBefore);
+    expect(sim2.resonanceWaves.length).toBeGreaterThan(0);
+    expect(sim2.arcProjectiles.some((p) => p.style === 'crystal-shard')).toBe(true);
 
     // 3. Table 3 Gravity Well: bends flyby ball trajectory horizontally and ejects any ball hitting inner core
     const sim3 = createTableSimulation(640, 9110, {
@@ -2111,5 +2114,379 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(sim.dungeonChestSpawnedThisStage).toBe(true);
     stepRoomFrame(sim, 1 / 60, IDLE);
     expect(sim.dungeonChest).toBeNull();
+  });
+
+  it('runs continuous 3-wave combat (Wave 1 -> Wave 2 -> Wave 3 Boss) without pausing ball physics, preserves combo, pushes overlapping balls safely, and only wins after Wave 3', () => {
+    const sim = createTableSimulation(640, 9301, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      hp: 70,
+      maxHp: 100,
+      disableBreezeNudge: true,
+    });
+    expect(sim.waveIndex).toBe(0);
+    expect(sim.continuousWaves).toBe(true);
+
+    // Seed active ball, combo, a CurseTile, and an EchoBumper that will overlap Wave 2 spawn
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = 166;
+    ball.y = 480;
+    ball.vx = 120;
+    ball.vy = -80;
+    sim.combo = 6;
+    const curseCollider = {
+      kind: 'circle' as const,
+      id: 'curse-test-1',
+      tag: 'curse-tile' as const,
+      x: 166,
+      y: 920,
+      radius: 26,
+      restitution: 0.85,
+      isSensor: true,
+      active: true,
+    };
+    const curseTile = {
+      id: 'curse-test-1',
+      x: 166,
+      y: 920,
+      radius: 26,
+      deck: 'lower' as const,
+      casterId: sim.enemies[0]!.id,
+      ttl: 8,
+      maxTtl: 8,
+      dispelled: false,
+      collider: curseCollider,
+    };
+    sim.world.dynamicColliders.push(curseCollider);
+    sim.curseTiles.push(curseTile);
+    sim.curseTileById.set(curseTile.id, curseTile);
+
+    // Clear all Wave 1 enemies -> triggers 1.8s wave transition (NOT victory!)
+    for (const e of sim.enemies) {
+      e.hp = 1;
+    }
+    sim.camera.activeDeck = 'lower';
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    triggerSquadSkill(sim, 0);
+    sim.camera.activeDeck = 'upper';
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    triggerSquadSkill(sim, 0);
+    sim.eventBus.flush();
+
+    expect(sim.status).toBe('playing');
+    expect(sim.waveIndex).toBe(0);
+    expect(sim.waveTransitionTimer).toBeCloseTo(WAVE_TRANSITION_DURATION, 3);
+    expect(sim.waveBannerText).toContain('第 1 波清除');
+    expect(sim.curseTiles.length).toBe(0);
+    expect(sim.hp).toBe(70 + WAVE_CLEAR_HEAL_HP);
+    expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
+    expect(sim.pendingWaveSpawns.length).toBeGreaterThan(0);
+
+    // Place ball right on top of the first pending Wave 2 spawn AND an overlapping EchoBumper
+    const firstSpawn = sim.pendingWaveSpawns[0]!;
+    const overlapEchoCollider = {
+      kind: 'circle' as const,
+      id: 'echo-overlap-test',
+      tag: 'echo-bumper' as const,
+      x: firstSpawn.x,
+      y: firstSpawn.y,
+      radius: 16,
+      restitution: 1.05,
+      active: true,
+    };
+    const overlapEcho = {
+      id: 'echo-overlap-test',
+      x: firstSpawn.x,
+      y: firstSpawn.y,
+      radius: 16,
+      maxHits: 3,
+      hits: 0,
+      ttl: 12,
+      maxTtl: 12,
+      hitCooldown: 0,
+      pulse: 0,
+      collider: overlapEchoCollider,
+    };
+    sim.world.dynamicColliders.push(overlapEchoCollider);
+    sim.echoBumpers.push(overlapEcho);
+    sim.echoBumperById.set(overlapEcho.id, overlapEcho);
+
+    // Step across the 1.8s transition while verifying ball continues moving & combo does not decay
+    const comboBefore = sim.combo;
+    for (let f = 0; f < 107; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+    }
+    expect(sim.combo).toBeGreaterThanOrEqual(comboBefore);
+    expect(sim.waveTransitionTimer).toBeGreaterThan(0);
+
+    // Move ball directly onto firstSpawn right before transition finishes to test anti-crush push-out
+    ball.x = firstSpawn.x;
+    ball.y = firstSpawn.y;
+    ball.vx = 0;
+    ball.vy = 0;
+    for (let f = 0; f < 4; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    // Wave 2 is now live; ball pushed safely outside spawned enemy radius; overlapping echo bumper pruned
+    expect(sim.waveIndex).toBe(1);
+    expect(sim.stage).toBe(2);
+    expect(sim.status).toBe('playing');
+    expect(sim.echoBumpers.find((eb) => eb.id === 'echo-overlap-test')).toBeUndefined();
+    const spawnedWave2 = sim.enemies.find(
+      (e) => e.alive && Math.abs(e.x - firstSpawn.x) < 1 && Math.abs(e.y - firstSpawn.y) < 1,
+    )!;
+    expect(spawnedWave2).toBeDefined();
+    expect(Number.isFinite(ball.x)).toBe(true);
+    expect(Number.isFinite(ball.y)).toBe(true);
+    expect(Math.hypot(ball.x - spawnedWave2.x, ball.y - spawnedWave2.y)).toBeGreaterThanOrEqual(
+      spawnedWave2.radius + ball.radius + 5,
+    );
+
+    // Clear all Wave 2 enemies -> transitions to Wave 3 Boss (still playing, NOT victory!)
+    for (const e of sim.enemies) {
+      e.hp = 1;
+    }
+    sim.camera.activeDeck = 'lower';
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    triggerSquadSkill(sim, 0);
+    sim.camera.activeDeck = 'upper';
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    triggerSquadSkill(sim, 0);
+    expect(sim.status).toBe('playing');
+    expect(sim.waveTransitionTimer).toBeGreaterThan(0);
+
+    for (let f = 0; f < 115; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(sim.waveIndex).toBe(2);
+    expect(sim.stage).toBe(3);
+    expect(sim.enemies.some((e) => e.alive && e.isBoss)).toBe(true);
+    expect(sim.status).toBe('playing');
+
+    // Clear Wave 3 Boss -> NOW table completes with victory!
+    const boss = sim.enemies.find((e) => e.alive && e.isBoss)!;
+    boss.hp = 1;
+    sim.camera.activeDeck = boss.deck;
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    expect(triggerSquadSkill(sim, 0)).toBe(true);
+    expect(sim.status).toBe('victory');
+    expect(sim.wavesCleared).toBe(3);
+    expect(sim.waveCoinsEarned).toBeGreaterThan(0);
+  });
+
+  it('blocks offensive manual ultimate on empty lower deck without spending energy or hurting upper enemies', () => {
+    const sim = createTableSimulation(640, 9302, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3, // Stage 3 Boss & summon are strictly on upper deck; lower deck has 0 enemies
+      squadIds: ['ember_fox'],
+    });
+    const upperEnemies = sim.enemies.filter((e) => e.alive && e.deck === 'upper');
+    expect(upperEnemies.length).toBeGreaterThan(0);
+    expect(sim.enemies.some((e) => e.alive && e.deck === 'lower')).toBe(false);
+
+    const upperHpBefore = upperEnemies.map((e) => e.hp);
+    const leader = sim.squad[0]!;
+    leader.energy = leader.maxEnergy;
+    sim.energy = 100;
+    sim.camera.activeDeck = 'lower';
+
+    let blockedEvents = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'skill-blocked') blockedEvents += 1;
+    });
+
+    // Attempting manual cast on empty lower deck must be blocked with 0 energy cost and 0 upper damage
+    expect(triggerSquadSkill(sim, 0)).toBe(false);
+    sim.eventBus.flush();
+    expect(blockedEvents).toBe(1);
+    expect(leader.energy).toBe(leader.maxEnergy);
+    expect(sim.energy).toBe(100);
+    expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBefore);
+  });
+
+  it('guarantees zero cross-deck damage across center ring, echo burst, cross-shot, passives, pressure plate, and Table 2 Crystal Prism', () => {
+    // 1. Lower-deck mechanics with 0 lower enemies & alive upper enemies (Table 1 Stage 3)
+    const sim = createTableSimulation(640, 9303, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3,
+      squadIds: ['ember_fox', 'leaf_hedgehog', 'spark_owl'],
+      disableBreezeNudge: true,
+    });
+    const simPassives = createTableSimulation(640, 9304, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 3,
+      squadIds: ['bubble_otter', 'ember_fox', 'crystal_crab'], // combo_bolt + mech_synergy
+      disableBreezeNudge: true,
+    });
+
+    const upperBefore = sim.enemies.map((e) => e.hp);
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    // 1a. Lower-deck Mycelium Ring 3 passes -> triggers Upward Boost (+12 energy, guardPost, railBoostTimer) & 0 upper damage
+    const ringVis = sim.myceliumRing!.getVisualState();
+    sim.squad[0]!.energy = 0;
+    for (let pass = 0; pass < 3; pass += 1) {
+      ball.x = ringVis.x;
+      ball.y = ringVis.y;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      if (pass < 2) {
+        for (let f = 0; f < 40; f += 1) {
+          ball.x = 166;
+          ball.y = 1020;
+          ball.vx = 0;
+          ball.vy = 0;
+          stepRoomFrame(sim, 1 / 60, IDLE);
+          sim.eventBus.flush();
+        }
+      }
+    }
+    expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
+    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(12);
+    expect(sim.guardPost?.isActive()).toBe(true);
+    expect(sim.railBoostTimer).toBeGreaterThan(0);
+
+    // 1b. Lower-deck EchoBumper 3rd-hit burst -> 0 upper damage, grants +10 energy & +2 coins
+    const coinsBeforeEcho = sim.chestBonusCoins;
+    sim.squad[0]!.energy = 0;
+    const lowerEchoCollider = {
+      kind: 'circle' as const,
+      id: 'echo-lower-burst',
+      tag: 'echo-bumper' as const,
+      x: 166,
+      y: 960,
+      radius: 16,
+      restitution: 1.05,
+      active: true,
+    };
+    const lowerEcho = {
+      id: 'echo-lower-burst',
+      x: 166,
+      y: 960,
+      radius: 16,
+      maxHits: 3,
+      hits: 2,
+      ttl: 10,
+      maxTtl: 10,
+      hitCooldown: 0,
+      pulse: 0,
+      collider: lowerEchoCollider,
+    };
+    sim.world.dynamicColliders.push(lowerEchoCollider);
+    sim.echoBumpers.push(lowerEcho);
+    sim.echoBumperById.set(lowerEcho.id, lowerEcho);
+    ball.x = 166;
+    ball.y = 960 + 16 + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -420;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
+    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBeforeEcho + 2);
+    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(10);
+
+    // 1c. Lower-deck Cross-Shot hit on center-pad -> 0 upper damage, grants +12 energy & +2 coins
+    // Wait out myceliumRing's 0.6s re-entry cooldown after 1a
+    for (let f = 0; f < 40; f += 1) {
+      ball.x = 166;
+      ball.y = 1020;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+    }
+    const coinsBeforeCross = sim.chestBonusCoins;
+    sim.squad[0]!.energy = 0;
+    sim.comboShotTarget = {
+      target: 'center-pad',
+      timer: 5,
+      maxTimer: 8,
+      chainCount: 0,
+    };
+    ball.x = ringVis.x;
+    ball.y = ringVis.y;
+    ball.vx = 0;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
+    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBeforeCross + 2);
+    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(12);
+
+    // 1d. Lower-deck Pressure Plate -> 0 upper damage
+    const lowerPlate = sim.pressurePlates.find((p) => p.getVisualState().y > 640);
+    if (lowerPlate) {
+      const plateVis = lowerPlate.getVisualState();
+      ball.x = plateVis.x;
+      ball.y = plateVis.y;
+      ball.vx = 0;
+      ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
+
+    // 1e. Lower-deck combo_bolt & mech_synergy support passives -> 0 upper damage
+    const upperPassivesBefore = simPassives.enemies.map((e) => e.hp);
+    const boltSupport = simPassives.supportPassives.find((p) => p.kind === 'combo_bolt');
+    const mechSupport = simPassives.supportPassives.find((p) => p.kind === 'mech_synergy');
+    if (boltSupport) boltSupport.comboAccumulator = boltSupport.triggerEvery - 1;
+    if (mechSupport) mechSupport.cooldownTimer = 0;
+    const lowerTarget = simPassives.dropTargets.find((t) => t.getVisualState().y > 640)!;
+    const ltVis = lowerTarget.getVisualState();
+    const bp = simPassives.world.ball;
+    bp.inLaunchLane = false;
+    bp.atPlungerRest = false;
+    bp.x = ltVis.x + (ltVis.x < 166 ? 10 : -10);
+    bp.y = ltVis.y;
+    bp.vx = ltVis.x < 166 ? -400 : 400;
+    bp.vy = 0;
+    stepRoomFrame(simPassives, 1 / 60, IDLE);
+    simPassives.eventBus.flush();
+    expect(simPassives.enemies.map((e) => e.hp)).toEqual(upperPassivesBefore);
+
+    // 2. Table 2 Crystal Resonance Prism (upper deck): 0 damage to lower enemies when upper deck is empty
+    const sim2 = createTableSimulation(640, 9305, {
+      mode: 'dungeon',
+      tableNumber: 2,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    for (const e of sim2.enemies) {
+      if (e.deck === 'upper') {
+        e.alive = false;
+        e.hp = 0;
+        e.collider.active = false;
+      }
+    }
+    const lowerEnemies2 = sim2.enemies.filter((e) => e.alive && e.deck === 'lower');
+    expect(lowerEnemies2.length).toBeGreaterThan(0);
+    const lowerHpBefore2 = lowerEnemies2.map((e) => e.hp);
+    const prismVis = sim2.prismTurret!.getVisualState();
+    const b2 = sim2.world.ball;
+    b2.inLaunchLane = false;
+    b2.atPlungerRest = false;
+    b2.x = prismVis.x;
+    b2.y = prismVis.y + prismVis.radius + b2.radius - 3;
+    b2.vx = 0;
+    b2.vy = -500;
+    stepRoomFrame(sim2, 1 / 60, IDLE);
+    sim2.eventBus.flush();
+
+    expect(lowerEnemies2.map((e) => e.hp)).toEqual(lowerHpBefore2);
+    expect(sim2.resonanceWaves.length).toBeGreaterThan(0);
   });
 });

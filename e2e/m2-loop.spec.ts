@@ -88,13 +88,13 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await page.getByTestId('battle-guide-close-btn').click();
       await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
 
-      // Verify zero-collision battle top bar (11 full hearts from Tent Lv.1 = 110 HP, 🎯 Stage 1/3 objective)
+      // Verify zero-collision battle top bar (11 full hearts from Tent Lv.1 = 110 HP, Table 1 Wave 1/3 objective)
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       const hpBadge = page.getByTestId('battle-hp-badge');
       await expect(hpBadge.locator('[data-hearts]')).toHaveAttribute('data-hearts', '11');
       await expect(hpBadge.locator('[data-max-hearts]')).toHaveAttribute('data-max-hearts', '11');
       await expect(hpBadge.locator('svg[data-heart-state="full"]')).toHaveCount(11);
-      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段1/3');
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('台1 · 第1/3波');
       await expect(page.getByTestId('leader-ult-btn')).toBeVisible();
 
       const battleMeta = await page.evaluate(() => ({
@@ -125,105 +125,74 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       });
       await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
 
+      // Clear Table 1 (3 continuous waves) -> Cross-Table Rest Modal (Relic 3-choice + Camp Supply 3-choice + 小菇宝)
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.(['slime_drop']);
       });
 
-      // 5. Stage 1 Unified Rest Modal (Relic 3-choice + Camp Supply 3-choice + Rank coin bonus)
+      // 5. Cross-Table Rest Modal after Table 1 clear
       await expect(page.getByTestId('reward-modal')).toBeVisible();
       await expect(page.getByTestId('reward-modal')).toContainText('水滴史莱姆');
       await expect(page.getByTestId('reward-modal')).toContainText('★Lv.3');
-      await page.locator('[data-testid^="relic-choice-"]').first().click();
-      await page.getByTestId('rest-camp-skill').click();
-      await page.getByTestId('reward-continue-btn').click();
-
-      // Immediately advances into Stage 2 with Rank Lv.3 persisted!
-      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
-      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
-      await expect(page.getByTestId('battle-rank-pill')).toContainText('★Lv.3');
-
-      // 6. Reload page -> verify Stage 2 checkpoint & Rank Lv.3 recovery
-      await page.reload();
-      await expect(page.getByTestId('home-view')).toBeVisible();
-      await expect(page.getByTestId('home-continue-btn')).toBeVisible();
-      await expect(page.getByTestId('home-continue-btn')).toContainText('阶段 2/3');
-      await page.getByTestId('home-continue-btn').click();
-      await expect(page.getByTestId('expedition-view')).toBeVisible();
-      await page.getByTestId('enter-table-1-btn').click();
-      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
-      await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
-      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段2/3');
-
-      // 7. Push Rank to Lv.5 MAX -> Starlight Multiball (2-ball hard cap) & Stage 2->3 carryover
-      await page.evaluate(() => {
-        window.__PINBALL_DEBUG__?.actions?.grantRankEnergyForDebug?.(400);
-        window.__PINBALL_DEBUG__?.actions?.triggerMultiballForDebug?.();
-      });
-      await expect(page.getByTestId('battle-rank-pill')).toContainText('★MAX');
-      await expect(page.getByTestId('battle-rank-pill')).toContainText('×2');
-
-      // Clear Stage 2 -> Stage 3 Boss
-      await page.evaluate(() => {
-        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
-      });
-      await expect(page.getByTestId('reward-modal')).toBeVisible();
-      await expect(page.getByTestId('reward-modal')).toContainText('双球将带入下一阶段');
+      await expect(page.getByTestId('reward-modal')).toContainText('小菇宝');
       await expect(page.getByTestId('rest-camp-heal')).toBeDisabled();
       await expect(page.getByTestId('rest-camp-heal')).toContainText('已满血');
-      await page.getByTestId('reward-continue-btn').click();
-
-      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
-      await expect(page.getByTestId('battle-objective-pill')).toContainText('阶段3/3');
-
-      // 8. Clear Table 1 Boss -> Boss Baby 小菇宝 -> Advance to Table 2 (糖果水晶矿洞)
-      await page.evaluate(() => {
-        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
-      });
-      await expect(page.getByTestId('reward-modal')).toBeVisible();
-      await expect(page.getByTestId('reward-modal')).toContainText('小菇宝');
       await expect(page.getByTestId('reward-continue-btn')).toContainText('糖果水晶矿洞');
+      await page.locator('[data-testid^="relic-choice-"]').first().click();
+      await page.getByTestId('rest-camp-skill').click();
       await page.getByTestId('reward-continue-btn').click();
 
       // ExpeditionView shows Table 1 cleared and Table 2 active!
       await expect(page.getByTestId('expedition-view')).toBeVisible();
       await expect(page.getByTestId('expedition-table-1')).toHaveAttribute('data-state', 'cleared');
       await expect(page.getByTestId('expedition-table-2')).toHaveAttribute('data-state', 'active');
+
+      // 6. Reload page -> verify Table 2 expedition checkpoint recovery
+      await page.reload();
+      await expect(page.getByTestId('home-view')).toBeVisible();
+      await expect(page.getByTestId('home-continue-btn')).toBeVisible();
+      await page.getByTestId('home-continue-btn').click();
+      await expect(page.getByTestId('expedition-view')).toBeVisible();
+      await expect(page.getByTestId('expedition-table-1')).toHaveAttribute('data-state', 'cleared');
+      await expect(page.getByTestId('expedition-table-2')).toHaveAttribute('data-state', 'active');
       await page.getByTestId('enter-table-2-btn').click();
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-guide-modal')).toBeHidden();
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('台2 · 第1/3波');
 
-      // Clear Table 2 Stages 1 -> 2 -> 3 Boss (宝石甲壳龟 -> 晶晶龟) -> Advance to Table 3
-      for (const stage of [1, 2, 3]) {
-        await page.evaluate(() => {
-          window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
-        });
-        await expect(page.getByTestId('reward-modal')).toBeVisible();
-        if (stage === 3) {
-          await expect(page.getByTestId('reward-modal')).toContainText('晶晶龟');
-          await expect(page.getByTestId('reward-continue-btn')).toContainText('星光古堡遗迹');
-        }
-        await page.getByTestId('reward-continue-btn').click();
-      }
+      // 7. Push Rank to Lv.5 MAX -> Starlight Multiball (2-ball hard cap) on Table 2
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.grantRankEnergyForDebug?.(600);
+        window.__PINBALL_DEBUG__?.actions?.triggerMultiballForDebug?.();
+      });
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('★MAX');
+      await expect(page.getByTestId('battle-rank-pill')).toContainText('×2');
+
+      // 8. Clear Table 2 (宝石甲壳龟 -> 晶晶龟) -> Cross-Table Rest Modal -> Advance to Table 3
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+      });
+      await expect(page.getByTestId('reward-modal')).toBeVisible();
+      await expect(page.getByTestId('reward-modal')).toContainText('晶晶龟');
+      await expect(page.getByTestId('reward-continue-btn')).toContainText('星光古堡遗迹');
+      await page.locator('[data-testid^="relic-choice-"]').first().click();
+      await page.getByTestId('reward-continue-btn').click();
 
       // ExpeditionView shows Table 1 & 2 cleared and Table 3 active!
       await expect(page.getByTestId('expedition-view')).toBeVisible();
       await expect(page.getByTestId('expedition-table-3')).toHaveAttribute('data-state', 'active');
       await page.getByTestId('enter-table-3-btn').click();
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('台3 · 第1/3波');
 
-      // Clear Table 3 Stages 1 -> 2 -> 3 Boss (瞌睡星月龙 -> 眠眠龙) -> Full 3-Table Victory!
-      for (const stage of [1, 2, 3]) {
-        await page.evaluate(() => {
-          window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
-        });
-        await expect(page.getByTestId('reward-modal')).toBeVisible();
-        if (stage === 3) {
-          await expect(page.getByTestId('reward-modal')).toContainText('眠眠龙');
-        }
-        await page.getByTestId('reward-continue-btn').click();
-      }
+      // 9. Clear Final Table 3 (瞌睡星月龙 -> 眠眠龙) -> Directly opens RunResultView (no rest modal on final table!)
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+      });
 
       await expect(page.getByTestId('run-result-view')).toBeVisible();
       await expect(page.getByTestId('run-result-view')).toContainText('三大主题弹珠台全通胜利');
+      await expect(page.getByTestId('run-result-view')).toContainText('眠眠龙');
       await page.getByTestId('result-return-home-btn').click();
       await expect(page.getByTestId('home-view')).toBeVisible();
       await expect(page.getByTestId('home-view')).toContainText('已首通 3/3 台');

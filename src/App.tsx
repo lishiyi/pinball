@@ -25,7 +25,7 @@ import {
   type PinballPhase,
   type TableHeightOption,
 } from './game/debugProbe';
-import { deriveStageSeed } from './game/expeditionPlan';
+import { deriveStageSeed, getNextPlayableTable } from './game/expeditionPlan';
 import {
   type CampSupplyAction,
   completeStageRestAndAdvance,
@@ -101,6 +101,12 @@ const INITIAL_HUD: RoomHudSnapshot = {
   maxCombo: 0,
   energy: 0,
   wave: 1,
+  waveIndex: 0,
+  wavesPerTable: 3,
+  waveTransitionTimer: 0,
+  waveBannerText: '',
+  waveCoinsEarned: 0,
+  wavesCleared: 0,
   tableNumber: 1,
   stage: 1,
   stageTargetTotal: 4,
@@ -221,7 +227,6 @@ export function App() {
   ) as TableHeightOption;
 
   const controlMode: ControlMode = save?.meta.settings.controlMode ?? 'dual';
-  const autoSkill: boolean = save?.meta.settings.autoSkill ?? false;
 
   const [saveWriteError, setSaveWriteError] = useState(false);
 
@@ -380,7 +385,8 @@ export function App() {
   const activeBattleTable: 1 | 2 | 3 = battleConfig?.tableNumber ?? 1;
   const isBossPhase =
     phase === 'battle' &&
-    ((hud.bossHpRatio !== null && hud.bossHpRatio > 0) ||
+    (hud.waveIndex === 2 ||
+      (hud.bossHpRatio !== null && hud.bossHpRatio > 0) ||
       ((battleConfig?.stage === 3 || hud.stage === 3) && hud.bossHpRatio === null));
   const activeBattleIntensity: BgmIntensity =
     phase !== 'battle'
@@ -555,12 +561,36 @@ export function App() {
           endingHp: outcome.hp,
           capturedIds: outcome.capturedIds,
           chestBonusCoins: outcome.chestBonusCoins,
+          waveCoinsEarned: outcome.waveCoinsEarned,
+          clearedStage: outcome.stage,
+          wavesCleared: outcome.wavesCleared,
           rankLevel: outcome.rankLevel,
           rankEnergy: outcome.rankEnergy,
           activeBallCount: outcome.activeBallCount,
         });
-        commitSave(next);
-        setPhase('reward');
+        const nextRun = next.activeRun;
+        const isFinalTableClear =
+          Boolean(nextRun?.pendingStageRest?.isTableBoss) &&
+          getNextPlayableTable(run.tableNumber) === null;
+        if (isFinalTableClear && nextRun) {
+          const { save: finishedSave } = completeStageRestAndAdvance(next, {
+            chosenRelicId: null,
+            campAction: null,
+          });
+          commitSave(finishedSave);
+          setRunSummary({
+            victory: true,
+            tableNumber: run.tableNumber,
+            stagesCleared: nextRun.stagesCleared,
+            coinsEarned: nextRun.coinsEarned,
+            capturedIds: nextRun.capturedInRun,
+            bossBabiesUnlocked: nextRun.bossBabiesUnlockedInRun ?? [],
+          });
+          setPhase('result');
+        } else {
+          commitSave(next);
+          setPhase('reward');
+        }
       } else {
         audioEngine.playStinger('defeat', run.tableNumber);
         setRunSummary({
@@ -617,11 +647,10 @@ export function App() {
         });
         setPhase('result');
       } else if (pending.isTableBoss) {
-        // Show 3-table expedition itinerary when advancing to the next major table
+        // Show expedition itinerary when advancing to the next major table
         setManualPause(false);
         setPhase('map');
       } else {
-        // Low-interruption flow: immediately advance into Stage 2 / Stage 3 on the same table!
         setManualPause(false);
         setPhase('battle');
       }
@@ -640,17 +669,6 @@ export function App() {
       },
     });
   }, [commitSave, controlMode, save]);
-
-  const handleToggleAutoSkill = useCallback(() => {
-    if (!save) return;
-    commitSave({
-      ...save,
-      meta: {
-        ...save.meta,
-        settings: { ...save.meta.settings, autoSkill: !autoSkill },
-      },
-    });
-  }, [autoSkill, commitSave, save]);
 
   const handleAbandonRun = useCallback(() => {
     setManualPause(false);
@@ -823,18 +841,19 @@ export function App() {
     if (quickSandboxBattle) {
       return `W${hud.wave} · 🎯${hud.enemiesRemaining}`;
     }
-    if (hud.stage === 3 && hud.bossHpRatio !== null) {
+    const waveNum = hud.waveIndex + 1;
+    if (hud.waveIndex === hud.wavesPerTable - 1 && hud.bossHpRatio !== null) {
       const pct = Math.ceil(hud.bossHpRatio * 100);
-      return `阶段3/3 · 👑${pct}%`;
+      return `台${hud.tableNumber} · 👑${pct}%`;
     }
-    return `阶段${hud.stage}/3 · 🎯${hud.stageTargetsRemaining}/${hud.stageTargetTotal}`;
+    return `台${hud.tableNumber} · 第${waveNum}/${hud.wavesPerTable}波`;
   }, [
     hud.bossHpRatio,
     hud.enemiesRemaining,
-    hud.stage,
-    hud.stageTargetTotal,
-    hud.stageTargetsRemaining,
+    hud.tableNumber,
     hud.wave,
+    hud.waveIndex,
+    hud.wavesPerTable,
     quickSandboxBattle,
   ]);
 
@@ -1090,12 +1109,11 @@ export function App() {
                 roomKey={roomKey}
                 roomLabel={
                   !quickSandboxBattle && save?.activeRun
-                    ? `台${save.activeRun.tableNumber}·阶段${save.activeRun.stage}`
+                    ? `台${hud.tableNumber}·第${hud.waveIndex + 1}/${hud.wavesPerTable}波`
                     : undefined
                 }
                 battleConfig={battleConfig}
                 controlMode={controlMode}
-                autoSkill={autoSkill}
                 autoFlipperBot={autoFlipperBot}
                 wireframe={wireframe}
                 debugEnabled={debugEnabled}
@@ -1316,11 +1334,9 @@ export function App() {
             audioStatus={audioStatus}
             updateState={updateState}
             controlMode={controlMode}
-            autoSkill={autoSkill}
             cameraMode={cameraMode}
             showPerfOverlay={showPerfOverlay}
             onToggleControlMode={handleToggleControlMode}
-            onToggleAutoSkill={handleToggleAutoSkill}
             onSelectCameraMode={handleSelectCameraMode}
             onTogglePerfOverlay={handleTogglePerfOverlay}
             onImportSave={handleImportSave}
@@ -1342,7 +1358,6 @@ export function App() {
             muted={audioStatus.muted}
             bgmEnabled={audioStatus.bgmEnabled}
             controlMode={controlMode}
-            autoSkill={autoSkill}
             cameraMode={cameraMode}
             showPerfOverlay={showPerfOverlay}
             perfSummary={{
@@ -1363,7 +1378,6 @@ export function App() {
             onToggleMute={() => audioEngine.toggleMuted()}
             onToggleBgm={() => audioEngine.setBgmEnabled(!audioStatus.bgmEnabled)}
             onToggleControlMode={handleToggleControlMode}
-            onToggleAutoSkill={handleToggleAutoSkill}
             onSelectCameraMode={handleSelectCameraMode}
             onTogglePerfOverlay={handleTogglePerfOverlay}
             onAbandonRun={handleAbandonRun}

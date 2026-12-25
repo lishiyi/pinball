@@ -26,6 +26,8 @@ export type CombatEventKind =
   | 'breeze-nudge'
   | 'table-nudge'
   | 'skill-pulse'
+  | 'skill-ready'
+  | 'skill-blocked'
   | 'kickback-save'
   | 'target-hit'
   | 'target-bank-cleared'

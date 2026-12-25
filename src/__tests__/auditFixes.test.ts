@@ -177,13 +177,12 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
     expect(relicBumperSim.squad[0]!.energy - baseBumperSim.squad[0]!.energy).toBeCloseTo(5, 3);
   });
 
-  it('enforces 1.5s autoSkill cooldown and strict member.energy >= maxEnergy manual threshold', () => {
+  it('enforces manual-only ultimate (never auto-fires when full) and strict member.energy >= maxEnergy threshold', () => {
     const sim = createTableSimulation(640, 9110, {
       mode: 'dungeon',
       tableNumber: 1,
       stage: 1,
       squadIds: ['ember_fox'],
-      autoSkill: true,
     });
     sim.world.ball.inLaunchLane = false;
     sim.world.ball.atPlungerRest = false;
@@ -191,48 +190,40 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
     sim.world.ball.y = 480;
     sim.world.ball.vx = 0;
     sim.world.ball.vy = 0;
+    sim.camera.activeDeck = 'upper';
 
-    // 99.5% of maxEnergy must NOT be ready manually or automatically
+    // 99.5% of maxEnergy must NOT be ready manually
     const leader = sim.squad[0]!;
     leader.energy = leader.maxEnergy * 0.995;
     sim.energy = Math.floor((leader.energy / leader.maxEnergy) * 100);
     expect(sim.energy).toBe(99);
     expect(triggerSquadSkill(sim, 0)).toBe(false);
 
-    // Full energy triggers autoSkill once and sets cooldown to 1.5s
+    // Full energy must NOT auto-fire over multiple seconds; instead emits one-shot skill-ready chime
     let skillPulses = 0;
+    let skillReadyCount = 0;
     sim.eventBus.subscribe((ev) => {
       if (ev.kind === 'skill-pulse') skillPulses += 1;
+      if (ev.kind === 'skill-ready') skillReadyCount += 1;
     });
     leader.energy = leader.maxEnergy;
-    stepRoomFrame(sim, 1 / 60, IDLE);
+    for (let f = 0; f < 90; f += 1) {
+      sim.world.ball.x = 166;
+      sim.world.ball.y = 480;
+      sim.world.ball.vx = 0;
+      sim.world.ball.vy = 0;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(skillPulses).toBe(0);
+    expect(skillReadyCount).toBe(1);
+    expect(leader.energy).toBe(leader.maxEnergy);
+
+    // Manual trigger casts cleanly on activeDeck with targets
+    expect(triggerSquadSkill(sim, 0)).toBe(true);
     sim.eventBus.flush();
     expect(skillPulses).toBe(1);
-    expect(sim.autoSkillCooldown).toBeCloseTo(1.5, 3);
-
-    // Immediately refill energy and step 1.0s: must NOT re-trigger while inside 1.5s cooldown
-    for (let f = 0; f < 60; f += 1) {
-      leader.energy = leader.maxEnergy;
-      sim.world.ball.x = 166;
-      sim.world.ball.y = 480;
-      sim.world.ball.vx = 0;
-      sim.world.ball.vy = 0;
-      stepRoomFrame(sim, 1 / 60, IDLE);
-      sim.eventBus.flush();
-    }
-    expect(skillPulses).toBe(1);
-
-    // Step another 0.6s (total 1.6s > 1.5s): now triggers the second skill
-    for (let f = 0; f < 36; f += 1) {
-      leader.energy = leader.maxEnergy;
-      sim.world.ball.x = 166;
-      sim.world.ball.y = 480;
-      sim.world.ball.vx = 0;
-      sim.world.ball.vy = 0;
-      stepRoomFrame(sim, 1 / 60, IDLE);
-      sim.eventBus.flush();
-    }
-    expect(skillPulses).toBe(2);
+    expect(leader.energy).toBe(0);
   });
 
   it('reports storage write failures, auto-backups before clear/import (max 3), preserves multi-slot corrupt backups, and imports raw JSON', async () => {

@@ -101,7 +101,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(migrated?.meta.tutorialSeen).toBe(false);
     expect(migrated?.meta.campLevels).toEqual(ZERO_CAMP_LEVELS);
     expect(migrated?.meta.creatureStars).toEqual({});
-    expect(migrated?.meta.settings).toEqual({ controlMode: 'one-hand', autoSkill: true });
+    expect(migrated?.meta.settings).toEqual({ controlMode: 'one-hand' });
   });
 
   it('runs Table 1 Stage 1 -> Rest -> Stage 2 (with chest) -> Rest -> Stage 3 Boss with first-clear baby & repeat candy', () => {

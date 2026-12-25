@@ -121,7 +121,7 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
 
                 {isActive && (
                   <span className="shrink-0 whitespace-nowrap rounded-full bg-[#ffbe55] px-2.5 py-0.5 text-[11px] font-extrabold text-[#23152a]">
-                    阶段 {currentStage}/3
+                    第 {currentStage}/3 波
                   </span>
                 )}
                 {isCleared && (
@@ -159,7 +159,7 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                 </div>
               )}
 
-              {/* Stage 1->2->3 progress pills on active table */}
+              {/* Wave 1->2->3 continuous chain pills on active table */}
               {isActive && currentStage && (
                 <>
                   <div className="mt-2.5 grid grid-cols-3 gap-1.5">
@@ -178,7 +178,7 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                           }`}
                         >
                           <div>
-                            {done ? '✅' : st.icon} 阶段{st.stage}
+                            {done ? '✅' : st.icon} 第{st.stage}波
                           </div>
                           <div className="mt-0.5 truncate text-[10px] font-bold">
                             {st.shortGoal}
@@ -204,8 +204,8 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                   >
                     ▶{' '}
                     {currentStage === 1
-                      ? `进入${config.name}（阶段 1）`
-                      : `继续攻略 · 阶段 ${currentStage}/3`}
+                      ? `进入${config.name}（3 波连续挑战）`
+                      : `继续攻略 · 第 ${currentStage}/3 波`}
                   </button>
                 </>
               )}

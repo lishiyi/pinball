@@ -940,6 +940,28 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp ascending crystalline chime played once when Leader Ultimate fills to 100%. */
+  playSkillReady(): void {
+    if (!this.canPlayThrottled('sr', 250)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const f1 = this.getActiveScaleFreq(4, 1);
+      const f2 = this.getActiveScaleFreq(7, 1);
+      const f3 = this.getActiveScaleFreq(9, 1);
+      this.scheduleSfxTone(ctx, dest, 'sine', f1, f1, 0, 0.16, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'triangle', f2, f2, 0.055, 0.18, 0.19);
+      this.scheduleSfxTone(ctx, dest, 'sine', f3, f3, 0.11, 0.24, 0.16);
+    });
+  }
+
+  /** Subtle muted double-blip when manual ultimate is blocked (no valid target on current deck). */
+  playInvalidAction(): void {
+    if (!this.canPlayThrottled('inv', 180)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'triangle', 220, 185, 0, 0.07, 0.15);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 175, 145, 0.075, 0.09, 0.14);
+    });
+  }
+
   /** Bright triumphant fanfare for Rank Up and Multiball activation + BGM ducking. */
   playRankUp(): void {
     this.withReadySfxContext((ctx, dest) => {

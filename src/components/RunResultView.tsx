@@ -1,3 +1,4 @@
+import { TOTAL_TABLES } from '../data/biomes';
 import { getCreature } from '../data/creatures';
 import { zhCN } from '../locales/zh-CN';
 import { CreatureBadge } from './CreatureBadge';
@@ -26,7 +27,7 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
         <div className="text-4xl">{summary.victory ? '🏆' : '💫'}</div>
         <h2 className="mt-1.5 text-lg font-extrabold text-[#462c49]">
           {summary.victory
-            ? summary.tableNumber >= 3
+            ? summary.tableNumber >= TOTAL_TABLES
               ? '三大主题弹珠台全通胜利！'
               : zhCN.m2.resultVictoryTitle
             : zhCN.m2.resultDefeatTitle}
@@ -34,8 +35,8 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
 
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold">
           <div className="rounded-xl bg-[#f7ebd4] p-2.5 text-[#462c49]">
-            <div className="text-[11px] opacity-75">完成阶段</div>
-            <div className="mt-0.5 text-base">{summary.stagesCleared} 阶段</div>
+            <div className="text-[11px] opacity-75">完成波次</div>
+            <div className="mt-0.5 text-base">{summary.stagesCleared} 波</div>
           </div>
           <div className="rounded-xl bg-[#f7ebd4] p-2.5 text-[#462c49]">
             <div className="text-[11px] opacity-75">获得星币</div>

@@ -19,11 +19,9 @@ export interface SettingsModalProps {
   audioStatus: AudioStatus;
   updateState: UpdateState;
   controlMode: ControlMode;
-  autoSkill: boolean;
   cameraMode: CameraMode;
   showPerfOverlay: boolean;
   onToggleControlMode: () => void;
-  onToggleAutoSkill: () => void;
   onSelectCameraMode: (mode: CameraMode) => void;
   onTogglePerfOverlay: () => void;
   onImportSave: (imported: SaveData) => void;
@@ -37,11 +35,9 @@ export default function SettingsModal({
   audioStatus,
   updateState,
   controlMode,
-  autoSkill,
   cameraMode,
   showPerfOverlay,
   onToggleControlMode,
-  onToggleAutoSkill,
   onSelectCameraMode,
   onTogglePerfOverlay,
   onImportSave,
@@ -253,7 +249,7 @@ export default function SettingsModal({
               <h3 className="text-xs font-extrabold text-[#462c49]">🎮 操控与双层视角</h3>
 
               {save && (
-                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                <div className="mt-2">
                   <button
                     type="button"
                     data-testid="settings-control-mode-btn"
@@ -261,22 +257,9 @@ export default function SettingsModal({
                       audioEngine.playFlipperClick();
                       onToggleControlMode();
                     }}
-                    className="sticker-btn min-h-[38px] bg-[#f7ebd4] py-1.5 text-xs font-extrabold text-[#462c49]"
+                    className="sticker-btn min-h-[38px] w-full bg-[#f7ebd4] py-1.5 text-xs font-extrabold text-[#462c49]"
                   >
-                    {controlMode === 'one-hand' ? '☝️ 单手操控' : '🙌 双手操控'}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="settings-auto-skill-btn"
-                    onClick={() => {
-                      audioEngine.playFlipperClick();
-                      onToggleAutoSkill();
-                    }}
-                    className={`sticker-btn min-h-[38px] py-1.5 text-xs font-extrabold ${
-                      autoSkill ? 'bg-[#ffbe55] text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]'
-                    }`}
-                  >
-                    ⚡ 自动放技：{autoSkill ? '开' : '关'}
+                    {controlMode === 'one-hand' ? '☝️ 单手操控模式' : '🙌 双手操控模式'}
                   </button>
                 </div>
               )}

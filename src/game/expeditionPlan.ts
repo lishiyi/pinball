@@ -4,6 +4,7 @@ import {
   type TableExpeditionConfig,
   type TableNumber,
   type TableStageNumber,
+  TOTAL_TABLES,
 } from '../data/biomes';
 import { deriveSeed } from './prng';
 
@@ -22,7 +23,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
   {
     stage: 1,
     stageId: 'stage1',
-    title: '阶段 1 · 探索清怪',
+    title: '第 1 波 · 探索清怪',
     shortGoal: '清空上下层 4 怪',
     targetCount: 4,
     icon: '🎯',
@@ -30,7 +31,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
   {
     stage: 2,
     stageId: 'stage2',
-    title: '阶段 2 · 精英与宝箱',
+    title: '第 2 波 · 精英与宝箱',
     shortGoal: '清空 4 目标',
     targetCount: 4,
     icon: '🎯',
@@ -38,7 +39,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
   {
     stage: 3,
     stageId: 'boss',
-    title: '阶段 3 · 呆萌大菇王',
+    title: '第 3 波 · 呆萌大菇王',
     shortGoal: '击败上层大菇王',
     targetCount: 1,
     icon: '👑',
@@ -53,7 +54,7 @@ export function getTableStages(tableNumber: TableNumber): readonly StageDescript
     {
       stage: 3,
       stageId: 'boss',
-      title: `阶段 3 · ${cfg.bossName}`,
+      title: `第 3 波 · ${cfg.bossName}`,
       shortGoal: `击败${cfg.bossName}`,
       targetCount: 1,
       icon: '👑',
@@ -93,7 +94,7 @@ export interface ExpeditionTableStatus {
 }
 
 /**
- * Computes display state for all 3 expedition tables.
+ * Computes display state for all configured expedition tables.
  */
 export function buildExpeditionItinerary(
   activeTable: TableNumber,
@@ -125,6 +126,7 @@ export function buildExpeditionItinerary(
 }
 
 export function getNextPlayableTable(tableNumber: TableNumber): TableNumber | null {
-  const nextNum = (tableNumber + 1) as TableNumber;
-  return nextNum <= 3 ? nextNum : null;
+  const idx = EXPEDITION_TABLES.findIndex((t) => t.tableNumber === tableNumber);
+  if (idx < 0 || idx + 1 >= TOTAL_TABLES) return null;
+  return EXPEDITION_TABLES[idx + 1]!.tableNumber;
 }

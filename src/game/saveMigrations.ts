@@ -1,4 +1,5 @@
 import {
+  EXPEDITION_TABLES,
   HP_PER_HALF_HEART,
   HP_PER_HEART,
   roundToHalfHeart,
@@ -120,7 +121,6 @@ export interface SaveMetaState {
   readonly creatureStars: Readonly<Record<string, number>>;
   readonly settings: {
     readonly controlMode: ControlMode;
-    readonly autoSkill: boolean;
   };
 }
 
@@ -165,7 +165,8 @@ function parseCreatureStars(raw: unknown): Record<string, number> {
 }
 
 function parseTableNumber(value: unknown): TableNumber | null {
-  return value === 1 || value === 2 || value === 3 ? value : null;
+  const found = EXPEDITION_TABLES.find((t) => t.tableNumber === value);
+  return found ? found.tableNumber : null;
 }
 
 function parseStageNumber(value: unknown): TableStageNumber | null {
@@ -244,7 +245,6 @@ export function migrateSave(raw: unknown): SaveData | null {
 
   const settingsRaw = isObject(metaRaw.settings) ? metaRaw.settings : {};
   const controlMode: ControlMode = settingsRaw.controlMode === 'one-hand' ? 'one-hand' : 'dual';
-  const autoSkill = Boolean(settingsRaw.autoSkill);
 
   const meta: SaveMetaState = {
     starterPicked: Boolean(metaRaw.starterPicked) && unlockedCreatures.length > 0,
@@ -260,7 +260,6 @@ export function migrateSave(raw: unknown): SaveData | null {
     creatureStars: version >= 2 ? creatureStars : {},
     settings: {
       controlMode,
-      autoSkill,
     },
   };
 
@@ -327,7 +326,10 @@ export function migrateSave(raw: unknown): SaveData | null {
           tableNumber,
           stage,
           clearedTables: Array.isArray(run.clearedTables)
-            ? run.clearedTables.filter((n): n is number => n === 1 || n === 2 || n === 3)
+            ? run.clearedTables.filter(
+                (n): n is number =>
+                  typeof n === 'number' && EXPEDITION_TABLES.some((t) => t.tableNumber === n),
+              )
             : [],
           hp: normalizedHp,
           maxHp: normalizedMaxHp,

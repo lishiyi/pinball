@@ -1,6 +1,6 @@
 import type { TableNumber } from '../../data/biomes';
 import type { MechanicVisualState } from '../mechanics/types';
-import type { ActivePrismLaser, SimCurseTile, SimDungeonChest } from '../tableSimulation';
+import type { SimCurseTile, SimDungeonChest } from '../tableSimulation';
 import { computeBumperJellyScale } from './jellyMotion';
 import type { OffscreenGlowCache } from './offscreenCache';
 import {
@@ -849,8 +849,8 @@ export function renderSporeGeyser(
 }
 
 /**
- * Renders Table 2's Rotating Prism Laser Turret (r=13 solid + prismatic aiming ray).
- * Matches Table 2's Candy Crystal Mine brushed-titanium + faceted ice-crystal + pink-dispersion craft.
+ * Renders Table 2's Crystal Resonance Prism (r=13 solid faceted crystal pillar core + soft halo +
+ * 3 orbiting prismatic glints). Zero aiming ray, zero shadowBlur, zero setLineDash.
  */
 export function renderPrismTurret(
   ctx: CanvasRenderingContext2D,
@@ -860,54 +860,20 @@ export function renderPrismTurret(
 ): void {
   const theme = getTableArtTheme(2);
   const { x, y, radius: r, pulse } = vis;
-  const angle = vis.angle ?? -Math.PI * 0.5;
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
+  const angle = vis.angle ?? elapsedSeconds * 0.55;
   const jelly = computeBumperJellyScale(pulse, 0.22);
+  const breath = 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.1);
 
-  drawCachedGlow(ctx, glowCache, x, y, '#6ec8ff', r * 2.5, 0.32 + pulse * 0.46);
-
-  // Soft prismatic aiming guide beam + gliding focus chevrons (solid shapes, zero setLineDash)
-  const guideLen = 116;
-  ctx.save();
-  const guideGrad = ctx.createLinearGradient(x, y, x + dx * guideLen, y + dy * guideLen);
-  guideGrad.addColorStop(0, 'rgba(229, 249, 255, 0.68)');
-  guideGrad.addColorStop(0.45, 'rgba(110, 200, 255, 0.34)');
-  guideGrad.addColorStop(0.75, 'rgba(255, 153, 200, 0.16)');
-  guideGrad.addColorStop(1, 'rgba(110, 200, 255, 0)');
-  ctx.strokeStyle = guideGrad;
-  ctx.lineWidth = 3.0;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x + dx * (r + 3), y + dy * (r + 3));
-  ctx.lineTo(x + dx * guideLen, y + dy * guideLen);
-  ctx.stroke();
-
-  // Animated light chevrons gliding outward along aiming line
-  for (let i = 0; i < 3; i += 1) {
-    const t = (elapsedSeconds * 0.85 + i / 3) % 1;
-    const dist = r + 14 + t * (guideLen - r - 24);
-    const alpha = Math.sin(t * Math.PI) * 0.62;
-    ctx.save();
-    ctx.translate(x + dx * dist, y + dy * dist);
-    ctx.rotate(angle);
-    ctx.strokeStyle = hexToRgba('#e5f9ff', alpha);
-    ctx.lineWidth = 1.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-2.5, -3.2);
-    ctx.lineTo(2.0, 0);
-    ctx.lineTo(-2.5, 3.2);
-    ctx.stroke();
-    ctx.restore();
+  // Soft sapphire & candy-pink crystal resonance halo
+  drawCachedGlow(ctx, glowCache, x, y, '#6ec8ff', r * 2.55, 0.28 + breath * 0.1 + pulse * 0.46);
+  if (pulse > 0.1) {
+    drawCachedGlow(ctx, glowCache, x, y, '#ff99c8', r * 2.1, pulse * 0.36);
   }
-  ctx.restore();
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Fixed recessed brushed-titanium turntable pedestal embedded in the crystal board
+  // Fixed recessed brushed-titanium crystal socket embedded in the board
   ctx.beginPath();
   ctx.arc(0, 0, r + 3.2, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(14, 24, 42, 0.82)';
@@ -935,7 +901,7 @@ export function renderPrismTurret(
     );
   }
 
-  // Ground contact shadow beneath raised crystal turret body
+  // Ground contact shadow beneath raised crystal pillar
   ctx.beginPath();
   ctx.ellipse(SHADOW_OFFSET_X, SHADOW_OFFSET_Y, r * 0.96, r * 0.88, 0, 0, Math.PI * 2);
   ctx.fillStyle = SHADOW_COLOR;
@@ -943,39 +909,18 @@ export function renderPrismTurret(
 
   ctx.scale(jelly.sx, jelly.sy);
 
-  // Rotating faceted ice-crystal prism head + twin machined silver emitter prongs
+  // Slowly rotating 6-sided faceted stereoscopic crystal pillar core
   ctx.save();
   ctx.rotate(angle);
 
-  // Twin brushed-titanium emitter rails flanking the forward focus crystal
-  const prongGrad = ctx.createLinearGradient(0, -6, r + 4, 6);
-  prongGrad.addColorStop(0, '#f4faff');
-  prongGrad.addColorStop(0.55, '#8fa4bc');
-  prongGrad.addColorStop(1, '#3b506b');
-  ctx.fillStyle = prongGrad;
-  ctx.strokeStyle = 'rgba(18, 30, 48, 0.78)';
-  ctx.lineWidth = 0.9;
-
-  for (const side of [-1, 1] as const) {
-    ctx.beginPath();
-    ctx.moveTo(2, side * 5.2);
-    ctx.lineTo(r + 3.8, side * 3.4);
-    ctx.lineTo(r + 1.8, side * 1.4);
-    ctx.lineTo(2, side * 2.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Cut 6-sided faceted crystal body (lit top-left + shaded bottom-right + candy-pink dispersion ridge)
-  const hexR = r - 0.6;
+  const hexR = r - 0.4;
   const pts: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < 6; i += 1) {
     const a = (i * Math.PI) / 3;
     pts.push({ x: Math.cos(a) * hexR, y: Math.sin(a) * hexR });
   }
 
-  // Base deep crystal silhouette
+  // Base deep sapphire crystal body
   ctx.beginPath();
   for (let i = 0; i < 6; i += 1) {
     const p = pts[i]!;
@@ -986,7 +931,7 @@ export function renderPrismTurret(
   ctx.fillStyle = '#256bb0';
   ctx.fill();
 
-  // Individual cut facets converging at center (0,0) for realistic gem shading
+  // Individual cut facets converging at crown for stereoscopic gem depth
   const facetColors = [
     pulse > 0.2 ? '#ffffff' : '#d6f7ff',
     pulse > 0.2 ? '#c4f0ff' : '#7ad6ff',
@@ -1007,13 +952,17 @@ export function renderPrismTurret(
     ctx.fill();
   }
 
-  // Candy-pink prismatic dispersion highlight ridge along forward axis (echoing renderPrismReflector)
-  ctx.beginPath();
-  ctx.moveTo(-hexR * 0.85, 0);
-  ctx.lineTo(hexR, 0);
-  ctx.strokeStyle = 'rgba(255, 178, 224, 0.92)';
-  ctx.lineWidth = 1.65;
-  ctx.stroke();
+  // Symmetrical prismatic dispersion ridges across the 3 crystal diagonals
+  ctx.strokeStyle = 'rgba(255, 178, 224, 0.72)';
+  ctx.lineWidth = 1.1;
+  for (let i = 0; i < 3; i += 1) {
+    const pA = pts[i]!;
+    const pB = pts[i + 3]!;
+    ctx.beginPath();
+    ctx.moveTo(pA.x * 0.85, pA.y * 0.85);
+    ctx.lineTo(pB.x * 0.85, pB.y * 0.85);
+    ctx.stroke();
+  }
 
   // Crisp frosted-white facet bevel outline
   ctx.beginPath();
@@ -1028,88 +977,39 @@ export function renderPrismTurret(
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // Glowing forward diamond focus crystal at emitter muzzle
-  ctx.beginPath();
-  ctx.moveTo(r + 5.2, 0);
-  ctx.lineTo(r + 0.8, -2.5);
-  ctx.lineTo(r - 2.2, 0);
-  ctx.lineTo(r + 0.8, 2.5);
-  ctx.closePath();
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.strokeStyle = '#6ec8ff';
-  ctx.lineWidth = 1.0;
-  ctx.stroke();
+  // 3 tiny orbiting crystal prism shards hovering smoothly around the pillar
+  for (let i = 0; i < 3; i += 1) {
+    const orbA = (i * Math.PI * 2) / 3 + elapsedSeconds * 1.1;
+    const orbR = r + 5.2 + Math.sin(elapsedSeconds * 3.5 + i * 2) * 1.2;
+    const ox = Math.cos(orbA) * orbR;
+    const oy = Math.sin(orbA) * orbR;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(orbA + Math.PI * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(0, -2.6);
+    ctx.lineTo(1.8, 0);
+    ctx.lineTo(0, 2.6);
+    ctx.lineTo(-1.8, 0);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? '#d6f7ff' : '#ffd1ea';
+    ctx.fill();
+    ctx.restore();
+  }
 
   ctx.restore();
 
-  // Center domed crystal focus gem with top-left specular pinpoint
-  const gemGrad = ctx.createRadialGradient(-1.5, -1.5, 0.5, 0, 0, 4.8);
+  // Center domed crystal crown gem with specular pinpoint
+  const gemGrad = ctx.createRadialGradient(-1.5, -1.5, 0.5, 0, 0, 5.2);
   gemGrad.addColorStop(0, '#ffffff');
   gemGrad.addColorStop(0.5, '#b6f0ff');
   gemGrad.addColorStop(1, '#3184cc');
   ctx.beginPath();
-  ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+  ctx.arc(0, 0, 5.0, 0, Math.PI * 2);
   ctx.fillStyle = gemGrad;
   ctx.fill();
   ctx.strokeStyle = '#eefcff';
   ctx.lineWidth = 1.0;
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-/**
- * Renders Table 2's fired piercing prismatic crystal laser beam with sapphire aura,
- * candy-pink dispersion shimmer, ice-cyan body, white core, and starburst endpoints.
- */
-export function renderPrismLaserBeam(
-  ctx: CanvasRenderingContext2D,
-  laser: ActivePrismLaser,
-  glowCache: OffscreenGlowCache,
-): void {
-  const progress = Math.max(0, Math.min(1, laser.elapsed / laser.duration));
-  const alpha = 1 - progress;
-  if (alpha <= 0.01) return;
-
-  drawCachedGlow(ctx, glowCache, laser.startX, laser.startY, '#6ec8ff', 30, alpha * 0.78);
-  drawCachedGlow(ctx, glowCache, laser.endX, laser.endY, '#ff99c8', 26, alpha * 0.72);
-  drawCachedSparkle(ctx, glowCache, laser.startX, laser.startY, '#e5f9ff', 12, alpha * 0.9);
-  drawCachedSparkle(ctx, glowCache, laser.endX, laser.endY, '#fff0f8', 11, alpha * 0.9);
-
-  ctx.save();
-  ctx.lineCap = 'round';
-
-  // Outer sapphire refraction halo
-  ctx.strokeStyle = hexToRgba('#6ec8ff', alpha * 0.42);
-  ctx.lineWidth = 13 * (1 - progress * 0.45);
-  ctx.beginPath();
-  ctx.moveTo(laser.startX, laser.startY);
-  ctx.lineTo(laser.endX, laser.endY);
-  ctx.stroke();
-
-  // Candy-pink chromatic prism dispersion fringe
-  ctx.strokeStyle = hexToRgba('#ff99c8', alpha * 0.52);
-  ctx.lineWidth = 7.5 * (1 - progress * 0.42);
-  ctx.beginPath();
-  ctx.moveTo(laser.startX, laser.startY);
-  ctx.lineTo(laser.endX, laser.endY);
-  ctx.stroke();
-
-  // Luminous ice-cyan core
-  ctx.strokeStyle = hexToRgba('#b8eeff', alpha * 0.9);
-  ctx.lineWidth = 4.4 * (1 - progress * 0.35);
-  ctx.beginPath();
-  ctx.moveTo(laser.startX, laser.startY);
-  ctx.lineTo(laser.endX, laser.endY);
-  ctx.stroke();
-
-  // Pure white incandescent laser filament
-  ctx.strokeStyle = hexToRgba('#ffffff', alpha);
-  ctx.lineWidth = 1.9;
-  ctx.beginPath();
-  ctx.moveTo(laser.startX, laser.startY);
-  ctx.lineTo(laser.endX, laser.endY);
   ctx.stroke();
 
   ctx.restore();

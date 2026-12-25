@@ -409,8 +409,41 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 16, 78, '#ffbe55', 0.42, 3.8);
         this.spawnText(event.x, event.y - 12, '⚡ 萌宠必杀!', '#ffbe55', 1.28);
         break;
+      case 'skill-ready':
+        this.spawnRing(event.x, event.y, 12, 46, '#ffbe55', 0.34, 2.8);
+        this.spawnText(event.x, event.y - 16, '⚡ 必杀就绪！点击释放', '#ffbe55', 1.02, 0.95);
+        break;
+      case 'skill-blocked':
+        this.spawnScreenText(
+          180,
+          248,
+          event.secondaryValue === 1
+            ? '本层无目标 · 先冲上层再放必杀！'
+            : '本层无目标 · 落回下层再放必杀！',
+          '#ffbe55',
+          0.98,
+          -10,
+        );
+        break;
       case 'wave-cleared':
-        this.spawnText(event.x, event.y, '波次清空 +1❤', '#5bd1a4', 1.15);
+        if (event.targetId === 'table-wave') {
+          this.spawnBurst(event.x, event.y, 16, '#5bd1a4', 210);
+          this.spawnRing(event.x, event.y, 16, 68, '#5bd1a4', 0.42, 3.4);
+          const healText =
+            event.secondaryValue > 0
+              ? ` +${(event.secondaryValue / 10).toFixed(1).replace(/\.0$/, '')}❤`
+              : '';
+          this.spawnText(
+            event.x,
+            event.y - 12,
+            `✨ 第 ${Math.round(event.value)} 波清空${healText}`,
+            '#5bd1a4',
+            1.16,
+            1.15,
+          );
+        } else {
+          this.spawnText(event.x, event.y, '波次清空 +1❤', '#5bd1a4', 1.15);
+        }
         break;
       case 'stage-cleared':
         this.spawnBurst(event.x, event.y, 18, '#ffbe55', 230);
@@ -418,7 +451,7 @@ export class HudEffectsRenderer {
         this.spawnScreenText(
           180,
           240,
-          event.value === 3 ? '👑 层底 Boss 击败！' : `🎯 阶段 ${Math.round(event.value)} 完成！`,
+          event.value === 3 ? '👑 层底 Boss 击败！' : `🎯 第 ${Math.round(event.value)} 波完成！`,
           '#5bd1a4',
           1.25,
           -16,
@@ -477,6 +510,7 @@ export class HudEffectsRenderer {
       }
       case 'mycelium-burst': {
         const isRuneResonance = event.targetId === 'rune-resonance';
+        const isUpwardBoost = event.targetId === 'upward-boost' || event.secondaryValue === 2;
         const color = isRuneResonance
           ? '#d9a7ff'
           : tableNumber === 2
@@ -488,7 +522,9 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 14, 56, color, 0.36, 3.2);
         const dmgVal = Math.round(event.value);
         let text: string;
-        if (isRuneResonance) {
+        if (isUpwardBoost) {
+          text = `⬆️ 上攻充能助推 +${dmgVal}能！`;
+        } else if (isRuneResonance) {
           text =
             event.secondaryValue > 0
               ? '✦ 双符文共鸣！打断破防'
@@ -496,18 +532,18 @@ export class HudEffectsRenderer {
                 ? `✦ 双符文共鸣！-${dmgVal}`
                 : '✦ 双符文共鸣！';
         } else if (tableNumber === 2) {
-          text = event.secondaryValue > 0 ? '💎 棱镜射线！打断破防' : `💎 棱镜射线 -${dmgVal}`;
+          text = event.secondaryValue > 0 ? '💎 晶石飞弹！打断破防' : `💎 晶石飞弹 -${dmgVal}`;
         } else if (tableNumber === 3) {
           text =
             event.secondaryValue > 0
-              ? '🌀 星光传送！打断破防'
+              ? '🌀 星陨魔弹！打断破防'
               : dmgVal > 0
-                ? `🌀 星光传送！-${dmgVal}`
+                ? `🌀 星陨魔弹 -${dmgVal}`
                 : '🌀 星光传送！';
         } else {
-          text = event.secondaryValue > 0 ? '⚡ 孢子光束！打断破防' : `⚡ 孢子光束 -${dmgVal}`;
+          text = event.secondaryValue > 0 ? '🍄 孢子魔弹！打断破防' : `🍄 孢子魔弹 -${dmgVal}`;
         }
-        this.spawnText(event.x, Math.max(96, event.y - 18), text, color, 1.08, 1.0);
+        this.spawnText(event.x, Math.max(96, event.y - 18), text, color, 1.04, 1.0);
         break;
       }
       case 'guard-post-up': {
@@ -810,12 +846,12 @@ export class HudEffectsRenderer {
         const hits = Math.round(event.value);
         const lits = Math.round(event.secondaryValue);
         this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 180);
-        this.spawnRing(event.x, event.y, 10, 38, '#e5f9ff', 0.28, 2.4);
+        this.spawnRing(event.x, event.y, 10, 46, '#e5f9ff', 0.3, 2.6);
         if (hits > 0 || lits > 0) {
           this.spawnText(
             event.x,
             event.y - 18,
-            lits > 0 ? `💠 棱镜贯射 · 亮${lits}靶!` : `💠 棱镜贯射 ×${hits}`,
+            lits > 0 ? `💎 晶石共振 · 亮${lits}靶!` : `💎 晶石共振 ×${hits}`,
             '#b8eeff',
             0.94,
             0.75,
@@ -950,12 +986,41 @@ export class HudEffectsRenderer {
   }
 
   /**
-   * Renders viewport-anchored red damage flashes and offscreen attack/drain callouts
-   * in screen space (after world camera translation is restored).
+   * Renders viewport-anchored red damage flashes, non-blocking wave transition banners,
+   * and offscreen attack/drain callouts in screen space (after world camera translation is restored).
    */
   renderScreenOverlay(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
     const w = sim.layout.width;
     const h = sim.camera.viewportHeight;
+
+    // Non-blocking continuous-wave transition banner (zero shadowBlur, zero setLineDash)
+    if (sim.waveTransitionTimer > 0 && sim.waveBannerText) {
+      const fadeIn = Math.min(1, (1.8 - sim.waveTransitionTimer) / 0.2);
+      const fadeOut = Math.min(1, sim.waveTransitionTimer / 0.25);
+      const bannerAlpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
+      const isBossIncoming = sim.waveIndex === 1;
+      const bw = 248;
+      const bh = 28;
+      const bx = (w - bw) * 0.5;
+      const by = 40;
+      const borderCol = isBossIncoming ? '#ff7b6b' : '#5bd1a4';
+      ctx.save();
+      ctx.globalAlpha = bannerAlpha;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 14);
+      ctx.fillStyle = isBossIncoming ? 'rgba(54, 18, 30, 0.92)' : 'rgba(22, 46, 38, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = borderCol;
+      ctx.stroke();
+
+      ctx.font = '800 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isBossIncoming ? '#ffd8d2' : '#d8fff0';
+      ctx.fillText(sim.waveBannerText, w * 0.5, by + bh * 0.5 + 0.5);
+      ctx.restore();
+    }
 
     // Beveled tabletop-metallic Enchanted Ball countdown plaque (zero shadowBlur)
     if (sim.ballEnchantTimer > 0 && sim.ballEnchantKind) {

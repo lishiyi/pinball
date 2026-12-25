@@ -140,7 +140,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     tableNumber: 1,
     id: 'mushroom_grotto',
     name: '荧光蘑菇林窟',
-    subtitle: '第 1 台 · 3 阶段双层大台（6–8 分钟）',
+    subtitle: '第 1 台 · 3 波连续双层大台（6–8 分钟）',
     icon: '🍄',
     upperSummary: '顶部 3 ★ 通道 · 蘑菇巢 · 唯一粉色捕获环 · 大菇王祭坛',
     lowerSummary: '左右藤蔓上行轨 · 3 联靶牌 · 🔥 暖心营地洞 · 外道救球柱',
@@ -173,9 +173,9 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     tableNumber: 2,
     id: 'candy_crystal_mine',
     name: '糖果水晶矿洞',
-    subtitle: '第 2 台 · 棱镜折射与单向加速矿道（6–8 分钟）',
+    subtitle: '第 2 台 · 晶石共振棱柱与单向加速矿道（6–8 分钟）',
     icon: '💎',
-    upperSummary: '顶部 3 棱镜通道 · 水晶折射弹板阵列 · 唯一捕获环 · 晶龟祭坛',
+    upperSummary: '顶部 3 棱镜通道 · 晶石共振棱柱与弹板 · 唯一捕获环 · 晶龟祭坛',
     lowerSummary: '高速水晶加速上行道 · 护盾靶牌 · 🔥 营地洞 · 双落道',
     bossName: '宝石甲壳龟',
     bossId: 'boss_gem_tortoise',
@@ -237,6 +237,10 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
   },
 ];
 
+export const TOTAL_TABLES = EXPEDITION_TABLES.length;
+export const WAVES_PER_TABLE = 3;
+export const WAVE_TRANSITION_DURATION = 1.8;
+
 export function getExpeditionTable(tableNumber: TableNumber): TableExpeditionConfig {
   return EXPEDITION_TABLES.find((t) => t.tableNumber === tableNumber) ?? EXPEDITION_TABLES[0]!;
 }
@@ -266,6 +270,7 @@ export const STARTER_BONUS_COINS = 50;
 export const DUPLICATE_CAPTURE_CANDIES = 3;
 export const BONFIRE_DUPLICATE_EGG_CANDIES = 4;
 export const BONFIRE_HEAL_PERCENT = 0.35;
+export const WAVE_CLEAR_HEAL_HP = HP_PER_HALF_HEART;
 export const STAGE_BASE_HEAL = 10;
 export const STAGE_REST_HEAL_PERCENT = 0.35;
 export const CROSS_TABLE_HEAL_PERCENT = 0.4;

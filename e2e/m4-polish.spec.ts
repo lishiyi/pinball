@@ -335,7 +335,7 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
         tutorialSeen: true,
         campLevels: { tent: 0, wax: 0, cookie: 0, pocket: 0, nest: 0 },
         creatureStars: {},
-        settings: { controlMode: 'dual', autoSkill: false },
+        settings: { controlMode: 'dual' },
       },
       activeRun: null,
     };

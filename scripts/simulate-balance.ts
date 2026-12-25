@@ -5,8 +5,9 @@ import {
   type BotSkillProfile,
   createTableSimulation,
   stepRoomFrame,
+  triggerSkillPulse,
 } from '../src/engine/tableSimulation.ts';
-import { deriveStageSeed } from '../src/game/expeditionPlan.ts';
+import { deriveStageSeed, getNextPlayableTable } from '../src/game/expeditionPlan.ts';
 import {
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
@@ -39,7 +40,7 @@ interface ProfileStats {
   perTable: Record<TableNumber, TableMetricBucket>;
 }
 
-const MAX_STAGE_SECONDS = 320;
+const MAX_TABLE_SECONDS = 600;
 const FRAME_DT = 1 / 60;
 const IDLE_INPUT = { leftPressed: false, rightPressed: false, plungerHeld: false };
 
@@ -119,16 +120,32 @@ function simulateFullRun(
       carryMultiball: run.carryMultiball,
       autoFlipperBot: true,
       botProfile: profile,
-      autoSkill: true,
     });
 
     sim.eventBus.subscribe((ev) => {
       if (ev.kind === 'multiball-start') totalMultiballs += 1;
     });
 
-    const maxFrames = MAX_STAGE_SECONDS * 60;
+    const maxFrames = MAX_TABLE_SECONDS * 60;
+    let botUltDelayFrames = 0;
     for (let f = 0; f < maxFrames && sim.status === 'playing'; f += 1) {
       stepRoomFrame(sim, FRAME_DT, IDLE_INPUT);
+      // Manual bot ultimate casting: only when ready and an alive target exists on activeDeck
+      if (botUltDelayFrames > 0) {
+        botUltDelayFrames -= 1;
+      } else {
+        const leader = sim.squad[0];
+        if (
+          leader &&
+          leader.energy >= leader.maxEnergy &&
+          sim.waveTransitionTimer <= 0 &&
+          sim.enemies.some((e) => e.alive && e.deck === sim.camera.activeDeck)
+        ) {
+          if (triggerSkillPulse(sim)) {
+            botUltDelayFrames = 18;
+          }
+        }
+      }
       sim.eventBus.flush();
       if (perTableRankMaxTimeSec[tbl] === null && sim.rankLevel >= 5) {
         perTableRankMaxTimeSec[tbl] = perTableDuration[tbl] + sim.elapsedSeconds;
@@ -153,6 +170,9 @@ function simulateFullRun(
       endingHp: sim.hp,
       capturedIds: sim.capturedCreatureIds,
       chestBonusCoins: sim.chestBonusCoins,
+      waveCoinsEarned: sim.waveCoinsEarned,
+      clearedStage: sim.stage,
+      wavesCleared: sim.wavesCleared,
       rankLevel: sim.rankLevel,
       rankEnergy: sim.rankEnergy,
       activeBallCount: sim.world.balls.length,
@@ -163,12 +183,14 @@ function simulateFullRun(
       perTableCleared[tbl] = true;
     }
 
-    const relicChoice = pending.relicChoices[0] ?? null;
+    const hasNextTable = !pending.isTableBoss || getNextPlayableTable(tbl) !== null;
+    const relicChoice = hasNextTable ? (pending.relicChoices[0] ?? null) : null;
     const upgradableId = save.activeRun!.squad.find(
       (id) => (save.activeRun!.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL,
     );
-    const campAction =
-      save.activeRun!.hp < save.activeRun!.maxHp * 0.72
+    const campAction = !hasNextTable
+      ? null
+      : save.activeRun!.hp < save.activeRun!.maxHp * 0.72
         ? ({ kind: 'heal' } as const)
         : save.activeRun!.squad.length < 3
           ? ({ kind: 'egg' } as const)
@@ -178,7 +200,7 @@ function simulateFullRun(
 
     const advanced = completeStageRestAndAdvance(save, {
       chosenRelicId: relicChoice,
-      campAction: pending.isTableBoss ? null : campAction,
+      campAction,
     });
     save = advanced.save;
     if (save.activeRun) {

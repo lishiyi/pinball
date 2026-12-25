@@ -9,11 +9,11 @@ import {
   renderDungeonChest,
   renderGravityWell,
   renderPressurePlate,
-  renderPrismLaserBeam,
   renderPrismTurret,
   renderSporeGeyser,
 } from './dungeonGimmickRenderer';
 import {
+  renderArcProjectile,
   renderBall,
   renderCampHole,
   renderCaptureProjectile,
@@ -23,20 +23,22 @@ import {
   renderEchoBumper,
   renderEnemy,
   renderFlipper,
+  renderFrostArc,
   renderGuardPost,
   renderKickback,
   renderMushroomBumper,
-  renderMyceliumBeam,
   renderMyceliumRing,
   renderPickupMote,
   renderPlunger,
   renderPrismReflector,
   renderRankFloorEmblem,
+  renderResonanceWave,
   renderRollover,
   renderRuneGate,
   renderSlingshot,
   renderSpinner,
   renderStarWheel,
+  renderWaveSummonIndicator,
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
 import type { OffscreenGlowCache } from './offscreenCache';
@@ -560,6 +562,26 @@ export function renderPinballFrame(
     renderEchoBumper(ctx, sim.echoBumpers[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
   }
 
+  // 3c. Upcoming wave summon warning halos during the 1.8s wave transition buffer
+  if (sim.waveTransitionTimer > 0 && sim.pendingWaveSpawns.length > 0) {
+    const remainingRatio = Math.max(0, Math.min(1, sim.waveTransitionTimer / 1.8));
+    for (let i = 0; i < sim.pendingWaveSpawns.length; i += 1) {
+      renderWaveSummonIndicator(
+        ctx,
+        sim.pendingWaveSpawns[i]!,
+        remainingRatio,
+        sim.elapsedSeconds,
+        glowCache,
+        sim.tableNumber,
+      );
+    }
+  }
+
+  // 3d. Concentric ground resonance waves & shockwaves (zero shadowBlur, zero setLineDash)
+  for (let i = 0; i < sim.resonanceWaves.length; i += 1) {
+    renderResonanceWave(ctx, sim.resonanceWaves[i]!, glowCache);
+  }
+
   // 4. Dungeon enemies
   const activeBallDecks = getActiveBallDecks(sim);
   for (let i = 0; i < sim.enemies.length; i += 1) {
@@ -575,14 +597,13 @@ export function renderPinballFrame(
     );
   }
 
-  // 4b. Flying heart capture ball, mycelium beam, prism lasers & cross-shot / echo homing beams
+  // 4b. Flying heart capture ball, curved Bezier magic projectiles & short-range frost crackle arcs
   renderCaptureProjectile(ctx, sim.captureProjectile, glowCache);
-  renderMyceliumBeam(ctx, sim.myceliumBeam, glowCache, sim.tableNumber);
-  for (let i = 0; i < sim.homingBeams.length; i += 1) {
-    renderMyceliumBeam(ctx, sim.homingBeams[i]!, glowCache, sim.tableNumber);
+  for (let i = 0; i < sim.arcProjectiles.length; i += 1) {
+    renderArcProjectile(ctx, sim.arcProjectiles[i]!, glowCache);
   }
-  for (let i = 0; i < sim.prismLaserBeams.length; i += 1) {
-    renderPrismLaserBeam(ctx, sim.prismLaserBeams[i]!, glowCache);
+  for (let i = 0; i < sim.frostArcs.length; i += 1) {
+    renderFrostArc(ctx, sim.frostArcs[i]!, glowCache);
   }
 
   // 5. Plunger & Lower + Upper Flippers

@@ -75,7 +75,7 @@ export const zhCN = {
   },
   m25b: {
     expeditionTitle: '三大主题弹珠台巡礼',
-    expeditionSubtitle: '每台 3 阶段任务链 · 击败层底 Boss 通关大台',
+    expeditionSubtitle: '每台 3 波连续作战 · 清台进跨台营地选遗物与整备',
     guideFirstTitle: '10 秒看懂双层萌弹台',
     guideRefTitle: '战斗规则与图标图例',
     guideSubtitle: '战斗中可随时点击顶栏 ? 重看本页（自动暂停）',

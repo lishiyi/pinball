@@ -22,7 +22,6 @@ interface PauseModalProps {
   muted: boolean;
   bgmEnabled: boolean;
   controlMode: ControlMode;
-  autoSkill: boolean;
   cameraMode: CameraMode;
   showPerfOverlay: boolean;
   perfSummary: StandalonePerfSummary;
@@ -30,7 +29,6 @@ interface PauseModalProps {
   onToggleMute: () => void;
   onToggleBgm: () => void;
   onToggleControlMode: () => void;
-  onToggleAutoSkill: () => void;
   onSelectCameraMode: (mode: CameraMode) => void;
   onTogglePerfOverlay: () => void;
   onAbandonRun: () => void;
@@ -42,7 +40,6 @@ export function PauseModal({
   muted,
   bgmEnabled,
   controlMode,
-  autoSkill,
   cameraMode,
   showPerfOverlay,
   perfSummary,
@@ -50,7 +47,6 @@ export function PauseModal({
   onToggleMute,
   onToggleBgm,
   onToggleControlMode,
-  onToggleAutoSkill,
   onSelectCameraMode,
   onTogglePerfOverlay,
   onAbandonRun,
@@ -184,29 +180,6 @@ export function PauseModal({
               </span>
             </button>
           </div>
-
-          <button
-            type="button"
-            data-testid="pause-autoskill-toggle"
-            aria-pressed={autoSkill}
-            onClick={onToggleAutoSkill}
-            className={`sticker-btn flex min-h-[42px] w-full items-center justify-between px-3 py-2 text-xs font-extrabold ${
-              autoSkill ? 'bg-[#5bd1a4] text-[#17362b]' : 'bg-[#e5d8c5] text-[#462c49]'
-            }`}
-          >
-            <span>⚡ 满能自动放技</span>
-            <span className="flex items-center gap-2">
-              <span className="text-[11px] font-extrabold">{autoSkill ? '已开启' : '已关闭'}</span>
-              <span
-                aria-hidden="true"
-                className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
-                  autoSkill ? 'justify-end bg-[#17362b]/35' : 'justify-start bg-[#462c49]/30'
-                }`}
-              >
-                <span className="h-4 w-4 rounded-full bg-[#fff8ec] shadow-xs" />
-              </span>
-            </span>
-          </button>
 
           {/* Collapsible Camera & Diagnostics (expanded automatically under ?debug=1) */}
           <details

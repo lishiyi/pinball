@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { TableNumber } from '../data/biomes';
+import { buildTableStageEncounter, type TableNumber } from '../data/biomes';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { renderRollover } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
@@ -219,16 +219,42 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
           restitution: 0.9,
         },
       };
+      sim.arcProjectiles.push({
+        startX: 166,
+        startY: 412,
+        ctrlX: 240,
+        ctrlY: 310,
+        endX: 300,
+        endY: 260,
+        elapsed: 0.08,
+        duration: 0.24,
+        style: tableNumber === 2 ? 'crystal-shard' : tableNumber === 3 ? 'star-meteor' : 'spore',
+      });
+      sim.resonanceWaves.push({
+        x: 166,
+        y: 412,
+        maxRadius: 125,
+        elapsed: 0.1,
+        duration: 0.36,
+        color: '#38bdf8',
+        accentColor: '#e0f2fe',
+      });
       if (tableNumber === 2) {
-        sim.prismLaserBeams.push({
-          startX: 166,
-          startY: 412,
-          endX: 300,
-          endY: 260,
-          elapsed: 0.08,
-          duration: 0.28,
+        sim.frostArcs.push({
+          points: [
+            { x: 166, y: 412 },
+            { x: 190, y: 398 },
+            { x: 215, y: 390 },
+            { x: 238, y: 372 },
+            { x: 260, y: 360 },
+          ],
+          elapsed: 0.06,
+          duration: 0.22,
         });
       }
+      sim.pendingWaveSpawns = buildTableStageEncounter(tableNumber, 2, 0);
+      sim.waveTransitionTimer = 0.9;
+      sim.waveBannerText = '✨ 第 1 波清除 · 精英来袭！';
       if (sim.enemies[0]) {
         sim.enemies[0].freezeTimer = 1.5;
       }

@@ -24,6 +24,11 @@ interface RewardModalProps {
 }
 
 export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModalProps) {
+  const tableCfg = getExpeditionTable(reward.tableNumber);
+  const nextTableNum = reward.isTableBoss ? getNextPlayableTable(reward.tableNumber) : null;
+  const nextTableCfg = nextTableNum ? getExpeditionTable(nextTableNum) : null;
+  const showRestChoices = !reward.isTableBoss || nextTableCfg !== null;
+
   const upgradableSquadIds = run.squad.filter((id) => (run.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL);
   const allSkillsMaxed = upgradableSquadIds.length === 0;
   const isFullHp = run.hp >= run.maxHp;
@@ -47,7 +52,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
 
   // Sync default upgradable skill target and fall back if full HP or all squad skills are maxed
   useEffect(() => {
-    if (reward.isTableBoss) return;
+    if (!showRestChoices) return;
     if (isFullHp && campKind === 'heal') {
       setCampKind('egg');
     }
@@ -62,22 +67,20 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
         ? prev
         : firstUpgradable,
     );
-  }, [campKind, isFullHp, reward.isTableBoss, run.squad, run.skillLevels]);
+  }, [campKind, isFullHp, showRestChoices, run.squad, run.skillLevels]);
 
-  const tableCfg = getExpeditionTable(reward.tableNumber);
-  const nextTableNum = reward.isTableBoss ? getNextPlayableTable(reward.tableNumber) : null;
-  const nextTableCfg = nextTableNum ? getExpeditionTable(nextTableNum) : null;
   const rerollsLeft = run.relicRerollsLeft ?? 0;
 
   const candyEntries = Object.entries(reward.candiesEarned);
-  const healPreview = roundToHalfHeart(run.maxHp * STAGE_REST_HEAL_PERCENT);
-  const crossTableHealPreview = roundToHalfHeart(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
+  const healPct = reward.isTableBoss ? CROSS_TABLE_HEAL_PERCENT : STAGE_REST_HEAL_PERCENT;
+  const healPctLabel = Math.round(healPct * 100);
+  const healPreview = roundToHalfHeart(run.maxHp * healPct);
   const nextStage = Math.min(3, reward.clearedStage + 1);
 
   const handleConfirm = () => {
     void audioEngine.unlock();
     audioEngine.playCoinChime();
-    if (reward.isTableBoss) {
+    if (!showRestChoices) {
       onClaim(null, null);
       return;
     }
@@ -98,13 +101,13 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
       className="mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col overflow-hidden px-3 pt-2"
     >
       <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-4">
-        {/* Stage Clear / Boss Victory Summary Card */}
+        {/* Table Clear / Cross-Table Camp Rest Summary Card */}
         <div className="sticker-card p-2.5 text-center">
           <div className="text-2xl">{reward.isTableBoss ? '👑' : '🎉'}</div>
           <h2 className="mt-1 text-base font-extrabold text-[#462c49]">
             {reward.isTableBoss
               ? `${tableCfg.bossName}击败！第 ${reward.tableNumber} 台通关！`
-              : `第 ${reward.tableNumber} 台 · 阶段 ${reward.clearedStage}/3 完成`}
+              : `第 ${reward.tableNumber} 台 · 第 ${reward.clearedStage}/3 波完成`}
           </h2>
 
           <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-extrabold">
@@ -131,24 +134,19 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                 助战 +{reward.supportBonusCoins}
               </span>
             )}
-            {!reward.isTableBoss && reward.hpHealed > 0 && (
+            {reward.hpHealed > 0 && (
               <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#1d543e]">
-                ❤️ 阶段回血 +{formatHeartsText(reward.hpHealed)}
+                ❤️ 战后回血 +{formatHeartsText(reward.hpHealed)}
               </span>
             )}
-            {reward.isTableBoss && nextTableCfg && (
-              <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#1d543e]">
-                ❤️ 跨台休整 +{formatHeartsText(crossTableHealPreview)}
-              </span>
-            )}
-            {run.tableBondStacks > 0 && (
+            {!reward.isTableBoss && run.tableBondStacks > 0 && (
               <span className="rounded-full bg-[#ff99c8]/30 px-2.5 py-0.5 text-[#5a2240]">
                 💞 本台羁绊 +{run.tableBondStacks * 8}%（{run.tableBondStacks}/3）
               </span>
             )}
             {!reward.isTableBoss && run.carryMultiball && (
               <span className="rounded-full bg-[#6ec8ff]/35 px-2.5 py-0.5 text-[#182e46]">
-                ✨ 双球将带入下一阶段！
+                ✨ 双球将带入下一波！
               </span>
             )}
           </div>
@@ -200,8 +198,8 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
           )}
         </div>
 
-        {/* Part 1: 3-Choice Relic Picker (Stage 1 & 2) */}
-        {!reward.isTableBoss && reward.relicChoices.length > 0 && (
+        {/* Part 1: 3-Choice Relic Picker (Cross-Table Rest after Table 1 & Table 2) */}
+        {showRestChoices && reward.relicChoices.length > 0 && (
           <section className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-1 px-1">
               <h3 className="text-xs font-extrabold text-[#ffbe55]">
@@ -284,11 +282,13 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
           </section>
         )}
 
-        {/* Part 2: Unified Camp Supply 3-Choice */}
-        {!reward.isTableBoss && (
+        {/* Part 2: Unified Cross-Table Camp Supply 3-Choice */}
+        {showRestChoices && (
           <section className="flex flex-col gap-1.5 pb-1">
             <div className="flex flex-wrap items-center justify-between gap-1 px-1">
-              <h3 className="text-xs font-extrabold text-[#5bd1a4]">② 🔥 营地补给三选一</h3>
+              <h3 className="text-xs font-extrabold text-[#5bd1a4]">
+                ② 🔥 {reward.isTableBoss ? '跨台营地整备三选一' : '营地补给三选一'}
+              </h3>
               <HeartBar hp={run.hp} maxHp={run.maxHp} compact />
             </div>
 
@@ -309,7 +309,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                 }`}
               >
                 <div className="text-lg">🍖</div>
-                <div className="mt-0.5 text-[11px] font-extrabold">回血 35%</div>
+                <div className="mt-0.5 text-[11px] font-extrabold">烤棉花糖 {healPctLabel}%</div>
                 <div className="text-[10px] font-bold opacity-85">
                   {isFullHp ? '已满血' : `+${formatHeartsText(healPreview)}`}
                 </div>
@@ -326,7 +326,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                 }`}
               >
                 <div className="text-lg">🥚</div>
-                <div className="mt-0.5 text-[11px] font-extrabold">当场孵蛋</div>
+                <div className="mt-0.5 text-[11px] font-extrabold">营地孵蛋</div>
                 <div className="text-[10px] font-bold opacity-85">新宠/糖果+4</div>
               </button>
 
@@ -396,9 +396,9 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
         >
           {reward.isTableBoss
             ? nextTableCfg
-              ? `▶ 前往第 ${nextTableCfg.tableNumber} 台 · ${nextTableCfg.name}`
+              ? `▶ 确认整备 · 前往第 ${nextTableCfg.tableNumber} 台（${nextTableCfg.name}）`
               : `🏆 ${zhCN.m2.rewardFinishRun}`
-            : `▶ 确认整备 · 进入阶段 ${nextStage}/3`}
+            : `▶ 确认整备 · 进入第 ${nextStage}/3 波`}
         </button>
       </div>
     </div>

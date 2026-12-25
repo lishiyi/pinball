@@ -74,7 +74,6 @@ export function createInitialSaveWithStarter(starterId: StarterId): SaveData {
       creatureStars: {},
       settings: {
         controlMode: 'dual',
-        autoSkill: false,
       },
     },
     activeRun: null,
@@ -359,7 +358,7 @@ function rollStageRelicChoices(
 export function rerollStageRelics(save: SaveData): SaveData {
   const run = save.activeRun;
   const pending = run?.pendingStageRest;
-  if (!run || !pending || pending.isTableBoss) return save;
+  if (!run || !pending || pending.relicChoices.length === 0) return save;
   const rerollsLeft = run.relicRerollsLeft ?? 0;
   if (rerollsLeft <= 0) return save;
 
@@ -393,26 +392,30 @@ export interface StageClearInput {
   readonly endingHp: number;
   readonly capturedIds: readonly string[];
   readonly chestBonusCoins?: number;
+  readonly waveCoinsEarned?: number;
+  readonly clearedStage?: TableStageNumber;
+  readonly wavesCleared?: number;
   readonly rankLevel?: number;
   readonly rankEnergy?: number;
   readonly activeBallCount?: number;
 }
 
 /**
- * Resolves clearing Stage 1, 2, or 3 (Boss) of the active table:
+ * Resolves clearing a table (all 3 continuous waves ending in Boss) or a legacy single-stage checkpoint:
  * - Orthogonal meta Pokedex unlock / duplicate candies (+3)
  * - Orthogonal in-run squad auto-join (< 3, no duplicate ID) OR in-table +8% bond stack (max 3)
- * - Stage star coins + optional Stage 2 chest bonus coins × Rank coin multiplier (+5%/Rank) × relic coin mult
- * - Stage base heal (+10 HP + relic extraPostBattleHeal)
- * - Preserves Rank Lv.1-5, tableBondStacks, and active 2-ball Multiball across stages of the same table
+ * - Accumulated wave coins + Boss/stage coins + chest bonus × Rank/Relic/Support coin multipliers
+ * - Base post-battle heal (+10 HP + relic extraPostBattleHeal, quantized to 5 HP)
+ * - Rolls 3 Relic choices for cross-table rest whenever another table follows
  */
 export function resolveStageCleared(save: SaveData, input: StageClearInput): SaveData {
   const run = save.activeRun;
   if (!run || run.pendingStageRest) return save;
 
   const tableCfg = getExpeditionTable(run.tableNumber);
-  const clearedStage = run.stage;
+  const clearedStage = input.clearedStage ?? run.stage;
   const isTableBoss = clearedStage === 3;
+  const hasNextTable = getNextPlayableTable(run.tableNumber) !== null;
 
   const unlocked = new Set(save.meta.unlockedCreatures);
   const candies: Record<string, number> = { ...save.meta.candies };
@@ -482,7 +485,8 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   );
 
   const chestBonusCoins = Math.max(0, Math.floor(input.chestBonusCoins ?? 0));
-  const stageBaseCoins = tableCfg.stageCoins[clearedStage] ?? 20;
+  const waveBonusCoins = Math.max(0, Math.floor(input.waveCoinsEarned ?? 0));
+  const stageBaseCoins = (tableCfg.stageCoins[clearedStage] ?? 20) + waveBonusCoins;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
   const supportCoinMult = getSquadSupportCoinMultiplier(squad, skillLevels);
@@ -496,15 +500,17 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const coinsEarned = Math.round(rawCoins * coinMult);
   const supportBonusCoins = Math.max(0, coinsEarned - coinsAfterRelic);
 
-  const relicChoices = isTableBoss
-    ? []
-    : rollStageRelicChoices(
+  // Offer Relic 3-choice on cross-table rest (Table 1/2 clear) or legacy stage 1/2 rest; none on final table clear
+  const offersRestChoices = !isTableBoss || hasNextTable;
+  const relicChoices = offersRestChoices
+    ? rollStageRelicChoices(
         run.runSeed,
         run.tableNumber,
         clearedStage,
         run.relicIds,
         save.meta.campLevels,
-      );
+      )
+    : [];
 
   const pendingStageRest: PendingStageRestState = {
     tableNumber: run.tableNumber,
@@ -543,6 +549,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     bossFirstClearBabyId && !(run.bossBabiesUnlockedInRun ?? []).includes(bossFirstClearBabyId)
       ? [...(run.bossBabiesUnlockedInRun ?? []), bossFirstClearBabyId]
       : (run.bossBabiesUnlockedInRun ?? []);
+  const wavesClearedDelta = Math.max(1, Math.floor(input.wavesCleared ?? 1));
 
   return {
     ...save,
@@ -558,6 +565,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     },
     activeRun: {
       ...run,
+      stage: clearedStage,
       clearedTables,
       hp: healedHp,
       squad,
@@ -565,7 +573,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       coinsEarned: run.coinsEarned + coinsEarned,
       capturedInRun: [...run.capturedInRun, ...input.capturedIds],
       bossBabiesUnlockedInRun,
-      stagesCleared: run.stagesCleared + 1,
+      stagesCleared: run.stagesCleared + wavesClearedDelta,
       rankLevel: nextRankLevel,
       rankEnergy: nextRankEnergy,
       tableBondStacks,
@@ -593,8 +601,8 @@ export interface StageRestResolutionResult {
 }
 
 /**
- * Completes the unified inter-stage rest modal (Relic 3-choice + Camp Supply 3-choice)
- * in a single pause, then checkpoints cleanly at the start of the next stage or next table.
+ * Completes the unified cross-table rest modal (Relic 3-choice + Camp Supply 3-choice)
+ * or legacy inter-stage rest checkpoint, then advances cleanly to the next table (or victory).
  */
 export function completeStageRestAndAdvance(
   save: SaveData,
@@ -606,41 +614,18 @@ export function completeStageRestAndAdvance(
     return { save, runCompleted: false, campSummary: '', hatchedCreatureId: null };
   }
 
-  // Boss clear finishes the table and advances Table 1 -> Table 2 -> Table 3 -> Victory
-  if (pending.isTableBoss) {
-    const nextTable = getNextPlayableTable(run.tableNumber);
-    if (!nextTable) {
-      return {
-        save: {
-          ...save,
-          updatedAt: Date.now(),
-          activeRun: null,
-        },
-        runCompleted: true,
-        campSummary: '',
-        hatchedCreatureId: null,
-      };
-    }
+  const nextTable = pending.isTableBoss ? getNextPlayableTable(run.tableNumber) : null;
 
-    const crossTableHeal = roundToHalfHeart(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
+  // Final table clear completes the expedition immediately
+  if (pending.isTableBoss && !nextTable) {
     return {
       save: {
         ...save,
         updatedAt: Date.now(),
-        activeRun: {
-          ...run,
-          tableNumber: nextTable,
-          stage: 1,
-          hp: Math.min(run.maxHp, run.hp + crossTableHeal),
-          rankLevel: 1,
-          rankEnergy: 0,
-          tableBondStacks: 0,
-          carryMultiball: false,
-          pendingStageRest: null,
-        },
+        activeRun: null,
       },
-      runCompleted: false,
-      campSummary: `跨台休整 +${formatHeartsText(crossTableHeal)}`,
+      runCompleted: true,
+      campSummary: '',
       hatchedCreatureId: null,
     };
   }
@@ -653,7 +638,7 @@ export function completeStageRestAndAdvance(
       ? [...run.relicIds, input.chosenRelicId]
       : run.relicIds;
 
-  // 2. Apply chosen Camp Supply action (35% HP heal / hatch egg / skill +1 Lv)
+  // 2. Apply chosen Camp Supply action (heal / egg / skill +1 Lv)
   let hp = run.hp;
   const squad = [...run.squad];
   const skillLevels: Record<string, number> = { ...run.skillLevels };
@@ -666,7 +651,8 @@ export function completeStageRestAndAdvance(
 
   const action = input.campAction;
   if (action?.kind === 'heal') {
-    const healAmt = roundToHalfHeart(run.maxHp * STAGE_REST_HEAL_PERCENT);
+    const healPct = pending.isTableBoss ? CROSS_TABLE_HEAL_PERCENT : STAGE_REST_HEAL_PERCENT;
+    const healAmt = roundToHalfHeart(run.maxHp * healPct);
     const before = hp;
     hp = Math.min(run.maxHp, hp + healAmt);
     campSummary = `烤棉花糖恢复 +${formatHeartsText(hp - before)}`;
@@ -690,7 +676,7 @@ export function completeStageRestAndAdvance(
     if (squad.length < 3 && !squad.includes(hatchedId)) {
       squad.push(hatchedId);
       skillLevels[hatchedId] = 1;
-    } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
+    } else if (!pending.isTableBoss && tableBondStacks < MAX_TABLE_BOND_STACKS) {
       tableBondStacks += 1;
       campSummary += ` · 羁绊 +8% (${tableBondStacks}/${MAX_TABLE_BOND_STACKS})`;
     }
@@ -703,6 +689,44 @@ export function completeStageRestAndAdvance(
     const nextLv = Math.min(MAX_SKILL_LEVEL, currentLv + 1);
     skillLevels[targetId] = nextLv;
     campSummary = `${getCreature(targetId).name}技能提升至 Lv.${nextLv}`;
+  } else if (pending.isTableBoss) {
+    // Fallback cross-table rest heal when campAction is omitted
+    const crossTableHeal = roundToHalfHeart(run.maxHp * CROSS_TABLE_HEAL_PERCENT);
+    const before = hp;
+    hp = Math.min(run.maxHp, hp + crossTableHeal);
+    campSummary = `跨台休整 +${formatHeartsText(hp - before)}`;
+  }
+
+  if (pending.isTableBoss && nextTable) {
+    return {
+      save: {
+        ...save,
+        updatedAt: Date.now(),
+        meta: {
+          ...save.meta,
+          unlockedCreatures: Array.from(unlocked),
+          candies,
+          squad: metaSquad,
+        },
+        activeRun: {
+          ...run,
+          tableNumber: nextTable,
+          stage: 1,
+          hp,
+          squad,
+          skillLevels,
+          relicIds: nextRelics,
+          rankLevel: 1,
+          rankEnergy: 0,
+          tableBondStacks: 0,
+          carryMultiball: false,
+          pendingStageRest: null,
+        },
+      },
+      runCompleted: false,
+      campSummary,
+      hatchedCreatureId,
+    };
   }
 
   const nextStage = Math.min(3, pending.clearedStage + 1) as TableStageNumber;

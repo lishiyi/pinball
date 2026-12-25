@@ -1,12 +1,14 @@
-import type { TableNumber } from '../../data/biomes';
+import type { StageEnemySpawn, TableNumber } from '../../data/biomes';
 import { ELEMENT_META } from '../../data/creatures';
 import type { CaptureRingMechanic } from '../mechanics/builtInMechanics';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { BallState, FlipperState, PlungerState } from '../physics';
 import type { LaunchLaneConfig } from '../tableBuilder';
 import type {
+  ActiveArcProjectile,
   ActiveCaptureProjectile,
-  ActiveMyceliumBeam,
+  ActiveFrostArc,
+  ActiveResonanceWave,
   ComboShotTargetState,
   SimEchoBumper,
   SimEnemy,
@@ -2054,40 +2056,291 @@ export function renderRuneGate(
   ctx.restore();
 }
 
-export function renderMyceliumBeam(
+/**
+ * Renders a themed curved Quadratic-Bezier magic projectile (spore orb / crystal shard /
+ * star-meteor / curse-counter orb) with tapered glowing tail and arrival impact burst.
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
+ */
+export function renderArcProjectile(
   ctx: CanvasRenderingContext2D,
-  beam: ActiveMyceliumBeam | null,
+  proj: ActiveArcProjectile,
   glowCache: OffscreenGlowCache,
-  tableNumber: 1 | 2 | 3 = 1,
 ): void {
-  if (!beam) return;
-  const t = Math.max(0, Math.min(1, beam.elapsed / beam.duration));
-  const alpha = 1 - t;
-  const outerW = 8 * (1 - t * 0.55);
-  const innerW = 3.2 * (1 - t * 0.5);
-  const beamColor = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+  const t = Math.max(0, Math.min(1, proj.elapsed / proj.duration));
+  const invT = 1 - t;
+  const px = invT * invT * proj.startX + 2 * invT * t * proj.ctrlX + t * t * proj.endX;
+  const py = invT * invT * proj.startY + 2 * invT * t * proj.ctrlY + t * t * proj.endY;
 
-  drawGlow(ctx, glowCache, beam.startX, beam.startY, beamColor, 34, alpha * 0.65);
-  drawGlow(ctx, glowCache, beam.endX, beam.endY, '#ffbe55', 42, alpha * 0.8);
+  // Tangent vector for directional crystal shard orientation
+  const tx = 2 * invT * (proj.ctrlX - proj.startX) + 2 * t * (proj.endX - proj.ctrlX);
+  const ty = 2 * invT * (proj.ctrlY - proj.startY) + 2 * t * (proj.endY - proj.ctrlY);
+  const angle = Math.atan2(ty, tx);
+
+  let mainColor = '#5bd1a4';
+  let coreColor = '#e9fff4';
+  let accentColor = '#ffbe55';
+  if (proj.style === 'crystal-shard') {
+    mainColor = '#6ec8ff';
+    coreColor = '#f0fcff';
+    accentColor = '#ff99c8';
+  } else if (proj.style === 'star-meteor') {
+    mainColor = '#c490ff';
+    coreColor = '#fff7d6';
+    accentColor = '#ffbe55';
+  } else if (proj.style === 'curse-counter') {
+    mainColor = '#ffd56b';
+    coreColor = '#ffffff';
+    accentColor = '#5bd1a4';
+  }
+
+  const headAlpha = t < 0.88 ? 1 : Math.max(0, (1 - t) / 0.12);
+
+  // Soft tapered Bezier trail (7 trailing samples, zero setLineDash)
+  ctx.save();
+  ctx.lineCap = 'round';
+  const trailSteps = 7;
+  const tailSpan = 0.34;
+  let prevX = px;
+  let prevY = py;
+  for (let i = 1; i <= trailSteps; i += 1) {
+    const frac = i / trailSteps;
+    const st = Math.max(0, t - frac * tailSpan);
+    const si = 1 - st;
+    const sx = si * si * proj.startX + 2 * si * st * proj.ctrlX + st * st * proj.endX;
+    const sy = si * si * proj.startY + 2 * si * st * proj.ctrlY + st * st * proj.endY;
+    const segAlpha = (1 - frac) * 0.68 * headAlpha;
+    if (segAlpha > 0.02) {
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(sx, sy);
+      ctx.lineWidth = Math.max(1.2, (1 - frac) * 6.2);
+      ctx.strokeStyle = hexToRgba(mainColor, segAlpha);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(sx, sy);
+      ctx.lineWidth = Math.max(0.7, (1 - frac) * 2.4);
+      ctx.strokeStyle = hexToRgba(coreColor, segAlpha * 0.85);
+      ctx.stroke();
+    }
+    prevX = sx;
+    prevY = sy;
+  }
+  ctx.restore();
+
+  // Solid glowing magic projectile head
+  if (headAlpha > 0.04) {
+    drawGlow(ctx, glowCache, px, py, mainColor, 18, headAlpha * 0.72);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.globalAlpha = headAlpha;
+
+    if (proj.style === 'crystal-shard') {
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(8.5, 0);
+      ctx.lineTo(0, -4.2);
+      ctx.lineTo(-6.5, 0);
+      ctx.lineTo(0, 4.2);
+      ctx.closePath();
+      ctx.fillStyle = mainColor;
+      ctx.fill();
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(4.2, 0);
+      ctx.lineTo(-2.4, 0);
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    } else if (proj.style === 'star-meteor') {
+      ctx.rotate(t * Math.PI * 3);
+      ctx.beginPath();
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i * Math.PI) / 4;
+        const r = i % 2 === 0 ? 7.2 : 3.2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    } else {
+      // Glowing emerald spore orb / golden curse-counter orb
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = mainColor;
+      ctx.fill();
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(-1.4, -1.4, 2.0, 0, Math.PI * 2);
+      ctx.fillStyle = coreColor;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Arrival impact ring & star sparkle burst in final 22% of flight
+  if (t >= 0.78) {
+    const bt = (t - 0.78) / 0.22;
+    const ringR = 5 + bt * 19;
+    const ringAlpha = (1 - bt) * 0.85;
+    drawGlow(ctx, glowCache, proj.endX, proj.endY, accentColor, 24, ringAlpha * 0.65);
+    drawSparkle(ctx, glowCache, proj.endX, proj.endY, coreColor, 10, ringAlpha);
+    ctx.save();
+    ctx.globalAlpha = ringAlpha;
+    ctx.beginPath();
+    ctx.arc(proj.endX, proj.endY, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = mainColor;
+    ctx.lineWidth = Math.max(1.2, 3.2 * (1 - bt));
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/**
+ * Renders an expanding concentric ground shockwave / crystal resonance ripple (zero shadowBlur, zero setLineDash).
+ */
+export function renderResonanceWave(
+  ctx: CanvasRenderingContext2D,
+  wave: ActiveResonanceWave,
+  glowCache: OffscreenGlowCache,
+): void {
+  const t = Math.max(0, Math.min(1, wave.elapsed / wave.duration));
+  const eased = 1 - (1 - t) * (1 - t);
+  const alpha = (1 - t) * 0.86;
+  if (alpha <= 0.02) return;
+
+  const outerR = Math.max(6, wave.maxRadius * eased);
+  const innerR = Math.max(4, wave.maxRadius * Math.max(0, eased - 0.22));
+
+  drawGlow(ctx, glowCache, wave.x, wave.y, wave.color, Math.min(54, outerR * 0.65), alpha * 0.42);
 
   ctx.save();
-  ctx.globalAlpha = alpha;
+  // Soft translucent fill pulse inside the ring
+  ctx.beginPath();
+  ctx.arc(wave.x, wave.y, outerR, 0, Math.PI * 2);
+  ctx.fillStyle = hexToRgba(wave.color, alpha * 0.14);
+  ctx.fill();
+
+  // Primary expanding outer wave
+  ctx.beginPath();
+  ctx.arc(wave.x, wave.y, outerR, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(wave.color, alpha * 0.92);
+  ctx.lineWidth = Math.max(1.4, 4.2 * (1 - t * 0.55));
+  ctx.stroke();
+
+  // Secondary concentric accent echo ring
+  if (innerR > 6) {
+    ctx.beginPath();
+    ctx.arc(wave.x, wave.y, innerR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(wave.accentColor, alpha * 0.72);
+    ctx.lineWidth = Math.max(1.0, 2.4 * (1 - t * 0.5));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders a short-range jagged frost crackle arc between two nearby same-deck enemies (Table 2 Frost Enchant).
+ * Zero shadowBlur, zero setLineDash.
+ */
+export function renderFrostArc(
+  ctx: CanvasRenderingContext2D,
+  arc: ActiveFrostArc,
+  glowCache: OffscreenGlowCache,
+): void {
+  if (arc.points.length < 2) return;
+  const t = Math.max(0, Math.min(1, arc.elapsed / arc.duration));
+  const alpha = (1 - t) * 0.95;
+  if (alpha <= 0.02) return;
+
+  const first = arc.points[0]!;
+  const last = arc.points[arc.points.length - 1]!;
+  drawSparkle(ctx, glowCache, first.x, first.y, '#e5f9ff', 9, alpha * 0.8);
+  drawSparkle(ctx, glowCache, last.x, last.y, '#e5f9ff', 10, alpha * 0.9);
+
+  ctx.save();
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
+  // Soft icy outer glow stroke
   ctx.beginPath();
-  ctx.moveTo(beam.startX, beam.startY);
-  ctx.lineTo(beam.endX, beam.endY);
-  ctx.lineWidth = outerW;
-  ctx.strokeStyle = beamColor;
+  ctx.moveTo(first.x, first.y);
+  for (let i = 1; i < arc.points.length; i += 1) {
+    const pt = arc.points[i]!;
+    ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.strokeStyle = hexToRgba('#6ec8ff', alpha * 0.58);
+  ctx.lineWidth = 5.4 * (1 - t * 0.45);
   ctx.stroke();
 
+  // Crisp bright white-ice frost crackle filament
+  ctx.strokeStyle = hexToRgba('#eefcff', alpha);
+  ctx.lineWidth = 2.0 * (1 - t * 0.35);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Renders a soft pulsing ground summon warning halo at an upcoming wave enemy's spawn point
+ * during the 1.8s wave transition buffer (pure fading concentric circles, zero shadowBlur, zero setLineDash).
+ */
+export function renderWaveSummonIndicator(
+  ctx: CanvasRenderingContext2D,
+  spawn: StageEnemySpawn,
+  remainingRatio: number,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
+): void {
+  const progress = 1 - Math.max(0, Math.min(1, remainingRatio));
+  const pulse = 0.55 + 0.45 * Math.sin(elapsedSeconds * 10);
+  const color = spawn.isBoss
+    ? '#ff7b6b'
+    : spawn.isElite
+      ? '#ffbe55'
+      : tableNumber === 2
+        ? '#6ec8ff'
+        : tableNumber === 3
+          ? '#c490ff'
+          : '#5bd1a4';
+
+  const baseR = spawn.radius + 4;
+  const convergingR = baseR * (1.75 - progress * 0.78);
+  const alpha = Math.min(0.88, 0.3 + progress * 0.55);
+
+  drawGlow(ctx, glowCache, spawn.x, spawn.y, color, baseR * 1.45, alpha * 0.32);
+
+  ctx.save();
+  // Soft ground fill
   ctx.beginPath();
-  ctx.moveTo(beam.startX, beam.startY);
-  ctx.lineTo(beam.endX, beam.endY);
-  ctx.lineWidth = innerW;
-  ctx.strokeStyle = '#fff8ec';
+  ctx.arc(spawn.x, spawn.y, baseR * 0.92, 0, Math.PI * 2);
+  ctx.fillStyle = hexToRgba(color, alpha * 0.16);
+  ctx.fill();
+
+  // Inner steady halo
+  ctx.beginPath();
+  ctx.arc(spawn.x, spawn.y, baseR, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(color, alpha * (0.62 + pulse * 0.3));
+  ctx.lineWidth = spawn.isBoss ? 2.8 : 2.0;
   ctx.stroke();
 
+  // Converging summon telegraph ring
+  ctx.beginPath();
+  ctx.arc(spawn.x, spawn.y, convergingR, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba('#fff8ec', alpha * 0.55);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.restore();
 }
 

@@ -1,4 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import {
+  buildTableStageEncounter,
+  getExpeditionTable,
+  type TableStageNumber,
+} from '../data/biomes';
 import type { CameraMode } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
@@ -37,6 +42,9 @@ export interface RoomFinishedOutcome {
   readonly hp: number;
   readonly capturedIds: readonly string[];
   readonly chestBonusCoins: number;
+  readonly waveCoinsEarned: number;
+  readonly stage: TableStageNumber;
+  readonly wavesCleared: number;
   readonly damageTaken: number;
   readonly rankLevel: number;
   readonly rankEnergy: number;
@@ -82,7 +90,6 @@ interface PinballCanvasProps {
   roomLabel?: string;
   battleConfig?: RoomBattleConfig;
   controlMode: ControlMode;
-  autoSkill: boolean;
   autoFlipperBot: boolean;
   wireframe: boolean;
   debugEnabled: boolean;
@@ -126,7 +133,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       roomLabel,
       battleConfig,
       controlMode,
-      autoSkill,
       autoFlipperBot,
       wireframe,
       debugEnabled,
@@ -166,7 +172,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const tableHeightRef = useRef<TableHeightOption>(tableHeight);
     const cameraModeRef = useRef<CameraMode>(cameraMode);
     const controlModeRef = useRef<ControlMode>(controlMode);
-    const autoSkillRef = useRef<boolean>(autoSkill);
     const autoFlipperBotRef = useRef<boolean>(autoFlipperBot);
     const wireframeRef = useRef<boolean>(wireframe);
     const enableToastsRef = useRef<boolean>(enableBeginnerToasts);
@@ -213,7 +218,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         ...battleConfig,
         cameraMode,
         autoFlipperBot,
-        autoSkill,
         wireframe,
         controlMode,
       });
@@ -234,7 +238,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     tableHeightRef.current = tableHeight;
     cameraModeRef.current = cameraMode;
     controlModeRef.current = controlMode;
-    autoSkillRef.current = autoSkill;
     autoFlipperBotRef.current = autoFlipperBot;
     wireframeRef.current = wireframe;
     enableToastsRef.current = enableBeginnerToasts;
@@ -267,18 +270,32 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         ...battleConfigRef.current,
         cameraMode: cameraModeRef.current,
         autoFlipperBot: autoFlipperBotRef.current,
-        autoSkill: autoSkillRef.current,
         wireframe: wireframeRef.current,
         controlMode: controlModeRef.current,
       });
       const effects = new HudEffectsRenderer();
       effectsRef.current = effects;
       simRef.current = sim;
-      preloadCreatureSprites([
+      const preloadIds = new Set<string>([
         ...sim.enemies.map((e) => e.creatureId),
         ...sim.squad.map((m) => m.creatureId),
         `sealed_chest_t${sim.tableNumber}`,
       ]);
+      if (sim.continuousWaves) {
+        const tableCfg = getExpeditionTable(sim.tableNumber);
+        preloadIds.add(tableCfg.bossId);
+        preloadIds.add(tableCfg.summonId);
+        for (const st of [1, 2, 3] as const) {
+          for (const sp of buildTableStageEncounter(
+            sim.tableNumber,
+            st,
+            sim.tableVariantBase + st * 31,
+          )) {
+            preloadIds.add(sp.creatureId);
+          }
+        }
+      }
+      preloadCreatureSprites(Array.from(preloadIds));
 
       const unsubEvents = sim.eventBus.subscribe((event) => {
         effects.onCombatEvent(event, sim.tableNumber);
@@ -350,6 +367,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'bond-stack-up':
             audioEngine.playCaptureHeart();
             break;
+          case 'skill-ready':
+            audioEngine.playSkillReady();
+            break;
+          case 'skill-blocked':
+            audioEngine.playInvalidAction();
+            break;
           case 'skill-pulse':
           case 'overdrive-start':
           case 'ball-enchant-start':
@@ -413,10 +436,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     useEffect(() => {
       if (simRef.current) simRef.current.autoFlipperBot = autoFlipperBot;
     }, [autoFlipperBot]);
-
-    useEffect(() => {
-      if (simRef.current) simRef.current.autoSkill = autoSkill;
-    }, [autoSkill]);
 
     useEffect(() => {
       if (simRef.current) simRef.current.wireframe = wireframe;
@@ -495,8 +514,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           const sim = simRef.current;
           const atPlunger = sim && sim.world.balls.length === 1 && sim.world.ball.atPlungerRest;
           if (e.code === 'Space' && !e.repeat && sim && !atPlunger) {
-            if (triggerSkillPulse(sim)) {
-              sim.eventBus.flush();
+            const ok = triggerSkillPulse(sim);
+            sim.eventBus.flush();
+            if (ok) {
               const snap = getRoomHudSnapshot(sim);
               setLocalHud(snap);
               onHudUpdateRef.current(snap);
@@ -507,11 +527,14 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         } else if (!e.repeat && (e.code === 'Digit1' || e.code === 'Enter' || e.code === 'KeyE')) {
           e.preventDefault();
           const sim = simRef.current;
-          if (sim && triggerSkillPulse(sim)) {
+          if (sim) {
+            const ok = triggerSkillPulse(sim);
             sim.eventBus.flush();
-            const snap = getRoomHudSnapshot(sim);
-            setLocalHud(snap);
-            onHudUpdateRef.current(snap);
+            if (ok) {
+              const snap = getRoomHudSnapshot(sim);
+              setLocalHud(snap);
+              onHudUpdateRef.current(snap);
+            }
           }
         } else if (
           !e.repeat &&
@@ -628,6 +651,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               hp: sim.hp,
               capturedIds: [...sim.capturedCreatureIds],
               chestBonusCoins: sim.chestBonusCoins,
+              waveCoinsEarned: sim.waveCoinsEarned,
+              stage: sim.stage,
+              wavesCleared: sim.wavesCleared,
               damageTaken: sim.damageTaken,
               rankLevel: sim.rankLevel,
               rankEnergy: sim.rankEnergy,
@@ -732,8 +758,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       if (!entry || entry.swiped) return;
       if (e.clientY - entry.startY < -48) {
         entry.swiped = true;
-        if (simRef.current) {
-          triggerSkillPulse(simRef.current);
+        const sim = simRef.current;
+        if (sim) {
+          const ok = triggerSkillPulse(sim);
+          sim.eventBus.flush();
+          if (ok) {
+            const snap = getRoomHudSnapshot(sim);
+            setLocalHud(snap);
+            onHudUpdateRef.current(snap);
+          }
         }
       }
     };
@@ -897,20 +930,24 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           return ok;
         },
         triggerSkill: () => {
-          if (!simRef.current) return false;
-          const ok = triggerSkillPulse(simRef.current);
+          const sim = simRef.current;
+          if (!sim) return false;
+          const ok = triggerSkillPulse(sim);
+          sim.eventBus.flush();
           if (ok) {
-            const snap = getRoomHudSnapshot(simRef.current);
+            const snap = getRoomHudSnapshot(sim);
             setLocalHud(snap);
             onHudUpdate(snap);
           }
           return ok;
         },
         triggerSquadSkill: (slotIndex: number) => {
-          if (!simRef.current) return false;
-          const ok = triggerSquadSkill(simRef.current, slotIndex);
+          const sim = simRef.current;
+          if (!sim) return false;
+          const ok = triggerSquadSkill(sim, slotIndex);
+          sim.eventBus.flush();
           if (ok) {
-            const snap = getRoomHudSnapshot(simRef.current);
+            const snap = getRoomHudSnapshot(sim);
             setLocalHud(snap);
             onHudUpdate(snap);
           }
@@ -927,6 +964,17 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             e.hp = 0;
             e.collider.active = false;
           }
+          if (sim.continuousWaves) {
+            const tableCfg = getExpeditionTable(sim.tableNumber);
+            for (let s = sim.stage; s < 3; s++) {
+              sim.waveCoinsEarned += tableCfg.stageCoins[s as TableStageNumber] ?? 20;
+            }
+            sim.wavesCleared += Math.max(1, 3 - sim.waveIndex);
+            sim.waveIndex = 2;
+            sim.stage = 3;
+          } else {
+            sim.wavesCleared += 1;
+          }
           sim.status = 'victory';
           finishedNotifiedRef.current = true;
           onRoomFinishedRef.current?.({
@@ -934,6 +982,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             hp: sim.hp,
             capturedIds: [...sim.capturedCreatureIds],
             chestBonusCoins: sim.chestBonusCoins,
+            waveCoinsEarned: sim.waveCoinsEarned,
+            stage: sim.stage,
+            wavesCleared: sim.wavesCleared,
             damageTaken: sim.damageTaken,
             rankLevel: sim.rankLevel,
             rankEnergy: sim.rankEnergy,
