@@ -104,7 +104,7 @@ export function renderRollover(
     );
   }
 
-  const jelly = computeBumperJellyScale(visual.pulse, 0.22);
+  const pulseScale = 1 + Math.max(0, Math.min(1, visual.pulse)) * 0.08;
   drawPlayfieldInsert(ctx, {
     x: visual.x,
     y: visual.y,
@@ -115,8 +115,8 @@ export function renderRollover(
     shape: 'circle',
     label,
     labelColor: visual.lit ? '#24142c' : 'rgba(247, 238, 220, 0.58)',
-    scaleX: jelly.sx,
-    scaleY: jelly.sy,
+    scaleX: pulseScale,
+    scaleY: pulseScale,
   });
 }
 

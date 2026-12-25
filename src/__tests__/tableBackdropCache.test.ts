@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { TableNumber } from '../data/biomes';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
+import { renderRollover } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { type OffscreenCanvasLike, OffscreenGlowCache } from '../engine/renderer/offscreenCache';
 import {
@@ -293,5 +294,46 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it('keeps top-lane star rollovers strictly circular across lit and pulse states', () => {
+    const glowCache = new OffscreenGlowCache(
+      (width: number, height: number): OffscreenCanvasLike => {
+        const { ctx } = createMock2dContext();
+        return { width, height, getContext: () => ctx };
+      },
+    );
+    for (const state of [
+      { lit: false, pulse: 0 },
+      { lit: true, pulse: 0.45 },
+      { lit: true, pulse: 0.72 },
+      { lit: true, pulse: 1 },
+    ]) {
+      const { ctx, calls } = createMock2dContext();
+      const scales: Array<[number, number]> = [];
+      ctx.scale = (sx: number, sy: number) => {
+        scales.push([sx, sy]);
+      };
+
+      renderRollover(
+        ctx,
+        {
+          id: 'rollover-top-0',
+          type: 'rollover',
+          x: 112,
+          y: 120,
+          radius: 13,
+          lit: state.lit,
+          pulse: state.pulse,
+          label: '★',
+        },
+        glowCache,
+      );
+
+      expect(calls.ellipse ?? 0).toBe(0);
+      for (const [sx, sy] of scales) {
+        expect(sx).toBeCloseTo(sy, 6);
+      }
+    }
   });
 });
