@@ -70,10 +70,10 @@ export const ALL_RELICS: readonly RelicConfig[] = [
     name: '连击风铃',
     icon: '🔔',
     rarity: 'rare',
-    description: '每次连击额外 +2 能量，连击倍率上限提升 +10',
+    description: '每累计 10 连击额外 +6 能量，连击倍率上限提升 +10',
     priority: 40,
     effects: {
-      extraEnergyOnCombo: 2,
+      extraEnergyOnCombo: 6,
       extraComboCap: 10,
     },
   },
@@ -131,11 +131,11 @@ export const ALL_RELICS: readonly RelicConfig[] = [
     name: '火星羽毛',
     icon: '🪶',
     rarity: 'common',
-    description: '基础伤害 +10%，每次连击额外 +1 能量',
+    description: '基础伤害 +10%，每累计 10 连击额外 +4 能量',
     priority: 12,
     effects: {
       damageMult: 1.1,
-      extraEnergyOnCombo: 1,
+      extraEnergyOnCombo: 4,
     },
   },
   {
@@ -201,11 +201,11 @@ export const ALL_RELICS: readonly RelicConfig[] = [
     name: '星云冠冕',
     icon: '👑',
     rarity: 'rare',
-    description: '技能伤害 +30%，每次连击额外 +2 能量',
+    description: '技能伤害 +30%，每累计 10 连击额外 +6 能量',
     priority: 48,
     effects: {
       skillDamageMult: 1.3,
-      extraEnergyOnCombo: 2,
+      extraEnergyOnCombo: 6,
     },
   },
   {

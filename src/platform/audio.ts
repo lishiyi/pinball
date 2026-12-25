@@ -928,14 +928,26 @@ export class AudioEngine {
     });
   }
 
-  /** Shimmering chord sweep for creature ultimate skills + BGM ducking. */
+  /** Shimmering chord sweep + heavy sub-bass impact drop (120Hz -> 42Hz) for ultimate skills. */
   playSkillPulse(): void {
+    if (!this.canPlayThrottled('ult', 120)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.duckBgm(0.55, 0.2, 0.28);
+      this.duckBgm(0.45, 0.28, 0.32);
+      this.scheduleSfxTone(ctx, dest, 'sine', 120, 42, 0, 0.25, 0.34);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 160, 56, 0.01, 0.16, 0.18);
       const degrees = [0, 2, 4, 7];
       degrees.forEach((deg, idx) => {
         const freq = this.getActiveScaleFreq(deg, 0);
-        this.scheduleSfxTone(ctx, dest, 'triangle', freq, freq * 1.12, idx * 0.03, 0.32, 0.19);
+        this.scheduleSfxTone(
+          ctx,
+          dest,
+          'triangle',
+          freq,
+          freq * 1.12,
+          0.02 + idx * 0.03,
+          0.34,
+          0.2,
+        );
       });
     });
   }

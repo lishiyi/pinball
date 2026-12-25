@@ -119,11 +119,11 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
       expect(sp.pendingTicks).toBe(0);
     }
 
-    // Both receive the exact same capped energy (<= 12 base * multipliers) without +5/tick explosion
+    // Both receive the exact same capped energy (<= 6 base * multipliers) without per-tick relic explosion
     expect(relicSpinSim.squad[0]!.energy).toBeCloseTo(baseSpinSim.squad[0]!.energy, 5);
-    expect(relicSpinSim.squad[0]!.energy).toBeLessThanOrEqual(12.01);
+    expect(relicSpinSim.squad[0]!.energy).toBeLessThanOrEqual(6.01);
 
-    // 3. Overdrive spinner spin cap stays bounded (<= 20 base energy)
+    // 3. Overdrive spinner spin cap stays bounded at <= 6 base energy (Overdrive doubles combo/rank, NOT ult energy)
     const odSim = createTableSimulation(640, 9103, {
       mode: 'dungeon',
       tableNumber: 2,
@@ -146,9 +146,9 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
       odSim.eventBus.flush();
     }
     expect(odSp.pendingTicks).toBe(0);
-    expect(odSim.squad[0]!.energy).toBeLessThanOrEqual(20.01);
+    expect(odSim.squad[0]!.energy).toBeLessThanOrEqual(6.01);
 
-    // 4. Real combo-advancing bumper hit DOES grant extraEnergyOnCombo once
+    // 4. Relic combo energy does NOT trigger on single bumper hit, and triggers fixed milestone energy at 10 combos
     const baseBumperSim = createTableSimulation(640, 9104, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -164,7 +164,7 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
       relicIds,
     });
     const bumper = baseBumperSim.layout.bumpers[0]!;
-    for (const sim of [baseBumperSim, relicBumperSim]) {
+    const hitBumperOnce = (sim: ReturnType<typeof createTableSimulation>) => {
       sim.world.ball.inLaunchLane = false;
       sim.world.ball.atPlungerRest = false;
       sim.world.ball.x = bumper.x;
@@ -173,8 +173,22 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
       sim.world.ball.vy = -420;
       stepRoomFrame(sim, 1 / 60, IDLE);
       sim.eventBus.flush();
+    };
+    hitBumperOnce(baseBumperSim);
+    hitBumperOnce(relicBumperSim);
+    // Single hit (< 10 combo milestone) grants 0 extra relic energy
+    expect(relicBumperSim.squad[0]!.energy - baseBumperSim.squad[0]!.energy).toBeCloseTo(0, 3);
+
+    // Reaching 10 combo hits triggers the milestone bonus once (+16 for all 3 relics: 6 + 4 + 6)
+    for (let i = 1; i < 10; i += 1) {
+      hitBumperOnce(baseBumperSim);
+      hitBumperOnce(relicBumperSim);
     }
-    expect(relicBumperSim.squad[0]!.energy - baseBumperSim.squad[0]!.energy).toBeCloseTo(5, 3);
+    const expectedMilestone = relicBumperSim.pipeline.relicSummary.extraEnergyOnCombo;
+    expect(relicBumperSim.squad[0]!.energy - baseBumperSim.squad[0]!.energy).toBeCloseTo(
+      expectedMilestone,
+      3,
+    );
   });
 
   it('enforces manual-only ultimate (never auto-fires when full) and strict member.energy >= maxEnergy threshold', () => {

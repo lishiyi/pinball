@@ -4,6 +4,7 @@ import { MAX_SKILL_LEVEL, STARTER_IDS } from '../src/data/creatures.ts';
 import {
   type BotSkillProfile,
   createTableSimulation,
+  DANGER_CHARGE_THRESHOLD,
   stepRoomFrame,
   triggerSkillPulse,
 } from '../src/engine/tableSimulation.ts';
@@ -20,6 +21,8 @@ interface TableMetricBucket {
   entries: number;
   clears: number;
   durationsSec: number[];
+  totalElapsedSec: number;
+  totalUltCasts: number;
   rankMaxTimesSec: number[];
   totalDamageTaken: number;
   totalBreezeNudges: number;
@@ -34,6 +37,8 @@ interface ProfileStats {
   totalBreezeNudges: number;
   totalBondStacks: number;
   totalMultiballs: number;
+  totalUltCasts: number;
+  totalElapsedSec: number;
   finalRankCounts: Record<number, number>;
   durationsSec: number[];
   rankMaxTimesSec: number[];
@@ -49,6 +54,8 @@ function makeTableBucket(): TableMetricBucket {
     entries: 0,
     clears: 0,
     durationsSec: [],
+    totalElapsedSec: 0,
+    totalUltCasts: 0,
     rankMaxTimesSec: [],
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
@@ -80,11 +87,13 @@ function simulateFullRun(
   let totalDamageTaken = 0;
   let totalBreezeNudges = 0;
   let totalMultiballs = 0;
+  let totalUltCasts = 0;
   let finalRankLevel = 1;
   let finalBondStacks = 0;
   let cleared = false;
 
   const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
+  const perTableUltCasts: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
   const perTableRankMaxTimeSec: Record<TableNumber, number | null> = { 1: null, 2: null, 3: null };
   const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
   const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
@@ -128,22 +137,47 @@ function simulateFullRun(
 
     const maxFrames = MAX_TABLE_SECONDS * 60;
     let botUltDelayFrames = 0;
+    let ultHoldFrames = 0;
     for (let f = 0; f < maxFrames && sim.status === 'playing'; f += 1) {
       stepRoomFrame(sim, FRAME_DT, IDLE_INPUT);
-      // Manual bot ultimate casting: only when ready and an alive target exists on activeDeck
+      // Manual bot ultimate casting: only when full, off cooldown, and an alive target exists on activeDeck.
+      // Briefly holds for a charging/danger target to exploit tactical counter windows.
       if (botUltDelayFrames > 0) {
         botUltDelayFrames -= 1;
       } else {
         const leader = sim.squad[0];
-        if (
+        const canCast = Boolean(
           leader &&
-          leader.energy >= leader.maxEnergy &&
-          sim.waveTransitionTimer <= 0 &&
-          sim.enemies.some((e) => e.alive && e.deck === sim.camera.activeDeck)
-        ) {
-          if (triggerSkillPulse(sim)) {
-            botUltDelayFrames = 18;
+            leader.energy >= leader.maxEnergy &&
+            sim.ultCooldownTimer <= 0 &&
+            sim.waveTransitionTimer <= 0,
+        );
+        if (canCast) {
+          let hasTarget = false;
+          let hasPriorityThreat = false;
+          for (let ei = 0; ei < sim.enemies.length; ei += 1) {
+            const e = sim.enemies[ei]!;
+            if (!e.alive || e.deck !== sim.camera.activeDeck) continue;
+            hasTarget = true;
+            if (e.chargeProgress >= DANGER_CHARGE_THRESHOLD || e.broken) {
+              hasPriorityThreat = true;
+              break;
+            }
           }
+          if (hasTarget) {
+            ultHoldFrames += 1;
+            const holdLimit = profile === 'skilled' ? 90 : 45;
+            if (hasPriorityThreat || ultHoldFrames >= holdLimit) {
+              if (triggerSkillPulse(sim)) {
+                totalUltCasts += 1;
+                perTableUltCasts[tbl] += 1;
+                botUltDelayFrames = 18;
+                ultHoldFrames = 0;
+              }
+            }
+          }
+        } else {
+          ultHoldFrames = 0;
         }
       }
       sim.eventBus.flush();
@@ -219,9 +253,11 @@ function simulateFullRun(
     totalDamageTaken,
     totalBreezeNudges,
     totalMultiballs,
+    totalUltCasts,
     finalRankLevel,
     finalBondStacks,
     perTableDuration,
+    perTableUltCasts,
     perTableRankMaxTimeSec,
     perTableDamage,
     perTableNudges,
@@ -259,6 +295,8 @@ function runBatch(
     totalBreezeNudges: 0,
     totalBondStacks: 0,
     totalMultiballs: 0,
+    totalUltCasts: 0,
+    totalElapsedSec: 0,
     finalRankCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
     durationsSec: [],
     rankMaxTimesSec: [],
@@ -277,6 +315,8 @@ function runBatch(
     stats.totalBreezeNudges += res.totalBreezeNudges;
     stats.totalBondStacks += res.finalBondStacks;
     stats.totalMultiballs += res.totalMultiballs;
+    stats.totalUltCasts += res.totalUltCasts;
+    stats.totalElapsedSec += res.totalDurationSec;
     stats.finalRankCounts[res.finalRankLevel] =
       (stats.finalRankCounts[res.finalRankLevel] ?? 0) + 1;
     stats.durationsSec.push(res.totalDurationSec);
@@ -285,6 +325,8 @@ function runBatch(
       if (res.perTableEntered[tbl]) {
         const b = stats.perTable[tbl];
         b.entries += 1;
+        b.totalElapsedSec += res.perTableDuration[tbl];
+        b.totalUltCasts += res.perTableUltCasts[tbl];
         if (res.perTableCleared[tbl]) {
           b.clears += 1;
           b.durationsSec.push(res.perTableDuration[tbl]);
@@ -320,6 +362,10 @@ function printBatch(label: string, s: ProfileStats): void {
   const rank5AvgMin =
     s.rankMaxTimesSec.length > 0 ? (average(s.rankMaxTimesSec) / 60).toFixed(2) : '--';
   const totalTableEntries = s.perTable[1].entries + s.perTable[2].entries + s.perTable[3].entries;
+  const avgUltCastsPerTable =
+    totalTableEntries > 0 ? (s.totalUltCasts / totalTableEntries).toFixed(2) : '0.00';
+  const avgUltIntervalSec =
+    s.totalUltCasts > 0 ? (s.totalElapsedSec / s.totalUltCasts).toFixed(1) : '--';
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
 
   const perTableSummary = ([1, 2, 3] as const)
@@ -328,14 +374,16 @@ function printBatch(label: string, s: ProfileStats): void {
       const tClear = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(0) : '0';
       const tMed = (median(b.durationsSec) / 60).toFixed(2);
       const tNudge = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
+      const tUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
+      const tUltInt = b.totalUltCasts > 0 ? (b.totalElapsedSec / b.totalUltCasts).toFixed(1) : '--';
       const tRank5 =
         b.rankMaxTimesSec.length > 0 ? (average(b.rankMaxTimesSec) / 60).toFixed(2) : '--';
-      return `T${tbl}:${tClear}%/${tMed}m/n${tNudge}/r5:${tRank5}m`;
+      return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/r5:${tRank5}m`;
     })
     .join(' | ');
 
   console.log(
-    `[${label.padEnd(15)}] runs=${s.runs} | 3-tbl=${clearRate}% | med=${medMin}m | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
+    `[${label.padEnd(15)}] runs=${s.runs} | 3-tbl=${clearRate}% | med=${medMin}m | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
 }
 

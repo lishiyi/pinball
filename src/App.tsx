@@ -145,6 +145,8 @@ const INITIAL_HUD: RoomHudSnapshot = {
   lockedCaptureTargetId: null,
   capturedCreatureIds: [],
   leaderUltimate: null,
+  ultCooldown: 0,
+  ultCooldownMax: 14,
   supports: [],
   squad: [],
   elapsedSeconds: 0,
@@ -1138,10 +1140,13 @@ export function App() {
               {(() => {
                 const leaderUlt = hud.leaderUltimate;
                 const leaderPct = leaderUlt
-                  ? leaderUlt.ready
+                  ? leaderUlt.energyFull
                     ? 100
                     : Math.min(100, Math.round((leaderUlt.energy / leaderUlt.maxEnergy) * 100))
                   : 0;
+                const leaderCdSec = Math.ceil(hud.ultCooldown);
+                const leaderOnCooldown = Boolean(leaderUlt && hud.ultCooldown > 0.05);
+                const leaderFullOnCooldown = Boolean(leaderUlt?.energyFull && leaderOnCooldown);
                 const leaderCastable = Boolean(leaderUlt?.ready && leaderUlt.hasValidTarget);
                 const leaderStandby = Boolean(leaderUlt?.ready && !leaderUlt.hasValidTarget);
                 const leftSupport = hud.supports[0] ?? null;
@@ -1210,6 +1215,7 @@ export function App() {
                             data-testid="leader-ult-btn"
                             data-ready={leaderUlt.ready ? 'true' : 'false'}
                             data-castable={leaderCastable ? 'true' : 'false'}
+                            data-cooldown={leaderOnCooldown ? String(leaderCdSec) : '0'}
                             disabled={!leaderUlt.ready}
                             onClick={() => {
                               void audioEngine.unlock();
@@ -1287,11 +1293,23 @@ export function App() {
                                   </span>
                                 ) : leaderStandby ? (
                                   <span className="text-[#ffcf7d]/85">100%</span>
+                                ) : leaderOnCooldown ? (
+                                  <span className="text-[#ffcf7d]/80">{leaderCdSec}s</span>
                                 ) : (
                                   <span className="opacity-85">{leaderPct}%</span>
                                 )}
                               </div>
                             </div>
+                            {leaderFullOnCooldown && (
+                              <div
+                                data-testid="leader-ult-cooldown-mask"
+                                className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#1b1024]/70"
+                              >
+                                <span className="rounded-md border border-white/20 bg-[#2a1a38]/90 px-2 py-0.5 text-xs font-black tracking-wide text-[#ffdf91]">
+                                  {leaderCdSec}s
+                                </span>
+                              </div>
+                            )}
                           </button>
                         </>
                       )}

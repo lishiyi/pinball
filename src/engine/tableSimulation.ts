@@ -34,6 +34,7 @@ import {
   getScaledSkillEnergyCost,
   getScaledSkillPowerMult,
   hasStarElementBonus,
+  MAX_SKILL_LEVEL,
   STAR_ELEMENT_ENERGY_BONUS,
 } from '../data/creatures';
 import type { TableHeightOption } from '../game/debugProbe';
@@ -128,6 +129,39 @@ export type RoomStatus = 'playing' | 'victory' | 'defeat';
 /** Last 30% of enemy charge bar is the red danger interrupt zone. */
 export const DANGER_CHARGE_THRESHOLD = 0.7;
 
+/** Ultimate rhythm & impact constants (low-frequency high-impact rework). */
+export const ULT_COOLDOWN_SECONDS = 14.0;
+export const ULT_CHARGE_LOCK_SECONDS = 3.0;
+export const MULTIBALL_CHARGE_MULTIPLIER = 0.6;
+export const MAX_ULT_CHARGE_RATE_BONUS = 0.6;
+export const ULT_TACTICAL_COUNTER_MULT = 1.25;
+export const ULT_HITSTOP_SECONDS = 0.09;
+export const RELIC_COMBO_ENERGY_MILESTONE = 10;
+export const SPINNER_MAX_BASE_ENERGY_NORMAL = 6;
+export const SPINNER_MAX_BASE_ENERGY_OVERDRIVE = 6;
+export const EMPTY_DECK_FALLBACK_ENERGY = 4;
+
+/** Scales ultimate stagger fraction across Lv.1 -> Lv.4 (+12% per level, capped at 0.95). */
+export function getScaledSkillStagger(baseStagger: number, skillLevel: number): number {
+  if (baseStagger <= 0) return 0;
+  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
+  return Math.min(0.95, Number((baseStagger * (1 + (clamped - 1) * 0.12)).toFixed(3)));
+}
+
+/** Scales ultimate heal HP in strict 5-HP (0.5 heart) increments per level (+5 HP per level). */
+export function getScaledSkillHealHp(baseHeal: number, skillLevel: number): number {
+  if (baseHeal <= 0) return 0;
+  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
+  return roundToHalfHeart(baseHeal + (clamped - 1) * HP_PER_HALF_HEART, HP_PER_HALF_HEART);
+}
+
+/** Scales ultimate bottom bubble shield duration across Lv.1 -> Lv.4 (+20% per level). */
+export function getScaledSkillShieldDuration(baseDuration: number, skillLevel: number): number {
+  if (baseDuration <= 0) return 0;
+  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
+  return Number((baseDuration * (1 + (clamped - 1) * 0.2)).toFixed(2));
+}
+
 export interface SimEnemy {
   readonly id: string;
   readonly creatureId: string;
@@ -217,6 +251,9 @@ export interface LeaderUltimateHud {
   readonly energy: number;
   readonly maxEnergy: number;
   readonly ready: boolean;
+  readonly energyFull: boolean;
+  readonly cooldown: number;
+  readonly cooldownMax: number;
   readonly hasValidTarget: boolean;
 }
 
@@ -343,6 +380,8 @@ export interface RoomHudSnapshot {
   lockedCaptureTargetId: string | null;
   capturedCreatureIds: readonly string[];
   leaderUltimate: LeaderUltimateHud | null;
+  ultCooldown: number;
+  ultCooldownMax: number;
   supports: readonly SupportPassiveHud[];
   squad: readonly SquadMemberHud[];
   elapsedSeconds: number;
@@ -434,6 +473,7 @@ export interface SimEchoBumper {
   readonly maxTtl: number;
   hitCooldown: number;
   pulse: number;
+  readonly noUltEnergy?: boolean;
   readonly collider: CircleCollider;
 }
 
@@ -447,6 +487,7 @@ export interface SimPickupMote {
   readonly maxTtl: number;
   readonly phase: number;
   collected: boolean;
+  readonly noUltEnergy?: boolean;
   readonly collider: CircleCollider;
 }
 
@@ -549,6 +590,11 @@ export interface RoomSimulation extends BotTimerState {
   autoFlipperBot: boolean;
   botProfile: BotSkillProfile;
   wasLeaderUltReady: boolean;
+  ultCooldownTimer: number;
+  readonly ultCooldownMax: number;
+  ultChargeLockTimer: number;
+  ultHitstopTimer: number;
+  relicComboEnergyAccumulator: number;
   railBoostTimer: number;
   wireframe: boolean;
   controlMode: ControlMode;
@@ -1053,6 +1099,11 @@ export function createRoomSimulation(
     autoFlipperBot: options?.autoFlipperBot ?? false,
     botProfile: options?.botProfile ?? 'skilled',
     wasLeaderUltReady: false,
+    ultCooldownTimer: 0,
+    ultCooldownMax: ULT_COOLDOWN_SECONDS,
+    ultChargeLockTimer: 0,
+    ultHitstopTimer: 0,
+    relicComboEnergyAccumulator: 0,
     railBoostTimer: 0,
     wireframe: options?.wireframe ?? false,
     controlMode: options?.controlMode ?? 'dual',
@@ -1232,18 +1283,23 @@ function computeSupportPassiveAggregates(passives: readonly SupportPassiveState[
   breakPowerBonus: number;
   rankMult: number;
 } {
-  let ultBonus = 0;
+  const ultBoosts: number[] = [];
   let breakPowerBonus = 0;
   let rankBonus = 0;
   for (let i = 0; i < passives.length; i += 1) {
     const p = passives[i]!;
     if (p.kind === 'ult_charge_boost') {
-      ultBonus += p.effectiveValue;
+      ultBoosts.push(p.effectiveValue);
     } else if (p.kind === 'break_power') {
       breakPowerBonus += p.effectiveValue;
     } else if (p.kind === 'coin_rank_boost') {
       rankBonus += p.effectiveValue;
     }
+  }
+  ultBoosts.sort((a, b) => b - a);
+  let ultBonus = 0;
+  for (let i = 0; i < ultBoosts.length; i += 1) {
+    ultBonus += i === 0 ? ultBoosts[i]! : ultBoosts[i]! * 0.5;
   }
   return {
     ultChargeMult: 1 + ultBonus,
@@ -1283,7 +1339,11 @@ function addCombo(sim: RoomSimulation, delta: number, options?: AddComboOptions)
   if (sim.status !== 'playing') return;
   const grantRelicEnergy = options?.grantRelicEnergy ?? true;
   if (grantRelicEnergy && sim.pipeline.relicSummary.extraEnergyOnCombo > 0) {
-    addSquadEnergy(sim, sim.pipeline.relicSummary.extraEnergyOnCombo);
+    sim.relicComboEnergyAccumulator += delta;
+    while (sim.relicComboEnergyAccumulator >= RELIC_COMBO_ENERGY_MILESTONE) {
+      sim.relicComboEnergyAccumulator -= RELIC_COMBO_ENERGY_MILESTONE;
+      addSquadEnergy(sim, sim.pipeline.relicSummary.extraEnergyOnCombo);
+    }
   }
 
   const comboDeck = options?.deck ?? sim.camera.activeDeck;
@@ -1431,7 +1491,7 @@ function findNextEligibleEnemyIndexOnDecks(
 function syncLeaderUltReadyCue(sim: RoomSimulation): void {
   const leader = sim.squad[0];
   if (!leader) return;
-  const isReadyNow = leader.energy >= leader.maxEnergy;
+  const isReadyNow = leader.energy >= leader.maxEnergy && sim.ultCooldownTimer <= 0;
   if (isReadyNow && !sim.wasLeaderUltReady) {
     sim.wasLeaderUltReady = true;
     sim.eventBus.push(
@@ -1448,22 +1508,32 @@ function syncLeaderUltReadyCue(sim: RoomSimulation): void {
 }
 
 /**
+ * Computes the effective Leader ultimate charge efficiency using additive stacking
+ * (Star element + support `ult_charge_boost` + Rank bonus) hard-capped at +60% (1.6x).
+ */
+export function getEffectiveUltChargeMultiplier(sim: RoomSimulation): number {
+  const starBonus = Math.max(0, sim.starChargeMult - 1);
+  const supportBonus = Math.max(0, sim.supportUltChargeMult - 1);
+  const rankBonus = Math.max(0, getRankChargeMultiplier(sim.rankLevel) - 1);
+  const totalBonus = Math.min(MAX_ULT_CHARGE_RATE_BONUS, starBonus + supportBonus + rankBonus);
+  return 1 + totalBonus;
+}
+
+/**
  * Concentrates all battle energy into the single Leader Ultimate gauge (squad[0]),
- * multiplied by Star-element bonus, support `ult_charge_boost` passives, and table Rank.
- * Emits a one-shot `'skill-ready'` cue when the gauge transitions from not-full to full.
+ * scaled by additive capped charge efficiency (<= 1.6x) and multiball 0.6x dampening.
+ * Blocked during the 3s post-cast charge lock (`ultChargeLockTimer > 0`).
+ * Emits a one-shot `'skill-ready'` cue when full AND off cooldown.
  */
 function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
-  if (baseGain <= 0) return;
+  if (baseGain <= 0 || sim.ultChargeLockTimer > 0) return;
   const leader = sim.squad[0];
   if (!leader) {
     sim.energy = 0;
     return;
   }
-  const gain =
-    baseGain *
-    sim.starChargeMult *
-    sim.supportUltChargeMult *
-    getRankChargeMultiplier(sim.rankLevel);
+  const multiballScale = sim.world.balls.length > 1 ? MULTIBALL_CHARGE_MULTIPLIER : 1;
+  const gain = baseGain * getEffectiveUltChargeMultiplier(sim) * multiballScale;
   leader.energy = Math.min(leader.maxEnergy, leader.energy + gain);
   sim.energy = Math.min(100, Math.floor((leader.energy / leader.maxEnergy) * 100));
   syncLeaderUltReadyCue(sim);
@@ -1599,8 +1669,6 @@ const PICKUP_MOTE_VISUAL_RADIUS = 6;
 const PICKUP_MOTE_TTL = 8;
 
 const ECHO_BUMPER_MIN_CLEARANCE = 28;
-const SPINNER_MAX_BASE_ENERGY_NORMAL = 12;
-const SPINNER_MAX_BASE_ENERGY_OVERDRIVE = 20;
 
 function flushPendingDynamicColliderRemovals(sim: RoomSimulation): void {
   if (sim.pendingDynamicColliderRemovals.size === 0) return;
@@ -2271,7 +2339,12 @@ function findSafeEchoBumperPosition(
   return null;
 }
 
-function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): boolean {
+function spawnEchoBumperWithMotes(
+  sim: RoomSimulation,
+  x: number,
+  y: number,
+  fromUlt = false,
+): boolean {
   const safePos = findSafeEchoBumperPosition(sim, x, y);
   if (!safePos) return false;
   const sx = safePos.x;
@@ -2307,6 +2380,7 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): bo
     maxTtl: ECHO_BUMPER_TTL,
     hitCooldown: 0,
     pulse: 1,
+    noUltEnergy: fromUlt,
     collider,
   };
   sim.echoBumpers.push(echo);
@@ -2374,6 +2448,7 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): bo
       maxTtl: PICKUP_MOTE_TTL,
       phase: sim.combatRng.next() * Math.PI * 2,
       collected: false,
+      noUltEnergy: fromUlt,
       collider: moteCol,
     };
     sim.pickupMotes.push(mote);
@@ -2383,7 +2458,7 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): bo
   return true;
 }
 
-function spawnBossMilestoneEcho(sim: RoomSimulation): void {
+function spawnBossMilestoneEcho(sim: RoomSimulation, fromUlt = false): void {
   // Verified safe upper-deck offset points near Boss (166, 144) and summon slots
   const candidates: readonly { x: number; y: number }[] = [
     { x: 94, y: 176 },
@@ -2393,7 +2468,7 @@ function spawnBossMilestoneEcho(sim: RoomSimulation): void {
   ];
   const chosen = candidates.find((pt) => isEchoBumperPositionSafe(sim, pt.x, pt.y, 'upper'));
   if (!chosen) return;
-  spawnEchoBumperWithMotes(sim, chosen.x, chosen.y);
+  spawnEchoBumperWithMotes(sim, chosen.x, chosen.y, fromUlt);
 }
 
 function armComboShot(sim: RoomSimulation, target: ComboShotTargetKind, duration: number): void {
@@ -2417,7 +2492,7 @@ function triggerCrossShot(
   const target = findPriorityAliveEnemy(sim, triggerDeck);
   let dmg = 0;
   if (target) {
-    addSquadEnergy(sim, 8);
+    addSquadEnergy(sim, 6);
     const mult = 1.1 + Math.min(chain, 3) * 0.15;
     dmg = Math.max(1, Math.round(sim.baseAtk * mult));
     applyEnemyDamage(sim, target, dmg, true);
@@ -2431,7 +2506,7 @@ function triggerCrossShot(
       0.25,
     );
   } else {
-    addSquadEnergy(sim, 12);
+    addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
     sim.chestBonusCoins += 2;
   }
 
@@ -2723,9 +2798,11 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
   }
 }
 
-function triggerChestBreakBonus(sim: RoomSimulation, chest: SimEnemy): void {
+function triggerChestBreakBonus(sim: RoomSimulation, chest: SimEnemy, fromUlt = false): void {
   sim.chestBonusCoins += CHEST_BONUS_COINS;
-  addSquadEnergy(sim, CHEST_BONUS_ENERGY);
+  if (!fromUlt) {
+    addSquadEnergy(sim, CHEST_BONUS_ENERGY);
+  }
   grantBottomShield(sim.world, CHEST_SHIELD_SECONDS);
   sim.eventBus.push(
     'chest-opened',
@@ -2744,8 +2821,10 @@ function applyEnemyDamage(
   enemy: SimEnemy,
   rawDamage: number,
   isCrit: boolean,
+  options?: { readonly fromUlt?: boolean },
 ): void {
   if (!enemy.alive || enemy.mercyInvulnTimer > 0) return;
+  const fromUlt = Boolean(options?.fromUlt);
   const mercy = evaluateMercyBreak(enemy, rawDamage, sim.unlockedSet);
   enemy.hp = Math.max(0, enemy.hp - mercy.finalDamage);
   enemy.hitFlash = 1;
@@ -2768,11 +2847,11 @@ function applyEnemyDamage(
     const ratio = enemy.hp / enemy.maxHp;
     if (sim.bossEchoMilestones < 1 && ratio <= 2 / 3) {
       sim.bossEchoMilestones = 1;
-      spawnBossMilestoneEcho(sim);
+      spawnBossMilestoneEcho(sim, fromUlt);
     }
     if (sim.bossEchoMilestones < 2 && ratio <= 1 / 3) {
       sim.bossEchoMilestones = 2;
-      spawnBossMilestoneEcho(sim);
+      spawnBossMilestoneEcho(sim, fromUlt);
     }
   }
 
@@ -2783,7 +2862,7 @@ function applyEnemyDamage(
 
     if (enemy.isChest) {
       addTableRankEnergy(sim, RANK_ENERGY_REWARDS.eliteOrChest);
-      triggerChestBreakBonus(sim, enemy);
+      triggerChestBreakBonus(sim, enemy, fromUlt);
     } else if (enemy.isElite) {
       addTableRankEnergy(sim, RANK_ENERGY_REWARDS.eliteOrChest);
     } else if (enemy.creatureId.startsWith('summon_')) {
@@ -2806,7 +2885,8 @@ function applyEnemyDamage(
     }
 
     // Spawn an Echo Bumper + 2 Pickup Motes at the defeated non-Boss enemy's coordinates
-    spawnEchoBumperWithMotes(sim, enemy.x, enemy.y);
+    // (tagged noUltEnergy when defeated by Leader Ultimate to prevent self-refill loops)
+    spawnEchoBumperWithMotes(sim, enemy.x, enemy.y, fromUlt);
 
     const nextAlive = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
     if (nextAlive === -1) {
@@ -2915,7 +2995,7 @@ function hasLeaderUltimateTarget(sim: RoomSimulation, creatureId: string): boole
 /**
  * Triggers the Leader's active ultimate skill manually (slot 0 only).
  * Strictly scoped to `sim.camera.activeDeck`: offensive/control ultimates refuse to fire
- * (without consuming energy) if no alive enemy exists on the current active deck.
+ * (without consuming energy or starting cooldown) if no alive enemy exists on the current active deck.
  */
 export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boolean {
   if (sim.status !== 'playing') return false;
@@ -2924,6 +3004,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   if (!member) return false;
 
   if (member.energy < member.maxEnergy) return false;
+  if (sim.ultCooldownTimer > 0) return false;
 
   const cfg = getCreature(member.creatureId);
   const skill = cfg.skill;
@@ -2931,7 +3012,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const sameDeckEnemies = sim.enemies.filter((e) => e.alive && e.deck === activeDeck);
   const isPureDefensive = isPureDefensiveSkill(skill);
 
-  // Anti-whiff protection: never cross-deck attack and never burn energy when active deck has no targets
+  // Anti-whiff protection: never cross-deck attack, never burn energy, and never start cooldown
   if (!isPureDefensive && sameDeckEnemies.length === 0) {
     sim.eventBus.push(
       'skill-blocked',
@@ -2944,20 +3025,35 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     return false;
   }
 
+  // Snapshot tactical counter targets BEFORE forceBreak / stagger alters enemy state
+  const tacticalEnemyIds = new Set<string>();
+  if (skill.damageMult > 0) {
+    for (let i = 0; i < sameDeckEnemies.length; i += 1) {
+      const e = sameDeckEnemies[i]!;
+      if (e.broken || e.chargeProgress >= DANGER_CHARGE_THRESHOLD) {
+        tacticalEnemyIds.add(e.id);
+      }
+    }
+  }
+
   member.energy = 0;
   sim.energy = 0;
   sim.wasLeaderUltReady = false;
+  sim.ultCooldownTimer = sim.ultCooldownMax;
+  sim.ultChargeLockTimer = ULT_CHARGE_LOCK_SECONDS;
+  sim.ultHitstopTimer = ULT_HITSTOP_SECONDS;
+  sim.world.accumulator = 0;
 
   const starLevel = getCreatureStarLevel(sim.creatureStars, member.creatureId);
   const scaledMult = getScaledSkillPowerMult(skill.damageMult, member.skillLevel, starLevel);
-  const scaleFactor = 1 + (member.skillLevel - 1) * 0.2;
+  const scaledStagger = getScaledSkillStagger(skill.staggerFraction, member.skillLevel);
 
   if (skill.bonusCombo > 0) {
     addCombo(sim, skill.bonusCombo, { grantRelicEnergy: false, deck: activeDeck });
   }
 
   if (skill.healAmount > 0) {
-    const heal = roundToHalfHeart(skill.healAmount * scaleFactor);
+    const heal = getScaledSkillHealHp(skill.healAmount, member.skillLevel);
     sim.hp = Math.min(sim.maxHp, sim.hp + heal);
   }
 
@@ -2984,7 +3080,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   }
 
   if (skill.shieldDuration > 0) {
-    const shieldSec = skill.shieldDuration * scaleFactor;
+    const shieldSec = getScaledSkillShieldDuration(skill.shieldDuration, member.skillLevel);
     grantBottomShield(sim.world, shieldSec);
   }
 
@@ -2998,12 +3094,18 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   }
 
   let totalSkillDmg = 0;
+  let tacticalCounterHits = 0;
   const rankDmgMult = getRankDmgMultiplier(sim.rankLevel);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
     if (!enemy.alive || enemy.deck !== activeDeck) continue;
-    // Leader ultimate interrupts any same-deck enemy in the last 30% red danger zone!
-    interruptOrStaggerEnemy(sim, enemy, skill.staggerFraction, true, false);
+    // Leader ultimate reliably interrupts any same-deck enemy in the last 30% red danger zone
+    // and applies scaled stagger to non-danger enemies (including Boss charge bars).
+    interruptOrStaggerEnemy(sim, enemy, scaledStagger, true, false);
+    const isTacticalCounter = tacticalEnemyIds.has(enemy.id);
+    if (isTacticalCounter) {
+      tacticalCounterHits += 1;
+    }
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
       impactSpeed: 1000,
@@ -3016,8 +3118,13 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
       skillPowerMult: scaledMult,
       rankDmgMult,
     });
-    totalSkillDmg += breakdown.damage;
-    applyEnemyDamage(sim, enemy, breakdown.damage, breakdown.elementMult > 1);
+    const finalDamage = isTacticalCounter
+      ? Math.max(1, Math.round(breakdown.damage * ULT_TACTICAL_COUNTER_MULT))
+      : breakdown.damage;
+    totalSkillDmg += finalDamage;
+    applyEnemyDamage(sim, enemy, finalDamage, isTacticalCounter || breakdown.elementMult > 1, {
+      fromUlt: true,
+    });
   }
 
   // Upward playful boost for fire/star skills only when ball is descending in mid/lower playfield
@@ -3035,7 +3142,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     sim.layout.playfieldCenterX,
     sim.camera.cameraY + sim.camera.viewportHeight * 0.45,
     totalSkillDmg,
-    0,
+    tacticalCounterHits > 0 ? 1 : 0,
     member.creatureId,
   );
 
@@ -3138,7 +3245,7 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
     );
     applyEnemyDamage(sim, target, arcDmg, interrupted);
   } else {
-    addSquadEnergy(sim, 5);
+    addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
     sim.chestBonusCoins += 1;
   }
 
@@ -3164,6 +3271,15 @@ export function stepRoomFrame(
   if (rawFrameDt > 0 && Number.isFinite(rawFrameDt)) {
     const instFps = clamp(1 / rawFrameDt, 1, 240);
     sim.fpsEstimate = sim.fpsEstimate * 0.88 + instFps * 0.12;
+  }
+
+  // 90ms Ultimate Hitstop: freezes physics integration without accumulating fixed-step dt debt
+  if (sim.ultHitstopTimer > 0) {
+    const safeDt = Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, 1 / 20) : 0;
+    sim.ultHitstopTimer = Math.max(0, sim.ultHitstopTimer - safeDt);
+    sim.world.accumulator = 0;
+    sim.world.lastSubsteps = 0;
+    return 0;
   }
 
   // Re-arm Skill Shot when sole ball returns to plunger rest
@@ -3521,7 +3637,7 @@ export function stepRoomFrame(
                   0.25,
                 );
               } else {
-                addSquadEnergy(sim, 6);
+                addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
                 sim.chestBonusCoins += 2;
               }
               sim.eventBus.push(
@@ -3560,7 +3676,7 @@ export function stepRoomFrame(
               if (target) {
                 interruptOrStaggerEnemy(sim, target, 0.35, true, true);
               } else {
-                addSquadEnergy(sim, 5);
+                addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
                 sim.chestBonusCoins += 1;
               }
               sim.eventBus.push(
@@ -3625,8 +3741,8 @@ export function stepRoomFrame(
                   target.id,
                 );
               } else {
-                // Upward Assault Charge Boost: +12 Leader energy + raise/extend Guard Post + upward rail boost
-                addSquadEnergy(sim, 12);
+                // Upward Assault Charge Boost: +4 Leader energy + raise/extend Guard Post + upward rail boost
+                addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
                 sim.railBoostTimer = 6.0;
                 if (sim.guardPost) {
                   const dur = sim.guardPost.getDefaultDuration();
@@ -3644,7 +3760,14 @@ export function stepRoomFrame(
                   ripple.accent,
                   0.34,
                 );
-                sim.eventBus.push('mycelium-burst', collider.x, collider.y, 12, 2, 'upward-boost');
+                sim.eventBus.push(
+                  'mycelium-burst',
+                  collider.x,
+                  collider.y,
+                  EMPTY_DECK_FALLBACK_ENERGY,
+                  2,
+                  'upward-boost',
+                );
               }
               triggerMechSynergyPassives(sim, collider.x, collider.y);
             } else {
@@ -3681,12 +3804,15 @@ export function stepRoomFrame(
             echo.pulse = 1;
             addCombo(sim, 2, { deck: hitDeck });
             sim.totalHits += 1;
-            addSquadEnergy(sim, 5);
+            if (!echo.noUltEnergy) {
+              addSquadEnergy(sim, 2);
+            }
             sim.eventBus.push('echo-bumper-hit', echo.x, echo.y, echo.hits, echo.maxHits, echo.id);
 
             if (echo.hits >= echo.maxHits) {
               const ex = echo.x;
               const ey = echo.y;
+              const echoNoUltEnergy = Boolean(echo.noUltEnergy);
               removeEchoBumper(sim, echo.id);
 
               const ripple = getTableThemeRippleColors(sim.tableNumber);
@@ -3709,9 +3835,12 @@ export function stepRoomFrame(
                 );
                 sim.eventBus.push('echo-bumper-burst', ex, ey, splashDmg, 1, target.id);
               } else {
-                addSquadEnergy(sim, 10);
+                const burstEnergy = echoNoUltEnergy ? 0 : EMPTY_DECK_FALLBACK_ENERGY;
+                if (burstEnergy > 0) {
+                  addSquadEnergy(sim, burstEnergy);
+                }
                 sim.chestBonusCoins += 2;
-                sim.eventBus.push('echo-bumper-burst', ex, ey, 10, 0, 'empty');
+                sim.eventBus.push('echo-bumper-burst', ex, ey, burstEnergy, 0, 'empty');
               }
               triggerMechSynergyPassives(sim, ex, ey);
             }
@@ -3865,10 +3994,13 @@ export function stepRoomFrame(
             const mx = mote.x;
             const my = mote.y;
             const mid = mote.id;
+            const moteNoUltEnergy = Boolean(mote.noUltEnergy);
             removePickupMote(sim, mid);
             addCombo(sim, 1, { deck: hitDeck });
             sim.totalHits += 1;
-            addSquadEnergy(sim, 3);
+            if (!moteNoUltEnergy) {
+              addSquadEnergy(sim, 1);
+            }
             sim.chestBonusCoins += 1;
             sim.eventBus.push('pickup-mote', mx, my, 1, 0, mid);
           } else if (collider.tag === 'capture-ring') {
@@ -3919,7 +4051,7 @@ export function stepRoomFrame(
             enemy.hitCooldown = 0.12;
             addCombo(sim, 1, { deck: enemy.deck });
             sim.totalHits += 1;
-            addSquadEnergy(sim, 8);
+            addSquadEnergy(sim, 9);
             if (!enemy.alive) return;
 
             // M2.5b: regular hits push back charge (boosted by support `break_power`);
@@ -4056,6 +4188,15 @@ export function stepRoomFrame(
 
   const simDt = steps * SUB_DT;
   sim.elapsedSeconds += simDt;
+  if (sim.ultChargeLockTimer > 0) {
+    sim.ultChargeLockTimer = Math.max(0, sim.ultChargeLockTimer - simDt);
+  }
+  if (sim.ultCooldownTimer > 0) {
+    sim.ultCooldownTimer = Math.max(0, sim.ultCooldownTimer - simDt);
+    if (sim.ultCooldownTimer === 0) {
+      syncLeaderUltReadyCue(sim);
+    }
+  }
   if (sim.railArcCooldown > 0) {
     sim.railArcCooldown = Math.max(0, sim.railArcCooldown - simDt);
   }
@@ -4072,7 +4213,7 @@ export function stepRoomFrame(
     }
   }
 
-  // Update Overdrive timer (8s double spinner yield + 2-charge center pad)
+  // Update Overdrive timer (8s double spinner combo/rank yield + 2-charge center pad; spinner ult energy stays capped)
   if (sim.overdriveTimer > 0) {
     sim.overdriveTimer = Math.max(0, sim.overdriveTimer - simDt);
     if (sim.overdriveTimer === 0) {
@@ -4081,7 +4222,7 @@ export function stepRoomFrame(
     }
   }
 
-  // Settle Spinner damped rotation ticks (capped base energy per spin, no per-tick relic combo bonus)
+  // Settle Spinner damped rotation ticks (capped base energy <= 6 per spin even during Overdrive)
   const spinnerMult = sim.overdriveTimer > 0 ? 2 : 1;
   const maxSpinEnergy =
     spinnerMult > 1 ? SPINNER_MAX_BASE_ENERGY_OVERDRIVE : SPINNER_MAX_BASE_ENERGY_NORMAL;
@@ -4094,7 +4235,7 @@ export function stepRoomFrame(
       for (let t = 0; t < ticksDone; t += 1) {
         addCombo(sim, spinnerMult, { grantRelicEnergy: false, deck: spinnerDeck });
         const remaining = Math.max(0, maxSpinEnergy - sp.spinEnergyGranted);
-        const energyGrant = Math.min(spinnerMult, remaining);
+        const energyGrant = Math.min(1, remaining);
         if (energyGrant > 0) {
           sp.spinEnergyGranted += energyGrant;
           addSquadEnergy(sim, energyGrant);
@@ -4562,6 +4703,11 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     sim.stage === 3 && bossEnemy ? (bossEnemy.alive ? 1 : 0) : enemiesRemaining;
 
   const leader = sim.squad[0];
+  const ultCooldownRounded = Number(sim.ultCooldownTimer.toFixed(2));
+  const leaderEnergyFull = Boolean(
+    leader && (leader.energy >= leader.maxEnergy || sim.energy >= 100),
+  );
+  const leaderReady = Boolean(leaderEnergyFull && sim.ultCooldownTimer <= 0);
   const leaderUltimate: LeaderUltimateHud | null = leader
     ? {
         creatureId: leader.creatureId,
@@ -4573,7 +4719,10 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
         skillLevel: leader.skillLevel,
         energy: Math.round(leader.energy),
         maxEnergy: leader.maxEnergy,
-        ready: leader.energy >= leader.maxEnergy || sim.energy >= 100,
+        ready: leaderReady,
+        energyFull: leaderEnergyFull,
+        cooldown: ultCooldownRounded,
+        cooldownMax: sim.ultCooldownMax,
         hasValidTarget: hasLeaderUltimateTarget(sim, leader.creatureId),
       }
     : null;
@@ -4644,6 +4793,8 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     lockedCaptureTargetId: sim.lockedCaptureTargetId,
     capturedCreatureIds: [...sim.capturedCreatureIds],
     leaderUltimate,
+    ultCooldown: ultCooldownRounded,
+    ultCooldownMax: sim.ultCooldownMax,
     supports,
     squad: sim.squad.map((m) => {
       const passiveState = sim.supportPassives.find((p) => p.slotIndex === m.slotIndex);
@@ -4659,7 +4810,7 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
         skillLevel: m.skillLevel,
         energy: m.slotIndex === 0 ? Math.round(m.energy) : 0,
         maxEnergy: m.maxEnergy,
-        ready: m.slotIndex === 0 && (m.energy >= m.maxEnergy || sim.energy >= 100),
+        ready: m.slotIndex === 0 && leaderReady,
         procActive: Boolean(passiveState && passiveState.procFlashTimer > 0),
       };
     }),

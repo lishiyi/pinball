@@ -343,6 +343,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     // 3. Mid/lower playfield (y > 240) descending (vy > 0) -> upward lift applies!
     ball.y = 420;
     ball.vy = 140;
+    sim.ultCooldownTimer = 0;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     expect(triggerSquadSkill(sim, 0)).toBe(true);
     expect(ball.vy).toBeLessThanOrEqual(-540);
@@ -2200,11 +2201,14 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       e.hp = 1;
     }
     sim.camera.activeDeck = 'lower';
+    sim.ultCooldownTimer = 0;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     triggerSquadSkill(sim, 0);
     sim.camera.activeDeck = 'upper';
+    sim.ultCooldownTimer = 0;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     triggerSquadSkill(sim, 0);
+    sim.ultHitstopTimer = 0;
     sim.eventBus.flush();
 
     expect(sim.status).toBe('playing');
@@ -2283,11 +2287,14 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       e.hp = 1;
     }
     sim.camera.activeDeck = 'lower';
+    sim.ultCooldownTimer = 0;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     triggerSquadSkill(sim, 0);
     sim.camera.activeDeck = 'upper';
+    sim.ultCooldownTimer = 0;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     triggerSquadSkill(sim, 0);
+    sim.ultHitstopTimer = 0;
     expect(sim.status).toBe('playing');
     expect(sim.waveTransitionTimer).toBeGreaterThan(0);
 
@@ -2304,6 +2311,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     const boss = sim.enemies.find((e) => e.alive && e.isBoss)!;
     boss.hp = 1;
     sim.camera.activeDeck = boss.deck;
+    sim.ultCooldownTimer = 0;
     sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     expect(triggerSquadSkill(sim, 0)).toBe(true);
     expect(sim.status).toBe('victory');
@@ -2333,12 +2341,13 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       if (ev.kind === 'skill-blocked') blockedEvents += 1;
     });
 
-    // Attempting manual cast on empty lower deck must be blocked with 0 energy cost and 0 upper damage
+    // Attempting manual cast on empty lower deck must be blocked with 0 energy cost, 0 cooldown, and 0 upper damage
     expect(triggerSquadSkill(sim, 0)).toBe(false);
     sim.eventBus.flush();
     expect(blockedEvents).toBe(1);
     expect(leader.energy).toBe(leader.maxEnergy);
     expect(sim.energy).toBe(100);
+    expect(sim.ultCooldownTimer).toBe(0);
     expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBefore);
   });
 
@@ -2364,7 +2373,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
 
-    // 1a. Lower-deck Mycelium Ring 3 passes -> triggers Upward Boost (+12 energy, guardPost, railBoostTimer) & 0 upper damage
+    // 1a. Lower-deck Mycelium Ring 3 passes -> triggers Upward Boost (+4 fallback energy, guardPost, railBoostTimer) & 0 upper damage
     const ringVis = sim.myceliumRing!.getVisualState();
     sim.squad[0]!.energy = 0;
     for (let pass = 0; pass < 3; pass += 1) {
@@ -2386,11 +2395,11 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
       }
     }
     expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
-    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(12);
+    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(4);
     expect(sim.guardPost?.isActive()).toBe(true);
     expect(sim.railBoostTimer).toBeGreaterThan(0);
 
-    // 1b. Lower-deck EchoBumper 3rd-hit burst -> 0 upper damage, grants +10 energy & +2 coins
+    // 1b. Lower-deck EchoBumper 3rd-hit burst -> 0 upper damage, grants +2 hit + 4 fallback energy & +2 coins
     const coinsBeforeEcho = sim.chestBonusCoins;
     sim.squad[0]!.energy = 0;
     const lowerEchoCollider = {
@@ -2427,9 +2436,9 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     sim.eventBus.flush();
     expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
     expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBeforeEcho + 2);
-    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(10);
+    expect(sim.squad[0]!.energy).toBeCloseTo(6, 2);
 
-    // 1c. Lower-deck Cross-Shot hit on center-pad -> 0 upper damage, grants +12 energy & +2 coins
+    // 1c. Lower-deck Cross-Shot hit on center-pad -> 0 upper damage, grants +4 ring + 4 fallback energy & +2 coins
     // Wait out myceliumRing's 0.6s re-entry cooldown after 1a
     for (let f = 0; f < 40; f += 1) {
       ball.x = 166;
@@ -2454,7 +2463,8 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     sim.eventBus.flush();
     expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
     expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBeforeCross + 2);
-    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(12);
+    expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(8);
+    expect(sim.squad[0]!.energy).toBeLessThanOrEqual(12);
 
     // 1d. Lower-deck Pressure Plate -> 0 upper damage
     const lowerPlate = sim.pressurePlates.find((p) => p.getVisualState().y > 640);

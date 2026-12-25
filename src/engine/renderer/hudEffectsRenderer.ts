@@ -52,6 +52,13 @@ export class HudEffectsRenderer {
   private readonly texts: FloatingTextSlot[];
   private readonly screenTexts: FloatingTextSlot[];
   private skillFlash = 0;
+  private ultOverlayTimer = 0;
+  private ultOverlayDuration = 0.28;
+  private ultOverlayDeckY = 0;
+  private ultOriginX = 180;
+  private ultOriginY = 320;
+  private ultColor = '#ffbe55';
+  private ultAccentColor = '#fff8ec';
   private damageEdgeFlash = 0;
   private drainBottomFlash = 0;
   private shakeTimer = 0;
@@ -403,12 +410,43 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 10, 40, '#6ec8ff', 0.3, 2.6);
         this.spawnText(event.x, event.y - 18, '🫧 护盾救球!', '#6ec8ff', 1.1);
         break;
-      case 'skill-pulse':
-        this.skillFlash = 1;
-        this.spawnBurst(event.x, event.y, 14, '#ffbe55', 220);
-        this.spawnRing(event.x, event.y, 16, 78, '#ffbe55', 0.42, 3.8);
-        this.spawnText(event.x, event.y - 12, '⚡ 萌宠必杀!', '#ffbe55', 1.28);
+      case 'skill-pulse': {
+        const cfg = event.targetId ? getCreature(event.targetId) : null;
+        const primary = cfg?.color ?? '#ffbe55';
+        const accent = cfg?.accentColor ?? '#fff8ec';
+        this.ultOverlayDuration = 0.28;
+        this.ultOverlayTimer = 0.28;
+        this.ultOverlayDeckY = event.y < DECK_SPLIT_Y ? 0 : DECK_SPLIT_Y;
+        this.ultOriginX = event.x;
+        this.ultOriginY = event.y;
+        this.ultColor = primary;
+        this.ultAccentColor = accent;
+        this.triggerShake(6.5, 0.24);
+        this.spawnBurst(event.x, event.y, 20, primary, 260);
+        this.spawnRing(event.x, event.y, 18, 148, primary, 0.36, 4.4);
+        this.spawnRing(event.x, event.y, 12, 108, '#fff8ec', 0.28, 3.0);
+        if (event.secondaryValue > 0) {
+          this.spawnText(event.x, event.y - 26, '⚡ 破招重击！', '#ffe58f', 1.38, 0.92);
+          this.spawnText(
+            event.x,
+            event.y - 4,
+            cfg ? `${cfg.skill.name}!` : '萌宠必杀!',
+            accent,
+            1.12,
+            0.74,
+          );
+        } else {
+          this.spawnText(
+            event.x,
+            event.y - 16,
+            cfg ? `⚡ ${cfg.skill.name}!` : '⚡ 萌宠必杀!',
+            '#ffe58f',
+            1.32,
+            0.84,
+          );
+        }
         break;
+      }
       case 'skill-ready':
         this.spawnRing(event.x, event.y, 12, 46, '#ffbe55', 0.34, 2.8);
         this.spawnText(event.x, event.y - 16, '⚡ 必杀就绪！点击释放', '#ffbe55', 1.02, 0.95);
@@ -873,6 +911,9 @@ export class HudEffectsRenderer {
     if (this.skillFlash > 0) {
       this.skillFlash = Math.max(0, this.skillFlash - dt * 6);
     }
+    if (this.ultOverlayTimer > 0) {
+      this.ultOverlayTimer = Math.max(0, this.ultOverlayTimer - dt);
+    }
     if (this.damageEdgeFlash > 0) {
       this.damageEdgeFlash = Math.max(0, this.damageEdgeFlash - dt * 3.4);
     }
@@ -921,11 +962,54 @@ export class HudEffectsRenderer {
   }
 
   render(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
-    // 0.12s skill flash tint (non-blocking)
     if (this.skillFlash > 0) {
       ctx.save();
       ctx.fillStyle = `rgba(255, 190, 85, ${(this.skillFlash * 0.22).toFixed(3)})`;
       ctx.fillRect(0, 0, sim.layout.width, sim.layout.worldHeight);
+      ctx.restore();
+    }
+
+    // ~0.28s same-deck ultimate ceremony: darken veil + crisp flash + radial bright shockwave (zero shadowBlur/filter)
+    if (this.ultOverlayTimer > 0) {
+      const progress = 1 - this.ultOverlayTimer / Math.max(0.01, this.ultOverlayDuration);
+      const easeOut = 1 - (1 - progress) * (1 - progress);
+      const deckTop = this.ultOverlayDeckY;
+      const deckHeight = DECK_SPLIT_Y;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, deckTop, sim.layout.width, deckHeight);
+      ctx.clip();
+
+      const darkAlpha = (1 - progress) * (1 - progress) * 0.48;
+      ctx.fillStyle = `rgba(12, 8, 22, ${darkAlpha.toFixed(3)})`;
+      ctx.fillRect(0, deckTop, sim.layout.width, deckHeight);
+
+      if (progress < 0.28) {
+        const flashAlpha = (1 - progress / 0.28) * 0.34;
+        ctx.fillStyle = `rgba(255, 250, 236, ${flashAlpha.toFixed(3)})`;
+        ctx.fillRect(0, deckTop, sim.layout.width, deckHeight);
+      }
+
+      const outerR = 26 + 215 * easeOut;
+      const innerR = Math.max(2, outerR * 0.56);
+      const ringAlpha = (1 - progress) * 0.72;
+      const grad = ctx.createRadialGradient(
+        this.ultOriginX,
+        this.ultOriginY,
+        innerR,
+        this.ultOriginX,
+        this.ultOriginY,
+        outerR,
+      );
+      grad.addColorStop(0, hexToRgba(this.ultColor, 0));
+      grad.addColorStop(0.55, hexToRgba(this.ultColor, ringAlpha * 0.52));
+      grad.addColorStop(0.84, hexToRgba(this.ultAccentColor, ringAlpha));
+      grad.addColorStop(1, hexToRgba(this.ultAccentColor, 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(this.ultOriginX, this.ultOriginY, outerR, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
