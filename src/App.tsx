@@ -1138,7 +1138,9 @@ export function App() {
               {(() => {
                 const leaderUlt = hud.leaderUltimate;
                 const leaderPct = leaderUlt
-                  ? Math.min(100, Math.round((leaderUlt.energy / leaderUlt.maxEnergy) * 100))
+                  ? leaderUlt.ready
+                    ? 100
+                    : Math.min(100, Math.round((leaderUlt.energy / leaderUlt.maxEnergy) * 100))
                   : 0;
                 const leftSupport = hud.supports[0] ?? null;
                 const rightSupport = hud.supports[1] ?? null;
@@ -1192,45 +1194,87 @@ export function App() {
                     </div>
 
                     {/* Strictly Centered Leader Ultimate Hero Button */}
-                    <div data-no-flipper="true" className="flex shrink-0 justify-center">
+                    <div data-no-flipper="true" className="relative flex shrink-0 justify-center">
                       {leaderUlt && (
-                        <button
-                          type="button"
-                          data-testid="leader-ult-btn"
-                          disabled={!leaderUlt.ready}
-                          onClick={() => {
-                            void audioEngine.unlock();
-                            canvasHandleRef.current?.triggerSkill();
-                          }}
-                          className={`sticker-btn flex h-[54px] w-[132px] items-center gap-1.5 px-2 text-left transition-transform ${
-                            leaderUlt.ready
-                              ? 'animate-pulse bg-[#ffbe55] text-[#23152a] ring-2 ring-[#fff8ec]'
-                              : 'bg-[#3b2747] text-[#fff8ec]/95'
-                          }`}
-                        >
-                          <CreatureBadge creatureId={leaderUlt.creatureId} size={32} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-0.5 truncate text-[10px] font-extrabold leading-tight">
-                              <span>{leaderUlt.ready ? '⚡' : '👑'}</span>
-                              <span className="truncate">
-                                {leaderUlt.ready ? '释放必杀!' : leaderUlt.skillName}
-                              </span>
-                            </div>
-                            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-black/45">
-                              <div
-                                className="h-full rounded-full transition-all duration-100"
-                                style={{
-                                  width: `${leaderPct}%`,
-                                  backgroundColor: leaderUlt.ready ? '#23152a' : leaderUlt.color,
-                                }}
+                        <>
+                          {leaderUlt.ready && (
+                            <span
+                              aria-hidden="true"
+                              className="ult-ready-ring pointer-events-none absolute -inset-1 rounded-[18px] border-2 border-[#ffe58f]"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            data-testid="leader-ult-btn"
+                            data-ready={leaderUlt.ready ? 'true' : 'false'}
+                            disabled={!leaderUlt.ready}
+                            onClick={() => {
+                              void audioEngine.unlock();
+                              canvasHandleRef.current?.triggerSkill();
+                            }}
+                            className={`sticker-btn relative flex h-[54px] w-[132px] items-center gap-1.5 overflow-hidden px-2 text-left transition-transform ${
+                              leaderUlt.ready
+                                ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
+                                : 'bg-[#3b2747] text-[#fff8ec]/95'
+                            }`}
+                          >
+                            {leaderUlt.ready && (
+                              <span
+                                aria-hidden="true"
+                                className="ult-ready-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2"
                               />
+                            )}
+                            <CreatureBadge creatureId={leaderUlt.creatureId} size={32} />
+                            <div className="relative z-10 min-w-0 flex-1">
+                              <div
+                                className={`flex items-center gap-0.5 truncate leading-tight ${
+                                  leaderUlt.ready
+                                    ? 'text-[11px] font-black tracking-tight'
+                                    : 'text-[10px] font-extrabold'
+                                }`}
+                              >
+                                <span
+                                  className={leaderUlt.ready ? 'inline-block animate-bounce' : ''}
+                                >
+                                  {leaderUlt.ready ? '⚡' : '👑'}
+                                </span>
+                                <span className="truncate">
+                                  {leaderUlt.ready ? '释放必杀!' : leaderUlt.skillName}
+                                </span>
+                              </div>
+                              <div
+                                className={`mt-1 h-2 w-full overflow-hidden rounded-full ${
+                                  leaderUlt.ready
+                                    ? 'bg-[#5c3008]/35 ring-1 ring-[#5c3008]/45'
+                                    : 'bg-black/45'
+                                }`}
+                              >
+                                <div
+                                  data-testid="leader-ult-bar-fill"
+                                  className={`h-full rounded-full transition-all duration-100 ${
+                                    leaderUlt.ready ? 'ult-ready-bar-fill' : ''
+                                  }`}
+                                  style={{
+                                    width: `${leaderPct}%`,
+                                    backgroundColor: leaderUlt.ready ? undefined : leaderUlt.color,
+                                  }}
+                                />
+                              </div>
+                              <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold">
+                                <span className="truncate opacity-85">
+                                  Lv.{leaderUlt.skillLevel}
+                                </span>
+                                {leaderUlt.ready ? (
+                                  <span className="rounded bg-[#23152a] px-1 py-px text-[9px] font-black leading-none text-[#ffe58f]">
+                                    100%
+                                  </span>
+                                ) : (
+                                  <span className="opacity-85">{leaderPct}%</span>
+                                )}
+                              </div>
                             </div>
-                            <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold opacity-85">
-                              <span className="truncate">Lv.{leaderUlt.skillLevel}</span>
-                              <span>{leaderPct}%</span>
-                            </div>
-                          </div>
-                        </button>
+                          </button>
+                        </>
                       )}
                     </div>
 
