@@ -25,6 +25,7 @@ import {
   stepRoomFrame,
   triggerMultiball,
   triggerSquadSkill,
+  ULT_BOSS_CHARGE_CUT,
   ULT_CHARGE_LOCK_SECONDS,
   ULT_COOLDOWN_SECONDS,
   ULT_HITSTOP_SECONDS,
@@ -341,7 +342,13 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
     );
   });
 
-  it('grants +25% tactical counter bonus damage when offensive ultimate hits a red-charging or broken same-deck enemy', () => {
+  it('grants +20% tactical counter bonus damage, caps Boss charge cut at 55% without instant clear, and still breaks normal/elite enemies', () => {
+    expect(ULT_TACTICAL_COUNTER_MULT).toBeCloseTo(1.2, 5);
+    expect(ULT_BOSS_CHARGE_CUT).toBeGreaterThanOrEqual(0.5);
+    expect(ULT_BOSS_CHARGE_CUT).toBeLessThanOrEqual(0.6);
+
+    // 1. Boss red-bar protection: hitting a charging Boss deals +20% tactical counter bonus
+    // and shaves ULT_BOSS_CHARGE_CUT (55%) off the bar rather than clearing it to 0 or instant-breaking.
     const normalSim = createTableSimulation(640, 5109, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -357,16 +364,12 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
 
     const normalBoss = normalSim.enemies.find((e) => e.isBoss)!;
     const counterBoss = counterSim.enemies.find((e) => e.isBoss)!;
-    // Set both bosses already broken? No — test red-danger charge (>= 0.7) vs calm (0.2) with identical broken state
-    // Note: danger interrupt breaks the enemy BEFORE computeDamage, so compare already-broken vs calm OR compare
-    // red-charging enemy's damage against a broken-non-tactical baseline via exact ratio!
-    // Actually both broken and red-danger qualify as tactical counters (+25%), whereas calm (charge < 0.7, !broken) does not.
     normalBoss.hp = 5000;
     normalBoss.broken = false;
     normalBoss.chargeProgress = 0.2;
     counterBoss.hp = 5000;
     counterBoss.broken = false;
-    counterBoss.chargeProgress = DANGER_CHARGE_THRESHOLD + 0.1;
+    counterBoss.chargeProgress = 0.9; // red danger zone (>= 0.7)
 
     let normalSecondary = -1;
     let counterSecondary = -1;
@@ -390,13 +393,48 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
     const normalDmg = 5000 - normalBoss.hp;
     const counterDmg = 5000 - counterBoss.hp;
 
-    // Red-charging target is interrupted & broken, receives break multiplier (1.3x) AND +25% tactical counter bonus
-    expect(counterBoss.broken).toBe(true);
-    expect(counterBoss.chargeProgress).toBe(0);
+    expect(counterBoss.broken).toBe(false);
+    expect(counterBoss.chargeProgress).toBeCloseTo(0.9 - ULT_BOSS_CHARGE_CUT, 4);
+    expect(counterBoss.chargeProgress).toBeGreaterThan(0);
     expect(normalSecondary).toBe(0);
     expect(counterSecondary).toBe(1);
-    // Expected ratio: 1.3 (break) * 1.25 (tactical counter) = 1.625x over non-broken non-tactical hit
-    expect(counterDmg / normalDmg).toBeCloseTo(1.3 * ULT_TACTICAL_COUNTER_MULT, 1);
+    expect(counterDmg / normalDmg).toBeCloseTo(ULT_TACTICAL_COUNTER_MULT, 1);
+
+    // 2. Normal/Elite red-charging enemy is still reliably interrupted & broken (1.3x break * 1.2x tactical)
+    const normalMobSim = createTableSimulation(640, 5119, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    const counterMobSim = createTableSimulation(640, 5119, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    const calmMob = normalMobSim.enemies.find((e) => e.alive && e.deck === 'upper')!;
+    const dangerMob = counterMobSim.enemies.find((e) => e.alive && e.deck === 'upper')!;
+    calmMob.hp = 5000;
+    calmMob.broken = false;
+    calmMob.chargeProgress = 0.2;
+    dangerMob.hp = 5000;
+    dangerMob.broken = false;
+    dangerMob.chargeProgress = DANGER_CHARGE_THRESHOLD + 0.1;
+
+    normalMobSim.camera.activeDeck = 'upper';
+    counterMobSim.camera.activeDeck = 'upper';
+    normalMobSim.squad[0]!.energy = normalMobSim.squad[0]!.maxEnergy;
+    counterMobSim.squad[0]!.energy = counterMobSim.squad[0]!.maxEnergy;
+    expect(triggerSquadSkill(normalMobSim, 0)).toBe(true);
+    expect(triggerSquadSkill(counterMobSim, 0)).toBe(true);
+
+    expect(dangerMob.broken).toBe(true);
+    expect(dangerMob.chargeProgress).toBe(0);
+    expect((5000 - dangerMob.hp) / (5000 - calmMob.hp)).toBeCloseTo(
+      1.3 * ULT_TACTICAL_COUNTER_MULT,
+      1,
+    );
   });
 
   it('freezes ball physics during 90ms Hitstop and resumes cleanly without NaN or accumulator backlog', () => {

@@ -7,8 +7,12 @@ import {
   getCreature,
   getPassiveEffectiveValue,
   getPassiveFirstDrainMitigation,
+  getPassiveMaxRankBallDmgBonus,
+  getPassiveMechBonusEnergy,
   getPassiveTriggerEvery,
   MAX_SKILL_LEVEL,
+  MECH_SYNERGY_COOLDOWN_SECONDS,
+  MECH_SYNERGY_EMPTY_DECK_ENERGY,
 } from '../data/creatures';
 
 const VALID_PASSIVE_KINDS: ReadonlySet<CreaturePassiveKind> = new Set([
@@ -90,6 +94,58 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
           prev,
         );
       }
+    }
+  });
+
+  it('keeps combo_bolt thresholds at 14/13/11/10 and damage multipliers within 0.50–0.70x baseAtk', () => {
+    for (const id of COLLECTIBLE_CREATURE_IDS) {
+      const c = getCreature(id);
+      if (c.passive.kind !== 'combo_bolt') continue;
+      expect([1, 2, 3, 4].map((lv) => getPassiveTriggerEvery(c.passive, lv))).toEqual([
+        14, 13, 11, 10,
+      ]);
+      for (let lv = 1; lv <= MAX_SKILL_LEVEL; lv += 1) {
+        const mult = getPassiveEffectiveValue(c.passive, lv);
+        expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeGreaterThanOrEqual(0.5);
+        expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeLessThanOrEqual(0.7001);
+      }
+    }
+  });
+
+  it('keeps mech_synergy cooldown at 1.35s, pulse multipliers within 0.45–0.60x, and empty-deck energy at +2', () => {
+    expect(MECH_SYNERGY_COOLDOWN_SECONDS).toBeCloseTo(1.35, 5);
+    expect(MECH_SYNERGY_EMPTY_DECK_ENERGY).toBe(2);
+    for (const id of COLLECTIBLE_CREATURE_IDS) {
+      const c = getCreature(id);
+      if (c.passive.kind !== 'mech_synergy') continue;
+      expect(c.passive.cooldown).toBeCloseTo(MECH_SYNERGY_COOLDOWN_SECONDS, 5);
+      for (let lv = 1; lv <= MAX_SKILL_LEVEL; lv += 1) {
+        const mult = getPassiveEffectiveValue(c.passive, lv);
+        expect(mult, `${c.id} Lv.${lv} mech_synergy mult=${mult}`).toBeGreaterThanOrEqual(0.45);
+        expect(mult, `${c.id} Lv.${lv} mech_synergy mult=${mult}`).toBeLessThanOrEqual(0.6001);
+        expect(getPassiveMechBonusEnergy(c.passive, lv)).toBe(MECH_SYNERGY_EMPTY_DECK_ENERGY);
+      }
+    }
+  });
+
+  it('grants +6%/+8%/+10%/+12% max-rank ball damage conversion for coin_rank_boost strictly below break_power', () => {
+    let minBreakPowerLv1 = Number.POSITIVE_INFINITY;
+    for (const id of COLLECTIBLE_CREATURE_IDS) {
+      const c = getCreature(id);
+      if (c.passive.kind === 'break_power') {
+        minBreakPowerLv1 = Math.min(minBreakPowerLv1, getPassiveEffectiveValue(c.passive, 1));
+      }
+    }
+    for (const id of COLLECTIBLE_CREATURE_IDS) {
+      const c = getCreature(id);
+      if (c.passive.kind !== 'coin_rank_boost') continue;
+      expect([1, 2, 3, 4].map((lv) => getPassiveMaxRankBallDmgBonus(c.passive, lv))).toEqual([
+        0.06, 0.08, 0.1, 0.12,
+      ]);
+      expect(getPassiveMaxRankBallDmgBonus(c.passive, MAX_SKILL_LEVEL)).toBeLessThan(
+        minBreakPowerLv1,
+      );
+      expect(c.passive.description).toContain('满 Rank');
     }
   });
 });

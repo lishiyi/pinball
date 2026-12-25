@@ -29,12 +29,15 @@ import {
   getCreatureStarLevel,
   getPassiveEffectiveValue,
   getPassiveFirstDrainMitigation,
+  getPassiveMaxRankBallDmgBonus,
   getPassiveMechBonusEnergy,
   getPassiveTriggerEvery,
   getScaledSkillEnergyCost,
   getScaledSkillPowerMult,
   hasStarElementBonus,
   MAX_SKILL_LEVEL,
+  MECH_SYNERGY_COOLDOWN_SECONDS,
+  MECH_SYNERGY_EMPTY_DECK_ENERGY,
   STAR_ELEMENT_ENERGY_BONUS,
 } from '../data/creatures';
 import type { TableHeightOption } from '../game/debugProbe';
@@ -64,7 +67,14 @@ import {
   selectCaptureTarget,
 } from './captureSystem';
 import { CombatEventBus } from './combatEvents';
-import { CombatPipeline, getSquadBaseAttack } from './combatPipeline';
+import {
+  CombatPipeline,
+  createDamageBySourceStats,
+  type DamageBySourceStats,
+  type DamageSource,
+  getSquadBaseAttack,
+  recordDamageBySource,
+} from './combatPipeline';
 import {
   type BrazierMechanic,
   type CaptureRingMechanic,
@@ -121,6 +131,7 @@ import { buildTwinDeckTableLayout, type TableLayout } from './tableBuilder';
 import { clamp } from './vector';
 
 export type { BotSkillProfile } from './autoFlipperBot';
+export type { DamageBySourceStats, DamageSource } from './combatPipeline';
 
 export type ControlMode = 'dual' | 'one-hand';
 export type RoomMode = 'sandbox' | 'dungeon';
@@ -134,12 +145,14 @@ export const ULT_COOLDOWN_SECONDS = 14.0;
 export const ULT_CHARGE_LOCK_SECONDS = 3.0;
 export const MULTIBALL_CHARGE_MULTIPLIER = 0.6;
 export const MAX_ULT_CHARGE_RATE_BONUS = 0.6;
-export const ULT_TACTICAL_COUNTER_MULT = 1.25;
+export const ULT_TACTICAL_COUNTER_MULT = 1.2;
+export const ULT_BOSS_CHARGE_CUT = 0.55;
 export const ULT_HITSTOP_SECONDS = 0.09;
 export const RELIC_COMBO_ENERGY_MILESTONE = 10;
 export const SPINNER_MAX_BASE_ENERGY_NORMAL = 6;
 export const SPINNER_MAX_BASE_ENERGY_OVERDRIVE = 6;
 export const EMPTY_DECK_FALLBACK_ENERGY = 4;
+const DMG_TABLE: DamageSource = 'tableMechanic';
 
 /** Scales ultimate stagger fraction across Lv.1 -> Lv.4 (+12% per level, capped at 0.95). */
 export function getScaledSkillStagger(baseStagger: number, skillLevel: number): number {
@@ -580,6 +593,7 @@ export interface RoomSimulation extends BotTimerState {
   supportUltChargeMult: number;
   supportBreakPowerBonus: number;
   supportRankMult: number;
+  supportMaxRankBallDmgBonus: number;
   readonly campCaptureBonus: number;
   rankLevel: number;
   rankEnergy: number;
@@ -602,6 +616,7 @@ export interface RoomSimulation extends BotTimerState {
   hp: number;
   maxHp: number;
   damageTaken: number;
+  readonly damageBySource: DamageBySourceStats;
   chestBonusCoins: number;
   campHoleHealedThisStage: boolean;
   teamDamageFlashSeq: number;
@@ -1089,6 +1104,7 @@ export function createRoomSimulation(
     supportUltChargeMult: initialPassiveBonuses.ultChargeMult,
     supportBreakPowerBonus: initialPassiveBonuses.breakPowerBonus,
     supportRankMult: initialPassiveBonuses.rankMult,
+    supportMaxRankBallDmgBonus: initialPassiveBonuses.maxRankBallDmgBonus,
     campCaptureBonus: options?.campCaptureBonus ?? 0,
     rankLevel: initialRankLevel,
     rankEnergy: initialRankEnergy,
@@ -1111,6 +1127,7 @@ export function createRoomSimulation(
     hp: startHp,
     maxHp,
     damageTaken: 0,
+    damageBySource: createDamageBySourceStats(),
     chestBonusCoins: 0,
     campHoleHealedThisStage: false,
     teamDamageFlashSeq: 0,
@@ -1267,7 +1284,7 @@ function buildSupportPassiveState(
     level: clampedLevel,
     effectiveValue: getPassiveEffectiveValue(p, clampedLevel),
     triggerEvery: getPassiveTriggerEvery(p, clampedLevel),
-    cooldown: p.cooldown ?? 0.4,
+    cooldown: p.cooldown ?? MECH_SYNERGY_COOLDOWN_SECONDS,
     bonusEnergy: getPassiveMechBonusEnergy(p, clampedLevel),
     firstDrainMitigationHp,
     comboAccumulator: 0,
@@ -1282,10 +1299,12 @@ function computeSupportPassiveAggregates(passives: readonly SupportPassiveState[
   ultChargeMult: number;
   breakPowerBonus: number;
   rankMult: number;
+  maxRankBallDmgBonus: number;
 } {
   const ultBoosts: number[] = [];
   let breakPowerBonus = 0;
   let rankBonus = 0;
+  let maxRankBallDmgBonus = 0;
   for (let i = 0; i < passives.length; i += 1) {
     const p = passives[i]!;
     if (p.kind === 'ult_charge_boost') {
@@ -1294,6 +1313,10 @@ function computeSupportPassiveAggregates(passives: readonly SupportPassiveState[
       breakPowerBonus += p.effectiveValue;
     } else if (p.kind === 'coin_rank_boost') {
       rankBonus += p.effectiveValue;
+      maxRankBallDmgBonus += getPassiveMaxRankBallDmgBonus(
+        getCreature(p.creatureId).passive,
+        p.level,
+      );
     }
   }
   ultBoosts.sort((a, b) => b - a);
@@ -1305,6 +1328,7 @@ function computeSupportPassiveAggregates(passives: readonly SupportPassiveState[
     ultChargeMult: 1 + ultBonus,
     breakPowerBonus,
     rankMult: 1 + rankBonus,
+    maxRankBallDmgBonus,
   };
 }
 
@@ -1320,6 +1344,7 @@ function recomputeSquadStats(sim: RoomSimulation): void {
   sim.supportUltChargeMult = agg.ultChargeMult;
   sim.supportBreakPowerBonus = agg.breakPowerBonus;
   sim.supportRankMult = agg.rankMult;
+  sim.supportMaxRankBallDmgBonus = agg.maxRankBallDmgBonus;
 }
 
 function deckFromY(y: number): ActiveDeck {
@@ -1359,8 +1384,7 @@ function addCombo(sim: RoomSimulation, delta: number, options?: AddComboOptions)
       const originX = p.slotIndex === 1 ? 64 : sim.layout.width - 64;
       const originY = comboDeck === 'upper' ? 560 : 1200;
       if (!target) {
-        addSquadEnergy(sim, 4);
-        sim.chestBonusCoins += 1;
+        addSquadEnergy(sim, 2);
         sim.eventBus.push('passive-proc', originX, originY, 0, p.slotIndex, p.creatureId);
         break;
       }
@@ -1378,8 +1402,8 @@ function addCombo(sim: RoomSimulation, delta: number, options?: AddComboOptions)
         0.24,
         p.slotIndex === 1 ? -1 : 1,
       );
-      interruptOrStaggerEnemy(sim, target, 0.2, true, false);
-      applyEnemyDamage(sim, target, dmg, true);
+      interruptOrStaggerEnemy(sim, target, 0.15, true, false);
+      applyEnemyDamage(sim, target, dmg, true, 'assistComboBolt');
       sim.eventBus.push('passive-proc', target.x, target.y, dmg, p.slotIndex, p.creatureId);
     }
   }
@@ -1395,9 +1419,9 @@ function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, origin
     p.procFlashTimer = 0.7;
     p.procCount += 1;
 
-    if (p.bonusEnergy > 0) {
-      addSquadEnergy(sim, p.bonusEnergy);
-    }
+    // Single-effect split (no double-dipping damage + energy):
+    // - Same-deck alive target: fire 1 lightweight pulse (no ult energy)
+    // - Empty deck: grant +2 leader ult energy only (respecting 3s lock, 0.6x multiball, 1.6x cap)
     const target = findPriorityAliveEnemy(sim, triggerDeck);
     let dmg = 0;
     if (target) {
@@ -1414,11 +1438,11 @@ function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, origin
         getDefaultArcStyle(sim.tableNumber),
         0.23,
       );
-      interruptOrStaggerEnemy(sim, target, 0.2, true, false);
-      applyEnemyDamage(sim, target, dmg, false);
+      interruptOrStaggerEnemy(sim, target, 0.15, true, false);
+      applyEnemyDamage(sim, target, dmg, false, 'assistMechSynergy');
     } else {
-      addSquadEnergy(sim, 4);
-      sim.chestBonusCoins += 1;
+      const energyGain = p.bonusEnergy > 0 ? p.bonusEnergy : MECH_SYNERGY_EMPTY_DECK_ENERGY;
+      addSquadEnergy(sim, energyGain);
     }
     sim.eventBus.push(
       'passive-proc',
@@ -2044,7 +2068,7 @@ export function unsealDungeonChest(
     const e = sim.enemies[i]!;
     if (!e.alive || e.deck !== chestDeck) continue;
     e.chargeProgress = Math.max(0, e.chargeProgress - 0.35);
-    applyEnemyDamage(sim, e, shockDmg, true);
+    applyEnemyDamage(sim, e, shockDmg, true, DMG_TABLE);
   }
   sim.eventBus.push('dungeon-chest-unseal', cx, cy, shockDmg, 4, 'holy-spring-shockwave');
   return 'holy-spring-shockwave';
@@ -2108,7 +2132,7 @@ export function triggerCrystalPrismResonance(
     if (dist <= CRYSTAL_PRISM_WAVE_RADIUS + e.radius) {
       hitEnemyIds.add(e.id);
       e.chargeProgress = Math.max(0, e.chargeProgress - 0.18);
-      applyEnemyDamage(sim, e, waveDmg, false);
+      applyEnemyDamage(sim, e, waveDmg, false, DMG_TABLE);
     }
   }
 
@@ -2142,7 +2166,7 @@ export function triggerCrystalPrismResonance(
     const sign: -1 | 1 = shardsLaunched % 2 === 0 ? -1 : 1;
     spawnArcProjectile(sim, originX, originY, target.x, target.y, 'crystal-shard', 0.23, sign);
     hitEnemyIds.add(target.id);
-    applyEnemyDamage(sim, target, shardDmg, true);
+    applyEnemyDamage(sim, target, shardDmg, true, DMG_TABLE);
     shardsLaunched += 1;
   }
 
@@ -2183,7 +2207,7 @@ export function triggerCrystalPrismResonance(
         sign,
       );
       hitEnemyIds.add(fallbackEnemy.id);
-      applyEnemyDamage(sim, fallbackEnemy, shardDmg, true);
+      applyEnemyDamage(sim, fallbackEnemy, shardDmg, true, DMG_TABLE);
       shardsLaunched += 1;
     }
   }
@@ -2495,7 +2519,7 @@ function triggerCrossShot(
     addSquadEnergy(sim, 6);
     const mult = 1.1 + Math.min(chain, 3) * 0.15;
     dmg = Math.max(1, Math.round(sim.baseAtk * mult));
-    applyEnemyDamage(sim, target, dmg, true);
+    applyEnemyDamage(sim, target, dmg, true, DMG_TABLE);
     spawnArcProjectile(
       sim,
       originX,
@@ -2685,35 +2709,13 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
       // Clear enemy curse traps from the cleared wave while keeping balls, motes, and table mechanics live
       clearCurseTiles(sim);
 
-      // Wave-clear sustain: base +5 HP (0.5❤) + capped heart_sustain bonus (strict 5-HP atomicity)
-      let sustainRaw = 0;
-      for (let i = 0; i < sim.supportPassives.length; i += 1) {
-        const p = sim.supportPassives[i]!;
-        if (p.kind === 'heart_sustain' && p.effectiveValue > 0) {
-          sustainRaw += p.effectiveValue;
-          p.procFlashTimer = 0.7;
-          p.procCount += 1;
-        }
-      }
-      const supportBonusHeal =
-        sustainRaw > 0 ? roundToHalfHeart(Math.min(HP_PER_HALF_HEART, sustainRaw), 0) : 0;
-      const totalWaveHeal = roundToHalfHeart(WAVE_CLEAR_HEAL_HP + supportBonusHeal, 0);
+      // Wave-clear sustain: base +5 HP (0.5❤) only; heart_sustain heals strictly once on full table clear
+      const totalWaveHeal = roundToHalfHeart(WAVE_CLEAR_HEAL_HP, 0);
       const beforeHp = sim.hp;
       if (totalWaveHeal > 0) {
         sim.hp = Math.min(sim.maxHp, roundToHalfHeart(sim.hp + totalWaveHeal, HP_PER_HALF_HEART));
       }
       const actualHeal = Math.max(0, sim.hp - beforeHp);
-      if (supportBonusHeal > 0 && actualHeal > WAVE_CLEAR_HEAL_HP) {
-        const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
-        sim.eventBus.push(
-          'passive-proc',
-          sim.layout.playfieldCenterX,
-          sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
-          actualHeal - WAVE_CLEAR_HEAL_HP,
-          healer?.slotIndex ?? 1,
-          healer?.creatureId ?? 'heart_sustain',
-        );
-      }
 
       sim.pendingWaveSpawns = buildTableStageEncounter(
         sim.tableNumber,
@@ -2821,12 +2823,18 @@ function applyEnemyDamage(
   enemy: SimEnemy,
   rawDamage: number,
   isCrit: boolean,
+  source: DamageSource,
   options?: { readonly fromUlt?: boolean },
 ): void {
   if (!enemy.alive || enemy.mercyInvulnTimer > 0) return;
   const fromUlt = Boolean(options?.fromUlt);
   const mercy = evaluateMercyBreak(enemy, rawDamage, sim.unlockedSet);
+  const hpBefore = enemy.hp;
   enemy.hp = Math.max(0, enemy.hp - mercy.finalDamage);
+  const effectiveDamage = Math.max(0, hpBefore - enemy.hp);
+  if (effectiveDamage > 0) {
+    recordDamageBySource(sim.damageBySource, source, effectiveDamage);
+  }
   enemy.hitFlash = 1;
   enemy.squash = 1;
 
@@ -3084,10 +3092,13 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     grantBottomShield(sim.world, shieldSec);
   }
 
-  // Force break strictly on active deck's charging enemy
+  // Force break strictly on active deck's non-Boss enemy (Bosses use fixed charge cut below)
   if (skill.forceBreak && sameDeckEnemies.length > 0) {
     const active = sim.enemies[sim.activeEnemyIndex];
-    const target = active?.alive && active.deck === activeDeck ? active : sameDeckEnemies[0];
+    const target =
+      active?.alive && active.deck === activeDeck && !active.isBoss
+        ? active
+        : sameDeckEnemies.find((e) => !e.isBoss);
     if (target) {
       interruptOrStaggerEnemy(sim, target, 0, true, true);
     }
@@ -3099,9 +3110,15 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
     if (!enemy.alive || enemy.deck !== activeDeck) continue;
-    // Leader ultimate reliably interrupts any same-deck enemy in the last 30% red danger zone
-    // and applies scaled stagger to non-danger enemies (including Boss charge bars).
-    interruptOrStaggerEnemy(sim, enemy, scaledStagger, true, false);
+    // Normal/Elite enemies in the red danger zone are reliably interrupted & broken;
+    // Bosses retain charge pressure via a fixed 55% bar cut instead of instant full clear.
+    if (enemy.isBoss) {
+      if (!enemy.broken) {
+        enemy.chargeProgress = Math.max(0, enemy.chargeProgress - ULT_BOSS_CHARGE_CUT);
+      }
+    } else {
+      interruptOrStaggerEnemy(sim, enemy, scaledStagger, true, false);
+    }
     const isTacticalCounter = tacticalEnemyIds.has(enemy.id);
     if (isTacticalCounter) {
       tacticalCounterHits += 1;
@@ -3122,9 +3139,16 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
       ? Math.max(1, Math.round(breakdown.damage * ULT_TACTICAL_COUNTER_MULT))
       : breakdown.damage;
     totalSkillDmg += finalDamage;
-    applyEnemyDamage(sim, enemy, finalDamage, isTacticalCounter || breakdown.elementMult > 1, {
-      fromUlt: true,
-    });
+    applyEnemyDamage(
+      sim,
+      enemy,
+      finalDamage,
+      isTacticalCounter || breakdown.elementMult > 1,
+      'leaderUltimate',
+      {
+        fromUlt: true,
+      },
+    );
   }
 
   // Upward playful boost for fire/star skills only when ball is descending in mid/lower playfield
@@ -3243,7 +3267,7 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
       1,
       Math.round(sim.baseAtk * 1.15 * arcMult * getRankDmgMultiplier(sim.rankLevel)),
     );
-    applyEnemyDamage(sim, target, arcDmg, interrupted);
+    applyEnemyDamage(sim, target, arcDmg, interrupted, DMG_TABLE);
   } else {
     addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
     sim.chestBonusCoins += 1;
@@ -3557,7 +3581,7 @@ export function stepRoomFrame(
             let prismDmg = 0;
             if (target) {
               prismDmg = Math.max(1, Math.round(sim.baseAtk * 0.65));
-              applyEnemyDamage(sim, target, prismDmg, false);
+              applyEnemyDamage(sim, target, prismDmg, false, DMG_TABLE);
               spawnArcProjectile(sim, originX, originY, target.x, target.y, 'crystal-shard', 0.22);
             } else {
               addSquadEnergy(sim, 4);
@@ -3626,7 +3650,7 @@ export function stepRoomFrame(
               if (target) {
                 interrupted = interruptOrStaggerEnemy(sim, target, 0.4, true, false);
                 dmg = Math.max(1, Math.round(sim.baseAtk * 1.4));
-                applyEnemyDamage(sim, target, dmg, interrupted);
+                applyEnemyDamage(sim, target, dmg, interrupted, DMG_TABLE);
                 spawnArcProjectile(
                   sim,
                   collider.x,
@@ -3722,7 +3746,7 @@ export function stepRoomFrame(
               if (target) {
                 const interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
                 const beamDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
-                applyEnemyDamage(sim, target, beamDmg, interrupted);
+                applyEnemyDamage(sim, target, beamDmg, interrupted, DMG_TABLE);
                 spawnArcProjectile(
                   sim,
                   collider.x,
@@ -3823,7 +3847,7 @@ export function stepRoomFrame(
               if (target) {
                 const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
                 target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
-                applyEnemyDamage(sim, target, splashDmg, false);
+                applyEnemyDamage(sim, target, splashDmg, false, DMG_TABLE);
                 spawnArcProjectile(
                   sim,
                   ex,
@@ -3859,7 +3883,7 @@ export function stepRoomFrame(
               if (!e.alive || e.deck !== plate.deck) continue;
               hitCount += 1;
               e.chargeProgress = Math.max(0, e.chargeProgress - 0.15);
-              applyEnemyDamage(sim, e, plateDmg, false);
+              applyEnemyDamage(sim, e, plateDmg, false, DMG_TABLE);
             }
             if (hitCount === 0) {
               addSquadEnergy(sim, 4);
@@ -3890,7 +3914,7 @@ export function stepRoomFrame(
             if (target) {
               counterDmg = Math.max(2, Math.round(sim.baseAtk * 1.35));
               target.chargeProgress = Math.max(0, target.chargeProgress - 0.3);
-              applyEnemyDamage(sim, target, counterDmg, true);
+              applyEnemyDamage(sim, target, counterDmg, true, DMG_TABLE);
               spawnArcProjectile(sim, cx, cy, target.x, target.y, 'curse-counter', 0.24);
             } else {
               addSquadEnergy(sim, 4);
@@ -4064,6 +4088,8 @@ export function stepRoomFrame(
 
             const activeEnchant = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
             const isHighSpeedCrit = impactSpeed >= 940;
+            const coinRankMaxBonus =
+              sim.rankLevel >= MAX_RANK_LEVEL ? sim.supportMaxRankBallDmgBonus : 0;
             const breakdown = sim.pipeline.computeDamage({
               baseAtk: sim.baseAtk,
               impactSpeed,
@@ -4074,6 +4100,7 @@ export function stepRoomFrame(
               isBossOrElite: enemy.isBoss || enemy.isElite,
               rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
               breakPowerBonus: sim.supportBreakPowerBonus,
+              coinRankMaxBonus,
               isCrit: isHighSpeedCrit,
               enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
             });
@@ -4083,6 +4110,7 @@ export function stepRoomFrame(
               enemy,
               breakdown.damage,
               isHighSpeedCrit || breakdown.elementMult > 1 || enemy.broken,
+              'ballDirect',
             );
 
             // Table-specific Enchanted Ball procs (strictly same-deck)
@@ -4094,7 +4122,7 @@ export function stepRoomFrame(
                 const other = sim.enemies[i]!;
                 if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
                 splashed += 1;
-                applyEnemyDamage(sim, other, splashDmg, false);
+                applyEnemyDamage(sim, other, splashDmg, false, DMG_TABLE);
                 spawnArcProjectile(sim, enemy.x, enemy.y, other.x, other.y, 'spore', 0.21);
               }
               sim.eventBus.push(
@@ -4124,7 +4152,7 @@ export function stepRoomFrame(
               let refractDmg = 0;
               if (nearest) {
                 refractDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
-                applyEnemyDamage(sim, nearest, refractDmg, false);
+                applyEnemyDamage(sim, nearest, refractDmg, false, DMG_TABLE);
                 if (bestDistSq <= 160 * 160) {
                   spawnFrostArc(sim, enemy.x, enemy.y, nearest.x, nearest.y);
                 } else {
@@ -4151,10 +4179,11 @@ export function stepRoomFrame(
               sim.eventBus.push('enchant-proc', enemy.x, enemy.y, breakdown.damage, 3, enemy.id);
             }
 
-            if (sim.supportBreakPowerBonus > 0) {
+            if (sim.supportBreakPowerBonus > 0 || coinRankMaxBonus > 0) {
               for (let i = 0; i < sim.supportPassives.length; i += 1) {
                 const p = sim.supportPassives[i]!;
-                if (p.kind === 'break_power' && p.cooldownTimer <= 0) {
+                if (p.cooldownTimer > 0) continue;
+                if (p.kind === 'break_power' && sim.supportBreakPowerBonus > 0) {
                   p.procFlashTimer = 0.7;
                   p.cooldownTimer = 0.75;
                   p.procCount += 1;
@@ -4166,6 +4195,10 @@ export function stepRoomFrame(
                     p.slotIndex,
                     p.creatureId,
                   );
+                } else if (p.kind === 'coin_rank_boost' && coinRankMaxBonus > 0) {
+                  p.procFlashTimer = 0.7;
+                  p.cooldownTimer = 2.0;
+                  p.procCount += 1;
                 }
               }
             }

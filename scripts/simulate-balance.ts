@@ -5,6 +5,7 @@ import {
   type BotSkillProfile,
   createTableSimulation,
   DANGER_CHARGE_THRESHOLD,
+  type DamageBySourceStats,
   stepRoomFrame,
   triggerSkillPulse,
 } from '../src/engine/tableSimulation.ts';
@@ -26,6 +27,7 @@ interface TableMetricBucket {
   rankMaxTimesSec: number[];
   totalDamageTaken: number;
   totalBreezeNudges: number;
+  damageBySource: DamageBySourceStats;
 }
 
 interface ProfileStats {
@@ -42,12 +44,33 @@ interface ProfileStats {
   finalRankCounts: Record<number, number>;
   durationsSec: number[];
   rankMaxTimesSec: number[];
+  damageBySource: DamageBySourceStats;
   perTable: Record<TableNumber, TableMetricBucket>;
 }
 
 const MAX_TABLE_SECONDS = 600;
 const FRAME_DT = 1 / 60;
 const IDLE_INPUT = { leftPressed: false, rightPressed: false, plungerHeld: false };
+
+function makeEmptyDamageStats(): DamageBySourceStats {
+  return {
+    ballDirect: 0,
+    leaderUltimate: 0,
+    assistPassive: 0,
+    assistComboBolt: 0,
+    assistMechSynergy: 0,
+    tableMechanic: 0,
+  };
+}
+
+function addDamageStats(target: DamageBySourceStats, src: DamageBySourceStats): void {
+  target.ballDirect += src.ballDirect;
+  target.leaderUltimate += src.leaderUltimate;
+  target.assistPassive += src.assistPassive;
+  target.assistComboBolt += src.assistComboBolt;
+  target.assistMechSynergy += src.assistMechSynergy;
+  target.tableMechanic += src.tableMechanic;
+}
 
 function makeTableBucket(): TableMetricBucket {
   return {
@@ -59,6 +82,7 @@ function makeTableBucket(): TableMetricBucket {
     rankMaxTimesSec: [],
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
+    damageBySource: makeEmptyDamageStats(),
   };
 }
 
@@ -99,6 +123,12 @@ function simulateFullRun(
   const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
   const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false };
   const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false };
+  const totalDamageBySource = makeEmptyDamageStats();
+  const perTableDamageBySource: Record<TableNumber, DamageBySourceStats> = {
+    1: makeEmptyDamageStats(),
+    2: makeEmptyDamageStats(),
+    3: makeEmptyDamageStats(),
+  };
 
   while (save.activeRun) {
     const run = save.activeRun;
@@ -192,6 +222,8 @@ function simulateFullRun(
     perTableDuration[tbl] += sim.elapsedSeconds;
     perTableDamage[tbl] += sim.damageTaken;
     perTableNudges[tbl] += sim.world.breezeCount;
+    addDamageStats(totalDamageBySource, sim.damageBySource);
+    addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
     finalRankLevel = sim.rankLevel;
     finalBondStacks = sim.tableBondStacks;
 
@@ -256,6 +288,8 @@ function simulateFullRun(
     totalUltCasts,
     finalRankLevel,
     finalBondStacks,
+    totalDamageBySource,
+    perTableDamageBySource,
     perTableDuration,
     perTableUltCasts,
     perTableRankMaxTimeSec,
@@ -300,6 +334,7 @@ function runBatch(
     finalRankCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
     durationsSec: [],
     rankMaxTimesSec: [],
+    damageBySource: makeEmptyDamageStats(),
     perTable: {
       1: makeTableBucket(),
       2: makeTableBucket(),
@@ -317,6 +352,7 @@ function runBatch(
     stats.totalMultiballs += res.totalMultiballs;
     stats.totalUltCasts += res.totalUltCasts;
     stats.totalElapsedSec += res.totalDurationSec;
+    addDamageStats(stats.damageBySource, res.totalDamageBySource);
     stats.finalRankCounts[res.finalRankLevel] =
       (stats.finalRankCounts[res.finalRankLevel] ?? 0) + 1;
     stats.durationsSec.push(res.totalDurationSec);
@@ -327,6 +363,7 @@ function runBatch(
         b.entries += 1;
         b.totalElapsedSec += res.perTableDuration[tbl];
         b.totalUltCasts += res.perTableUltCasts[tbl];
+        addDamageStats(b.damageBySource, res.perTableDamageBySource[tbl]);
         if (res.perTableCleared[tbl]) {
           b.clears += 1;
           b.durationsSec.push(res.perTableDuration[tbl]);
@@ -348,6 +385,15 @@ function runBatch(
 function getAvgNudgesPerTable(s: ProfileStats): number {
   const totalEntries = s.perTable[1].entries + s.perTable[2].entries + s.perTable[3].entries;
   return totalEntries > 0 ? s.totalBreezeNudges / totalEntries : 0;
+}
+
+function formatDamageShareLine(prefix: string, d: DamageBySourceStats): string {
+  const total = d.ballDirect + d.leaderUltimate + d.assistPassive + d.tableMechanic;
+  if (total <= 0) return `${prefix}: no damage`;
+  const pct = (v: number) => ((v / total) * 100).toFixed(1);
+  const petPct = ((d.leaderUltimate + d.assistPassive) / total) * 100;
+  const petFlag = petPct > 40 ? ' [HIGH >40%]' : '';
+  return `${prefix}: ball=${pct(d.ballDirect)}% | ult=${pct(d.leaderUltimate)}% | assist=${pct(d.assistPassive)}%(bolt:${pct(d.assistComboBolt)}% mech:${pct(d.assistMechSynergy)}%) | table=${pct(d.tableMechanic)}% | petTotal=${petPct.toFixed(1)}%${petFlag}`;
 }
 
 function printBatch(label: string, s: ProfileStats): void {
@@ -385,6 +431,10 @@ function printBatch(label: string, s: ProfileStats): void {
   console.log(
     `[${label.padEnd(15)}] runs=${s.runs} | 3-tbl=${clearRate}% | med=${medMin}m | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
+  console.log(`  ${formatDamageShareLine('DMG ALL', s.damageBySource)}`);
+  for (const tbl of [1, 2, 3] as const) {
+    console.log(`  ${formatDamageShareLine(`DMG T${tbl} `, s.perTable[tbl].damageBySource)}`);
+  }
 }
 
 const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 50);

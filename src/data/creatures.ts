@@ -117,7 +117,7 @@ export const ELEMENT_DISADVANTAGE_MULT = 0.85;
 export const STAR_ELEMENT_ENERGY_BONUS = 1.2;
 
 export const MAX_SKILL_LEVEL = 4;
-export const SKILL_POWER_PER_LEVEL = 0.25;
+export const SKILL_POWER_PER_LEVEL = 0.2;
 export const SKILL_COST_REDUCTION_PER_LEVEL = 0;
 
 /** PLAN.md §3.3 Evolution & 1★→5★ star-up constants. */
@@ -152,7 +152,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '炽焰扑击',
       description: '全体火苗冲击并击退蓄力条，同时助推弹珠上冲',
       kind: 'aoe_scorch',
-      damageMult: 4.13,
+      damageMult: 2.28,
       healAmount: 0,
       shieldDuration: 0,
       staggerFraction: 0.63,
@@ -163,11 +163,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'ember_combo_bolt',
       name: '炽焰连弹',
       shortLabel: '连击追弹',
-      description: '每累计 8 连击（满级 5）自动发射火球追踪弹（180% 攻击并削减蓄力）',
+      description: '累计14连击（满级10）向同层发射50%–68%攻击追踪弹并削蓄力',
       kind: 'combo_bolt',
-      baseValue: 1.8,
-      perLevelValue: 0.3,
-      triggerEvery: 8,
+      baseValue: 0.5,
+      perLevelValue: 0.06,
+      triggerEvery: 14,
     },
   },
   flame_tail_fox: {
@@ -190,7 +190,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '双尾烈焰冲',
       description: '强力全体烈焰冲击、大幅击退蓄力并助推弹珠冲顶',
       kind: 'aoe_scorch',
-      damageMult: 4.79,
+      damageMult: 2.8,
       healAmount: 0,
       shieldDuration: 0,
       staggerFraction: 0.73,
@@ -201,11 +201,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'twin_flame_combo_bolt',
       name: '双尾连焰弹',
       shortLabel: '连击追弹',
-      description: '每累计 7 连击（满级 5）自动发射炽焰追踪弹（220% 攻击并削减蓄力）',
+      description: '累计14连击（满级10）向同层发射54%–69%攻击追踪弹并削蓄力',
       kind: 'combo_bolt',
-      baseValue: 2.2,
-      perLevelValue: 0.35,
-      triggerEvery: 7,
+      baseValue: 0.54,
+      perLevelValue: 0.05,
+      triggerEvery: 14,
     },
   },
   coal_dragon: {
@@ -228,7 +228,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '火花喷嚏',
       description: '强力火系爆裂并提升弹珠速度',
       kind: 'aoe_scorch',
-      damageMult: 3.99,
+      damageMult: 2.15,
       healAmount: 0,
       shieldDuration: 0,
       staggerFraction: 0.45,
@@ -239,9 +239,9 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'coal_break_power',
       name: '炽热破甲',
       shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +24%（满级 +39%）',
+      description: '弹珠撞怪伤害与蓄力削减提升 +30%（满级 +45%）',
       kind: 'break_power',
-      baseValue: 0.24,
+      baseValue: 0.3,
       perLevelValue: 0.05,
     },
   },
@@ -265,7 +265,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '熔岩糯米爆',
       description: '全体熔岩轰炸并强力震退敌方蓄力',
       kind: 'aoe_scorch',
-      damageMult: 4.42,
+      damageMult: 2.66,
       healAmount: 0,
       shieldDuration: 0,
       staggerFraction: 0.59,
@@ -276,9 +276,9 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'magma_break_power',
       name: '熔岩粉碎',
       shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +30%（满级 +45%）',
+      description: '弹珠撞怪伤害与蓄力削减提升 +36%（满级 +51%）',
       kind: 'break_power',
-      baseValue: 0.3,
+      baseValue: 0.36,
       perLevelValue: 0.05,
     },
   },
@@ -301,7 +301,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '暖灯辉光爆',
       description: '全体火光冲击，恢复 0.5❤ 并击退蓄力',
       kind: 'aoe_scorch',
-      damageMult: 3.99,
+      damageMult: 2.4,
       healAmount: 5,
       shieldDuration: 0,
       staggerFraction: 0.63,
@@ -312,12 +312,12 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'lantern_mech_synergy',
       name: '灯火共鸣',
       shortLabel: '机关共鸣',
-      description: '风车/残核/追灯/机关爆发时发射 145% 攻击火光脉冲并充能 +5',
+      description: '机关爆发（1.35s冷却）同层有怪发射48%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 1.45,
-      perLevelValue: 0.25,
-      cooldown: 0.4,
-      bonusEnergy: 5,
+      baseValue: 0.48,
+      perLevelValue: 0.04,
+      cooldown: 1.35,
+      bonusEnergy: 2,
     },
   },
 
@@ -342,7 +342,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '泡泡护盾',
       description: '溅射泡泡伤害、恢复 1❤ 并展开 8 秒底部防掉球护盾',
       kind: 'bubble_heal',
-      damageMult: 3.19,
+      damageMult: 1.5,
       healAmount: 10,
       shieldDuration: 8,
       staggerFraction: 0.42,
@@ -354,7 +354,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '暖心泡泡护',
       shortLabel: '暖心续航',
       description:
-        '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
+        '每整台首次掉球减免 0.5❤ 并展开 3s 护盾，整台通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -381,7 +381,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '浪花守护幕',
       description: '全体水浪冲击、恢复 1.5❤ 并展开 9.5 秒底部护盾',
       kind: 'bubble_heal',
-      damageMult: 3.55,
+      damageMult: 1.95,
       healAmount: 15,
       shieldDuration: 9.5,
       staggerFraction: 0.48,
@@ -393,7 +393,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '潮汐护航',
       shortLabel: '暖心续航',
       description:
-        '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +1❤（每级 +0.5❤，满级 +2.5❤）',
+        '每整台首次掉球减免 0.5❤ 并展开 3s 护盾，整台通关额外回 +1❤（每级 +0.5❤，满级 +2.5❤）',
       kind: 'heart_sustain',
       baseValue: 10,
       perLevelValue: 5,
@@ -420,7 +420,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '水珠飞溅',
       description: '全体水系溅射、恢复 1❤ 并展开 5.5 秒护盾',
       kind: 'splash_wave',
-      damageMult: 2.76,
+      damageMult: 1.45,
       healAmount: 10,
       shieldDuration: 5.5,
       staggerFraction: 0.34,
@@ -432,7 +432,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '清露滋养',
       shortLabel: '通关回血',
       description:
-        '每阶段通关额外回复 +0.5❤（每级 +0.5❤，满级 +2❤），且每场首次掉球减免 0.5❤ 并展开 3s 护盾',
+        '每整台通关额外回复 +0.5❤（每级 +0.5❤，满级 +2❤），且每整台首次掉球减免 0.5❤ 并展开 3s 护盾',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -459,7 +459,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '珍珠潮汐歌',
       description: '全体净水冲击、恢复 1.5❤ 并展开 7.5 秒底部护盾',
       kind: 'splash_wave',
-      damageMult: 3.48,
+      damageMult: 1.92,
       healAmount: 15,
       shieldDuration: 7.5,
       staggerFraction: 0.45,
@@ -471,7 +471,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '珍珠圣露',
       shortLabel: '通关回血',
       description:
-        '每阶段通关额外回复 +1❤（每级 +0.5❤，满级 +2.5❤），且每场首次掉球减免 0.5❤ 并展开 3s 护盾',
+        '每整台通关额外回复 +1❤（每级 +0.5❤，满级 +2.5❤），且每整台首次掉球减免 0.5❤ 并展开 3s 护盾',
       kind: 'heart_sustain',
       baseValue: 10,
       perLevelValue: 5,
@@ -497,7 +497,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '雪团滑行冲',
       description: '全体冰浪冲击、恢复 1❤、强行破防蓄力目标并展开 7 秒护盾',
       kind: 'bubble_heal',
-      damageMult: 3.41,
+      damageMult: 1.95,
       healAmount: 10,
       shieldDuration: 7,
       staggerFraction: 0.63,
@@ -508,9 +508,9 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'frost_break_power',
       name: '寒冰脆击',
       shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +26%（满级 +41%）',
+      description: '弹珠撞怪伤害与蓄力削减提升 +32%（满级 +47%）',
       kind: 'break_power',
-      baseValue: 0.26,
+      baseValue: 0.32,
       perLevelValue: 0.05,
     },
   },
@@ -533,7 +533,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '晶壳折射波',
       description: '全体棱镜折射爆发，恢复 1.5❤ 并展开 9.5 秒防掉球护盾',
       kind: 'bubble_heal',
-      damageMult: 4.5,
+      damageMult: 2.73,
       healAmount: 15,
       shieldDuration: 9.5,
       staggerFraction: 0.63,
@@ -544,12 +544,12 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'crystal_mech_synergy',
       name: '晶壳折射',
       shortLabel: '机关共鸣',
-      description: '风车/残核/追灯/机关爆发时发射 165% 攻击棱镜脉冲并充能 +6',
+      description: '机关爆发（1.35s冷却）同层有怪发射51%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 1.65,
-      perLevelValue: 0.3,
-      cooldown: 0.4,
-      bonusEnergy: 6,
+      baseValue: 0.51,
+      perLevelValue: 0.03,
+      cooldown: 1.35,
+      bonusEnergy: 2,
     },
   },
 
@@ -574,7 +574,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '荆棘连弹',
       description: '发射嫩叶飞刺，强行破防蓄力中的敌人并叠加 4 连击',
       kind: 'thorn_break',
-      damageMult: 3.63,
+      damageMult: 1.76,
       healAmount: 0,
       shieldDuration: 0,
       staggerFraction: 0.77,
@@ -585,9 +585,9 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'leaf_break_power',
       name: '锐刺破防',
       shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +22%（满级 +37%）',
+      description: '弹珠撞怪伤害与蓄力削减提升 +28%（满级 +43%）',
       kind: 'break_power',
-      baseValue: 0.22,
+      baseValue: 0.28,
       perLevelValue: 0.05,
     },
   },
@@ -611,7 +611,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '花冠飞针雨',
       description: '强力花刺齐射，强制破防、叠加 5 连击并恢复 0.5❤',
       kind: 'thorn_break',
-      damageMult: 3.99,
+      damageMult: 2.28,
       healAmount: 5,
       shieldDuration: 0,
       staggerFraction: 0.84,
@@ -622,9 +622,9 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'crown_break_power',
       name: '花冠锐刺',
       shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +28%（满级 +43%）',
+      description: '弹珠撞怪伤害与蓄力削减提升 +34%（满级 +49%）',
       kind: 'break_power',
-      baseValue: 0.28,
+      baseValue: 0.34,
       perLevelValue: 0.05,
     },
   },
@@ -648,7 +648,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '菌伞震地',
       description: '震击全场敌人并令蓄力目标破防',
       kind: 'thorn_break',
-      damageMult: 3.19,
+      damageMult: 1.7,
       healAmount: 0,
       shieldDuration: 0,
       staggerFraction: 0.59,
@@ -659,12 +659,12 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'shroom_mech_synergy',
       name: '菌伞回响',
       shortLabel: '机关共鸣',
-      description: '风车/残核/追灯/机关爆发时发射 135% 攻击孢子脉冲并充能 +5',
+      description: '机关爆发（1.35s冷却）同层有怪发射48%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 1.35,
-      perLevelValue: 0.25,
-      cooldown: 0.4,
-      bonusEnergy: 5,
+      baseValue: 0.48,
+      perLevelValue: 0.04,
+      cooldown: 1.35,
+      bonusEnergy: 2,
     },
   },
   umbrella_elephant: {
@@ -687,7 +687,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '巨伞大震击',
       description: '重磅孢子震波，强制破防蓄力怪并恢复 0.5❤',
       kind: 'thorn_break',
-      damageMult: 3.92,
+      damageMult: 2.24,
       healAmount: 5,
       shieldDuration: 0,
       staggerFraction: 0.77,
@@ -698,12 +698,12 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'umbrella_mech_synergy',
       name: '巨伞共鸣',
       shortLabel: '机关共鸣',
-      description: '风车/残核/追灯/机关爆发时发射 165% 攻击孢子脉冲并充能 +6',
+      description: '机关爆发（1.35s冷却）同层有怪发射51%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 1.65,
-      perLevelValue: 0.3,
-      cooldown: 0.4,
-      bonusEnergy: 6,
+      baseValue: 0.51,
+      perLevelValue: 0.03,
+      cooldown: 1.35,
+      bonusEnergy: 2,
     },
   },
   clover_cat: {
@@ -725,7 +725,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '幸运草连爪',
       description: '高速连击并强制破防蓄力怪，恢复 0.5❤',
       kind: 'thorn_break',
-      damageMult: 3.55,
+      damageMult: 2.02,
       healAmount: 5,
       shieldDuration: 0,
       staggerFraction: 0.67,
@@ -736,7 +736,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'clover_coin_rank_boost',
       name: '幸运四叶',
       shortLabel: '星运加成',
-      description: '星币收益与台面 Rank 推进效率提升 +22%（满级 +37%）',
+      description: '星币与Rank+22%（满级+37%）；满 Rank 后弹珠撞击+6%（满级+12%）',
       kind: 'coin_rank_boost',
       baseValue: 0.22,
       perLevelValue: 0.05,
@@ -761,7 +761,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '菇王孢子雨',
       description: '大范围孢子冲击并破防敌怪，恢复 1❤',
       kind: 'thorn_break',
-      damageMult: 4.64,
+      damageMult: 2.92,
       healAmount: 10,
       shieldDuration: 0,
       staggerFraction: 0.77,
@@ -772,11 +772,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'shroom_baby_combo_bolt',
       name: '孢子连射',
       shortLabel: '连击追弹',
-      description: '每累计 7 连击（满级 5）自动发射孢子追踪弹（210% 攻击并削减蓄力）',
+      description: '累计14连击（满级10）向同层发射55%–70%攻击追踪弹并削蓄力',
       kind: 'combo_bolt',
-      baseValue: 2.1,
-      perLevelValue: 0.35,
-      triggerEvery: 7,
+      baseValue: 0.55,
+      perLevelValue: 0.05,
+      triggerEvery: 14,
     },
   },
 
@@ -801,7 +801,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '星尘应援',
       description: '星光扫射全场，额外提升连击并恢复 0.5❤',
       kind: 'star_burst',
-      damageMult: 3.19,
+      damageMult: 1.76,
       healAmount: 5,
       shieldDuration: 0,
       staggerFraction: 0.42,
@@ -838,7 +838,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '银河星轨舞',
       description: '星芒风暴扫射全场，叠加 7 连击并恢复 0.5❤',
       kind: 'star_burst',
-      damageMult: 3.92,
+      damageMult: 2.28,
       healAmount: 5,
       shieldDuration: 0,
       staggerFraction: 0.53,
@@ -874,7 +874,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '软云摇篮曲',
       description: '星光波纹冲击全场、恢复 1.5❤ 并展开 7.5 秒护盾',
       kind: 'star_burst',
-      damageMult: 3.55,
+      damageMult: 2.02,
       healAmount: 15,
       shieldDuration: 7.5,
       staggerFraction: 0.59,
@@ -886,7 +886,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '柔云庇护',
       shortLabel: '暖心续航',
       description:
-        '每场首次掉球减免 0.5❤ 并展开 3s 护盾，且阶段通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
+        '每整台首次掉球减免 0.5❤ 并展开 3s 护盾，整台通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -912,7 +912,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       name: '星月流星梦',
       description: '呼唤星月流星雨爆发全场、恢复 0.5❤、破防蓄力并叠加 6 连击',
       kind: 'star_burst',
-      damageMult: 4.79,
+      damageMult: 3.05,
       healAmount: 5,
       shieldDuration: 7,
       staggerFraction: 0.77,
@@ -923,7 +923,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'sleepy_coin_rank_boost',
       name: '星月福泽',
       shortLabel: '星运加成',
-      description: '星币收益与台面 Rank 推进效率提升 +26%（满级 +41%）',
+      description: '星币与Rank+26%（满级+41%）；满 Rank 后弹珠撞击+6%（满级+12%）',
       kind: 'coin_rank_boost',
       baseValue: 0.26,
       perLevelValue: 0.05,
@@ -963,10 +963,10 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '机关共鸣',
       description: 'Boss 专属被动占位',
       kind: 'mech_synergy',
-      baseValue: 0.8,
-      perLevelValue: 0.15,
-      cooldown: 0.4,
-      bonusEnergy: 3,
+      baseValue: 0.45,
+      perLevelValue: 0.04,
+      cooldown: 1.35,
+      bonusEnergy: 2,
     },
   },
   boss_gem_tortoise: {
@@ -1431,13 +1431,20 @@ export function getPassiveEffectiveValue(passive: CreaturePassive, skillLevel: n
   return raw;
 }
 
+export const COMBO_BOLT_THRESHOLD_OFFSETS = [0, 1, 3, 4] as const;
+export const MECH_SYNERGY_COOLDOWN_SECONDS = 1.35;
+export const MECH_SYNERGY_EMPTY_DECK_ENERGY = 2;
+export const COIN_RANK_MAX_BALL_BONUS_BASE = 0.06;
+export const COIN_RANK_MAX_BALL_BONUS_PER_LEVEL = 0.02;
+
 /**
- * Combo threshold for `combo_bolt` support passives (-1 per level, min 6).
+ * Combo threshold for `combo_bolt` support passives (Lv.1->4: 14 / 13 / 11 / 10, min 10).
  */
 export function getPassiveTriggerEvery(passive: CreaturePassive, skillLevel: number): number {
   const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
-  const base = passive.triggerEvery ?? 8;
-  return Math.max(5, base - (clamped - 1));
+  const base = passive.triggerEvery ?? 14;
+  const offset = COMBO_BOLT_THRESHOLD_OFFSETS[clamped - 1] ?? 4;
+  return Math.max(10, base - offset);
 }
 
 /**
@@ -1452,12 +1459,26 @@ export function getPassiveFirstDrainMitigation(
 }
 
 /**
- * Bonus leader ult energy granted on `mech_synergy` proc (+1 per level).
+ * Empty-deck fallback leader ult energy granted by `mech_synergy` when no same-deck enemy is alive (+2).
  */
-export function getPassiveMechBonusEnergy(passive: CreaturePassive, skillLevel: number): number {
+export function getPassiveMechBonusEnergy(passive: CreaturePassive, _skillLevel: number): number {
   if (passive.kind !== 'mech_synergy') return 0;
+  return passive.bonusEnergy ?? MECH_SYNERGY_EMPTY_DECK_ENERGY;
+}
+
+/**
+ * Direct ball hit damage bonus (+6% / +8% / +10% / +12% across Lv.1..4) granted by
+ * `coin_rank_boost` support passives once table Rank reaches max (Lv.5).
+ */
+export function getPassiveMaxRankBallDmgBonus(
+  passive: CreaturePassive,
+  skillLevel: number,
+): number {
+  if (passive.kind !== 'coin_rank_boost') return 0;
   const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
-  return (passive.bonusEnergy ?? 3) + (clamped - 1);
+  return Number(
+    (COIN_RANK_MAX_BALL_BONUS_BASE + (clamped - 1) * COIN_RANK_MAX_BALL_BONUS_PER_LEVEL).toFixed(3),
+  );
 }
 
 /**
