@@ -489,7 +489,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     // Initial state has 1 upper summon -> next Boss attack should backfill a lower-deck summon
     sim.activeEnemyIndex = 0;
-    boss.chargeProgress = 0.995;
+    boss.chargeProgress = 0.998;
     stepRoomFrame(sim, 0.1, IDLE);
     sim.eventBus.flush();
 
@@ -500,7 +500,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     // Another Boss attack must respect the 2-summon cap
     sim.activeEnemyIndex = 0;
-    boss.chargeProgress = 0.995;
+    boss.chargeProgress = 0.998;
     stepRoomFrame(sim, 0.1, IDLE);
     sim.eventBus.flush();
     expect(sim.enemies.filter((e) => e.alive && !e.isBoss).length).toBe(2);
@@ -1512,7 +1512,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     }
     const upperHpBefore = upperEnemies.map((e) => e.hp);
     const lowerHpBefore = lowerEnemies.map((e) => e.hp);
-    const expectedDmg = Math.max(1, Math.round(sim.baseAtk * 0.75));
+    const expectedDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
 
     // Dwell on upper plate for 0.12s (~57 substeps): must trigger ONLY ONCE
     const ball = sim.world.ball;
@@ -1594,7 +1594,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     // Cross 0.5 charge -> spawns 1 CurseTile on upper deck
     sim.activeEnemyIndex = sim.enemies.indexOf(boss);
-    boss.chargeProgress = 0.495;
+    boss.chargeProgress = 0.498;
     stepRoomFrame(sim, 0.2, IDLE);
     sim.eventBus.flush();
 
@@ -1621,7 +1621,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     // Timeout path: advance cooldown > 10s, spawn a new CurseTile and let 8s expire without touching it
     sim.elapsedSeconds += 12;
-    boss.chargeProgress = 0.495;
+    boss.chargeProgress = 0.498;
     ball.x = 166;
     ball.y = 580;
     stepRoomFrame(sim, 0.2, IDLE);
@@ -1667,7 +1667,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     sim.elapsedSeconds += 12;
     ball.x = 166;
     ball.y = 460;
-    boss.chargeProgress = 0.495;
+    boss.chargeProgress = 0.498;
     stepRoomFrame(sim, 0.2, IDLE);
     expect(sim.curseTiles.length).toBe(1);
     clearDynamicAftermath(sim);
@@ -2605,8 +2605,8 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(totalTracked).toBe(initialTotalHp - totalEnemyHp());
   });
 
-  it('enforces mech_synergy 1.35s throttle and single-effect split (damage-only vs +2 energy-only on empty deck)', () => {
-    // 1. Same-deck alive target: fires pulse damage, grants 0 ult energy, and respects 1.35s cooldown
+  it('enforces mech_synergy 1.10s throttle and single-effect split (damage-only vs +2 energy-only on empty deck)', () => {
+    // 1. Same-deck alive target: fires pulse damage, grants 0 ult energy, and respects 1.10s cooldown
     const simHit = createTableSimulation(640, 9402, {
       mode: 'dungeon',
       tableNumber: 2,
@@ -2664,19 +2664,19 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(simEmpty.squad[0]!.energy).toBeCloseTo(4 + MECH_SYNERGY_EMPTY_DECK_ENERGY, 3);
   });
 
-  it('enforces combo_bolt 14-combo Lv.1 threshold and 0.50x baseAtk damage multiplier', () => {
+  it('enforces combo_bolt 12-combo Lv.1 threshold, 0.55x baseAtk damage, assistComboBolt attribution, and same-deck targeting', () => {
     const sim = createTableSimulation(640, 9404, {
       mode: 'dungeon',
       tableNumber: 1,
-      stage: 3,
+      stage: 3, // Upper-deck Boss + summon; lower deck is empty
       squadIds: ['bubble_otter', 'ember_fox'],
       skillLevels: { ember_fox: 1 },
       disableBreezeNudge: true,
     });
     const bolt = sim.supportPassives[0]!;
     expect(bolt.kind).toBe('combo_bolt');
-    expect(bolt.triggerEvery).toBe(14);
-    expect(bolt.effectiveValue).toBeCloseTo(0.5, 5);
+    expect(bolt.triggerEvery).toBe(12);
+    expect(bolt.effectiveValue).toBeCloseTo(0.55, 5);
 
     const boss = sim.enemies.find((e) => e.isBoss)!;
     boss.hp = 5000;
@@ -2685,8 +2685,8 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
 
-    // 13 hits must not fire yet
-    for (let i = 0; i < 13; i += 1) {
+    // 11 hits must not fire yet
+    for (let i = 0; i < 11; i += 1) {
       ball.x = upperBumper.x;
       ball.y = upperBumper.y + upperBumper.radius + ball.radius - 1;
       ball.vx = 0;
@@ -2697,7 +2697,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(bolt.procCount).toBe(0);
     expect(sim.damageBySource.assistComboBolt).toBe(0);
 
-    // 14th hit fires exactly 1 bolt for round(baseAtk * 0.50)
+    // 12th hit on upper deck fires exactly 1 bolt for round(baseAtk * 0.55) and records assistComboBolt
     const expectedBoltDmg = Math.max(1, Math.round(sim.baseAtk * bolt.effectiveValue));
     ball.x = upperBumper.x;
     ball.y = upperBumper.y + upperBumper.radius + ball.radius - 1;
@@ -2708,6 +2708,27 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
 
     expect(bolt.procCount).toBe(1);
     expect(sim.damageBySource.assistComboBolt).toBe(expectedBoltDmg);
+    expect(sim.damageBySource.assistPassive).toBe(expectedBoltDmg);
+
+    // Triggering 12 combos on empty lower deck must NEVER deal cross-deck damage to upper enemies
+    const upperHpBeforeLower = sim.enemies
+      .filter((e) => e.deck === 'upper')
+      .reduce((sum, e) => sum + e.hp, 0);
+    const lowerBumper = sim.layout.bumpers.find((b) => b.y >= 640)!;
+    for (let i = 0; i < 12; i += 1) {
+      ball.x = lowerBumper.x;
+      ball.y = lowerBumper.y + lowerBumper.radius + ball.radius - 1;
+      ball.vx = 0;
+      ball.vy = -420;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    const upperHpAfterLower = sim.enemies
+      .filter((e) => e.deck === 'upper')
+      .reduce((sum, e) => sum + e.hp, 0);
+    expect(upperHpAfterLower).toBe(upperHpBeforeLower);
+    expect(sim.damageBySource.assistComboBolt).toBe(expectedBoltDmg);
+    expect(bolt.procCount).toBe(2);
   });
 
   it('settles heart_sustain clear heal strictly once per full table (never on Wave 1->2 or Wave 2->3) and preserves once-per-table drain shield', () => {
@@ -2792,7 +2813,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
 
-    expect(sim.hp).toBe(60 + WAVE_CLEAR_HEAL_HP); // 65 HP
+    expect(sim.hp).toBe(55 + WAVE_CLEAR_HEAL_HP * 2);
     expect(sustain.procCount).toBe(procsBeforeWaveClear);
 
     // Advance into Wave 3 (Boss) and defeat Boss via direct ball hit -> triggers heart_sustain ONCE (+5 HP)
@@ -2815,7 +2836,7 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     sim.eventBus.flush();
 
     expect(sim.status).toBe('victory');
-    expect(sim.hp).toBe(65 + 5); // 70 HP (strictly 1 heart_sustain table-clear heal, multiple of 5)
+    expect(sim.hp).toBe(55 + WAVE_CLEAR_HEAL_HP * 2 + 5); // strictly 1 heart_sustain table-clear heal, multiple of 5
     expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
     expect(sustain.procCount).toBe(procsBeforeWaveClear + 1);
   });

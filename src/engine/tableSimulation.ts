@@ -2123,7 +2123,7 @@ export function triggerCrystalPrismResonance(
   spawnResonanceWave(sim, originX, originY, CRYSTAL_PRISM_WAVE_RADIUS, '#6ec8ff', '#ff99c8', 0.34);
 
   // 1. Local circular resonance wave (125u, strictly same-deck)
-  const waveDmg = Math.max(1, Math.round(sim.baseAtk * 0.72));
+  const waveDmg = Math.max(1, Math.round(sim.baseAtk * 0.48));
   const hitEnemyIds = new Set<string>();
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const e = sim.enemies[i]!;
@@ -2137,7 +2137,7 @@ export function triggerCrystalPrismResonance(
   }
 
   // 2. Launch 2 curved Crystal Shards toward nearby same-deck alive enemies or unlit same-deck standup targets
-  const shardDmg = Math.max(1, Math.round(sim.baseAtk * 0.52));
+  const shardDmg = Math.max(1, Math.round(sim.baseAtk * 0.34));
   const sameDeckEnemies = sim.enemies
     .filter((e) => e.alive && e.deck === sourceDeck)
     .sort(
@@ -2517,7 +2517,7 @@ function triggerCrossShot(
   let dmg = 0;
   if (target) {
     addSquadEnergy(sim, 6);
-    const mult = 1.1 + Math.min(chain, 3) * 0.15;
+    const mult = 0.9 + Math.min(chain, 3) * 0.12;
     dmg = Math.max(1, Math.round(sim.baseAtk * mult));
     applyEnemyDamage(sim, target, dmg, true, DMG_TABLE);
     spawnArcProjectile(
@@ -2963,7 +2963,7 @@ function spawnBossSporeling(sim: RoomSimulation): void {
 
   sim.bossSummonCounter += 1;
   const summonAttack = 5;
-  const summonChargeDuration = sim.tableNumber === 3 ? 8.8 : sim.tableNumber === 2 ? 9.0 : 9.4;
+  const summonChargeDuration = sim.tableNumber === 3 ? 12.0 : sim.tableNumber === 2 ? 12.6 : 13.4;
   const spawned = buildEnemyFromStageSpawn(
     {
       creatureId: tableCfg.summonId,
@@ -3265,7 +3265,7 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
     const arcMult = sim.rankLevel >= RANK_KICKBACK_ARC_LEVEL ? RANK_RAIL_ARC_DAMAGE_MULT : 1;
     arcDmg = Math.max(
       1,
-      Math.round(sim.baseAtk * 1.15 * arcMult * getRankDmgMultiplier(sim.rankLevel)),
+      Math.round(sim.baseAtk * 0.92 * arcMult * getRankDmgMultiplier(sim.rankLevel)),
     );
     applyEnemyDamage(sim, target, arcDmg, interrupted, DMG_TABLE);
   } else {
@@ -3649,7 +3649,7 @@ export function stepRoomFrame(
               let interrupted = false;
               if (target) {
                 interrupted = interruptOrStaggerEnemy(sim, target, 0.4, true, false);
-                dmg = Math.max(1, Math.round(sim.baseAtk * 1.4));
+                dmg = Math.max(1, Math.round(sim.baseAtk * 1.1));
                 applyEnemyDamage(sim, target, dmg, interrupted, DMG_TABLE);
                 spawnArcProjectile(
                   sim,
@@ -3845,7 +3845,7 @@ export function stepRoomFrame(
               const echoDeck: ActiveDeck = ey < DECK_SPLIT_Y ? 'upper' : 'lower';
               const target = findPriorityAliveEnemy(sim, echoDeck);
               if (target) {
-                const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
+                const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.68));
                 target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
                 applyEnemyDamage(sim, target, splashDmg, false, DMG_TABLE);
                 spawnArcProjectile(
@@ -3876,7 +3876,7 @@ export function stepRoomFrame(
             sim.totalHits += 1;
             const ripple = getTableThemeRippleColors(sim.tableNumber);
             spawnResonanceWave(sim, collider.x, collider.y, 112, ripple.color, ripple.accent, 0.32);
-            const plateDmg = Math.max(1, Math.round(sim.baseAtk * 0.75));
+            const plateDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
             let hitCount = 0;
             for (let i = 0; i < sim.enemies.length; i += 1) {
               const e = sim.enemies[i]!;

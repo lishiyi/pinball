@@ -97,23 +97,23 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
     }
   });
 
-  it('keeps combo_bolt thresholds at 14/13/11/10 and damage multipliers within 0.50–0.70x baseAtk', () => {
+  it('keeps combo_bolt thresholds at 12/11/10/9 and damage multipliers within 0.55–0.75x baseAtk', () => {
     for (const id of COLLECTIBLE_CREATURE_IDS) {
       const c = getCreature(id);
       if (c.passive.kind !== 'combo_bolt') continue;
       expect([1, 2, 3, 4].map((lv) => getPassiveTriggerEvery(c.passive, lv))).toEqual([
-        14, 13, 11, 10,
+        12, 11, 10, 9,
       ]);
       for (let lv = 1; lv <= MAX_SKILL_LEVEL; lv += 1) {
         const mult = getPassiveEffectiveValue(c.passive, lv);
-        expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeGreaterThanOrEqual(0.5);
-        expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeLessThanOrEqual(0.7001);
+        expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeGreaterThanOrEqual(0.55);
+        expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeLessThanOrEqual(0.7501);
       }
     }
   });
 
-  it('keeps mech_synergy cooldown at 1.35s, pulse multipliers within 0.45–0.60x, and empty-deck energy at +2', () => {
-    expect(MECH_SYNERGY_COOLDOWN_SECONDS).toBeCloseTo(1.35, 5);
+  it('keeps mech_synergy cooldown at 1.10s, pulse multipliers within 0.58–0.72x, and empty-deck energy at +2', () => {
+    expect(MECH_SYNERGY_COOLDOWN_SECONDS).toBeCloseTo(1.1, 5);
     expect(MECH_SYNERGY_EMPTY_DECK_ENERGY).toBe(2);
     for (const id of COLLECTIBLE_CREATURE_IDS) {
       const c = getCreature(id);
@@ -121,8 +121,8 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
       expect(c.passive.cooldown).toBeCloseTo(MECH_SYNERGY_COOLDOWN_SECONDS, 5);
       for (let lv = 1; lv <= MAX_SKILL_LEVEL; lv += 1) {
         const mult = getPassiveEffectiveValue(c.passive, lv);
-        expect(mult, `${c.id} Lv.${lv} mech_synergy mult=${mult}`).toBeGreaterThanOrEqual(0.45);
-        expect(mult, `${c.id} Lv.${lv} mech_synergy mult=${mult}`).toBeLessThanOrEqual(0.6001);
+        expect(mult, `${c.id} Lv.${lv} mech_synergy mult=${mult}`).toBeGreaterThanOrEqual(0.58);
+        expect(mult, `${c.id} Lv.${lv} mech_synergy mult=${mult}`).toBeLessThanOrEqual(0.7201);
         expect(getPassiveMechBonusEnergy(c.passive, lv)).toBe(MECH_SYNERGY_EMPTY_DECK_ENERGY);
       }
     }

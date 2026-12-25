@@ -163,11 +163,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'ember_combo_bolt',
       name: '炽焰连弹',
       shortLabel: '连击追弹',
-      description: '累计14连击（满级10）向同层发射50%–68%攻击追踪弹并削蓄力',
+      description: '累计12连击（满级9）向同层发射55%–73%攻击追踪弹并削蓄力',
       kind: 'combo_bolt',
-      baseValue: 0.5,
+      baseValue: 0.55,
       perLevelValue: 0.06,
-      triggerEvery: 14,
+      triggerEvery: 12,
     },
   },
   flame_tail_fox: {
@@ -201,11 +201,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'twin_flame_combo_bolt',
       name: '双尾连焰弹',
       shortLabel: '连击追弹',
-      description: '累计14连击（满级10）向同层发射54%–69%攻击追踪弹并削蓄力',
+      description: '累计12连击（满级9）向同层发射59%–74%攻击追踪弹并削蓄力',
       kind: 'combo_bolt',
-      baseValue: 0.54,
+      baseValue: 0.59,
       perLevelValue: 0.05,
-      triggerEvery: 14,
+      triggerEvery: 12,
     },
   },
   coal_dragon: {
@@ -312,11 +312,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'lantern_mech_synergy',
       name: '灯火共鸣',
       shortLabel: '机关共鸣',
-      description: '机关爆发（1.35s冷却）同层有怪发射48%攻击脉冲；无怪充能+2',
+      description: '机关爆发（1.1s冷却）同层有怪发射63%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 0.48,
-      perLevelValue: 0.04,
-      cooldown: 1.35,
+      baseValue: 0.63,
+      perLevelValue: 0.03,
+      cooldown: 1.1,
       bonusEnergy: 2,
     },
   },
@@ -544,11 +544,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'crystal_mech_synergy',
       name: '晶壳折射',
       shortLabel: '机关共鸣',
-      description: '机关爆发（1.35s冷却）同层有怪发射51%攻击脉冲；无怪充能+2',
+      description: '机关爆发（1.1s冷却）同层有怪发射66%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 0.51,
-      perLevelValue: 0.03,
-      cooldown: 1.35,
+      baseValue: 0.66,
+      perLevelValue: 0.02,
+      cooldown: 1.1,
       bonusEnergy: 2,
     },
   },
@@ -659,11 +659,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'shroom_mech_synergy',
       name: '菌伞回响',
       shortLabel: '机关共鸣',
-      description: '机关爆发（1.35s冷却）同层有怪发射48%攻击脉冲；无怪充能+2',
+      description: '机关爆发（1.1s冷却）同层有怪发射63%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 0.48,
-      perLevelValue: 0.04,
-      cooldown: 1.35,
+      baseValue: 0.63,
+      perLevelValue: 0.03,
+      cooldown: 1.1,
       bonusEnergy: 2,
     },
   },
@@ -698,11 +698,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'umbrella_mech_synergy',
       name: '巨伞共鸣',
       shortLabel: '机关共鸣',
-      description: '机关爆发（1.35s冷却）同层有怪发射51%攻击脉冲；无怪充能+2',
+      description: '机关爆发（1.1s冷却）同层有怪发射66%攻击脉冲；无怪充能+2',
       kind: 'mech_synergy',
-      baseValue: 0.51,
-      perLevelValue: 0.03,
-      cooldown: 1.35,
+      baseValue: 0.66,
+      perLevelValue: 0.02,
+      cooldown: 1.1,
       bonusEnergy: 2,
     },
   },
@@ -772,11 +772,11 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'shroom_baby_combo_bolt',
       name: '孢子连射',
       shortLabel: '连击追弹',
-      description: '累计14连击（满级10）向同层发射55%–70%攻击追踪弹并削蓄力',
+      description: '累计12连击（满级9）向同层发射60%–75%攻击追踪弹并削蓄力',
       kind: 'combo_bolt',
-      baseValue: 0.55,
+      baseValue: 0.6,
       perLevelValue: 0.05,
-      triggerEvery: 14,
+      triggerEvery: 12,
     },
   },
 
@@ -963,9 +963,9 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '机关共鸣',
       description: 'Boss 专属被动占位',
       kind: 'mech_synergy',
-      baseValue: 0.45,
+      baseValue: 0.58,
       perLevelValue: 0.04,
-      cooldown: 1.35,
+      cooldown: 1.1,
       bonusEnergy: 2,
     },
   },
@@ -1431,20 +1431,20 @@ export function getPassiveEffectiveValue(passive: CreaturePassive, skillLevel: n
   return raw;
 }
 
-export const COMBO_BOLT_THRESHOLD_OFFSETS = [0, 1, 3, 4] as const;
-export const MECH_SYNERGY_COOLDOWN_SECONDS = 1.35;
+export const COMBO_BOLT_THRESHOLD_OFFSETS = [0, 1, 2, 3] as const;
+export const MECH_SYNERGY_COOLDOWN_SECONDS = 1.1;
 export const MECH_SYNERGY_EMPTY_DECK_ENERGY = 2;
 export const COIN_RANK_MAX_BALL_BONUS_BASE = 0.06;
 export const COIN_RANK_MAX_BALL_BONUS_PER_LEVEL = 0.02;
 
 /**
- * Combo threshold for `combo_bolt` support passives (Lv.1->4: 14 / 13 / 11 / 10, min 10).
+ * Combo threshold for `combo_bolt` support passives (Lv.1->4: 12 / 11 / 10 / 9, min 9).
  */
 export function getPassiveTriggerEvery(passive: CreaturePassive, skillLevel: number): number {
   const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
-  const base = passive.triggerEvery ?? 14;
-  const offset = COMBO_BOLT_THRESHOLD_OFFSETS[clamped - 1] ?? 4;
-  return Math.max(10, base - offset);
+  const base = passive.triggerEvery ?? 12;
+  const offset = COMBO_BOLT_THRESHOLD_OFFSETS[clamped - 1] ?? 3;
+  return Math.max(9, base - offset);
 }
 
 /**

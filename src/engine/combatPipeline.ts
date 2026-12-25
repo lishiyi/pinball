@@ -5,9 +5,9 @@ import { clamp } from './vector';
 export const BASE_COMBO_CAP = 25;
 export const COMBO_STEP_BONUS = 0.018;
 export const BASE_BREAK_MULTIPLIER = 1.3;
-export const SPEED_FACTOR_DIVISOR = 580;
-export const SPEED_FACTOR_MIN = 0.75;
-export const SPEED_FACTOR_MAX = 1.5;
+export const SPEED_FACTOR_DIVISOR = 405;
+export const SPEED_FACTOR_MIN = 1.05;
+export const SPEED_FACTOR_MAX = 2.05;
 export const BALL_MULT_HARD_CAP = 5.0;
 export const SKILL_MULT_HARD_CAP = 3.5;
 

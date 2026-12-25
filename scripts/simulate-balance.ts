@@ -91,16 +91,23 @@ function simulateFullRun(
   profile: BotSkillProfile,
   campLevels?: CampLevels,
   starterStars = 1,
+  initialSquad?: readonly string[],
 ) {
   const starterId = STARTER_IDS[seed % STARTER_IDS.length]!;
   let save = createInitialSaveWithStarter(starterId);
-  if (campLevels || starterStars > 1) {
+  if (campLevels || starterStars > 1 || initialSquad) {
+    const resolvedSquad =
+      initialSquad && initialSquad.length > 0 ? [...initialSquad] : save.meta.squad;
+    const resolvedUnlocks = Array.from(new Set([...save.meta.unlockedCreatures, ...resolvedSquad]));
     save = {
       ...save,
       meta: {
         ...save.meta,
+        squad: resolvedSquad,
+        unlockedCreatures: resolvedUnlocks,
         campLevels: campLevels ?? save.meta.campLevels,
-        creatureStars: starterStars > 1 ? { [starterId]: starterStars } : save.meta.creatureStars,
+        creatureStars:
+          starterStars > 1 ? { [resolvedSquad[0]!]: starterStars } : save.meta.creatureStars,
       },
     };
   }
@@ -319,6 +326,7 @@ function runBatch(
   runs: number,
   campLevels?: CampLevels,
   starterStars = 1,
+  initialSquad?: readonly string[],
 ): ProfileStats {
   const stats: ProfileStats = {
     profile,
@@ -343,7 +351,7 @@ function runBatch(
   };
 
   for (let i = 0; i < runs; i += 1) {
-    const res = simulateFullRun(10000 + i * 37, profile, campLevels, starterStars);
+    const res = simulateFullRun(10000 + i * 37, profile, campLevels, starterStars, initialSquad);
     if (res.cleared) stats.clears += 1;
     stats.totalCaptures += res.totalCaptures;
     stats.totalDamageTaken += res.totalDamageTaken;
@@ -472,6 +480,17 @@ for (const profile of ['normal', 'skilled'] as const) {
 if (INCLUDE_CAMP_PRESET) {
   const midCamp: CampLevels = { tent: 2, wax: 2, cookie: 2, pocket: 2, nest: 2 };
   printBatch('camp2/2★:skill', runBatch('skilled', Math.min(25, RUNS_PER_PROFILE), midCamp, 2));
+}
+
+if (process.env.SIM_BOLT !== '0') {
+  printBatch(
+    'bolt+mech:skill',
+    runBatch('skilled', Math.min(12, RUNS_PER_PROFILE), undefined, 1, [
+      'bubble_otter',
+      'ember_fox',
+      'shroom_calf',
+    ]),
+  );
 }
 
 if (gateFailures.length > 0) {
