@@ -1248,7 +1248,7 @@ export function stepPhysics(
       for (let i = 0; i < layout.returnRailGates.length; i += 1) {
         resolveSegmentCollision(ball, layout.returnRailGates[i]!, cb);
       }
-      for (let i = 0; i < world.dynamicColliders.length; i += 1) {
+      for (let i = world.dynamicColliders.length - 1; i >= 0; i -= 1) {
         const col = world.dynamicColliders[i]!;
         const extraR =
           pass === 0 && col.kind === 'circle' && col.tag === 'enemy'

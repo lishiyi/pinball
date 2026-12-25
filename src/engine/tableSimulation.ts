@@ -10,6 +10,7 @@ import {
   DRAIN_DAMAGE_HP,
   getExpeditionTable,
   HP_PER_HALF_HEART,
+  HP_PER_HEART,
   type MapNodeType,
   type RoomEnemySpawn,
   roundToHalfHeart,
@@ -548,6 +549,8 @@ export interface RoomSimulation extends BotTimerState {
   totalHits: number;
   activeEnemyIndex: number;
   lockedCaptureTargetId: string | null;
+  isSteppingPhysics: boolean;
+  readonly pendingDynamicColliderRemovals: Set<string>;
   captureProjectile: ActiveCaptureProjectile | null;
   myceliumBeam: ActiveMyceliumBeam | null;
   bossSummonCounter: number;
@@ -922,8 +925,9 @@ export function createRoomSimulation(
 
   const eventBus = new CombatEventBus(128);
   const combatRng = createSeededRng(deriveStageSeed(seed, tableNumber, stage, 'combat'));
-  const maxHp = options?.maxHp ?? 100;
-  const startHp = Math.min(maxHp, options?.hp ?? maxHp);
+  const maxHp = Math.max(HP_PER_HEART, roundToHalfHeart(options?.maxHp ?? 100, HP_PER_HEART));
+  const rawHp = options?.hp ?? maxHp;
+  const startHp = rawHp <= 0 ? 0 : Math.min(maxHp, roundToHalfHeart(rawHp, HP_PER_HALF_HEART));
 
   return {
     mode,
@@ -1035,6 +1039,8 @@ export function createRoomSimulation(
     totalHits: 0,
     activeEnemyIndex: 0,
     lockedCaptureTargetId: null,
+    isSteppingPhysics: false,
+    pendingDynamicColliderRemovals: new Set<string>(),
     captureProjectile: null,
     myceliumBeam: null,
     bossSummonCounter: 0,
@@ -1133,28 +1139,48 @@ function recomputeSquadStats(sim: RoomSimulation): void {
   sim.supportRankMult = agg.rankMult;
 }
 
-function addCombo(sim: RoomSimulation, delta: number): void {
+function deckFromY(y: number): ActiveDeck {
+  return y < DECK_SPLIT_Y ? 'upper' : 'lower';
+}
+
+interface AddComboOptions {
+  readonly grantRelicEnergy?: boolean;
+  readonly deck?: ActiveDeck;
+}
+
+function addCombo(sim: RoomSimulation, delta: number, options?: AddComboOptions): void {
   if (delta <= 0) return;
   sim.combo += delta;
   sim.maxCombo = Math.max(sim.maxCombo, sim.combo);
 
   if (sim.status !== 'playing') return;
+  const grantRelicEnergy = options?.grantRelicEnergy ?? true;
+  if (grantRelicEnergy && sim.pipeline.relicSummary.extraEnergyOnCombo > 0) {
+    addSquadEnergy(sim, sim.pipeline.relicSummary.extraEnergyOnCombo);
+  }
+
+  const comboDeck = options?.deck ?? sim.camera.activeDeck;
   for (let i = 0; i < sim.supportPassives.length; i += 1) {
     const p = sim.supportPassives[i]!;
     if (p.kind !== 'combo_bolt') continue;
     p.comboAccumulator += delta;
     while (p.comboAccumulator >= p.triggerEvery && sim.status === 'playing') {
       p.comboAccumulator -= p.triggerEvery;
-      const target = findPriorityAliveEnemy(sim);
-      if (!target) break;
-      const dmg = Math.max(
-        1,
-        Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
-      );
+      const target = findPriorityAliveEnemy(sim, comboDeck);
       p.procFlashTimer = 0.7;
       p.procCount += 1;
       const originX = p.slotIndex === 1 ? 64 : sim.layout.width - 64;
       const originY = sim.camera.cameraY + sim.camera.viewportHeight - 40;
+      if (!target) {
+        addSquadEnergy(sim, 4);
+        sim.chestBonusCoins += 1;
+        sim.eventBus.push('passive-proc', originX, originY, 0, p.slotIndex, p.creatureId);
+        break;
+      }
+      const dmg = Math.max(
+        1,
+        Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
+      );
       sim.homingBeams.push({
         startX: originX,
         startY: originY,
@@ -1172,6 +1198,7 @@ function addCombo(sim: RoomSimulation, delta: number): void {
 
 function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, originY: number): void {
   if (sim.status !== 'playing') return;
+  const triggerDeck = deckFromY(originY);
   for (let i = 0; i < sim.supportPassives.length; i += 1) {
     const p = sim.supportPassives[i]!;
     if (p.kind !== 'mech_synergy' || p.cooldownTimer > 0) continue;
@@ -1182,7 +1209,7 @@ function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, origin
     if (p.bonusEnergy > 0) {
       addSquadEnergy(sim, p.bonusEnergy);
     }
-    const target = findPriorityAliveEnemy(sim);
+    const target = findPriorityAliveEnemy(sim, triggerDeck);
     let dmg = 0;
     if (target) {
       dmg = Math.max(
@@ -1199,6 +1226,9 @@ function triggerMechSynergyPassives(sim: RoomSimulation, originX: number, origin
       });
       interruptOrStaggerEnemy(sim, target, 0.2, true, false);
       applyEnemyDamage(sim, target, dmg, false);
+    } else {
+      addSquadEnergy(sim, 4);
+      sim.chestBonusCoins += 1;
     }
     sim.eventBus.push(
       'passive-proc',
@@ -1271,20 +1301,22 @@ function findNextEligibleEnemyIndexOnDecks(
 /**
  * Concentrates all battle energy into the single Leader Ultimate gauge (squad[0]),
  * multiplied by Star-element bonus, support `ult_charge_boost` passives, and table Rank.
+ * Relic `extraEnergyOnCombo` is intentionally NOT added here; it triggers only on real combo advances.
  */
 function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
+  if (baseGain <= 0) return;
   const leader = sim.squad[0];
   if (!leader) {
     sim.energy = 0;
     return;
   }
   const gain =
-    (baseGain + sim.pipeline.relicSummary.extraEnergyOnCombo) *
+    baseGain *
     sim.starChargeMult *
     sim.supportUltChargeMult *
     getRankChargeMultiplier(sim.rankLevel);
   leader.energy = Math.min(leader.maxEnergy, leader.energy + gain);
-  sim.energy = Math.min(100, Math.round((leader.energy / leader.maxEnergy) * 100));
+  sim.energy = Math.min(100, Math.floor((leader.energy / leader.maxEnergy) * 100));
 
   // Briefly flash ult_charge_boost support badges on significant charge gains (throttled)
   if (baseGain >= 4 && sim.supportUltChargeMult > 1) {
@@ -1416,11 +1448,31 @@ const PICKUP_MOTE_SENSOR_RADIUS = 10;
 const PICKUP_MOTE_VISUAL_RADIUS = 6;
 const PICKUP_MOTE_TTL = 8;
 
+const ECHO_BUMPER_MIN_CLEARANCE = 28;
+const SPINNER_MAX_BASE_ENERGY_NORMAL = 12;
+const SPINNER_MAX_BASE_ENERGY_OVERDRIVE = 20;
+
+function flushPendingDynamicColliderRemovals(sim: RoomSimulation): void {
+  if (sim.pendingDynamicColliderRemovals.size === 0) return;
+  const cols = sim.world.dynamicColliders;
+  for (let i = cols.length - 1; i >= 0; i -= 1) {
+    if (sim.pendingDynamicColliderRemovals.has(cols[i]!.id)) {
+      cols.splice(i, 1);
+    }
+  }
+  sim.pendingDynamicColliderRemovals.clear();
+}
+
 function removeDynamicCollider(sim: RoomSimulation, colliderId: string): void {
   const cols = sim.world.dynamicColliders;
   for (let i = cols.length - 1; i >= 0; i -= 1) {
     if (cols[i]!.id === colliderId) {
-      cols.splice(i, 1);
+      cols[i]!.active = false;
+      if (sim.isSteppingPhysics) {
+        sim.pendingDynamicColliderRemovals.add(colliderId);
+      } else {
+        cols.splice(i, 1);
+      }
       return;
     }
   }
@@ -1634,7 +1686,7 @@ export function spawnSealedDungeonChest(sim: RoomSimulation): SimDungeonChest | 
         !b.inLaunchLane &&
         Math.hypot(b.x - slot.x, b.y - slot.y) < b.radius + DUNGEON_CHEST_RADIUS + 10,
     );
-    if (overlappingBall && i < slots.length - 1) continue;
+    if (overlappingBall) continue;
     chosen = slot;
     break;
   }
@@ -1901,12 +1953,17 @@ export function firePrismTurretLaser(
         litTargets += 1;
         const midX = (seg.ax + seg.bx) * 0.5;
         const midY = (seg.ay + seg.by) * 0.5;
-        addCombo(sim, 1);
+        addCombo(sim, 1, { deck: 'upper' });
         addSquadEnergy(sim, 4);
         sim.eventBus.push('target-hit', midX, midY, 500, sim.combo, target.id);
         handleUpperTargetBankProgress(sim, target.bank, false, midX, midY);
       }
     }
+  }
+
+  if (hitEnemies === 0) {
+    addSquadEnergy(sim, 4);
+    sim.chestBonusCoins += 1;
   }
 
   sim.eventBus.push('prism-laser-fire', originX, originY, hitEnemies, litTargets, 'prism-turret');
@@ -1918,19 +1975,17 @@ function findPriorityAliveEnemy(
   sim: RoomSimulation,
   preferredDeck?: ActiveDeck,
 ): SimEnemy | undefined {
-  const pool =
-    preferredDeck && sim.enemies.some((e) => e.alive && e.deck === preferredDeck)
-      ? sim.enemies.filter((e) => e.deck === preferredDeck)
-      : sim.enemies;
-  const danger = pool.find(
-    (e) => e.alive && !e.broken && e.chargeProgress >= DANGER_CHARGE_THRESHOLD,
-  );
+  const pool = preferredDeck
+    ? sim.enemies.filter((e) => e.alive && e.deck === preferredDeck)
+    : sim.enemies.filter((e) => e.alive);
+  if (pool.length === 0) return undefined;
+  const danger = pool.find((e) => !e.broken && e.chargeProgress >= DANGER_CHARGE_THRESHOLD);
   if (danger) return danger;
   const active = sim.enemies[sim.activeEnemyIndex];
   if (active?.alive && (!preferredDeck || active.deck === preferredDeck)) return active;
-  const boss = pool.find((e) => e.alive && e.isBoss);
+  const boss = pool.find((e) => e.isBoss);
   if (boss) return boss;
-  return pool.find((e) => e.alive);
+  return pool[0];
 }
 
 function clampMotePosition(
@@ -1955,7 +2010,110 @@ function clampMotePosition(
   };
 }
 
-function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): void {
+function isEchoBumperPositionSafe(
+  sim: RoomSimulation,
+  px: number,
+  py: number,
+  deck: ActiveDeck,
+): boolean {
+  const wallMargin = ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE;
+  const minX = sim.layout.bounds.left + wallMargin;
+  const maxX = sim.layout.launchLane.dividerX - wallMargin;
+  if (px < minX || px > maxX) return false;
+  if (deck === 'upper') {
+    if (py < sim.layout.bounds.top + wallMargin || py > DECK_SPLIT_Y - 110) return false;
+  } else {
+    if (py < DECK_SPLIT_Y + 48 || py > 1054) return false;
+  }
+
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    if (b.respawnTimer > 0 || b.inLaunchLane) continue;
+    if (Math.hypot(b.x - px, b.y - py) < b.radius + ECHO_BUMPER_RADIUS + 4) {
+      return false;
+    }
+  }
+
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const enemy = sim.enemies[i]!;
+    if (
+      enemy.alive &&
+      Math.hypot(enemy.x - px, enemy.y - py) <
+        enemy.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+    ) {
+      return false;
+    }
+  }
+
+  for (let i = 0; i < sim.echoBumpers.length; i += 1) {
+    const echo = sim.echoBumpers[i]!;
+    if (
+      Math.hypot(echo.x - px, echo.y - py) <
+      echo.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+    ) {
+      return false;
+    }
+  }
+
+  if (
+    sim.dungeonChest &&
+    Math.hypot(sim.dungeonChest.x - px, sim.dungeonChest.y - py) <
+      sim.dungeonChest.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+  ) {
+    return false;
+  }
+
+  for (let i = 0; i < sim.layout.bumpers.length; i += 1) {
+    const bumper = sim.layout.bumpers[i]!;
+    if (
+      Math.hypot(bumper.x - px, bumper.y - py) <
+      bumper.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+    ) {
+      return false;
+    }
+  }
+
+  if (
+    sim.layout.starWheel &&
+    Math.hypot(sim.layout.starWheel.x - px, sim.layout.starWheel.y - py) <
+      sim.layout.starWheel.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function findSafeEchoBumperPosition(
+  sim: RoomSimulation,
+  preferredX: number,
+  preferredY: number,
+): { x: number; y: number } | null {
+  const deck = deckFromY(preferredY);
+  if (isEchoBumperPositionSafe(sim, preferredX, preferredY, deck)) {
+    return { x: preferredX, y: preferredY };
+  }
+  const radii = [34, 46];
+  for (let rIdx = 0; rIdx < radii.length; rIdx += 1) {
+    const dist = radii[rIdx]!;
+    for (let k = 0; k < 8; k += 1) {
+      const angle = (k * Math.PI) / 4;
+      const cx = preferredX + Math.cos(angle) * dist;
+      const cy = preferredY + Math.sin(angle) * dist;
+      if (isEchoBumperPositionSafe(sim, cx, cy, deck)) {
+        return { x: cx, y: cy };
+      }
+    }
+  }
+  return null;
+}
+
+function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): boolean {
+  const safePos = findSafeEchoBumperPosition(sim, x, y);
+  if (!safePos) return false;
+  const sx = safePos.x;
+  const sy = safePos.y;
+
   if (sim.echoBumpers.length >= MAX_ECHO_BUMPERS) {
     const oldest = sim.echoBumpers[0];
     if (oldest) removeEchoBumper(sim, oldest.id);
@@ -1968,8 +2126,8 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): vo
     kind: 'circle',
     id: echoId,
     tag: 'echo-bumper',
-    x,
-    y,
+    x: sx,
+    y: sy,
     radius: ECHO_BUMPER_RADIUS,
     restitution: 1.0,
     kickSpeed: ECHO_BUMPER_KICK_SPEED,
@@ -1977,8 +2135,8 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): vo
   };
   const echo: SimEchoBumper = {
     id: echoId,
-    x,
-    y,
+    x: sx,
+    y: sy,
     radius: ECHO_BUMPER_RADIUS,
     maxHits: ECHO_BUMPER_MAX_HITS,
     hits: 0,
@@ -1993,11 +2151,11 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): vo
   sim.world.dynamicColliders.push(collider);
 
   // Spawn 2 Pickup Motes in safe 26-36u ring around the Echo Bumper, avoiding active balls on spawn frame
-  const deck: ActiveDeck = y < DECK_SPLIT_Y ? 'upper' : 'lower';
+  const deck: ActiveDeck = sy < DECK_SPLIT_Y ? 'upper' : 'lower';
   let baseAngle = sim.combatRng.next() * Math.PI * 2;
   const nearestBall = sim.world.balls.find((b) => b.respawnTimer <= 0 && !b.inLaunchLane);
   if (nearestBall) {
-    const ballAngle = Math.atan2(nearestBall.y - y, nearestBall.x - x);
+    const ballAngle = Math.atan2(nearestBall.y - sy, nearestBall.x - sx);
     baseAngle = ballAngle + Math.PI * 0.5 + (sim.combatRng.next() - 0.5) * 0.35;
   }
   const overlapsAnyBall = (px: number, py: number): boolean =>
@@ -2017,8 +2175,8 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): vo
     let angle = baseAngle + i * Math.PI + (sim.combatRng.next() - 0.5) * 0.35;
     let clamped = clampMotePosition(
       sim,
-      x + Math.cos(angle) * dist,
-      y + Math.sin(angle) * dist,
+      sx + Math.cos(angle) * dist,
+      sy + Math.sin(angle) * dist,
       deck,
     );
     // Rotate candidate angle if clamping pushed it onto an active ball
@@ -2026,8 +2184,8 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): vo
       angle += Math.PI / 3;
       clamped = clampMotePosition(
         sim,
-        x + Math.cos(angle) * dist,
-        y + Math.sin(angle) * dist,
+        sx + Math.cos(angle) * dist,
+        sy + Math.sin(angle) * dist,
         deck,
       );
     }
@@ -2059,6 +2217,7 @@ function spawnEchoBumperWithMotes(sim: RoomSimulation, x: number, y: number): vo
     sim.pickupMoteById.set(moteId, mote);
     sim.world.dynamicColliders.push(moteCol);
   }
+  return true;
 }
 
 function spawnBossMilestoneEcho(sim: RoomSimulation): void {
@@ -2069,23 +2228,8 @@ function spawnBossMilestoneEcho(sim: RoomSimulation): void {
     { x: 82, y: 404 },
     { x: 250, y: 404 },
   ];
-  const isClear = (pt: { x: number; y: number }): boolean => {
-    for (const enemy of sim.enemies) {
-      if (
-        enemy.alive &&
-        Math.hypot(enemy.x - pt.x, enemy.y - pt.y) < enemy.radius + ECHO_BUMPER_RADIUS + 14
-      ) {
-        return false;
-      }
-    }
-    for (const echo of sim.echoBumpers) {
-      if (Math.hypot(echo.x - pt.x, echo.y - pt.y) < 30) {
-        return false;
-      }
-    }
-    return true;
-  };
-  const chosen = candidates.find(isClear) ?? candidates[0]!;
+  const chosen = candidates.find((pt) => isEchoBumperPositionSafe(sim, pt.x, pt.y, 'upper'));
+  if (!chosen) return;
   spawnEchoBumperWithMotes(sim, chosen.x, chosen.y);
 }
 
@@ -2103,11 +2247,12 @@ function triggerCrossShot(
 ): void {
   sim.comboShotTarget.chainCount += 1;
   const chain = sim.comboShotTarget.chainCount;
-  addCombo(sim, 3);
+  const triggerDeck = deckFromY(originY);
+  addCombo(sim, 3, { deck: triggerDeck });
   addSquadEnergy(sim, 8);
   addTableRankEnergy(sim, 12);
 
-  const target = findPriorityAliveEnemy(sim);
+  const target = findPriorityAliveEnemy(sim, triggerDeck);
   let dmg = 0;
   if (target) {
     const mult = 1.1 + Math.min(chain, 3) * 0.15;
@@ -2121,6 +2266,9 @@ function triggerCrossShot(
       elapsed: 0,
       duration: 0.34,
     });
+  } else {
+    addSquadEnergy(sim, 6);
+    sim.chestBonusCoins += 2;
   }
 
   sim.eventBus.push(
@@ -2407,8 +2555,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const member = sim.squad[0];
   if (!member) return false;
 
-  const legacyReady = sim.energy >= 100;
-  if (member.energy < member.maxEnergy && !legacyReady) return false;
+  if (member.energy < member.maxEnergy) return false;
 
   member.energy = 0;
   sim.energy = 0;
@@ -2420,7 +2567,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const scaleFactor = 1 + (member.skillLevel - 1) * 0.2;
 
   if (skill.bonusCombo > 0) {
-    addCombo(sim, skill.bonusCombo);
+    addCombo(sim, skill.bonusCombo, { grantRelicEnergy: false });
   }
 
   if (skill.healAmount > 0) {
@@ -2587,12 +2734,12 @@ function isInReturnRailZone(x: number, y: number): boolean {
 
 function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
   sim.railArcCooldown = 1.2;
-  addCombo(sim, 2);
+  const arcDeck = deckFromY(y);
+  addCombo(sim, 2, { deck: arcDeck });
   addSquadEnergy(sim, 10);
   addTableRankEnergy(sim, RANK_ENERGY_REWARDS.railArc);
 
-  const active = sim.enemies[sim.activeEnemyIndex];
-  const target = active?.alive ? active : sim.enemies.find((e) => e.alive);
+  const target = findPriorityAliveEnemy(sim, arcDeck);
   let interrupted = false;
   let arcDmg = 0;
 
@@ -2604,6 +2751,9 @@ function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
       Math.round(sim.baseAtk * 1.15 * arcMult * getRankDmgMultiplier(sim.rankLevel)),
     );
     applyEnemyDamage(sim, target, arcDmg, interrupted);
+  } else {
+    addSquadEnergy(sim, 5);
+    sim.chestBonusCoins += 1;
   }
 
   sim.eventBus.push('rail-arc', x, y, arcDmg, interrupted ? 1 : 0, target?.id ?? '');
@@ -2684,807 +2834,824 @@ export function stepRoomFrame(
   const { mechanicByColliderId, enemyById } = sim;
   const prevDrainCount = sim.world.drainCount;
 
-  const steps = advancePhysicsFrame(
-    sim.world,
-    rawFrameDt,
-    () =>
-      sim.autoFlipperBot
-        ? computeAutoFlipperInput(sim.world, sim.botProfile, sim.combatRng, sim, SUB_DT)
-        : manualInput,
-    sim.eventBus,
-    {
-      onSubstepForce: (ball, subDt) => {
-        if (sim.status !== 'playing') return;
-        sim.sporeGeyser?.applyForceToBall(ball, subDt);
-        sim.gravityWell?.applyForceToBall(ball, subDt);
-      },
-      onCampHoleTrigger: (_ball, isFirstHealMode) => {
-        if (sim.status !== 'playing') return;
-        if (isFirstHealMode && !sim.campHoleHealedThisStage) {
-          sim.hp = Math.min(sim.maxHp, sim.hp + CAMP_HOLE_HEAL_HP);
-          addSquadEnergy(sim, CAMP_HOLE_FIRST_ENERGY);
-          sim.campHoleHealedThisStage = true;
-          sim.world.campHoleInstantEject = true;
-        } else {
-          addSquadEnergy(sim, CAMP_HOLE_REPEAT_ENERGY);
-        }
-      },
-      onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
-        if (sim.status !== 'playing') return;
+  let steps = 0;
+  sim.isSteppingPhysics = true;
+  try {
+    steps = advancePhysicsFrame(
+      sim.world,
+      rawFrameDt,
+      () =>
+        sim.autoFlipperBot
+          ? computeAutoFlipperInput(sim.world, sim.botProfile, sim.combatRng, sim, SUB_DT)
+          : manualInput,
+      sim.eventBus,
+      {
+        onSubstepForce: (ball, subDt) => {
+          if (sim.status !== 'playing') return;
+          sim.sporeGeyser?.applyForceToBall(ball, subDt);
+          sim.gravityWell?.applyForceToBall(ball, subDt);
+        },
+        onCampHoleTrigger: (_ball, isFirstHealMode) => {
+          if (sim.status !== 'playing') return;
+          if (isFirstHealMode && !sim.campHoleHealedThisStage) {
+            sim.hp = Math.min(sim.maxHp, sim.hp + CAMP_HOLE_HEAL_HP);
+            addSquadEnergy(sim, CAMP_HOLE_FIRST_ENERGY);
+            sim.campHoleHealedThisStage = true;
+            sim.world.campHoleInstantEject = true;
+          } else {
+            addSquadEnergy(sim, CAMP_HOLE_REPEAT_ENERGY);
+          }
+        },
+        onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
+          if (sim.status !== 'playing') return;
+          const hitDeck = deckFromY(hitBall.y);
 
-        const mech = mechanicByColliderId.get(collider.id);
-        const wasRolloverLit =
-          collider.tag === 'rollover' && mech instanceof StarRolloverMechanic
-            ? mech.isLit()
-            : false;
-        const preTargetMech =
-          collider.tag === 'target' ? sim.dropTargets.find((t) => t.id === collider.id) : undefined;
-        const wasTargetLit = preTargetMech ? preTargetMech.isLit() : false;
-        const triggered = mech
-          ? mech.onBallInteract({
-              colliderId: collider.id,
-              ballId: hitBall.id,
-              ballX: hitBall.x,
-              ballY: hitBall.y,
+          const mech = mechanicByColliderId.get(collider.id);
+          const wasRolloverLit =
+            collider.tag === 'rollover' && mech instanceof StarRolloverMechanic
+              ? mech.isLit()
+              : false;
+          const preTargetMech =
+            collider.tag === 'target'
+              ? sim.dropTargets.find((t) => t.id === collider.id)
+              : undefined;
+          const wasTargetLit = preTargetMech ? preTargetMech.isLit() : false;
+          const triggered = mech
+            ? mech.onBallInteract({
+                colliderId: collider.id,
+                ballId: hitBall.id,
+                ballX: hitBall.x,
+                ballY: hitBall.y,
+                impactSpeed,
+                normalX: nx,
+                normalY: ny,
+              })
+            : true;
+
+          if (collider.tag === 'bumper' && collider.kind === 'circle') {
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            const bumperEnergy =
+              mech instanceof MushroomBumperMechanic && mech.isUpperCore
+                ? mech.isGolden()
+                  ? UPPER_BUMPER_GOLDEN_ENERGY
+                  : UPPER_BUMPER_BASE_ENERGY
+                : LOWER_BUMPER_BASE_ENERGY;
+            addSquadEnergy(sim, bumperEnergy);
+            addTableRankEnergy(sim, RANK_ENERGY_REWARDS.bumper);
+            sim.eventBus.push(
+              'bumper-hit',
+              collider.x,
+              collider.y,
               impactSpeed,
-              normalX: nx,
-              normalY: ny,
-            })
-          : true;
-
-        if (collider.tag === 'bumper' && collider.kind === 'circle') {
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          const bumperEnergy =
-            mech instanceof MushroomBumperMechanic && mech.isUpperCore
-              ? mech.isGolden()
-                ? UPPER_BUMPER_GOLDEN_ENERGY
-                : UPPER_BUMPER_BASE_ENERGY
-              : LOWER_BUMPER_BASE_ENERGY;
-          addSquadEnergy(sim, bumperEnergy);
-          addTableRankEnergy(sim, RANK_ENERGY_REWARDS.bumper);
-          sim.eventBus.push(
-            'bumper-hit',
-            collider.x,
-            collider.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-        } else if (collider.tag === 'guard-post' && collider.kind === 'circle') {
-          if (!triggered) return;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 3);
-          sim.eventBus.push(
-            'bumper-hit',
-            collider.x,
-            collider.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-        } else if (collider.tag === 'slingshot') {
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 3);
-          sim.eventBus.push(
-            'slingshot-hit',
-            hitBall.x,
-            hitBall.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-        } else if (collider.tag === 'kickback' && collider.kind === 'circle') {
-          const kb = sim.kickbacks.find((k) => k.id === collider.id);
-          if (kb?.isArmed()) {
-            kb.discharge();
-            hitBall.vy = -Math.max(kb.kickSpeed, Math.abs(hitBall.vy));
-            hitBall.vx = kb.side === 'left' ? 140 : -140;
-            addCombo(sim, 1);
+              sim.combo,
+              collider.id,
+            );
+          } else if (collider.tag === 'guard-post' && collider.kind === 'circle') {
+            if (!triggered) return;
+            addCombo(sim, 1, { deck: hitDeck });
             sim.totalHits += 1;
-            addSquadEnergy(sim, 6);
-            sim.eventBus.push('kickback-save', collider.x, collider.y, kb.kickSpeed, 0, kb.id);
-          }
-        } else if (collider.tag === 'target') {
-          if (!triggered) return;
-          const hitTarget = preTargetMech ?? sim.dropTargets.find((t) => t.id === collider.id);
-          const bank = hitTarget?.bank ?? 'left';
-          const isUpperTarget = bank === 'upper-left' || bank === 'upper-right';
-
-          if (!isUpperTarget || !wasTargetLit) {
-            addCombo(sim, 1);
+            addSquadEnergy(sim, 3);
+            sim.eventBus.push(
+              'bumper-hit',
+              collider.x,
+              collider.y,
+              impactSpeed,
+              sim.combo,
+              collider.id,
+            );
+          } else if (collider.tag === 'slingshot') {
+            addCombo(sim, 1, { deck: hitDeck });
             sim.totalHits += 1;
-            addSquadEnergy(sim, 4);
-          }
-          sim.eventBus.push(
-            'target-hit',
-            hitBall.x,
-            hitBall.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-
-          const bankTargets = sim.dropTargets.filter((t) => t.bank === bank);
-          if (isUpperTarget) {
-            if (!wasTargetLit && bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
-              // Side 2-target bonus + Cross-Shot center-pad lighting (6s)
+            addSquadEnergy(sim, 3);
+            sim.eventBus.push(
+              'slingshot-hit',
+              hitBall.x,
+              hitBall.y,
+              impactSpeed,
+              sim.combo,
+              collider.id,
+            );
+          } else if (collider.tag === 'kickback' && collider.kind === 'circle') {
+            const kb = sim.kickbacks.find((k) => k.id === collider.id);
+            if (kb?.isArmed()) {
+              kb.discharge();
+              hitBall.vy = -Math.max(kb.kickSpeed, Math.abs(hitBall.vy));
+              hitBall.vx = kb.side === 'left' ? 140 : -140;
+              addCombo(sim, 1, { deck: hitDeck });
+              sim.totalHits += 1;
               addSquadEnergy(sim, 6);
-              armComboShot(sim, 'center-pad', 6);
+              sim.eventBus.push('kickback-save', collider.x, collider.y, kb.kickSpeed, 0, kb.id);
+            }
+          } else if (collider.tag === 'target') {
+            if (!triggered) return;
+            const hitTarget = preTargetMech ?? sim.dropTargets.find((t) => t.id === collider.id);
+            const bank = hitTarget?.bank ?? 'left';
+            const isUpperTarget = bank === 'upper-left' || bank === 'upper-right';
 
-              const allUpperTargets = sim.dropTargets.filter(
-                (t) => t.bank === 'upper-left' || t.bank === 'upper-right',
-              );
-              if (allUpperTargets.length > 0 && allUpperTargets.every((t) => t.isLit())) {
-                for (const t of allUpperTargets) t.resetLit();
-                sim.upperTargetGuideSide = null;
-                sim.overdriveTimer = 8;
-                sim.overdriveMaxDuration = 8;
-                sim.myceliumRing?.setChargeStep(2);
-                for (const sp of sim.spinners) sp.overdriveMult = 2;
-                addTableRankEnergy(sim, 25);
-                sim.eventBus.push(
-                  'overdrive-start',
-                  hitBall.x,
-                  hitBall.y,
-                  8,
-                  sim.tableNumber,
-                  'overdrive',
+            if (!isUpperTarget || !wasTargetLit) {
+              addCombo(sim, 1, { deck: hitDeck });
+              sim.totalHits += 1;
+              addSquadEnergy(sim, 4);
+            }
+            sim.eventBus.push(
+              'target-hit',
+              hitBall.x,
+              hitBall.y,
+              impactSpeed,
+              sim.combo,
+              collider.id,
+            );
+
+            const bankTargets = sim.dropTargets.filter((t) => t.bank === bank);
+            if (isUpperTarget) {
+              if (!wasTargetLit && bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+                // Side 2-target bonus + Cross-Shot center-pad lighting (6s)
+                addSquadEnergy(sim, 6);
+                armComboShot(sim, 'center-pad', 6);
+
+                const allUpperTargets = sim.dropTargets.filter(
+                  (t) => t.bank === 'upper-left' || t.bank === 'upper-right',
                 );
-              } else {
-                sim.upperTargetGuideSide = bank === 'upper-left' ? 'upper-right' : 'upper-left';
+                if (allUpperTargets.length > 0 && allUpperTargets.every((t) => t.isLit())) {
+                  for (const t of allUpperTargets) t.resetLit();
+                  sim.upperTargetGuideSide = null;
+                  sim.overdriveTimer = 8;
+                  sim.overdriveMaxDuration = 8;
+                  sim.myceliumRing?.setChargeStep(2);
+                  for (const sp of sim.spinners) sp.overdriveMult = 2;
+                  addTableRankEnergy(sim, 25);
+                  sim.eventBus.push(
+                    'overdrive-start',
+                    hitBall.x,
+                    hitBall.y,
+                    8,
+                    sim.tableNumber,
+                    'overdrive',
+                  );
+                } else {
+                  sim.upperTargetGuideSide = bank === 'upper-left' ? 'upper-right' : 'upper-left';
+                  sim.eventBus.push(
+                    'target-bank-cleared',
+                    hitBall.x,
+                    hitBall.y,
+                    1,
+                    2,
+                    `target-bank-${bank}`,
+                  );
+                }
+              }
+            } else if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+              for (const t of bankTargets) t.resetLit();
+              armComboShot(sim, 'center-pad', 6);
+              if (bank === 'left') {
+                for (const kb of sim.kickbacks) kb.arm();
+                addCombo(sim, 2, { deck: hitDeck });
+                addSquadEnergy(sim, 12);
+                addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
                 sim.eventBus.push(
                   'target-bank-cleared',
                   hitBall.x,
                   hitBall.y,
                   1,
-                  2,
-                  `target-bank-${bank}`,
+                  0,
+                  'target-bank-left',
+                );
+              } else {
+                const rightKb = sim.kickbacks.find(
+                  (k) => k.id === 'kickback-right' || k.side === 'right',
+                );
+                rightKb?.arm();
+                addCombo(sim, 2, { deck: hitDeck });
+                addSquadEnergy(sim, 10);
+                addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
+                sim.eventBus.push(
+                  'target-bank-cleared',
+                  hitBall.x,
+                  hitBall.y,
+                  1,
+                  1,
+                  'target-bank-right',
                 );
               }
-            }
-          } else if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
-            for (const t of bankTargets) t.resetLit();
-            armComboShot(sim, 'center-pad', 6);
-            if (bank === 'left') {
-              for (const kb of sim.kickbacks) kb.arm();
-              addCombo(sim, 2);
-              addSquadEnergy(sim, 12);
-              addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
-              sim.eventBus.push(
-                'target-bank-cleared',
-                hitBall.x,
-                hitBall.y,
-                1,
-                0,
-                'target-bank-left',
-              );
-            } else {
-              const rightKb = sim.kickbacks.find(
-                (k) => k.id === 'kickback-right' || k.side === 'right',
-              );
-              rightKb?.arm();
-              addCombo(sim, 2);
-              addSquadEnergy(sim, 10);
-              addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
-              sim.eventBus.push(
-                'target-bank-cleared',
-                hitBall.x,
-                hitBall.y,
-                1,
-                1,
-                'target-bank-right',
-              );
-            }
-            if (sim.guardPost) {
-              const dur = sim.guardPost.getDefaultDuration();
-              sim.guardPost.activate(dur);
-              const gpVis = sim.guardPost.getVisualState();
-              sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
-            }
-          }
-        } else if (collider.tag === 'prism-reflector') {
-          if (!triggered) return;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 6);
-          addTableRankEnergy(sim, 5);
-          const upperTarget =
-            sim.enemies.find((e) => e.alive && e.deck === 'upper') ??
-            sim.enemies.find((e) => e.alive);
-          let prismDmg = 0;
-          if (upperTarget) {
-            prismDmg = Math.max(1, Math.round(sim.baseAtk * 0.65));
-            applyEnemyDamage(sim, upperTarget, prismDmg, false);
-            const vis = mech?.getVisualState();
-            sim.myceliumBeam = {
-              startX: vis ? vis.x : hitBall.x,
-              startY: vis ? vis.y : hitBall.y,
-              endX: upperTarget.x,
-              endY: upperTarget.y,
-              elapsed: 0,
-              duration: 0.24,
-            };
-          }
-          sim.eventBus.push(
-            'bumper-hit',
-            hitBall.x,
-            hitBall.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-        } else if (collider.tag === 'star-wheel' && collider.kind === 'circle') {
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          if (mech instanceof StarWheelMechanic) {
-            const spinDir = mech.getSpinDirection();
-            const tx = -ny * spinDir;
-            const ty = nx * spinDir;
-            hitBall.vx += tx * mech.spinImpulse;
-            hitBall.vy += ty * mech.spinImpulse;
-            const speed = Math.hypot(hitBall.vx, hitBall.vy);
-            if (speed > MAX_BALL_SPEED) {
-              const s = MAX_BALL_SPEED / speed;
-              hitBall.vx *= s;
-              hitBall.vy *= s;
-            }
-            addSquadEnergy(sim, mech.isGolden() ? 12 : 8);
-          } else {
-            addSquadEnergy(sim, 8);
-          }
-          addTableRankEnergy(sim, 6);
-          sim.eventBus.push(
-            'bumper-hit',
-            collider.x,
-            collider.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-        } else if (collider.tag === 'rune-gate' && collider.kind === 'circle') {
-          if (!triggered) return;
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 10);
-          addTableRankEnergy(sim, 8);
-          const litGates = sim.runeGates.filter((g) => g.isLit()).length;
-          sim.eventBus.push(
-            'rollover-lit',
-            collider.x,
-            collider.y,
-            litGates,
-            sim.runeGates.length || 2,
-            collider.id,
-          );
-
-          if (sim.runeGates.length > 0 && sim.runeGates.every((g) => g.isLit())) {
-            for (const g of sim.runeGates) g.resetLit();
-            addCombo(sim, 3);
-            addSquadEnergy(sim, 16);
-            addTableRankEnergy(sim, 20);
-            const active = sim.enemies[sim.activeEnemyIndex];
-            const target =
-              (active?.alive && active.deck === 'upper' ? active : undefined) ??
-              sim.enemies.find((e) => e.alive && e.deck === 'upper') ??
-              sim.enemies.find((e) => e.alive);
-            let dmg = 0;
-            let interrupted = false;
-            if (target) {
-              interrupted = interruptOrStaggerEnemy(sim, target, 0.4, true, false);
-              dmg = Math.max(1, Math.round(sim.baseAtk * 1.4));
-              applyEnemyDamage(sim, target, dmg, interrupted);
-              sim.myceliumBeam = {
-                startX: collider.x,
-                startY: collider.y,
-                endX: target.x,
-                endY: target.y,
-                elapsed: 0,
-                duration: 0.34,
-              };
-            }
-            sim.eventBus.push(
-              'mycelium-burst',
-              target ? target.x : collider.x,
-              target ? target.y : collider.y,
-              dmg,
-              interrupted ? 1 : 0,
-              'rune-resonance',
-            );
-          }
-        } else if (collider.tag === 'rollover' && collider.kind === 'circle') {
-          if (!triggered) return;
-          const laneIdx = sim.rollovers.findIndex((r) => r.id === collider.id);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, wasRolloverLit ? 2 : 8);
-          addTableRankEnergy(
-            sim,
-            wasRolloverLit ? RANK_ENERGY_REWARDS.rolloverRepeat : RANK_ENERGY_REWARDS.rolloverLit,
-          );
-          const litCount = sim.rollovers.filter((r) => r.isLit()).length;
-          sim.eventBus.push('rollover-lit', collider.x, collider.y, litCount, 3, collider.id);
-
-          if (sim.skillShotReady && laneIdx === sim.skillShotLaneIndex) {
-            sim.skillShotReady = false;
-            addCombo(sim, 3);
-            addSquadEnergy(sim, 16);
-            sim.eventBus.push('skill-shot', collider.x, collider.y, 1, laneIdx, collider.id);
-          }
-
-          if (sim.rollovers.length > 0 && sim.rollovers.every((r) => r.isLit())) {
-            addCombo(sim, 3);
-            addSquadEnergy(sim, 20);
-            addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
-            const active = sim.enemies[sim.activeEnemyIndex];
-            const target = active?.alive ? active : sim.enemies.find((e) => e.alive);
-            if (target) {
-              interruptOrStaggerEnemy(sim, target, 0.35, true, true);
-            }
-            sim.eventBus.push(
-              'rollover-all-lit',
-              sim.layout.playfieldCenterX,
-              108,
-              20,
-              0,
-              'rollovers',
-            );
-            triggerMechSynergyPassives(sim, sim.layout.playfieldCenterX, 108);
-            for (const r of sim.rollovers) r.resetLit();
-          }
-        } else if (collider.tag === 'mycelium-ring' && collider.kind === 'circle') {
-          if (!triggered || !sim.myceliumRing) return;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 4);
-
-          if (sim.myceliumRing.consumeFullCharge()) {
-            addTableRankEnergy(sim, RANK_ENERGY_REWARDS.myceliumBurst);
-            if (
-              sim.myceliumRing.warpToUpper &&
-              !hitBall.inLaunchLane &&
-              hitBall.respawnTimer <= 0
-            ) {
-              // True Starlight Warp Vortex: teleport ball from lower vortex cleanly into upper ruins open air
-              hitBall.x = sim.layout.playfieldCenterX;
-              hitBall.y = 468;
-              hitBall.vx = (sim.combatRng.next() - 0.5) * 180;
-              hitBall.vy = -560;
-              const trail = sim.ballTrails.get(hitBall.id);
-              if (trail) trail.length = 0;
-              if (hitBall.id === sim.world.ball.id) {
-                sim.ballTrail.length = 0;
+              if (sim.guardPost) {
+                const dur = sim.guardPost.getDefaultDuration();
+                sim.guardPost.activate(dur);
+                const gpVis = sim.guardPost.getVisualState();
+                sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
               }
             }
-            const active = sim.enemies[sim.activeEnemyIndex];
-            const upperAlive = sim.enemies.filter((e) => e.alive && e.deck === 'upper');
-            const target =
-              (active?.alive && active.deck === 'upper' ? active : undefined) ??
-              upperAlive.find((e) => !e.broken && e.chargeProgress >= DANGER_CHARGE_THRESHOLD) ??
-              upperAlive[0] ??
-              (active?.alive ? active : undefined) ??
-              sim.enemies.find((e) => e.alive);
-
-            let interrupted = false;
-            let beamDmg = 0;
-            if (target) {
-              interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
-              beamDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
-              applyEnemyDamage(sim, target, beamDmg, interrupted);
+          } else if (collider.tag === 'prism-reflector') {
+            if (!triggered) return;
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 6);
+            addTableRankEnergy(sim, 5);
+            const vis = mech?.getVisualState();
+            const reflectorDeck = deckFromY(vis ? vis.y : hitBall.y);
+            const upperTarget = findPriorityAliveEnemy(sim, reflectorDeck);
+            let prismDmg = 0;
+            if (upperTarget) {
+              prismDmg = Math.max(1, Math.round(sim.baseAtk * 0.65));
+              applyEnemyDamage(sim, upperTarget, prismDmg, false);
               sim.myceliumBeam = {
-                startX: collider.x,
-                startY: collider.y,
-                endX: target.x,
-                endY: target.y,
+                startX: vis ? vis.x : hitBall.x,
+                startY: vis ? vis.y : hitBall.y,
+                endX: upperTarget.x,
+                endY: upperTarget.y,
                 elapsed: 0,
-                duration: 0.38,
+                duration: 0.24,
               };
+            } else {
+              addSquadEnergy(sim, 4);
+              sim.chestBonusCoins += 1;
             }
             sim.eventBus.push(
-              'mycelium-burst',
-              target ? target.x : collider.x,
-              target ? target.y : collider.y,
-              beamDmg,
-              interrupted ? 1 : 0,
-              target?.id ?? collider.id,
-            );
-            triggerMechSynergyPassives(sim, collider.x, collider.y);
-          } else {
-            sim.eventBus.push(
-              'mycelium-charge',
-              collider.x,
-              collider.y,
-              sim.myceliumRing.getCharges(),
-              sim.myceliumRing.requiredCharges,
+              'bumper-hit',
+              hitBall.x,
+              hitBall.y,
+              impactSpeed,
+              sim.combo,
               collider.id,
             );
-          }
-
-          if (
-            sim.status === 'playing' &&
-            sim.comboShotTarget.target === 'center-pad' &&
-            sim.comboShotTarget.timer > 0
-          ) {
-            triggerCrossShot(sim, collider.x, collider.y, 'center-pad');
-          }
-        } else if (collider.tag === 'spinner') {
-          if (!triggered) return;
-          const sp = sim.spinners.find((s) => s.id === collider.id);
-          if (sp) {
+          } else if (collider.tag === 'star-wheel' && collider.kind === 'circle') {
+            addCombo(sim, 1, { deck: hitDeck });
             sim.totalHits += 1;
-            sim.lastSpinnerTriggerTime[sp.side] = sim.elapsedSeconds;
-            handleOrbitCrossShot(sim, sp.side, hitBall.x, hitBall.y);
-          }
-        } else if (collider.tag === 'echo-bumper' && collider.kind === 'circle') {
-          const echo = sim.echoBumperById.get(collider.id);
-          if (!echo || echo.hitCooldown > 0 || echo.hits >= echo.maxHits) return;
-          echo.hitCooldown = ECHO_BUMPER_HIT_COOLDOWN;
-          echo.hits += 1;
-          echo.pulse = 1;
-          addCombo(sim, 2);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 5);
-          sim.eventBus.push('echo-bumper-hit', echo.x, echo.y, echo.hits, echo.maxHits, echo.id);
-
-          if (echo.hits >= echo.maxHits) {
-            const ex = echo.x;
-            const ey = echo.y;
-            removeEchoBumper(sim, echo.id);
-
-            const echoDeck: ActiveDeck = ey < DECK_SPLIT_Y ? 'upper' : 'lower';
-            const target = findPriorityAliveEnemy(sim, echoDeck);
-            if (target) {
-              const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
-              target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
-              applyEnemyDamage(sim, target, splashDmg, false);
-              sim.homingBeams.push({
-                startX: ex,
-                startY: ey,
-                endX: target.x,
-                endY: target.y,
-                elapsed: 0,
-                duration: 0.28,
-              });
-              sim.eventBus.push('echo-bumper-burst', ex, ey, splashDmg, 1, target.id);
+            if (mech instanceof StarWheelMechanic) {
+              const spinDir = mech.getSpinDirection();
+              const tx = -ny * spinDir;
+              const ty = nx * spinDir;
+              hitBall.vx += tx * mech.spinImpulse;
+              hitBall.vy += ty * mech.spinImpulse;
+              const speed = Math.hypot(hitBall.vx, hitBall.vy);
+              if (speed > MAX_BALL_SPEED) {
+                const s = MAX_BALL_SPEED / speed;
+                hitBall.vx *= s;
+                hitBall.vy *= s;
+              }
+              addSquadEnergy(sim, mech.isGolden() ? 12 : 8);
             } else {
-              addSquadEnergy(sim, 10);
-              sim.chestBonusCoins += 2;
-              sim.eventBus.push('echo-bumper-burst', ex, ey, 10, 0, 'empty');
+              addSquadEnergy(sim, 8);
             }
-            triggerMechSynergyPassives(sim, ex, ey);
-          }
-        } else if (collider.tag === 'pressure-plate' && collider.kind === 'circle') {
-          if (!triggered) return;
-          const plate = sim.pressurePlates.find((p) => p.id === collider.id);
-          if (!plate) return;
-          addCombo(sim, 2);
-          sim.totalHits += 1;
-          const plateDmg = Math.max(1, Math.round(sim.baseAtk * 0.75));
-          let hitCount = 0;
-          for (let i = 0; i < sim.enemies.length; i += 1) {
-            const e = sim.enemies[i]!;
-            if (!e.alive || e.deck !== plate.deck) continue;
-            hitCount += 1;
-            e.chargeProgress = Math.max(0, e.chargeProgress - 0.15);
-            applyEnemyDamage(sim, e, plateDmg, false);
-            sim.homingBeams.push({
-              startX: collider.x,
-              startY: collider.y,
-              endX: e.x,
-              endY: e.y,
-              elapsed: 0,
-              duration: 0.24,
-            });
-          }
-          sim.eventBus.push(
-            'pressure-plate-trigger',
-            collider.x,
-            collider.y,
-            plateDmg,
-            hitCount,
-            plate.id,
-          );
-          triggerMechSynergyPassives(sim, collider.x, collider.y);
-        } else if (collider.tag === 'curse-tile' && collider.kind === 'circle') {
-          const curse = sim.curseTileById.get(collider.id);
-          if (!curse || curse.dispelled) return;
-          const cx = curse.x;
-          const cy = curse.y;
-          const cDeck = curse.deck;
-          const casterId = curse.casterId;
-          removeCurseTile(sim, curse.id);
-
-          const caster = sim.enemyById.get(casterId);
-          const target =
-            caster?.alive && caster.deck === cDeck ? caster : findPriorityAliveEnemy(sim, cDeck);
-          let counterDmg = 0;
-          if (target) {
-            counterDmg = Math.max(2, Math.round(sim.baseAtk * 1.35));
-            target.chargeProgress = Math.max(0, target.chargeProgress - 0.3);
-            applyEnemyDamage(sim, target, counterDmg, true);
-            sim.homingBeams.push({
-              startX: cx,
-              startY: cy,
-              endX: target.x,
-              endY: target.y,
-              elapsed: 0,
-              duration: 0.3,
-            });
-          }
-          addSquadEnergy(sim, 10);
-          addCombo(sim, 2);
-          sim.totalHits += 1;
-          sim.eventBus.push(
-            'curse-tile-dispel',
-            cx,
-            cy,
-            counterDmg,
-            target ? 1 : 0,
-            target?.id ?? casterId,
-          );
-          triggerMechSynergyPassives(sim, cx, cy);
-        } else if (collider.tag === 'brazier' && collider.kind === 'circle') {
-          if (!triggered) return;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 4);
-          let litCount = 0;
-          for (let i = 0; i < sim.braziers.length; i += 1) {
-            if (sim.braziers[i]!.isLit()) litCount += 1;
-          }
-          sim.eventBus.push(
-            'brazier-lit',
-            collider.x,
-            collider.y,
-            litCount,
-            sim.braziers.length,
-            collider.id,
-          );
-          if (sim.braziers.length > 0 && litCount === sim.braziers.length) {
-            for (const b of sim.braziers) b.extinguish();
-            const enchantKind = getTableEnchantKind(sim.tableNumber);
-            sim.ballEnchantTimer = BALL_ENCHANT_DURATION;
-            sim.ballEnchantMaxDuration = BALL_ENCHANT_DURATION;
-            sim.ballEnchantKind = enchantKind;
+            addTableRankEnergy(sim, 6);
             sim.eventBus.push(
-              'ball-enchant-start',
+              'bumper-hit',
               collider.x,
               collider.y,
-              BALL_ENCHANT_DURATION,
-              sim.tableNumber,
-              enchantKind,
+              impactSpeed,
+              sim.combo,
+              collider.id,
             );
-            triggerMechSynergyPassives(sim, collider.x, collider.y);
-          }
-        } else if (collider.tag === 'dungeon-chest' && collider.kind === 'circle') {
-          const chest = sim.dungeonChest;
-          if (!chest || chest.id !== collider.id || chest.hitCooldown > 0 || chest.locks <= 0) {
-            return;
-          }
-          chest.hitCooldown = DUNGEON_CHEST_HIT_COOLDOWN;
-          const lockBreak = sim.ballEnchantTimer > 0 ? 2 : 1;
-          chest.locks = Math.max(0, chest.locks - lockBreak);
-          chest.pulse = 1;
-          sim.chestBonusCoins += 2;
-          addSquadEnergy(sim, 5);
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          sim.eventBus.push(
-            'dungeon-chest-hit',
-            chest.x,
-            chest.y,
-            chest.locks,
-            lockBreak,
-            chest.id,
-          );
-          if (chest.locks <= 0) {
-            const cx = chest.x;
-            const cy = chest.y;
-            removeDungeonChest(sim);
-            unsealDungeonChest(sim, cx, cy);
-          }
-        } else if (collider.tag === 'prism-turret' && collider.kind === 'circle') {
-          if (!triggered || !sim.prismTurret) return;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 4);
-          firePrismTurretLaser(sim, collider.x, collider.y, sim.prismTurret.getAngle());
-        } else if (collider.tag === 'gravity-well-core' && collider.kind === 'circle') {
-          if (!triggered) return;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 3);
-          sim.eventBus.push(
-            'gravity-well-pulse',
-            collider.x,
-            collider.y,
-            impactSpeed,
-            sim.combo,
-            collider.id,
-          );
-        } else if (collider.tag === 'pickup-mote' && collider.kind === 'circle') {
-          const mote = sim.pickupMoteById.get(collider.id);
-          if (!mote || mote.collected) return;
-          const mx = mote.x;
-          const my = mote.y;
-          const mid = mote.id;
-          removePickupMote(sim, mid);
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 3);
-          sim.chestBonusCoins += 1;
-          sim.eventBus.push('pickup-mote', mx, my, 1, 0, mid);
-        } else if (collider.tag === 'capture-ring') {
-          if (!sim.captureRing.isReady()) return;
-          const target = selectCaptureTarget(
-            sim.enemies,
-            sim.layout.captureRing.x,
-            sim.layout.captureRing.y,
-            sim.unlockedSet,
-          );
-          if (!target) return;
-
-          const cd = Math.max(
-            0.4,
-            CAPTURE_RING_BASE_COOLDOWN + sim.pipeline.relicSummary.captureCooldownDelta,
-          );
-          sim.captureRing.triggerThrow(cd);
-          const rate = computeCaptureRate(target, {
-            relicBonus: sim.pipeline.relicSummary.captureRateBonus,
-            campBonus: sim.campCaptureBonus,
-            tableNumber: sim.tableNumber,
-            stage: sim.stage,
-            squadSize: sim.squad.length,
-          });
-          target.captureShakeTimer = CAPTURE_SHAKE_DURATION;
-          target.pendingCaptureSuccess = sim.combatRng.next() < rate;
-          sim.captureProjectile = {
-            targetId: target.id,
-            startX: sim.layout.captureRing.x,
-            startY: sim.layout.captureRing.y,
-            endX: target.x,
-            endY: target.y,
-            elapsed: 0,
-            duration: 0.22,
-          };
-          sim.eventBus.push(
-            'capture-throw',
-            target.x,
-            target.y,
-            Math.round(rate * 100),
-            0,
-            target.id,
-          );
-        } else if (collider.tag === 'enemy') {
-          const enemy = enemyById.get(collider.id);
-          if (!enemy?.alive || enemy.hitCooldown > 0) return;
-
-          enemy.hitCooldown = 0.12;
-          addCombo(sim, 1);
-          sim.totalHits += 1;
-          addSquadEnergy(sim, 8);
-          if (!enemy.alive) return;
-
-          // M2.5b: regular hits push back charge (boosted by support `break_power`);
-          // ANY hit in last 30% red danger zone interrupts & breaks!
-          const staggerAmount =
-            (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) *
-            (1 + sim.supportBreakPowerBonus);
-          const highSpeedBreak = impactSpeed >= 1080;
-          interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
-
-          const activeEnchant = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
-          const isHighSpeedCrit = impactSpeed >= 940;
-          const breakdown = sim.pipeline.computeDamage({
-            baseAtk: sim.baseAtk,
-            impactSpeed,
-            attackerElement: sim.leaderElement,
-            defenderElement: enemy.element,
-            combo: sim.combo,
-            isBroken: enemy.broken,
-            isBossOrElite: enemy.isBoss || enemy.isElite,
-            rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
-            breakPowerBonus: sim.supportBreakPowerBonus,
-            isCrit: isHighSpeedCrit,
-            enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
-          });
-
-          applyEnemyDamage(
-            sim,
-            enemy,
-            breakdown.damage,
-            isHighSpeedCrit || breakdown.elementMult > 1 || enemy.broken,
-          );
-
-          // Table-specific Enchanted Ball procs (strictly same-deck)
-          if (activeEnchant === 'venom-fire') {
-            const splashDmg = Math.max(1, Math.round(breakdown.damage * 0.5));
-            let splashed = 0;
-            for (let i = 0; i < sim.enemies.length; i += 1) {
-              const other = sim.enemies[i]!;
-              if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
-              splashed += 1;
-              applyEnemyDamage(sim, other, splashDmg, false);
-              sim.homingBeams.push({
-                startX: enemy.x,
-                startY: enemy.y,
-                endX: other.x,
-                endY: other.y,
-                elapsed: 0,
-                duration: 0.22,
-              });
-            }
+          } else if (collider.tag === 'rune-gate' && collider.kind === 'circle') {
+            if (!triggered) return;
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 10);
+            addTableRankEnergy(sim, 8);
+            const litGates = sim.runeGates.filter((g) => g.isLit()).length;
             sim.eventBus.push(
-              'enchant-proc',
-              enemy.x,
-              enemy.y,
-              splashed > 0 ? splashDmg : 0,
-              1,
-              enemy.id,
+              'rollover-lit',
+              collider.x,
+              collider.y,
+              litGates,
+              sim.runeGates.length || 2,
+              collider.id,
             );
-          } else if (activeEnchant === 'frost-prism') {
-            if (enemy.alive && enemy.freezeCooldown <= 0) {
-              enemy.freezeTimer = 2.0;
-              enemy.freezeCooldown = 4.0;
-            }
-            let nearest: SimEnemy | null = null;
-            let bestDistSq = Number.POSITIVE_INFINITY;
-            for (let i = 0; i < sim.enemies.length; i += 1) {
-              const other = sim.enemies[i]!;
-              if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
-              const dSq = (other.x - enemy.x) ** 2 + (other.y - enemy.y) ** 2;
-              if (dSq < bestDistSq) {
-                bestDistSq = dSq;
-                nearest = other;
+
+            if (sim.runeGates.length > 0 && sim.runeGates.every((g) => g.isLit())) {
+              for (const g of sim.runeGates) g.resetLit();
+              const gateDeck = deckFromY(collider.y);
+              addCombo(sim, 3, { deck: gateDeck });
+              addSquadEnergy(sim, 16);
+              addTableRankEnergy(sim, 20);
+              const target = findPriorityAliveEnemy(sim, gateDeck);
+              let dmg = 0;
+              let interrupted = false;
+              if (target) {
+                interrupted = interruptOrStaggerEnemy(sim, target, 0.4, true, false);
+                dmg = Math.max(1, Math.round(sim.baseAtk * 1.4));
+                applyEnemyDamage(sim, target, dmg, interrupted);
+                sim.myceliumBeam = {
+                  startX: collider.x,
+                  startY: collider.y,
+                  endX: target.x,
+                  endY: target.y,
+                  elapsed: 0,
+                  duration: 0.34,
+                };
+              } else {
+                addSquadEnergy(sim, 6);
+                sim.chestBonusCoins += 2;
               }
+              sim.eventBus.push(
+                'mycelium-burst',
+                target ? target.x : collider.x,
+                target ? target.y : collider.y,
+                dmg,
+                interrupted ? 1 : 0,
+                'rune-resonance',
+              );
             }
-            let refractDmg = 0;
-            if (nearest) {
-              refractDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
-              applyEnemyDamage(sim, nearest, refractDmg, false);
+          } else if (collider.tag === 'rollover' && collider.kind === 'circle') {
+            if (!triggered) return;
+            const laneIdx = sim.rollovers.findIndex((r) => r.id === collider.id);
+            sim.totalHits += 1;
+            addSquadEnergy(sim, wasRolloverLit ? 2 : 8);
+            addTableRankEnergy(
+              sim,
+              wasRolloverLit ? RANK_ENERGY_REWARDS.rolloverRepeat : RANK_ENERGY_REWARDS.rolloverLit,
+            );
+            const litCount = sim.rollovers.filter((r) => r.isLit()).length;
+            sim.eventBus.push('rollover-lit', collider.x, collider.y, litCount, 3, collider.id);
+
+            if (sim.skillShotReady && laneIdx === sim.skillShotLaneIndex) {
+              sim.skillShotReady = false;
+              addCombo(sim, 3, { deck: 'upper' });
+              addSquadEnergy(sim, 16);
+              sim.eventBus.push('skill-shot', collider.x, collider.y, 1, laneIdx, collider.id);
+            }
+
+            if (sim.rollovers.length > 0 && sim.rollovers.every((r) => r.isLit())) {
+              addCombo(sim, 3, { deck: 'upper' });
+              addSquadEnergy(sim, 20);
+              addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
+              const target = findPriorityAliveEnemy(sim, 'upper');
+              if (target) {
+                interruptOrStaggerEnemy(sim, target, 0.35, true, true);
+              } else {
+                addSquadEnergy(sim, 5);
+                sim.chestBonusCoins += 1;
+              }
+              sim.eventBus.push(
+                'rollover-all-lit',
+                sim.layout.playfieldCenterX,
+                108,
+                20,
+                0,
+                'rollovers',
+              );
+              triggerMechSynergyPassives(sim, sim.layout.playfieldCenterX, 108);
+              for (const r of sim.rollovers) r.resetLit();
+            }
+          } else if (collider.tag === 'mycelium-ring' && collider.kind === 'circle') {
+            if (!triggered || !sim.myceliumRing) return;
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 4);
+
+            if (sim.myceliumRing.consumeFullCharge()) {
+              addTableRankEnergy(sim, RANK_ENERGY_REWARDS.myceliumBurst);
+              if (
+                sim.myceliumRing.warpToUpper &&
+                !hitBall.inLaunchLane &&
+                hitBall.respawnTimer <= 0
+              ) {
+                // True Starlight Warp Vortex: teleport ball from lower vortex cleanly into upper ruins open air
+                hitBall.x = sim.layout.playfieldCenterX;
+                hitBall.y = 468;
+                hitBall.vx = (sim.combatRng.next() - 0.5) * 180;
+                hitBall.vy = -560;
+                const trail = sim.ballTrails.get(hitBall.id);
+                if (trail) trail.length = 0;
+                if (hitBall.id === sim.world.ball.id) {
+                  sim.ballTrail.length = 0;
+                }
+              }
+              const target = findPriorityAliveEnemy(sim, 'upper');
+
+              let interrupted = false;
+              let beamDmg = 0;
+              if (target) {
+                interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
+                beamDmg = Math.max(1, Math.round(sim.baseAtk * 1.35));
+                applyEnemyDamage(sim, target, beamDmg, interrupted);
+                sim.myceliumBeam = {
+                  startX: collider.x,
+                  startY: collider.y,
+                  endX: target.x,
+                  endY: target.y,
+                  elapsed: 0,
+                  duration: 0.38,
+                };
+              } else {
+                addSquadEnergy(sim, 6);
+                sim.chestBonusCoins += 2;
+              }
+              sim.eventBus.push(
+                'mycelium-burst',
+                target ? target.x : collider.x,
+                target ? target.y : collider.y,
+                beamDmg,
+                interrupted ? 1 : 0,
+                target?.id ?? collider.id,
+              );
+              triggerMechSynergyPassives(sim, collider.x, collider.y);
+            } else {
+              sim.eventBus.push(
+                'mycelium-charge',
+                collider.x,
+                collider.y,
+                sim.myceliumRing.getCharges(),
+                sim.myceliumRing.requiredCharges,
+                collider.id,
+              );
+            }
+
+            if (
+              sim.status === 'playing' &&
+              sim.comboShotTarget.target === 'center-pad' &&
+              sim.comboShotTarget.timer > 0
+            ) {
+              triggerCrossShot(sim, collider.x, collider.y, 'center-pad');
+            }
+          } else if (collider.tag === 'spinner') {
+            if (!triggered) return;
+            const sp = sim.spinners.find((s) => s.id === collider.id);
+            if (sp) {
+              sim.totalHits += 1;
+              sim.lastSpinnerTriggerTime[sp.side] = sim.elapsedSeconds;
+              handleOrbitCrossShot(sim, sp.side, hitBall.x, hitBall.y);
+            }
+          } else if (collider.tag === 'echo-bumper' && collider.kind === 'circle') {
+            const echo = sim.echoBumperById.get(collider.id);
+            if (!echo || echo.hitCooldown > 0 || echo.hits >= echo.maxHits) return;
+            echo.hitCooldown = ECHO_BUMPER_HIT_COOLDOWN;
+            echo.hits += 1;
+            echo.pulse = 1;
+            addCombo(sim, 2, { deck: hitDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 5);
+            sim.eventBus.push('echo-bumper-hit', echo.x, echo.y, echo.hits, echo.maxHits, echo.id);
+
+            if (echo.hits >= echo.maxHits) {
+              const ex = echo.x;
+              const ey = echo.y;
+              removeEchoBumper(sim, echo.id);
+
+              const echoDeck: ActiveDeck = ey < DECK_SPLIT_Y ? 'upper' : 'lower';
+              const target = findPriorityAliveEnemy(sim, echoDeck);
+              if (target) {
+                const splashDmg = Math.max(1, Math.round(sim.baseAtk * 0.85));
+                target.chargeProgress = Math.max(0, target.chargeProgress - 0.2);
+                applyEnemyDamage(sim, target, splashDmg, false);
+                sim.homingBeams.push({
+                  startX: ex,
+                  startY: ey,
+                  endX: target.x,
+                  endY: target.y,
+                  elapsed: 0,
+                  duration: 0.28,
+                });
+                sim.eventBus.push('echo-bumper-burst', ex, ey, splashDmg, 1, target.id);
+              } else {
+                addSquadEnergy(sim, 10);
+                sim.chestBonusCoins += 2;
+                sim.eventBus.push('echo-bumper-burst', ex, ey, 10, 0, 'empty');
+              }
+              triggerMechSynergyPassives(sim, ex, ey);
+            }
+          } else if (collider.tag === 'pressure-plate' && collider.kind === 'circle') {
+            if (!triggered) return;
+            const plate = sim.pressurePlates.find((p) => p.id === collider.id);
+            if (!plate) return;
+            addCombo(sim, 2, { deck: plate.deck });
+            sim.totalHits += 1;
+            const plateDmg = Math.max(1, Math.round(sim.baseAtk * 0.75));
+            let hitCount = 0;
+            for (let i = 0; i < sim.enemies.length; i += 1) {
+              const e = sim.enemies[i]!;
+              if (!e.alive || e.deck !== plate.deck) continue;
+              hitCount += 1;
+              e.chargeProgress = Math.max(0, e.chargeProgress - 0.15);
+              applyEnemyDamage(sim, e, plateDmg, false);
               sim.homingBeams.push({
-                startX: enemy.x,
-                startY: enemy.y,
-                endX: nearest.x,
-                endY: nearest.y,
+                startX: collider.x,
+                startY: collider.y,
+                endX: e.x,
+                endY: e.y,
                 elapsed: 0,
                 duration: 0.24,
               });
             }
+            if (hitCount === 0) {
+              addSquadEnergy(sim, 4);
+              sim.chestBonusCoins += 1;
+            }
             sim.eventBus.push(
-              'enchant-proc',
-              nearest ? nearest.x : enemy.x,
-              nearest ? nearest.y : enemy.y,
-              refractDmg,
-              2,
-              nearest?.id ?? enemy.id,
+              'pressure-plate-trigger',
+              collider.x,
+              collider.y,
+              plateDmg,
+              hitCount,
+              plate.id,
             );
-          } else if (activeEnchant === 'starfall') {
-            sim.eventBus.push('enchant-proc', enemy.x, enemy.y, breakdown.damage, 3, enemy.id);
-          }
+            triggerMechSynergyPassives(sim, collider.x, collider.y);
+          } else if (collider.tag === 'curse-tile' && collider.kind === 'circle') {
+            const curse = sim.curseTileById.get(collider.id);
+            if (!curse || curse.dispelled) return;
+            const cx = curse.x;
+            const cy = curse.y;
+            const cDeck = curse.deck;
+            const casterId = curse.casterId;
+            removeCurseTile(sim, curse.id);
 
-          if (sim.supportBreakPowerBonus > 0) {
-            for (let i = 0; i < sim.supportPassives.length; i += 1) {
-              const p = sim.supportPassives[i]!;
-              if (p.kind === 'break_power' && p.cooldownTimer <= 0) {
-                p.procFlashTimer = 0.7;
-                p.cooldownTimer = 0.75;
-                p.procCount += 1;
-                sim.eventBus.push(
-                  'passive-proc',
-                  enemy.x,
-                  enemy.y,
-                  Math.round(p.effectiveValue * 100),
-                  p.slotIndex,
-                  p.creatureId,
-                );
+            const caster = sim.enemyById.get(casterId);
+            const target =
+              caster?.alive && caster.deck === cDeck ? caster : findPriorityAliveEnemy(sim, cDeck);
+            let counterDmg = 0;
+            if (target) {
+              counterDmg = Math.max(2, Math.round(sim.baseAtk * 1.35));
+              target.chargeProgress = Math.max(0, target.chargeProgress - 0.3);
+              applyEnemyDamage(sim, target, counterDmg, true);
+              sim.homingBeams.push({
+                startX: cx,
+                startY: cy,
+                endX: target.x,
+                endY: target.y,
+                elapsed: 0,
+                duration: 0.3,
+              });
+            } else {
+              addSquadEnergy(sim, 4);
+              sim.chestBonusCoins += 1;
+            }
+            addSquadEnergy(sim, 10);
+            addCombo(sim, 2, { deck: cDeck });
+            sim.totalHits += 1;
+            sim.eventBus.push(
+              'curse-tile-dispel',
+              cx,
+              cy,
+              counterDmg,
+              target ? 1 : 0,
+              target?.id ?? casterId,
+            );
+            triggerMechSynergyPassives(sim, cx, cy);
+          } else if (collider.tag === 'brazier' && collider.kind === 'circle') {
+            if (!triggered) return;
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 4);
+            let litCount = 0;
+            for (let i = 0; i < sim.braziers.length; i += 1) {
+              if (sim.braziers[i]!.isLit()) litCount += 1;
+            }
+            sim.eventBus.push(
+              'brazier-lit',
+              collider.x,
+              collider.y,
+              litCount,
+              sim.braziers.length,
+              collider.id,
+            );
+            if (sim.braziers.length > 0 && litCount === sim.braziers.length) {
+              for (const b of sim.braziers) b.extinguish();
+              const enchantKind = getTableEnchantKind(sim.tableNumber);
+              sim.ballEnchantTimer = BALL_ENCHANT_DURATION;
+              sim.ballEnchantMaxDuration = BALL_ENCHANT_DURATION;
+              sim.ballEnchantKind = enchantKind;
+              sim.eventBus.push(
+                'ball-enchant-start',
+                collider.x,
+                collider.y,
+                BALL_ENCHANT_DURATION,
+                sim.tableNumber,
+                enchantKind,
+              );
+              triggerMechSynergyPassives(sim, collider.x, collider.y);
+            }
+          } else if (collider.tag === 'dungeon-chest' && collider.kind === 'circle') {
+            const chest = sim.dungeonChest;
+            if (!chest || chest.id !== collider.id || chest.hitCooldown > 0 || chest.locks <= 0) {
+              return;
+            }
+            chest.hitCooldown = DUNGEON_CHEST_HIT_COOLDOWN;
+            const lockBreak = sim.ballEnchantTimer > 0 ? 2 : 1;
+            chest.locks = Math.max(0, chest.locks - lockBreak);
+            chest.pulse = 1;
+            sim.chestBonusCoins += 2;
+            addSquadEnergy(sim, 5);
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            sim.eventBus.push(
+              'dungeon-chest-hit',
+              chest.x,
+              chest.y,
+              chest.locks,
+              lockBreak,
+              chest.id,
+            );
+            if (chest.locks <= 0) {
+              const cx = chest.x;
+              const cy = chest.y;
+              removeDungeonChest(sim);
+              unsealDungeonChest(sim, cx, cy);
+            }
+          } else if (collider.tag === 'prism-turret' && collider.kind === 'circle') {
+            if (!triggered || !sim.prismTurret) return;
+            addCombo(sim, 1, { deck: 'upper' });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 4);
+            firePrismTurretLaser(sim, collider.x, collider.y, sim.prismTurret.getAngle());
+          } else if (collider.tag === 'gravity-well-core' && collider.kind === 'circle') {
+            if (!triggered) return;
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 3);
+            sim.eventBus.push(
+              'gravity-well-pulse',
+              collider.x,
+              collider.y,
+              impactSpeed,
+              sim.combo,
+              collider.id,
+            );
+          } else if (collider.tag === 'pickup-mote' && collider.kind === 'circle') {
+            const mote = sim.pickupMoteById.get(collider.id);
+            if (!mote || mote.collected) return;
+            const mx = mote.x;
+            const my = mote.y;
+            const mid = mote.id;
+            removePickupMote(sim, mid);
+            addCombo(sim, 1, { deck: hitDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 3);
+            sim.chestBonusCoins += 1;
+            sim.eventBus.push('pickup-mote', mx, my, 1, 0, mid);
+          } else if (collider.tag === 'capture-ring') {
+            if (!sim.captureRing.isReady()) return;
+            const target = selectCaptureTarget(
+              sim.enemies,
+              sim.layout.captureRing.x,
+              sim.layout.captureRing.y,
+              sim.unlockedSet,
+            );
+            if (!target) return;
+
+            const cd = Math.max(
+              0.4,
+              CAPTURE_RING_BASE_COOLDOWN + sim.pipeline.relicSummary.captureCooldownDelta,
+            );
+            sim.captureRing.triggerThrow(cd);
+            const rate = computeCaptureRate(target, {
+              relicBonus: sim.pipeline.relicSummary.captureRateBonus,
+              campBonus: sim.campCaptureBonus,
+              tableNumber: sim.tableNumber,
+              stage: sim.stage,
+              squadSize: sim.squad.length,
+            });
+            target.captureShakeTimer = CAPTURE_SHAKE_DURATION;
+            target.pendingCaptureSuccess = sim.combatRng.next() < rate;
+            sim.captureProjectile = {
+              targetId: target.id,
+              startX: sim.layout.captureRing.x,
+              startY: sim.layout.captureRing.y,
+              endX: target.x,
+              endY: target.y,
+              elapsed: 0,
+              duration: 0.22,
+            };
+            sim.eventBus.push(
+              'capture-throw',
+              target.x,
+              target.y,
+              Math.round(rate * 100),
+              0,
+              target.id,
+            );
+          } else if (collider.tag === 'enemy') {
+            const enemy = enemyById.get(collider.id);
+            if (!enemy?.alive || enemy.hitCooldown > 0) return;
+
+            enemy.hitCooldown = 0.12;
+            addCombo(sim, 1, { deck: enemy.deck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 8);
+            if (!enemy.alive) return;
+
+            // M2.5b: regular hits push back charge (boosted by support `break_power`);
+            // ANY hit in last 30% red danger zone interrupts & breaks!
+            const staggerAmount =
+              (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) *
+              (1 + sim.supportBreakPowerBonus);
+            const highSpeedBreak = impactSpeed >= 1080;
+            interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
+
+            const activeEnchant = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
+            const isHighSpeedCrit = impactSpeed >= 940;
+            const breakdown = sim.pipeline.computeDamage({
+              baseAtk: sim.baseAtk,
+              impactSpeed,
+              attackerElement: sim.leaderElement,
+              defenderElement: enemy.element,
+              combo: sim.combo,
+              isBroken: enemy.broken,
+              isBossOrElite: enemy.isBoss || enemy.isElite,
+              rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
+              breakPowerBonus: sim.supportBreakPowerBonus,
+              isCrit: isHighSpeedCrit,
+              enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
+            });
+
+            applyEnemyDamage(
+              sim,
+              enemy,
+              breakdown.damage,
+              isHighSpeedCrit || breakdown.elementMult > 1 || enemy.broken,
+            );
+
+            // Table-specific Enchanted Ball procs (strictly same-deck)
+            if (activeEnchant === 'venom-fire') {
+              const splashDmg = Math.max(1, Math.round(breakdown.damage * 0.5));
+              let splashed = 0;
+              for (let i = 0; i < sim.enemies.length; i += 1) {
+                const other = sim.enemies[i]!;
+                if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
+                splashed += 1;
+                applyEnemyDamage(sim, other, splashDmg, false);
+                sim.homingBeams.push({
+                  startX: enemy.x,
+                  startY: enemy.y,
+                  endX: other.x,
+                  endY: other.y,
+                  elapsed: 0,
+                  duration: 0.22,
+                });
+              }
+              sim.eventBus.push(
+                'enchant-proc',
+                enemy.x,
+                enemy.y,
+                splashed > 0 ? splashDmg : 0,
+                1,
+                enemy.id,
+              );
+            } else if (activeEnchant === 'frost-prism') {
+              if (enemy.alive && enemy.freezeCooldown <= 0) {
+                enemy.freezeTimer = 2.0;
+                enemy.freezeCooldown = 4.0;
+              }
+              let nearest: SimEnemy | null = null;
+              let bestDistSq = Number.POSITIVE_INFINITY;
+              for (let i = 0; i < sim.enemies.length; i += 1) {
+                const other = sim.enemies[i]!;
+                if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
+                const dSq = (other.x - enemy.x) ** 2 + (other.y - enemy.y) ** 2;
+                if (dSq < bestDistSq) {
+                  bestDistSq = dSq;
+                  nearest = other;
+                }
+              }
+              let refractDmg = 0;
+              if (nearest) {
+                refractDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
+                applyEnemyDamage(sim, nearest, refractDmg, false);
+                sim.homingBeams.push({
+                  startX: enemy.x,
+                  startY: enemy.y,
+                  endX: nearest.x,
+                  endY: nearest.y,
+                  elapsed: 0,
+                  duration: 0.24,
+                });
+              }
+              sim.eventBus.push(
+                'enchant-proc',
+                nearest ? nearest.x : enemy.x,
+                nearest ? nearest.y : enemy.y,
+                refractDmg,
+                2,
+                nearest?.id ?? enemy.id,
+              );
+            } else if (activeEnchant === 'starfall') {
+              sim.eventBus.push('enchant-proc', enemy.x, enemy.y, breakdown.damage, 3, enemy.id);
+            }
+
+            if (sim.supportBreakPowerBonus > 0) {
+              for (let i = 0; i < sim.supportPassives.length; i += 1) {
+                const p = sim.supportPassives[i]!;
+                if (p.kind === 'break_power' && p.cooldownTimer <= 0) {
+                  p.procFlashTimer = 0.7;
+                  p.cooldownTimer = 0.75;
+                  p.procCount += 1;
+                  sim.eventBus.push(
+                    'passive-proc',
+                    enemy.x,
+                    enemy.y,
+                    Math.round(p.effectiveValue * 100),
+                    p.slotIndex,
+                    p.creatureId,
+                  );
+                }
               }
             }
           }
-        }
+        },
       },
-    },
-  );
+    );
+  } finally {
+    sim.isSteppingPhysics = false;
+    flushPendingDynamicColliderRemovals(sim);
+  }
 
   // Prune exited balls from sensor presence sets after physics step
   for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
@@ -3521,16 +3688,24 @@ export function stepRoomFrame(
     }
   }
 
-  // Settle Spinner damped rotation ticks
+  // Settle Spinner damped rotation ticks (capped base energy per spin, no per-tick relic combo bonus)
   const spinnerMult = sim.overdriveTimer > 0 ? 2 : 1;
+  const maxSpinEnergy =
+    spinnerMult > 1 ? SPINNER_MAX_BASE_ENERGY_OVERDRIVE : SPINNER_MAX_BASE_ENERGY_NORMAL;
   for (const sp of sim.spinners) {
     sp.overdriveMult = spinnerMult;
     const ticksDone = sp.consumeTicks(simDt);
     if (ticksDone > 0 && sim.status === 'playing') {
       const vis = sp.getVisualState();
+      const spinnerDeck = deckFromY(vis.y);
       for (let t = 0; t < ticksDone; t += 1) {
-        addCombo(sim, spinnerMult);
-        addSquadEnergy(sim, spinnerMult);
+        addCombo(sim, spinnerMult, { grantRelicEnergy: false, deck: spinnerDeck });
+        const remaining = Math.max(0, maxSpinEnergy - sp.spinEnergyGranted);
+        const energyGrant = Math.min(spinnerMult, remaining);
+        if (energyGrant > 0) {
+          sp.spinEnergyGranted += energyGrant;
+          addSquadEnergy(sim, energyGrant);
+        }
         addTableRankEnergy(sim, spinnerMult);
         sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerMult, sp.pendingTicks, sp.id);
       }
@@ -3827,12 +4002,12 @@ export function stepRoomFrame(
 
   const hasBallInPlay = activeBallDecks.size > 0;
 
-  // Auto-skill trigger for Leader ultimate when enabled (0.35s global throttle)
+  // Auto-skill trigger for Leader ultimate when enabled (1.5s global throttle)
   if (sim.autoSkill && sim.autoSkillCooldown <= 0 && sim.status === 'playing' && hasBallInPlay) {
     const leader = sim.squad[0];
     if (leader && leader.energy >= leader.maxEnergy) {
       if (triggerSquadSkill(sim, 0)) {
-        sim.autoSkillCooldown = 0.35;
+        sim.autoSkillCooldown = 1.5;
       }
     }
   }

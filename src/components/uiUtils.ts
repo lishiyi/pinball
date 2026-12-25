@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { CameraMode } from '../engine/cameraController';
 
 export interface CameraModeOption {
@@ -41,6 +41,28 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Delays enabling a destructive confirmation button for `delayMs` after it appears
+ * to prevent accidental double-tap confirmations.
+ */
+export const CONFIRM_GUARD_DELAY_MS = 400;
+
+export function useDelayedConfirm(active: boolean, delayMs = CONFIRM_GUARD_DELAY_MS): boolean {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!active) {
+      setReady(false);
+      return;
+    }
+    setReady(false);
+    const timer = window.setTimeout(() => setReady(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [active, delayMs]);
+
+  return ready;
 }
 
 /**

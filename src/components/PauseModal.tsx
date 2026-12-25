@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ActiveDeck, CameraMode } from '../engine/cameraController';
 import type { ControlMode } from '../engine/tableSimulation';
 import { zhCN } from '../locales/zh-CN';
-import { CAMERA_MODE_OPTIONS, useModalEscape } from './uiUtils';
+import { CAMERA_MODE_OPTIONS, useDelayedConfirm, useModalEscape } from './uiUtils';
 
 export interface StandalonePerfSummary {
   readonly frameWorkP95Ms: number;
@@ -58,6 +58,7 @@ export function PauseModal({
   const versionTapCountRef = useRef(0);
   const versionTapResetRef = useRef(0);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const abandonConfirmReady = useDelayedConfirm(visible && confirmAbandon);
 
   const handleResume = () => {
     setConfirmAbandon(false);
@@ -252,22 +253,23 @@ export function PauseModal({
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
-                  data-testid="pause-confirm-abandon-btn"
-                  onClick={() => {
-                    setConfirmAbandon(false);
-                    onAbandonRun();
-                  }}
-                  className="sticker-btn min-h-[38px] bg-[#ff7b6b] py-1.5 text-xs font-extrabold text-white"
-                >
-                  确认放弃
-                </button>
-                <button
-                  type="button"
                   data-testid="pause-cancel-abandon-btn"
                   onClick={() => setConfirmAbandon(false)}
                   className="sticker-btn min-h-[38px] bg-[#f7ebd4] py-1.5 text-xs font-extrabold text-[#462c49]"
                 >
                   取消
+                </button>
+                <button
+                  type="button"
+                  data-testid="pause-confirm-abandon-btn"
+                  disabled={!abandonConfirmReady}
+                  onClick={() => {
+                    setConfirmAbandon(false);
+                    onAbandonRun();
+                  }}
+                  className="sticker-btn min-h-[38px] bg-[#ff7b6b] py-1.5 text-xs font-extrabold text-white disabled:opacity-50"
+                >
+                  确认放弃
                 </button>
               </div>
             </div>

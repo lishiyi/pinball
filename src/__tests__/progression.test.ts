@@ -50,11 +50,13 @@ class MemoryStorageAdapter implements StorageAdapter {
   async getItem(key: string): Promise<string | null> {
     return this.store.get(key) ?? null;
   }
-  async setItem(key: string, value: string): Promise<void> {
+  async setItem(key: string, value: string): Promise<boolean> {
     this.store.set(key, value);
+    return true;
   }
-  async removeItem(key: string): Promise<void> {
+  async removeItem(key: string): Promise<boolean> {
     this.store.delete(key);
+    return true;
   }
   async keys(): Promise<string[]> {
     return Array.from(this.store.keys());

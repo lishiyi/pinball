@@ -291,7 +291,12 @@ export function migrateSave(raw: unknown): SaveData | null {
         if (!skillLevels[id]) skillLevels[id] = 1;
       }
 
-      if (runSquad.length > 0) {
+      if (
+        runSquad.length > 0 &&
+        Number.isFinite(run.hp) &&
+        Number.isFinite(run.maxHp) &&
+        run.hp > 0
+      ) {
         const waxMultiplier =
           typeof run.waxMultiplier === 'number' &&
           Number.isFinite(run.waxMultiplier) &&

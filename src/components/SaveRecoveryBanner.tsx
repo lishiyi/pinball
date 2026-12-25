@@ -32,8 +32,8 @@ export function SaveRecoveryBanner({ issue, onDismiss }: SaveRecoveryBannerProps
         <div className="min-w-0 flex-1">
           <div className="text-xs font-extrabold text-[#ffbe55]">{headline}</div>
           <p className="mt-1 text-[11px] leading-snug text-[#f7ebd4]/90">
-            开启新游戏会覆盖主存档位，但不会清除异常备份。建议先复制备份数据妥善留存，或前往设置导入
-            PKP1. 存档码恢复。
+            开启新游戏会覆盖主存档位，但不会清除异常备份。可复制备份数据留存，或在设置中直接粘贴
+            PKP1. 存档码或有效备份 JSON 尝试恢复。
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <button

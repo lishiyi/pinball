@@ -79,10 +79,26 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       await page.getByTestId('settings-validate-btn').click();
       await expect(page.getByTestId('settings-import-error')).toContainText('CRC32');
 
-      // 6. Reset local save -> simulates fresh iPhone Standalone PWA install on Starter screen
+      // 6. Reset local save -> verifies Cancel-left / Confirm-right order, 400ms anti-double-tap guard, and pre-clear auto-backup
       await page.getByTestId('settings-reset-btn').click();
-      await page.getByTestId('settings-reset-confirm-btn').click();
+      const resetCancelBtn = page.getByTestId('settings-reset-cancel-btn');
+      const resetConfirmBtn = page.getByTestId('settings-reset-confirm-btn');
+      await expect(resetCancelBtn).toBeVisible();
+      await expect(resetConfirmBtn).toBeDisabled();
+      const [cancelBox, confirmBox] = await Promise.all([
+        resetCancelBtn.boundingBox(),
+        resetConfirmBtn.boundingBox(),
+      ]);
+      expect(cancelBox).not.toBeNull();
+      expect(confirmBox).not.toBeNull();
+      expect(cancelBox!.x).toBeLessThan(confirmBox!.x);
+      await expect(resetConfirmBtn).toBeEnabled({ timeout: 2000 });
+      await resetConfirmBtn.click();
       await expect(page.getByTestId('starter-picker-view')).toBeVisible();
+      const hasAutoBackup = await page.evaluate(() =>
+        Object.keys(window.localStorage).some((k) => k.startsWith('pokopinball:save_backup_')),
+      );
+      expect(hasAutoBackup).toBe(true);
 
       // 7. Open SettingsModal directly from header on Starter screen & import wrapped PKP1. code
       await page.getByTestId('header-settings-btn').click();
@@ -261,13 +277,23 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     );
     expect(pausedAfterReturn).toBe(true);
 
-    // 5. PauseModal two-step inline abandon confirmation & auto-reset on cancel/close
+    // 5. PauseModal two-step inline abandon confirmation (Cancel left, Confirm right, 400ms guard) & auto-reset on cancel/close
     await page.getByTestId('pause-abandon-btn').click();
     await expect(page.getByTestId('pause-abandon-confirm')).toBeVisible();
     await expect(page.getByTestId('pause-modal')).toBeVisible();
+    const abandonCancelBtn = page.getByTestId('pause-cancel-abandon-btn');
+    const abandonConfirmBtn = page.getByTestId('pause-confirm-abandon-btn');
+    await expect(abandonConfirmBtn).toBeDisabled();
+    const [abandonCancelBox, abandonConfirmBox] = await Promise.all([
+      abandonCancelBtn.boundingBox(),
+      abandonConfirmBtn.boundingBox(),
+    ]);
+    expect(abandonCancelBox).not.toBeNull();
+    expect(abandonConfirmBox).not.toBeNull();
+    expect(abandonCancelBox!.x).toBeLessThan(abandonConfirmBox!.x);
 
     // Cancel returns to single abandon button
-    await page.getByTestId('pause-cancel-abandon-btn').click();
+    await abandonCancelBtn.click();
     await expect(page.getByTestId('pause-abandon-confirm')).toBeHidden();
     await expect(page.getByTestId('pause-abandon-btn')).toBeVisible();
 
@@ -283,7 +309,9 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     await page.getByTestId('battle-pause-btn').click();
     await expect(page.getByTestId('pause-abandon-confirm')).toBeHidden();
     await page.getByTestId('pause-abandon-btn').click();
-    await page.getByTestId('pause-confirm-abandon-btn').click();
+    await expect(abandonConfirmBtn).toBeDisabled();
+    await expect(abandonConfirmBtn).toBeEnabled({ timeout: 2000 });
+    await abandonConfirmBtn.click();
     await expect(page.getByTestId('run-result-view')).toBeVisible();
   });
 

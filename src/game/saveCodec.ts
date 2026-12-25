@@ -158,18 +158,50 @@ export async function encodeSaveCode(save: SaveData): Promise<string> {
 }
 
 /**
- * Validates prefix, base64url framing, CRC32 checksum, deflate-raw stream, and SaveData schema.
+ * Validates either a raw backup JSON save payload or a `PKP1.` base64url + CRC32 + deflate-raw
+ * save code, normalizing the result through `migrateSave`.
  */
 export async function decodeSaveCode(rawInput: string): Promise<DecodeSaveResult> {
-  const compact = rawInput.replace(/\s+/g, '');
-  if (!compact) {
-    return { ok: false, error: 'empty', message: '请先粘贴 PKP1. 存档码' };
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'empty', message: '请先粘贴 PKP1. 存档码或备份 JSON' };
   }
+
+  if (trimmed.startsWith('{')) {
+    if (trimmed.length > MAX_DECOMPRESSED_BYTES) {
+      return {
+        ok: false,
+        error: 'too-large',
+        message: '备份 JSON 过长，请确认未粘贴多余文本',
+      };
+    }
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(trimmed);
+    } catch {
+      return {
+        ok: false,
+        error: 'invalid-schema',
+        message: '备份 JSON 格式损坏，无法解析',
+      };
+    }
+    const migratedJson = migrateSave(parsedJson);
+    if (!migratedJson) {
+      return {
+        ok: false,
+        error: 'invalid-schema',
+        message: '备份 JSON 存档结构无效或版本不受支持',
+      };
+    }
+    return { ok: true, save: migratedJson };
+  }
+
+  const compact = trimmed.replace(/\s+/g, '');
   if (!compact.startsWith(SAVE_CODE_PREFIX)) {
     return {
       ok: false,
       error: 'invalid-prefix',
-      message: '存档码格式不正确，需以 PKP1. 开头',
+      message: '存档格式不正确，需粘贴 PKP1. 存档码或备份 JSON',
     };
   }
   if (compact.length > MAX_ENCODED_CODE_LENGTH) {

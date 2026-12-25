@@ -2,8 +2,8 @@ export const STORAGE_PREFIX = 'pokopinball:';
 
 export interface StorageAdapter {
   getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
+  setItem(key: string, value: string): Promise<boolean>;
+  removeItem(key: string): Promise<boolean>;
   keys(): Promise<string[]>;
 }
 
@@ -20,19 +20,21 @@ export class LocalStorageAdapter implements StorageAdapter {
     }
   }
 
-  async setItem(key: string, value: string): Promise<void> {
+  async setItem(key: string, value: string): Promise<boolean> {
     try {
       window.localStorage.setItem(prefixKey(key), value);
+      return true;
     } catch {
-      // Ignore quota / private browsing errors gracefully.
+      return false;
     }
   }
 
-  async removeItem(key: string): Promise<void> {
+  async removeItem(key: string): Promise<boolean> {
     try {
       window.localStorage.removeItem(prefixKey(key));
+      return true;
     } catch {
-      // Ignore storage access errors gracefully.
+      return false;
     }
   }
 

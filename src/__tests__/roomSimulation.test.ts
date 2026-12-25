@@ -32,14 +32,18 @@ describe('M1 room simulation and auto-flipper bot', () => {
     }
   });
 
-  it('triggers skill pulse at 100 energy and damages all alive enemies', () => {
+  it('triggers skill pulse strictly at maxEnergy and damages all alive enemies', () => {
     const sim = createRoomSimulation(600, 1234);
     expect(triggerSkillPulse(sim)).toBe(false);
 
-    sim.energy = 100;
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy - 0.5;
+    expect(triggerSkillPulse(sim)).toBe(false);
+
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
     const initialTotalHp = sim.enemies.reduce((sum, e) => sum + e.hp, 0);
     expect(triggerSkillPulse(sim)).toBe(true);
     expect(sim.energy).toBe(0);
+    expect(sim.squad[0]!.energy).toBe(0);
 
     const afterTotalHp = sim.enemies.reduce((sum, e) => sum + e.hp, 0);
     expect(afterTotalHp).toBeLessThan(initialTotalHp);

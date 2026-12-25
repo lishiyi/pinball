@@ -7,7 +7,12 @@ import type { SaveData } from '../../game/saveMigrations';
 import { type UpdateState, updateManager } from '../../game/updateManager';
 import { zhCN } from '../../locales/zh-CN';
 import { ALL_BGM_META, type AudioStatus, audioEngine, getBgmTrackMeta } from '../../platform/audio';
-import { CAMERA_MODE_OPTIONS, copyTextToClipboard, useModalEscape } from '../uiUtils';
+import {
+  CAMERA_MODE_OPTIONS,
+  copyTextToClipboard,
+  useDelayedConfirm,
+  useModalEscape,
+} from '../uiUtils';
 
 export interface SettingsModalProps {
   save: SaveData | null;
@@ -54,6 +59,7 @@ export default function SettingsModal({
   const [importError, setImportError] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<SaveData | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const resetConfirmReady = useDelayedConfirm(confirmReset);
 
   useEffect(() => {
     return () => {
@@ -383,7 +389,7 @@ export default function SettingsModal({
                   htmlFor="pkp1-import-textarea"
                   className="block text-xs font-extrabold text-[#462c49]"
                 >
-                  导入 PKP1. 存档码
+                  导入 PKP1. 存档码 / 备份 JSON
                 </label>
                 <textarea
                   id="pkp1-import-textarea"
@@ -395,7 +401,7 @@ export default function SettingsModal({
                     setImportError(null);
                     setPendingImport(null);
                   }}
-                  placeholder="在此粘贴 PKP1. 开头的存档码（自动忽略换行与空格）"
+                  placeholder="在此粘贴 PKP1. 存档码或备份 JSON（自动忽略多余空白）"
                   className="mt-1 w-full rounded-lg border border-[#462c49]/25 bg-white p-1.5 font-mono text-[11px] leading-tight text-[#23152a] placeholder:font-sans placeholder:text-[#5a385e]/55"
                 />
                 <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -516,24 +522,26 @@ export default function SettingsModal({
                       🗑️ 重置本地存档
                     </button>
                   ) : (
-                    <div className="flex gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        data-testid="settings-reset-confirm-btn"
-                        onClick={() => {
-                          setConfirmReset(false);
-                          onResetSave();
-                        }}
-                        className="sticker-btn min-h-[36px] flex-1 bg-[#ff7b6b] py-1.5 text-[11px] font-extrabold text-[#fff8ec]"
-                      >
-                        确认清空全部进度
-                      </button>
-                      <button
-                        type="button"
+                        data-testid="settings-reset-cancel-btn"
                         onClick={() => setConfirmReset(false)}
                         className="sticker-btn min-h-[36px] bg-[#f7ebd4] px-3 py-1.5 text-[11px] font-extrabold text-[#462c49]"
                       >
                         取消
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="settings-reset-confirm-btn"
+                        disabled={!resetConfirmReady}
+                        onClick={() => {
+                          setConfirmReset(false);
+                          onResetSave();
+                        }}
+                        className="sticker-btn min-h-[36px] bg-[#ff7b6b] py-1.5 text-[11px] font-extrabold text-[#fff8ec] disabled:opacity-50"
+                      >
+                        确认清空全部进度
                       </button>
                     </div>
                   )}

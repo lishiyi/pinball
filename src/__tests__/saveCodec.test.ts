@@ -284,9 +284,11 @@ describe('M4 offscreen glow cache, jelly motion, and 3 dungeon BGM tracks', () =
       },
       async setItem(key, value) {
         store.set(key, value);
+        return true;
       },
       async removeItem(key) {
         store.delete(key);
+        return true;
       },
       async keys() {
         return [...store.keys()];
@@ -333,11 +335,14 @@ describe('M4 offscreen glow cache, jelly motion, and 3 dungeon BGM tracks', () =
     expect(backup?.meta?.detectedVersion).toBe(99);
 
     // 4. Invalid schema (valid JSON, valid version, missing meta) is backed up as invalid_schema
+    //    AND all 3 distinct corrupt payloads are retained in multi-slot history!
     const badSchemaRaw = JSON.stringify({ saveVersion: 2, meta: null });
     await memoryStorage.setItem(SAVE_STORAGE_KEY, badSchemaRaw);
     const badSchemaRes = await manager.loadWithStatus();
     expect(badSchemaRes.save).toBeNull();
     expect(badSchemaRes.issue?.kind).toBe('invalid_schema');
     expect(store.get(SAVE_CORRUPT_BACKUP_KEY)).toBe(badSchemaRaw);
+    const slots = await manager.listCorruptBackups();
+    expect(slots.map((s) => s.raw)).toEqual([brokenRaw, futureRaw, badSchemaRaw]);
   });
 });

@@ -223,9 +223,13 @@ export function App() {
   const controlMode: ControlMode = save?.meta.settings.controlMode ?? 'dual';
   const autoSkill: boolean = save?.meta.settings.autoSkill ?? false;
 
+  const [saveWriteError, setSaveWriteError] = useState(false);
+
   const commitSave = useCallback((next: SaveData) => {
     setSave(next);
-    void saveManager.save(next);
+    void saveManager.save(next).then((ok) => {
+      setSaveWriteError(!ok);
+    });
   }, []);
 
   // Boot: asynchronously load v2 save with corrupt/incompatible auto-backup detection
@@ -427,26 +431,26 @@ export function App() {
     [commitSave],
   );
 
-  const handleImportSave = useCallback(
-    (imported: SaveData) => {
-      setQuickSandboxBattle(false);
-      setManualPause(false);
-      setGuideOpen(false);
-      setActiveMetaModal(null);
-      setRunSummary(null);
-      setSettingsOpen(false);
-      setSaveLoadIssue(null);
-      commitSave(imported);
-      if (!imported.meta.starterPicked) {
-        setPhase('starter');
-      } else if (imported.activeRun?.pendingStageRest) {
-        setPhase('reward');
-      } else {
-        setPhase('home');
-      }
-    },
-    [commitSave],
-  );
+  const handleImportSave = useCallback((imported: SaveData) => {
+    setQuickSandboxBattle(false);
+    setManualPause(false);
+    setGuideOpen(false);
+    setActiveMetaModal(null);
+    setRunSummary(null);
+    setSettingsOpen(false);
+    setSaveLoadIssue(null);
+    setSave(imported);
+    void saveManager.importSave(imported).then((ok) => {
+      setSaveWriteError(!ok);
+    });
+    if (!imported.meta.starterPicked) {
+      setPhase('starter');
+    } else if (imported.activeRun?.pendingStageRest) {
+      setPhase('reward');
+    } else {
+      setPhase('home');
+    }
+  }, []);
 
   const handleResetSave = useCallback(() => {
     audioEngine.stopPreviewBgm();
@@ -458,6 +462,7 @@ export function App() {
     setRestOutcomeToast(null);
     setSettingsOpen(false);
     setSaveLoadIssue(null);
+    setSaveWriteError(false);
     setSave(null);
     void saveManager.clear();
     setPhase('starter');
@@ -981,6 +986,24 @@ export function App() {
         {phase === 'boot' && (
           <div className="flex flex-1 items-center justify-center text-xs font-bold text-[#f7ebd4]/80">
             加载地牢存档中…
+          </div>
+        )}
+
+        {saveWriteError && phase !== 'boot' && (
+          <div
+            role="alert"
+            data-testid="save-write-error-banner"
+            className="mx-auto mt-1.5 flex w-[calc(100%-24px)] max-w-[460px] shrink-0 items-center justify-between gap-2 rounded-xl border border-[#ff7b6b] bg-[#3a1f2d] px-2.5 py-1.5 text-[11px] font-bold text-[#ffe6e2]"
+          >
+            <span>⚠️ 存档写入失败（可能是隐私模式或存储空间不足），进度暂仅保留在内存</span>
+            <button
+              type="button"
+              aria-label="关闭存档写入提示"
+              onClick={() => setSaveWriteError(false)}
+              className="shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[#fff8ec]"
+            >
+              ✕
+            </button>
           </div>
         )}
 

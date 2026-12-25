@@ -312,9 +312,8 @@ export class StarRolloverMechanic implements TableMechanic {
   }
 
   onBallInteract(ctx: BallInteractionContext): boolean {
-    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    if (this.overlappingBallIds.has(ctx.ballId) || this.cooldown > 0) return false;
     this.overlappingBallIds.add(ctx.ballId);
-    if (alreadyInside || this.cooldown > 0) return false;
     this.lit = true;
     this.pulse = 1;
     this.cooldown = 0.35;
@@ -708,9 +707,8 @@ export class MyceliumRingMechanic implements TableMechanic {
   }
 
   onBallInteract(ctx: BallInteractionContext): boolean {
-    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    if (this.overlappingBallIds.has(ctx.ballId) || this.cooldown > 0) return false;
     this.overlappingBallIds.add(ctx.ballId);
-    if (alreadyInside || this.cooldown > 0) return false;
     this.charges = Math.min(this.requiredCharges, this.charges + this.chargeStep);
     this.pulse = 1;
     this.cooldown = this.cooldownSeconds;
@@ -1082,9 +1080,8 @@ export class RuneGateMechanic implements TableMechanic {
   }
 
   onBallInteract(ctx: BallInteractionContext): boolean {
-    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    if (this.overlappingBallIds.has(ctx.ballId) || this.cooldown > 0) return false;
     this.overlappingBallIds.add(ctx.ballId);
-    if (alreadyInside || this.cooldown > 0) return false;
     this.lit = true;
     this.pulse = 1;
     this.cooldown = this.cooldownSeconds;
@@ -1127,6 +1124,7 @@ export class SpinnerMechanic implements TableMechanic {
   spinVelocity = 0;
   spinAngle = 0;
   pendingTicks = 0;
+  spinEnergyGranted = 0;
   overdriveMult = 1;
   private readonly cooldownSeconds: number;
   private readonly collider: SegmentCollider;
@@ -1173,6 +1171,7 @@ export class SpinnerMechanic implements TableMechanic {
   resetSpin(): void {
     this.spinVelocity = 0;
     this.pendingTicks = 0;
+    this.spinEnergyGranted = 0;
     this.tickAngleAccum = 0;
     this.cooldown = 0;
     this.pulse = 0;
@@ -1222,10 +1221,12 @@ export class SpinnerMechanic implements TableMechanic {
   }
 
   onBallInteract(ctx: BallInteractionContext): boolean {
-    const alreadyInside = this.overlappingBallIds.has(ctx.ballId);
+    if (this.overlappingBallIds.has(ctx.ballId) || this.cooldown > 0) return false;
     this.overlappingBallIds.add(ctx.ballId);
-    if (alreadyInside || this.cooldown > 0) return false;
 
+    if (this.pendingTicks === 0) {
+      this.spinEnergyGranted = 0;
+    }
     const ticks = Math.max(2, Math.min(9, Math.floor(ctx.impactSpeed / 130)));
     this.pendingTicks = Math.min(18, this.pendingTicks + ticks);
     this.spinVelocity = Math.max(this.spinVelocity, 10 + this.pendingTicks * 2.6);
@@ -1307,9 +1308,8 @@ export class PressurePlateMechanic implements TableMechanic {
   }
 
   onBallInteract(ctx: BallInteractionContext): boolean {
-    if (this.overlappingBallIds.has(ctx.ballId)) return false;
+    if (this.overlappingBallIds.has(ctx.ballId) || this.cooldown > 0) return false;
     this.overlappingBallIds.add(ctx.ballId);
-    if (this.cooldown > 0) return false;
     this.cooldown = this.cooldownSeconds;
     this.pulse = 1;
     return true;
@@ -1390,9 +1390,8 @@ export class BrazierMechanic implements TableMechanic {
   }
 
   onBallInteract(ctx: BallInteractionContext): boolean {
-    if (this.overlappingBallIds.has(ctx.ballId)) return false;
+    if (this.overlappingBallIds.has(ctx.ballId) || this.cooldown > 0 || this.lit) return false;
     this.overlappingBallIds.add(ctx.ballId);
-    if (this.cooldown > 0 || this.lit) return false;
     this.lit = true;
     this.cooldown = this.cooldownSeconds;
     this.pulse = 1;
