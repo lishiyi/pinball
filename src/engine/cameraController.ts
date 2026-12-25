@@ -1,18 +1,25 @@
+import {
+  type ActiveDeck,
+  type CameraMode,
+  DECK_SPLIT_Y,
+  resolveViewportHeight,
+} from './cameraConfig';
 import { clamp } from './vector';
 
-export type CameraMode = 'discrete-640' | 'follow-580' | 'continuous';
-export type ActiveDeck = 'upper' | 'lower';
+export { type ActiveDeck, type CameraMode, DECK_SPLIT_Y, resolveViewportHeight };
 
-export const DECK_SPLIT_Y = 640;
 export const DECK_HYSTERESIS = 36;
 export const UPPER_ENTER_Y = DECK_SPLIT_Y - DECK_HYSTERESIS; // 604
 export const LOWER_ENTER_Y = DECK_SPLIT_Y + DECK_HYSTERESIS; // 676
 export const MAX_CAMERA_SPEED = 1450;
 export const DECK_SWITCH_COOLDOWN = 0.35;
 export const EMERGENCY_LOWER_Y = 760;
+export const EMERGENCY_UPPER_Y = 480;
+export const UPPER_EXIT_MIN_Y = 618; // Past upper flipper tips (~607u) + ball radius (~8.5u): point of no return
 export const LOWER_LEAD_TIME = 0.15;
 export const FAST_DROP_VY = 400;
-export const UPPER_APEX_Y = 520;
+export const UPPER_APEX_Y = 560;
+export const UPPER_DWELL_SWITCH_SECONDS = 0.28;
 export const CAMERA_GRAVITY = 740;
 export const CONTINUOUS_DEADZONE = 42;
 
@@ -32,28 +39,8 @@ export interface CameraState {
   targetY: number;
   cameraVy: number;
   switchCooldown: number;
+  upperDwellTime: number;
   activeDeck: ActiveDeck;
-}
-
-/**
- * Resolves the logical viewport height for a camera mode & available stage height.
- * - `discrete-640`: always 640 (zero blindspot, zero clipping on iPhone SE)
- * - `follow-580`: 580 zoomed evaluation mode with within-deck micro-follow
- * - `continuous` (Plan B): 580 on short screens (< 560px available height), else 640
- */
-export function resolveViewportHeight(
-  mode: CameraMode,
-  availHeight?: number,
-  debugOverrideHeight?: number | null,
-): number {
-  if (debugOverrideHeight !== undefined && debugOverrideHeight !== null) {
-    return debugOverrideHeight;
-  }
-  if (mode === 'follow-580') return 580;
-  if (mode === 'continuous') {
-    return availHeight !== undefined && availHeight < 560 ? 580 : 640;
-  }
-  return 640;
 }
 
 export function createCameraState(
@@ -72,6 +59,7 @@ export function createCameraState(
     targetY: startY,
     cameraVy: 0,
     switchCooldown: 0,
+    upperDwellTime: 0,
     activeDeck: worldHeight > DECK_SPLIT_Y ? 'lower' : 'upper',
   };
 }
@@ -124,8 +112,11 @@ function smoothDampCamera(
 }
 
 function shouldSwitchLower(ball: CameraBallSample): boolean {
+  if (ball.y > LOWER_ENTER_Y) return true;
   const vy = ball.vy ?? 0;
-  return ball.y > LOWER_ENTER_Y || ball.y + vy * LOWER_LEAD_TIME > DECK_SPLIT_Y;
+  // Only apply downward predictive lead once the ball has cleared the upper flipper tips (UPPER_EXIT_MIN_Y),
+  // so high-speed downward ricochets/shots inside the upper deck never prematurely yank the camera down.
+  return ball.y >= UPPER_EXIT_MIN_Y && vy > 0 && ball.y + vy * LOWER_LEAD_TIME > DECK_SPLIT_Y;
 }
 
 function isFastDropLower(ball: CameraBallSample): boolean {
@@ -141,8 +132,8 @@ function canEnterUpperDeck(ball: CameraBallSample): boolean {
 }
 
 /**
- * Updates the twin-deck camera with predictive lower-deck lead, fast-drop cooldown override,
- * upward apex anti-jitter guard, continuous vertical deadzone, and speed-capped SmoothDamp.
+ * Updates the twin-deck camera with gated predictive lower-deck lead, fast-drop & deep-upper
+ * cooldown overrides, upward apex anti-jitter guard, continuous vertical deadzone, and speed-capped SmoothDamp.
  */
 export function updateCameraState(
   camera: CameraState,
@@ -157,6 +148,7 @@ export function updateCameraState(
     camera.cameraY = 0;
     camera.targetY = 0;
     camera.cameraVy = 0;
+    camera.upperDwellTime = 0;
     camera.activeDeck = 'upper';
     return;
   }
@@ -164,6 +156,7 @@ export function updateCameraState(
   const liveBalls = balls.filter((b) => b.respawnTimer <= 0);
   if (liveBalls.length === 0) {
     // During bottom drain respawn, smoothly settle at lower deck ready for launch
+    camera.upperDwellTime = 0;
     if (camera.activeDeck !== 'lower') {
       camera.activeDeck = 'lower';
       camera.switchCooldown = DECK_SWITCH_COOLDOWN;
@@ -190,30 +183,54 @@ export function updateCameraState(
   const singleAtRest = liveBalls.length === 1 && liveBalls[0]!.atPlungerRest;
   if (singleAtRest) {
     camera.activeDeck = 'lower';
+    camera.upperDwellTime = 0;
   } else {
-    // Emergency lower break: if viewing upper deck and any ball is diving fast toward lower deck
+    const allAboveUpperEnter = liveBalls.every((b) => b.y < UPPER_ENTER_Y && !shouldSwitchLower(b));
+    if (camera.activeDeck === 'lower' && allAboveUpperEnter) {
+      camera.upperDwellTime += safeDt;
+    } else {
+      camera.upperDwellTime = 0;
+    }
+
+    // Emergency lower break: if viewing upper deck and any ball is diving fast past upper flippers
     // or already deep below EMERGENCY_LOWER_Y, immediately override cooldown.
     const emergencyLower =
       camera.activeDeck === 'upper' &&
       liveBalls.some((b) => b.y > EMERGENCY_LOWER_Y || isFastDropLower(b));
 
+    // Emergency upper break: if viewing lower deck and all live balls are deep inside the upper deck
+    // (e.g. Starlight Warp Vortex teleport or remaining upper ball after lower multiball drains),
+    // immediately override cooldown so the player never stares at an empty lower deck.
+    const emergencyUpper =
+      camera.activeDeck === 'lower' &&
+      liveBalls.every((b) => b.y < EMERGENCY_UPPER_Y && !shouldSwitchLower(b));
+
     if (emergencyLower) {
       camera.activeDeck = 'lower';
       camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+      camera.upperDwellTime = 0;
+    } else if (emergencyUpper) {
+      camera.activeDeck = 'upper';
+      camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+      camera.upperDwellTime = 0;
     } else if (camera.switchCooldown <= 0) {
       // Multi-ball priority: if ANY ball is on/entering the lower deck, lock lower deck to prevent drains
       const hasLowerBallStrict = liveBalls.some(shouldSwitchLower);
-      const hasLowerBallSoft = liveBalls.some((b) => b.y >= UPPER_ENTER_Y || shouldSwitchLower(b));
-      const allUpper = liveBalls.every(canEnterUpperDeck);
+      const hasLowerBallSoft = liveBalls.some((b) => b.y >= DECK_SPLIT_Y || shouldSwitchLower(b));
+      const allUpper =
+        liveBalls.every(canEnterUpperDeck) ||
+        (allAboveUpperEnter && camera.upperDwellTime >= UPPER_DWELL_SWITCH_SECONDS);
 
       if (camera.activeDeck === 'lower') {
         if (allUpper) {
           camera.activeDeck = 'upper';
           camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+          camera.upperDwellTime = 0;
         }
       } else if (hasLowerBallStrict || (liveBalls.length > 1 && hasLowerBallSoft)) {
         camera.activeDeck = 'lower';
         camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+        camera.upperDwellTime = 0;
       }
     }
   }

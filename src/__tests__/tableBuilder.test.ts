@@ -519,8 +519,30 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     expect(cam.activeDeck).toBe('lower');
   });
 
-  it('triggers predictive downward deck switch (y + vy*0.15 > 640), breaks cooldown on fast drop (vy > 400), and debounces weak upward shots', () => {
-    // 1. Predictive lower lead: y=612 < 640 with vy=240 -> 612 + 36 = 648 > 640 switches early
+  it('gates predictive downward switch past upper flipper tips, never yanks camera down while ball is on upper deck, and recovers via emergency upper break & dwell timer', () => {
+    // 1. High-speed downward balls STILL inside the upper deck (above/at upper flippers y <= 617)
+    // must NOT prematurely switch the camera to the lower deck
+    const upperGuardCam = createCameraState(1280, 640, 'discrete-640');
+    upperGuardCam.activeDeck = 'upper';
+    upperGuardCam.cameraY = 0;
+    upperGuardCam.targetY = 0;
+    upperGuardCam.switchCooldown = 0;
+    for (const sample of [
+      { y: 480, vy: 1090 }, // mid-upper bumper/enemy ricochet
+      { y: 540, vy: 700 }, // above upper inlanes
+      { y: 585, vy: 450 }, // at upper flipper pivot (y=578)
+      { y: 612, vy: 240 }, // grazing upper flipper tip (~607 + 8.5 = 615.5)
+    ]) {
+      updateCameraState(
+        upperGuardCam,
+        [{ ...sample, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+        1 / 60,
+      );
+      expect(upperGuardCam.activeDeck).toBe('upper');
+      expect(upperGuardCam.targetY).toBe(0);
+    }
+
+    // 2. Predictive lower lead AFTER clearing upper flipper tips: y=620 >= 618 with vy=240 -> 620 + 36 = 656 > 640
     const leadCam = createCameraState(1280, 640, 'discrete-640');
     leadCam.activeDeck = 'upper';
     leadCam.cameraY = 0;
@@ -528,13 +550,13 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     leadCam.switchCooldown = 0;
     updateCameraState(
       leadCam,
-      [{ y: 612, vy: 240, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      [{ y: 620, vy: 240, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
       1 / 60,
     );
     expect(leadCam.activeDeck).toBe('lower');
     expect(leadCam.targetY).toBe(640);
 
-    // 2. Fast-drop cooldown bypass: even during 0.35s cooldown, vy=450 > 400 with y+vy*0.15 > 640 switches immediately
+    // 3. Fast-drop cooldown bypass: once past upper flipper tips (y=620 >= 618), vy=450 > 400 breaks cooldown immediately
     const fastCam = createCameraState(1280, 640, 'discrete-640');
     fastCam.activeDeck = 'upper';
     fastCam.cameraY = 0;
@@ -542,13 +564,13 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     fastCam.switchCooldown = 0.3;
     updateCameraState(
       fastCam,
-      [{ y: 585, vy: 450, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      [{ y: 620, vy: 450, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
       1 / 60,
     );
     expect(fastCam.activeDeck).toBe('lower');
     expect(fastCam.targetY).toBe(640);
 
-    // 3. Upward weak-shot debounce: crossing y=590 with weak vy=-120 (apex ~580 > 520) stays on lower deck
+    // 4. Upward weak-shot debounce: crossing y=590 with weak vy=-120 (apex ~580 > 560) stays on lower deck
     const upCam = createCameraState(1280, 640, 'discrete-640');
     upCam.activeDeck = 'lower';
     upCam.cameraY = 640;
@@ -561,7 +583,7 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     );
     expect(upCam.activeDeck).toBe('lower');
 
-    // Strong upward shot (y=590, vy=-460 -> apex ~447 <= 520) switches cleanly to upper deck
+    // Strong upward shot (y=590, vy=-460 -> apex ~447 <= 560) switches cleanly to upper deck
     updateCameraState(
       upCam,
       [{ y: 590, vy: -460, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
@@ -571,6 +593,36 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     expect(upCam.targetY).toBe(0);
     // SmoothDamp anti-nausea cap still enforced on fast upward switch
     expect(Math.abs(640 - upCam.cameraY)).toBeLessThanOrEqual(1450 / 60 + 0.05);
+
+    // 5. Emergency upper break: ball deep in upper deck (e.g. Starlight Warp Vortex y=468) breaks cooldown immediately
+    const warpCam = createCameraState(1280, 640, 'discrete-640');
+    warpCam.activeDeck = 'lower';
+    warpCam.cameraY = 640;
+    warpCam.targetY = 640;
+    warpCam.switchCooldown = 0.3;
+    updateCameraState(
+      warpCam,
+      [{ y: 468, vy: -560, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(warpCam.activeDeck).toBe('upper');
+    expect(warpCam.targetY).toBe(0);
+
+    // 6. Upper dwell recovery: ball cradled/resting on upper flipper (y=578, vy=0) recovers to upper deck
+    const dwellCam = createCameraState(1280, 640, 'discrete-640');
+    dwellCam.activeDeck = 'lower';
+    dwellCam.cameraY = 640;
+    dwellCam.targetY = 640;
+    dwellCam.switchCooldown = 0;
+    for (let f = 0; f < 20; f += 1) {
+      updateCameraState(
+        dwellCam,
+        [{ y: 578, vy: 0, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+        1 / 60,
+      );
+    }
+    expect(dwellCam.activeDeck).toBe('upper');
+    expect(dwellCam.targetY).toBe(0);
   });
 });
 

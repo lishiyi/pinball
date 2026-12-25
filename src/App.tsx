@@ -15,7 +15,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { formatHeartsValue, HP_PER_HEART } from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
-import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraController';
+import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraConfig';
 import { computeAspectFit, type StageBox, TABLE_WIDTH } from './engine/stageFit';
 import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/tableSimulation';
 import {
