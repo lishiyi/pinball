@@ -202,7 +202,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     });
     postCaps.push(
       { id: `top-lane-cap-top-${i}`, x: dx, y: topLaneTopY, radius: postCapR, kickSpeed: 0 },
-      { id: `top-lane-cap-bot-${i}`, x: dx, y: topLaneBottomY, radius: postCapR, kickSpeed: 120 },
+      { id: `top-lane-cap-bot-${i}`, x: dx, y: topLaneBottomY, radius: postCapR, kickSpeed: 0 },
     );
   }
 
@@ -653,12 +653,12 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
 
   // Rounded rubber posts on divider tips & upward rail mouth deflectors
   postCaps.push(
-    { id: 'post-left-rail-mouth', x: leftRailInnerX, y: railBottomY, radius: 2, kickSpeed: 120 },
-    { id: 'post-right-rail-mouth', x: rightRailInnerX, y: railBottomY, radius: 2, kickSpeed: 120 },
+    { id: 'post-left-rail-mouth', x: leftRailInnerX, y: railBottomY, radius: 2, kickSpeed: 0 },
+    { id: 'post-right-rail-mouth', x: rightRailInnerX, y: railBottomY, radius: 2, kickSpeed: 0 },
     { id: 'post-lower-deflect-left', x: 82, y: 854, radius: 6, kickSpeed: 280 },
     { id: 'post-lower-deflect-right', x: 250, y: 854, radius: 6, kickSpeed: 280 },
-    { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 150 },
-    { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 150 },
+    { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
+    { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
   );
 
   // Launch lane exit one-way gate

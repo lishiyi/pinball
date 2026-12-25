@@ -626,19 +626,59 @@ export function renderEnemy(
   // Active shared-queue charge ring around currently charging monster
   const inDangerWindow = isActiveQueue && !enemy.broken && enemy.chargeProgress >= 0.7;
   if (isActiveQueue && !enemy.broken) {
-    const pulseBoost = inDangerWindow ? Math.sin(elapsedSeconds * 18) * 1.4 : 0;
+    const progress = Math.max(0, Math.min(1, enemy.chargeProgress));
+    const pulseWave = Math.sin(elapsedSeconds * 18);
+    const pulseBoost = inDangerWindow ? pulseWave * 1.4 : 0;
+    const ringR = r + 6.5 + pulseBoost * 0.45;
+    const startAngle = -Math.PI / 2;
+    const endAngle = startAngle + Math.PI * 2 * progress;
+
+    // Dark translucent backing disc/track for stark contrast on dark purple T3 & bright T2 floors
+    if (inDangerWindow) {
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR + 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(14, 5, 22, 0.52)';
+      ctx.fill();
+
+      // Filled countdown warning wedge showing remaining time before attack fires
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, ringR - 1.5, startAngle, endAngle);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(255, 64, 82, ${(0.24 + (pulseWave + 1) * 0.07).toFixed(3)})`;
+      ctx.fill();
+    }
+
+    // Full dark ring groove behind progress arc
     ctx.beginPath();
-    ctx.arc(
-      0,
-      0,
-      r + 6 + pulseBoost * 0.5,
-      -Math.PI / 2,
-      -Math.PI / 2 + Math.PI * 2 * enemy.chargeProgress,
-    );
-    ctx.lineWidth = inDangerWindow ? 4 : 3;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = inDangerWindow ? '#ff4d57' : '#ffbe55';
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.lineWidth = inDangerWindow ? 7.2 : 5.4;
+    ctx.strokeStyle = 'rgba(10, 4, 18, 0.88)';
     ctx.stroke();
+
+    // Thick primary progress arc (>= 3.5px)
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, startAngle, endAngle);
+    ctx.lineWidth = inDangerWindow ? 4.8 : 3.4;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = inDangerWindow ? '#ff3b52' : '#ffca4b';
+    ctx.stroke();
+
+    // Dual-tone bright gold/cream inner highlight + pulsing outer alert ring during danger phase
+    if (inDangerWindow) {
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, startAngle, endAngle);
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = pulseWave >= 0 ? '#fff2a6' : '#ffd24d';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR + 4.2 + pulseBoost * 0.35, 0, Math.PI * 2);
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = pulseWave >= 0 ? 'rgba(255, 226, 102, 0.92)' : 'rgba(255, 72, 92, 0.85)';
+      ctx.stroke();
+    }
   }
 
   // Golden capture target reticle (4 solid curved corner brackets + diamond pips, zero dashes)
@@ -814,15 +854,27 @@ export function renderEnemy(
     enemy.captureCooldown <= 0 &&
     (enemy.hp / enemy.maxHp <= 0.35 || enemy.broken);
   if (inDangerWindow) {
+    const pulse = Math.sin(elapsedSeconds * 18) >= 0;
+    const labelY = enemy.y - r - (eligible ? 30 : 17);
+    const pillW = 64;
+    const pillH = 18;
     ctx.save();
-    ctx.font = 'bold 10px sans-serif';
+    ctx.beginPath();
+    ctx.roundRect(enemy.x - pillW / 2, labelY - pillH / 2, pillW, pillH, 9);
+    ctx.fillStyle = 'rgba(20, 4, 16, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = pulse ? '#ffe066' : '#ff4d57';
+    ctx.stroke();
+
+    ctx.font = 'bold 11.5px sans-serif';
     ctx.textAlign = 'center';
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = '#23152a';
-    const labelY = enemy.y - r - (eligible ? 22 : 11);
-    ctx.strokeText('撞击打断!', enemy.x, labelY);
-    ctx.fillStyle = '#ff6464';
-    ctx.fillText('撞击打断!', enemy.x, labelY);
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#140410';
+    ctx.strokeText('⚡ 打断!', enemy.x, labelY + 0.5);
+    ctx.fillStyle = pulse ? '#fff4b8' : '#ff8a8a';
+    ctx.fillText('⚡ 打断!', enemy.x, labelY + 0.5);
     ctx.restore();
   }
   if (enemy.freezeTimer > 0) {
@@ -937,10 +989,21 @@ export function renderEnemy(
 
   if (isActiveQueue && !enemy.broken) {
     const chargeY = barY + barH + 2.5;
-    ctx.fillStyle = 'rgba(10, 6, 16, 0.9)';
-    ctx.fillRect(barX - 1, chargeY - 0.5, barW + 2, 4);
-    ctx.fillStyle = inDangerWindow ? '#ff4d57' : '#ffbe55';
-    ctx.fillRect(barX, chargeY, barW * Math.min(1, enemy.chargeProgress), 3);
+    const chargeH = inDangerWindow ? 5.2 : 4;
+    const chargeFillW = barW * Math.max(0, Math.min(1, enemy.chargeProgress));
+    ctx.fillStyle = 'rgba(10, 4, 18, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(barX - 1.5, chargeY - 1, barW + 3, chargeH + 2, 2.5);
+    ctx.fill();
+    if (inDangerWindow) {
+      ctx.strokeStyle = 'rgba(255, 224, 102, 0.78)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = inDangerWindow ? '#ff3b52' : '#ffca4b';
+    ctx.fillRect(barX, chargeY, chargeFillW, chargeH);
+    ctx.fillStyle = inDangerWindow ? 'rgba(255, 242, 166, 0.72)' : 'rgba(255, 255, 255, 0.32)';
+    ctx.fillRect(barX, chargeY, chargeFillW, 1.6);
   }
 
   // Small element pip at left of HP bar with dark rim for crisp readability
@@ -1437,19 +1500,29 @@ export function renderBall(
   ctx.fillStyle = tintGrad;
   ctx.fill();
 
-  // 4. Bottom-right table-themed ambient environment bounce rim
+  // 4. Restrained warm gold/amber precision edge bevel so silver-blue balls stay unmistakable
+  // against Table 2 icy cyan/white crystal bumpers (zero shadowBlur)
+  if (!isGhost) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.85, 0, Math.PI * 2);
+    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = enchantColor ? hexToRgba(enchantColor, 0.88) : 'rgba(255, 206, 98, 0.84)';
+    ctx.stroke();
+  }
+
+  // Bottom-right warm ambient bounce rim accent
   ctx.beginPath();
-  ctx.arc(0, 0, r - 0.9, 0.08 * Math.PI, 0.56 * Math.PI);
-  ctx.lineWidth = 1.65;
+  ctx.arc(0, 0, r - 1.1, 0.08 * Math.PI, 0.56 * Math.PI);
+  ctx.lineWidth = 1.75;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = hexToRgba(enchantColor ?? theme.ambientRim, 0.72);
+  ctx.strokeStyle = hexToRgba(enchantColor ?? (isGhost ? theme.ambientRim : '#ffd670'), 0.88);
   ctx.stroke();
 
-  // Crisp outer machined dark metallic edge
+  // Crisp outer machined dark metallic edge for high-contrast figure-ground separation
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.lineWidth = 1.25;
-  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.65) : 'rgba(12, 16, 26, 0.72)';
+  ctx.arc(0, 0, r + 0.25, 0, Math.PI * 2);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.72) : 'rgba(10, 12, 22, 0.88)';
   ctx.stroke();
 
   // 5. Sharp miniature studio softbox specular highlight at top-left

@@ -68,7 +68,7 @@ export function createBgmAudioGraph(
   bgmDuck.connect(bgmGain);
 
   const bgmFade = ctx.createGain();
-  bgmFade.gain.value = initialTrack.gainScale;
+  bgmFade.gain.value = 0.0001;
   bgmFade.connect(bgmDuck);
 
   const melodicFilter = ctx.createBiquadFilter();
@@ -188,16 +188,66 @@ export function rampBgmFade(
   targetGain: number,
   durationSec: number,
   fromGain?: number,
+  delaySec = 0,
 ): void {
   const now = ctx.currentTime;
+  const startAt = now + Math.max(0, delaySec);
   const gainParam = graph.bgmFade.gain;
-  gainParam.cancelScheduledValues(now);
-  const startVal = fromGain ?? Math.max(0.0001, gainParam.value);
-  gainParam.setValueAtTime(startVal, now);
-  gainParam.linearRampToValueAtTime(
-    Math.max(0.0001, targetGain),
-    now + Math.max(0.015, durationSec),
-  );
+  const clampedTarget = Math.max(0.0001, targetGain);
+  const safeDur = Math.max(0.015, durationSec);
+
+  if (fromGain !== undefined) {
+    gainParam.cancelScheduledValues(now);
+    const startVal = Math.max(0.0001, fromGain);
+    gainParam.setValueAtTime(startVal, startAt);
+    gainParam.linearRampToValueAtTime(clampedTarget, startAt + safeDur);
+    return;
+  }
+
+  const paramWithHold = gainParam as AudioParam & {
+    cancelAndHoldAtTime?: (cancelTime: number) => AudioParam;
+  };
+  if (typeof paramWithHold.cancelAndHoldAtTime === 'function') {
+    try {
+      paramWithHold.cancelAndHoldAtTime(now);
+    } catch {
+      gainParam.cancelScheduledValues(now);
+      gainParam.setValueAtTime(Math.max(0.0001, gainParam.value), now);
+    }
+  } else {
+    gainParam.cancelScheduledValues(now);
+    gainParam.setValueAtTime(Math.max(0.0001, gainParam.value), now);
+  }
+
+  if (delaySec > 0) {
+    gainParam.setValueAtTime(Math.max(0.0001, gainParam.value), startAt);
+  }
+  gainParam.linearRampToValueAtTime(clampedTarget, startAt + safeDur);
+}
+
+/** Disconnects all nodes of a retired BGM graph after its fade-out finishes. */
+export function disposeBgmAudioGraph(graph: BgmAudioGraph): void {
+  const nodes: AudioNode[] = [
+    graph.leadBus,
+    graph.arpBus,
+    graph.bassBus,
+    graph.percBus,
+    graph.melodicFilter,
+    graph.percFilter,
+    graph.delaySend,
+    graph.delayNode,
+    graph.delayFeedback,
+    graph.delayWet,
+    graph.bgmFade,
+    graph.bgmDuck,
+  ];
+  for (const node of nodes) {
+    try {
+      node.disconnect();
+    } catch {
+      // Ignore disconnect errors on already-detached or mocked AudioNodes.
+    }
+  }
 }
 
 /** Temporarily ducks BGM under impactful SFX or musical stingers, then recovers smoothly. */

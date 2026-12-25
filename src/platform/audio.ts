@@ -143,10 +143,16 @@ export class AudioEngine {
   private battleBgmWanted = false;
   private ambientBgmWanted = false;
   private manualPreviewActive = false;
+  private previewRequestId = 0;
+  private readonly retiredGraphTimers = new Set<ReturnType<typeof setTimeout>>();
   private lastSpinnerTickTime = -1;
   private readonly lastSfxTimeByKey = new Map<string, number>();
 
   private status: AudioStatus;
+
+  private isPageVisible(): boolean {
+    return typeof document === 'undefined' || document.visibilityState === 'visible';
+  }
 
   private canPlayThrottled(key: string, minGapMs: number): boolean {
     const nowMs = Date.now();
@@ -209,7 +215,8 @@ export class AudioEngine {
           !this.bgmPausedByVisibility &&
           this.ctx?.state === 'running' &&
           this.status.bgmEnabled &&
-          !this.status.muted
+          !this.status.muted &&
+          this.isPageVisible()
         ) {
           this.syncBgmGraph();
           this.startBgmScheduler(false);
@@ -261,16 +268,42 @@ export class AudioEngine {
     this.bgmRuntime.syncBgmGraphParams(this.ctx, graph, track, this.status.bgmIntensity);
   }
 
-  private fadeInBgm(durationSec = 0.14): void {
+  private fadeInBgm(durationSec = 0.14, delaySec = 0): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmRuntime) return;
     const track = this.bgmRuntime.getBgmTrackSpec(this.status.bgmTheme);
-    this.bgmRuntime.rampBgmFade(this.ctx, graph, track.gainScale, durationSec, 0.001);
+    this.bgmRuntime.rampBgmFade(this.ctx, graph, track.gainScale, durationSec, undefined, delaySec);
   }
 
-  private fadeOutBgm(durationSec = 0.08): void {
-    if (!this.ctx || !this.bgmGraph || !this.bgmRuntime) return;
-    this.bgmRuntime.rampBgmFade(this.ctx, this.bgmGraph, 0.0001, durationSec);
+  /**
+   * Smoothly fades out the active BGM graph from its current gain and isolates it from
+   * future tracks so already-scheduled lookahead notes never overlap a new track or click.
+   */
+  private retireBgmGraph(fadeOutSec = 0.08): boolean {
+    const oldGraph = this.bgmGraph;
+    if (!oldGraph) return false;
+    this.bgmGraph = null;
+    if (!this.ctx || !this.bgmRuntime) return true;
+
+    const runtime = this.bgmRuntime;
+    const now = this.ctx.currentTime;
+    runtime.rampBgmFade(this.ctx, oldGraph, 0.0001, fadeOutSec);
+    oldGraph.delayFeedback.gain.setTargetAtTime(0.0001, now, Math.max(0.015, fadeOutSec * 0.4));
+
+    const cleanupDelayMs = Math.ceil((Math.max(0.015, fadeOutSec) + 0.08) * 1000);
+    const timer = setTimeout(() => {
+      this.retiredGraphTimers.delete(timer);
+      runtime.disposeBgmAudioGraph(oldGraph);
+    }, cleanupDelayMs);
+    this.retiredGraphTimers.add(timer);
+    return true;
+  }
+
+  private transitionBgmTrack(fadeOutSec: number, resetStep: boolean): void {
+    this.stopBgmScheduler();
+    const hadOldGraph = this.retireBgmGraph(fadeOutSec);
+    this.syncBgmGraph();
+    this.startBgmScheduler(resetStep, hadOldGraph ? fadeOutSec : 0);
   }
 
   private duckBgm(duckLevel = 0.56, holdSec = 0.18, releaseSec = 0.26): void {
@@ -391,8 +424,8 @@ export class AudioEngine {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         if (this.status.bgmPlaying) {
-          this.fadeOutBgm(0.05);
           this.stopBgmScheduler();
+          this.retireBgmGraph(0.05);
           this.bgmPausedByVisibility = true;
         }
         if (this.ctx && this.ctx.state === 'running') {
@@ -405,19 +438,14 @@ export class AudioEngine {
           lastEvent: '切入后台 (hidden)',
         });
       } else if (document.visibilityState === 'visible') {
-        void this.resumeFromLifecycle('visibilitychange').then(() => {
-          if (this.bgmPausedByVisibility && this.status.bgmPlaying) {
-            this.bgmPausedByVisibility = false;
-            this.syncBgmGraph();
-            this.startBgmScheduler(false);
-          }
-        });
+        void this.resumeFromLifecycle('visibilitychange');
       }
     });
   }
 
   private maybeAutoStartDesiredBgm(eventPrefix: string): void {
     if (!this.status.bgmEnabled || this.status.muted || this.status.bgmPlaying) return;
+    if (!this.isPageVisible()) return;
     if (this.battleBgmWanted) {
       this.bgmPausedByVisibility = false;
       this.syncBgmGraph();
@@ -491,16 +519,11 @@ export class AudioEngine {
   }
 
   async resumeFromLifecycle(reason: string): Promise<void> {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.isPageVisible()) return;
     const state = this.ctx.state as AudioLifecycleState;
     if (state === 'suspended' || state === 'interrupted') {
       try {
         await this.ctx.resume();
-        this.emit({
-          state: this.ctx.state as AudioLifecycleState,
-          unlocked: this.ctx.state === 'running',
-          lastEvent: `切回恢复 (${reason})`,
-        });
       } catch {
         this.emit({
           state: this.ctx.state as AudioLifecycleState,
@@ -509,15 +532,26 @@ export class AudioEngine {
         });
         return;
       }
+
+      // Re-check visibility after async resume resolves so quick backgrounding never steals audio
+      if (!this.isPageVisible()) {
+        if (this.ctx.state === 'running') {
+          void this.ctx.suspend().catch(() => {
+            // Ignore suspend edge cases on restricted webviews.
+          });
+        }
+        return;
+      }
+
+      this.emit({
+        state: this.ctx.state as AudioLifecycleState,
+        unlocked: this.ctx.state === 'running',
+        lastEvent: `切回恢复 (${reason})`,
+      });
     }
 
-    if (this.ctx.state === 'running') {
-      if (
-        this.bgmPausedByVisibility &&
-        this.status.bgmPlaying &&
-        !this.status.muted &&
-        this.status.bgmEnabled
-      ) {
+    if (this.ctx.state === 'running' && this.isPageVisible() && !this.status.muted) {
+      if (this.bgmPausedByVisibility && this.status.bgmPlaying && this.status.bgmEnabled) {
         this.bgmPausedByVisibility = false;
         this.syncBgmGraph();
         this.startBgmScheduler(false);
@@ -534,10 +568,11 @@ export class AudioEngine {
       sfxEnabled: this.status.sfxEnabled,
     });
     if (muted) {
+      this.previewRequestId += 1;
       this.manualPreviewActive = false;
       this.bgmPausedByVisibility = false;
-      this.fadeOutBgm(0.05);
       this.stopBgmScheduler();
+      this.retireBgmGraph(0.05);
       this.emit({
         muted: true,
         bgmPlaying: false,
@@ -573,9 +608,10 @@ export class AudioEngine {
     });
     this.syncGainNodes();
     if (!enabled) {
+      this.previewRequestId += 1;
       this.manualPreviewActive = false;
-      this.fadeOutBgm(0.07);
       this.stopBgmScheduler();
+      this.retireBgmGraph(0.07);
       if (this.status.bgmPlaying) {
         this.emit({ bgmPlaying: false });
       }
@@ -615,11 +651,10 @@ export class AudioEngine {
       lastEvent: `切换 BGM：${getBgmTrackMeta(theme).name}`,
     });
     if (changed) {
-      this.syncBgmGraph();
       if (this.status.bgmPlaying) {
-        this.fadeOutBgm(0.05);
-        this.stopBgmScheduler();
-        this.startBgmScheduler(true);
+        this.transitionBgmTrack(0.06, true);
+      } else {
+        this.syncBgmGraph();
       }
     }
   }
@@ -642,12 +677,11 @@ export class AudioEngine {
         ? `切换 BGM：${getBgmTrackMeta(theme).name} (${context.intensity})`
         : `BGM 强度 -> ${context.intensity}`,
     });
-    this.syncBgmGraph();
 
     if (themeChanged && this.status.bgmPlaying) {
-      this.fadeOutBgm(0.05);
-      this.stopBgmScheduler();
-      this.startBgmScheduler(true);
+      this.transitionBgmTrack(0.06, true);
+    } else {
+      this.syncBgmGraph();
     }
   }
 
@@ -659,6 +693,7 @@ export class AudioEngine {
     this.battleBgmWanted = active;
 
     if (active) {
+      this.previewRequestId += 1;
       this.ambientBgmWanted = false;
       this.manualPreviewActive = false;
       const themeChanged = this.status.bgmTheme !== theme;
@@ -667,22 +702,21 @@ export class AudioEngine {
 
       if (themeChanged || intensityChanged) {
         this.emit({ bgmTheme: theme, bgmIntensity: nextIntensity });
-        this.syncBgmGraph();
+        if (!themeChanged) {
+          this.syncBgmGraph();
+        }
       }
       if (!this.status.bgmEnabled || this.status.muted) {
         return;
       }
-      if (this.status.unlocked && this.ctx?.state === 'running') {
+      if (this.status.unlocked && this.ctx?.state === 'running' && this.isPageVisible()) {
         this.bgmPausedByVisibility = false;
         if (!this.status.bgmPlaying || themeChanged) {
-          this.fadeOutBgm(0.05);
-          this.stopBgmScheduler();
-          this.syncBgmGraph();
           this.emit({
             bgmPlaying: true,
             lastEvent: `播放 ${getBgmTrackMeta(theme).name} BGM`,
           });
-          this.startBgmScheduler(themeChanged);
+          this.transitionBgmTrack(0.06, themeChanged);
         }
       }
       return;
@@ -690,8 +724,8 @@ export class AudioEngine {
 
     // Leaving active battle or pausing: stop battle BGM unless preview or camp ambience takes over.
     if (!this.manualPreviewActive && !this.ambientBgmWanted && this.status.bgmPlaying) {
-      this.fadeOutBgm(0.09);
       this.stopBgmScheduler();
+      this.retireBgmGraph(0.09);
       this.bgmPausedByVisibility = false;
       this.emit({ bgmPlaying: false, lastEvent: '暂停战斗 BGM' });
     }
@@ -711,28 +745,27 @@ export class AudioEngine {
       const themeChanged = this.status.bgmTheme !== 'camp';
       if (themeChanged || this.status.bgmIntensity !== 'normal') {
         this.emit({ bgmTheme: 'camp', bgmIntensity: 'normal' });
-        this.syncBgmGraph();
+        if (!themeChanged) {
+          this.syncBgmGraph();
+        }
       }
       if (!this.status.bgmEnabled || this.status.muted) return;
-      if (this.status.unlocked && this.ctx?.state === 'running') {
+      if (this.status.unlocked && this.ctx?.state === 'running' && this.isPageVisible()) {
         this.bgmPausedByVisibility = false;
         if (!this.status.bgmPlaying || themeChanged) {
-          this.fadeOutBgm(0.06);
-          this.stopBgmScheduler();
-          this.syncBgmGraph();
           this.emit({
             bgmPlaying: true,
             lastEvent: `播放 ${CAMP_BGM_META.name} BGM`,
           });
-          this.startBgmScheduler(themeChanged);
+          this.transitionBgmTrack(0.06, themeChanged);
         }
       }
       return;
     }
 
     if (this.status.bgmPlaying && this.status.bgmTheme === 'camp') {
-      this.fadeOutBgm(0.09);
       this.stopBgmScheduler();
+      this.retireBgmGraph(0.09);
       this.bgmPausedByVisibility = false;
       this.emit({ bgmPlaying: false, lastEvent: '暂停营地 BGM' });
     }
@@ -793,8 +826,8 @@ export class AudioEngine {
 
   pauseAllForOverlay(): void {
     if (this.status.bgmPlaying) {
-      this.fadeOutBgm(0.06);
       this.stopBgmScheduler();
+      this.retireBgmGraph(0.06);
       this.bgmPausedByVisibility = true;
     }
   }
@@ -1071,7 +1104,7 @@ export class AudioEngine {
     }
   }
 
-  private startBgmScheduler(resetStep = false): void {
+  private startBgmScheduler(resetStep = false, startDelaySec = 0): void {
     if (this.bgmSchedulerTimer !== null || typeof window === 'undefined') return;
     if (resetStep) {
       this.bgmStep = 0;
@@ -1082,8 +1115,9 @@ export class AudioEngine {
       return;
     }
     if (this.ctx) {
-      this.bgmNextNoteTime = this.ctx.currentTime + 0.035;
-      this.fadeInBgm(0.14);
+      const leadSec = Math.max(0.035, startDelaySec);
+      this.bgmNextNoteTime = this.ctx.currentTime + leadSec;
+      this.fadeInBgm(0.14, startDelaySec);
     }
     this.scheduleBgmWindow();
     this.bgmSchedulerTimer = window.setInterval(() => {
@@ -1099,9 +1133,10 @@ export class AudioEngine {
   }
 
   stopBgm(): void {
+    this.previewRequestId += 1;
     this.manualPreviewActive = false;
-    this.fadeOutBgm(0.08);
     this.stopBgmScheduler();
+    this.retireBgmGraph(0.08);
     this.bgmPausedByVisibility = false;
     if (this.status.bgmPlaying) {
       this.emit({ bgmPlaying: false, lastEvent: '停止 BGM' });
@@ -1109,10 +1144,12 @@ export class AudioEngine {
   }
 
   stopPreviewBgm(): void {
+    // Always invalidate any in-flight async previewBgm() request, even before it begins playing
+    this.previewRequestId += 1;
     if (!this.manualPreviewActive) return;
     this.manualPreviewActive = false;
-    this.fadeOutBgm(0.08);
     this.stopBgmScheduler();
+    this.retireBgmGraph(0.08);
     this.bgmPausedByVisibility = false;
     if (this.status.bgmPlaying) {
       this.emit({ bgmPlaying: false, lastEvent: '停止试听 BGM' });
@@ -1132,6 +1169,7 @@ export class AudioEngine {
       this.stopBgm();
       return;
     }
+    const requestId = ++this.previewRequestId;
     if (!this.status.bgmEnabled) {
       this.setBgmEnabled(true);
     }
@@ -1139,19 +1177,24 @@ export class AudioEngine {
       this.setMuted(false);
     }
     const [ok] = await Promise.all([this.unlock('bgm-preview'), this.ensureBgmRuntime()]);
-    if (!ok) return;
+    if (
+      !ok ||
+      requestId !== this.previewRequestId ||
+      this.status.muted ||
+      !this.status.bgmEnabled ||
+      !this.isPageVisible()
+    ) {
+      return;
+    }
     this.manualPreviewActive = true;
     this.bgmPausedByVisibility = false;
-    this.fadeOutBgm(0.05);
-    this.stopBgmScheduler();
     this.emit({
       bgmTheme: theme,
       bgmIntensity: intensity,
       bgmPlaying: true,
       lastEvent: `试听 BGM：${getBgmTrackMeta(theme).name}`,
     });
-    this.syncBgmGraph();
-    this.startBgmScheduler(true);
+    this.transitionBgmTrack(0.06, true);
   }
 
   async togglePreviewBgm(theme?: BgmTheme): Promise<void> {

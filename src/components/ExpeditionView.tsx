@@ -103,7 +103,20 @@ export function ExpeditionView({ run, onEnterActiveTable, onReturnHome }: Expedi
                       第 {config.tableNumber} 台 · {config.name}
                     </h3>
                   </div>
-                  <p className="mt-0.5 text-[11px] font-semibold opacity-80">{config.subtitle}</p>
+                  <p className="mt-0.5 text-[11px] font-semibold opacity-80">
+                    {(() => {
+                      const idx = config.subtitle.lastIndexOf('（');
+                      if (idx === -1) return config.subtitle;
+                      return (
+                        <>
+                          {config.subtitle.slice(0, idx)}
+                          <span className="inline-block whitespace-nowrap">
+                            {config.subtitle.slice(idx)}
+                          </span>
+                        </>
+                      );
+                    })()}
+                  </p>
                 </div>
 
                 {isActive && (

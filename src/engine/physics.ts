@@ -16,7 +16,7 @@ export const AIR_DRAG_PER_SEC = 0.13;
 export const BREEZE_STUCK_SECONDS = 2.5;
 export const TABLE_NUDGE_COOLDOWN_SECONDS = 2.5;
 export const LOOP_WINDOW_SECONDS = 4.2;
-export const LOOP_MIN_HITS = 8;
+export const LOOP_MIN_HITS = 9;
 export const LOOP_MIN_SPAN_SECONDS = 1.6;
 export const LOOP_BUMPER_FALLBACK_WINDOW_SECONDS = 6.0;
 export const LOOP_BUMPER_FALLBACK_HITS = 20;
@@ -126,6 +126,7 @@ export interface PhysicsWorld {
   elapsedTime: number;
   stuckTimer: number;
   breezeCount: number;
+  loopDetectedCount: number;
   loopBreakCount: number;
   nudgeCount: number;
   nudgeCooldown: number;
@@ -232,6 +233,7 @@ export function createPhysicsWorld(
     elapsedTime: 0,
     stuckTimer: 0,
     breezeCount: 0,
+    loopDetectedCount: 0,
     loopBreakCount: 0,
     nudgeCount: 0,
     nudgeCooldown: 0,
@@ -459,7 +461,7 @@ function checkAndBreakBallLoop(
   isActivelyCradling: boolean,
   eventBus?: CombatEventBus,
 ): boolean {
-  if (world.disableBreezeNudge || ball.inLaunchLane || isActivelyCradling) {
+  if (ball.inLaunchLane || isActivelyCradling) {
     return false;
   }
 
@@ -483,6 +485,10 @@ function checkAndBreakBallLoop(
     let allMaxX = Number.NEGATIVE_INFINITY;
     let allMinY = Number.POSITIVE_INFINITY;
     let allMaxY = Number.NEGATIVE_INFINITY;
+    let recentMinX = Number.POSITIVE_INFINITY;
+    let recentMaxX = Number.NEGATIVE_INFINITY;
+    let recentMinY = Number.POSITIVE_INFINITY;
+    let recentMaxY = Number.NEGATIVE_INFINITY;
 
     for (let i = 0; i < totalHits; i += 1) {
       const hx = ball.loopHitXs[i]!;
@@ -494,6 +500,10 @@ function checkAndBreakBallLoop(
 
       if (now - ball.loopHitTimes[i]! <= LOOP_WINDOW_SECONDS) {
         if (recentStart === totalHits) recentStart = i;
+        if (hx < recentMinX) recentMinX = hx;
+        if (hx > recentMaxX) recentMaxX = hx;
+        if (hy < recentMinY) recentMinY = hy;
+        if (hy > recentMaxY) recentMaxY = hy;
         if (!ball.loopHitIsBumper[i]) {
           recentNonBumperCount += 1;
         }
@@ -501,9 +511,17 @@ function checkAndBreakBallLoop(
     }
 
     const recentCount = totalHits - recentStart;
-    if (recentCount >= LOOP_MIN_HITS) {
+    const stillActiveInLoopZone =
+      now - ball.loopLastHitTime <= 0.75 &&
+      ball.x >= recentMinX - 56 &&
+      ball.x <= recentMaxX + 56 &&
+      ball.y >= recentMinY - 56 &&
+      ball.y <= recentMaxY + 56;
+    if (recentCount >= LOOP_MIN_HITS && stillActiveInLoopZone) {
       const spanSec = now - ball.loopHitTimes[recentStart]!;
-      if (spanSec >= LOOP_MIN_SPAN_SECONDS) {
+      const recentSpreadX = recentMaxX - recentMinX;
+      const recentSpreadY = recentMaxY - recentMinY;
+      if (spanSec >= 0.85) {
         let distinctCount = 0;
         for (let i = recentStart; i < totalHits; i += 1) {
           const k = ball.loopHitKeys[i]!;
@@ -516,15 +534,26 @@ function checkAndBreakBallLoop(
           }
           if (!seen) distinctCount += 1;
         }
-        const isTwoObjectStaticPingPong = distinctCount <= 2 && recentNonBumperCount >= 4;
-        const isThreeObjectStaticCycle = distinctCount === 3 && recentNonBumperCount >= 6;
-        if (isTwoObjectStaticPingPong || isThreeObjectStaticCycle) {
+        const isTightStaticTrap =
+          distinctCount <= 3 &&
+          recentNonBumperCount >= 9 &&
+          recentSpreadX < 100 &&
+          recentSpreadY < 100;
+        const isCompactZone = recentSpreadX < 150 && recentSpreadY < 150;
+        const isTwoObjectStaticPingPong =
+          spanSec >= LOOP_MIN_SPAN_SECONDS && distinctCount <= 2 && recentNonBumperCount >= 8;
+        const isThreeObjectStaticCycle =
+          spanSec >= LOOP_MIN_SPAN_SECONDS &&
+          distinctCount === 3 &&
+          recentNonBumperCount >= 8 &&
+          isCompactZone;
+        if (isTightStaticTrap || isTwoObjectStaticPingPong || isThreeObjectStaticCycle) {
           isPeriodicLoop = true;
         }
       }
     }
 
-    if (!isPeriodicLoop && recentNonBumperCount < 4) {
+    if (!isPeriodicLoop && recentNonBumperCount < 8 && stillActiveInLoopZone) {
       // Pure bumper / echo-bumper cluster combo: never interrupt exciting pinball bumper chains
       // unless truly trapped vibrating in a tiny stagnant pocket.
       const fallbackSpan = now - ball.loopHitTimes[0]!;
@@ -540,6 +569,12 @@ function checkAndBreakBallLoop(
   }
 
   if (!isRapidMicroTrap && !isPeriodicLoop) {
+    return false;
+  }
+
+  world.loopDetectedCount += 1;
+  if (world.disableBreezeNudge) {
+    resetBallLoopTracker(ball);
     return false;
   }
 
@@ -725,6 +760,20 @@ function resolveCircleCollision(
     const outTy = outNx;
     ball.vx = outNx * outVn + outTx * vt;
     ball.vy = outNy * outVn + outTy * vt;
+
+    // Prevent unstable v=0 balance dead-center atop passive rounded post caps
+    if (
+      (circle.kickSpeed ?? 0) <= 0 &&
+      ny < -0.95 &&
+      Math.abs(ball.vx) < 28 &&
+      Math.abs(ball.vy) < 60
+    ) {
+      const rollSign = dx !== 0 ? Math.sign(dx) : circle.x < 166 ? 1 : -1;
+      if (ball.vx * rollSign < 24) {
+        ball.vx = rollSign * 24;
+      }
+    }
+
     callback?.onColliderHit?.(circle, impactSpeed, nx, ny, ball);
     return true;
   }
@@ -950,6 +999,20 @@ function collideBallWithFlipper(
 
     ball.vx = surfVx + nx * settledVn + tx * dampedVt;
     ball.vy = surfVy + ny * settledVn + ty * dampedVt;
+
+    // Eliminate unstable v=0 equilibrium balanced dead-center atop a flipper pivot cap
+    if (
+      closest.t <= 0.02 &&
+      ny < -0.92 &&
+      Math.abs(ball.x - flipper.pivot.x) < 4.5 &&
+      Math.abs(ball.vx) < 55 &&
+      Math.abs(ball.vy) < 120
+    ) {
+      const bladeSign = flipper.side === 'left' ? 1 : -1;
+      if (ball.vx * bladeSign < 28) {
+        ball.vx = bladeSign * 28;
+      }
+    }
   }
 }
 

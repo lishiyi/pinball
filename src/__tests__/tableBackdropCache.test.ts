@@ -7,6 +7,7 @@ import { renderRollover } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { type OffscreenCanvasLike, OffscreenGlowCache } from '../engine/renderer/offscreenCache';
 import {
+  MAX_BACKDROP_ENTRIES,
   renderStaticTableBackdrop,
   TableBackdropCache,
 } from '../engine/renderer/tableBackdropCache';
@@ -117,13 +118,31 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     expect(clampedDpr).toBe(hiDpr);
     expect(allocated).toHaveLength(2);
 
-    // Switching tableNumber 1 -> 2 -> 3 rebuilds distinct entries
+    // Switching tableNumber 1 -> 2 -> 3 rebuilds distinct entries and evicts oldest at cap=2
+    expect(MAX_BACKDROP_ENTRIES).toBe(2);
     const t2 = cache.getBackdrop(layout2, 2);
-    const t3 = cache.getBackdrop(layout3, 2);
     expect(t2).not.toBe(hiDpr);
+    expect(cache.getEntryCount()).toBe(2);
+    // Oldest entry (first, Table 1 @ DPR 1) was evicted and its bitmap dimensions zeroed
+    expect(first?.width).toBe(0);
+    expect(first?.height).toBe(0);
+    expect(hiDpr?.width).toBe(layout1.width * 2);
+
+    const t3 = cache.getBackdrop(layout3, 2);
     expect(t3).not.toBe(t2);
-    expect(cache.getEntryCount()).toBe(4);
+    expect(cache.getEntryCount()).toBe(2);
     expect(allocated).toHaveLength(4);
+    // Second oldest entry (hiDpr, Table 1 @ DPR 2) was evicted and zeroed
+    expect(hiDpr?.width).toBe(0);
+    expect(hiDpr?.height).toBe(0);
+
+    // clear() zeroes all remaining cached canvases and resets entry count
+    cache.clear();
+    expect(cache.getEntryCount()).toBe(0);
+    expect(t2?.width).toBe(0);
+    expect(t2?.height).toBe(0);
+    expect(t3?.width).toBe(0);
+    expect(t3?.height).toBe(0);
   });
 
   it('gracefully degrades in headless/no-DOM environments when canvas factory returns null', () => {

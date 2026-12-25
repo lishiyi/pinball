@@ -272,4 +272,227 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
     expect(engine.getStatus().bgmPlaying).toBe(false);
     expect(internal.manualPreviewActive).toBe(false);
   });
+
+  it('isolates retiring and incoming BGM graphs on consecutive track switches without hard-jumping gain', async () => {
+    const { AudioEngine: EngineCtor } = await import('../platform/audio');
+    const bgmSynth = await import('../platform/bgmSynth');
+    const engine = new EngineCtor();
+
+    const createMockParam = (initial = 1) => {
+      const ops: Array<{ op: string; args: unknown[] }> = [];
+      return {
+        value: initial,
+        ops,
+        cancelScheduledValues(t: number) {
+          ops.push({ op: 'cancel', args: [t] });
+        },
+        cancelAndHoldAtTime(t: number) {
+          ops.push({ op: 'hold', args: [t] });
+        },
+        setValueAtTime(v: number, t: number) {
+          this.value = v;
+          ops.push({ op: 'set', args: [v, t] });
+        },
+        linearRampToValueAtTime(v: number, t: number) {
+          ops.push({ op: 'ramp', args: [v, t] });
+        },
+        setTargetAtTime(v: number, t: number, tc: number) {
+          ops.push({ op: 'target', args: [v, t, tc] });
+        },
+      };
+    };
+
+    const createdGains: Array<ReturnType<typeof createMockParam>> = [];
+    const mockCtx = {
+      state: 'running',
+      currentTime: 10,
+      sampleRate: 44100,
+      destination: {},
+      createGain() {
+        const gain = createMockParam(1);
+        createdGains.push(gain);
+        return { gain, connect() {}, disconnect() {} };
+      },
+      createBiquadFilter() {
+        return {
+          type: 'lowpass',
+          frequency: createMockParam(1000),
+          Q: createMockParam(1),
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createDelay() {
+        return { delayTime: createMockParam(0.2), connect() {}, disconnect() {} };
+      },
+      createStereoPanner() {
+        return { pan: createMockParam(0), connect() {}, disconnect() {} };
+      },
+      createOscillator() {
+        return {
+          type: 'sine',
+          frequency: createMockParam(440),
+          detune: createMockParam(0),
+          connect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() {}, stop() {} };
+      },
+    };
+
+    const internal = engine as unknown as {
+      ctx: unknown;
+      bgmGain: unknown;
+      bgmGraph: { bgmFade: { gain: ReturnType<typeof createMockParam> } } | null;
+      bgmRuntime: typeof bgmSynth;
+      status: ReturnType<AudioEngine['getStatus']>;
+    };
+    internal.ctx = mockCtx;
+    internal.bgmGain = mockCtx.createGain();
+    internal.bgmRuntime = bgmSynth;
+    internal.status = {
+      ...engine.getStatus(),
+      unlocked: true,
+      bgmEnabled: true,
+      muted: false,
+      bgmPlaying: true,
+      bgmTheme: 'table1',
+    };
+
+    // Start first track graph and simulate steady-state playback gain
+    engine.setBgmTheme('table2');
+    const firstGraph = internal.bgmGraph;
+    expect(firstGraph).not.toBeNull();
+    if (!firstGraph) return;
+    firstGraph.bgmFade.gain.value = 0.92;
+    firstGraph.bgmFade.gain.ops.length = 0;
+
+    // Immediately switch to table3 -> old graph must fade smoothly from actual gain (no hard 0.001 jump)
+    // and new track must receive its own fresh isolated graph
+    engine.setBgmTheme('table3');
+    const secondGraph = internal.bgmGraph;
+    expect(secondGraph).not.toBeNull();
+    expect(secondGraph).not.toBe(firstGraph);
+
+    // Old graph ramped smoothly down to 0.0001 without a hard reset to 0.001
+    expect(
+      firstGraph.bgmFade.gain.ops.some(
+        (entry) => entry.op === 'set' && (entry.args[0] as number) === 0.001,
+      ),
+    ).toBe(false);
+    expect(
+      firstGraph.bgmFade.gain.ops.some(
+        (entry) => entry.op === 'ramp' && (entry.args[0] as number) <= 0.0002,
+      ),
+    ).toBe(true);
+  });
+
+  it('aborts pending async previewBgm when stopPreviewBgm is called before unlock/load completes', async () => {
+    const engine = new AudioEngine();
+    let resolveUnlock!: (value: boolean) => void;
+    const unlockPromise = new Promise<boolean>((resolve) => {
+      resolveUnlock = resolve;
+    });
+
+    const internal = engine as unknown as {
+      unlock: (reason?: string) => Promise<boolean>;
+      ensureBgmRuntime: () => Promise<unknown>;
+      manualPreviewActive: boolean;
+    };
+    internal.unlock = () => unlockPromise;
+    internal.ensureBgmRuntime = () => Promise.resolve({});
+
+    // Trigger preview in SettingsModal, then close modal immediately before async load resolves
+    const pendingPreview = engine.previewBgm('table2');
+    engine.stopPreviewBgm();
+
+    resolveUnlock(true);
+    await pendingPreview;
+
+    expect(internal.manualPreviewActive).toBe(false);
+    expect(engine.getStatus().bgmPlaying).toBe(false);
+  });
+
+  it('refuses to resume playback in resumeFromLifecycle if page turned hidden or muted while ctx.resume resolved', async () => {
+    const engine = new AudioEngine();
+    let resolveResume!: () => void;
+    let suspendCalls = 0;
+
+    const mockCtx = {
+      state: 'suspended' as AudioContextState,
+      currentTime: 1,
+      resume() {
+        return new Promise<void>((resolve) => {
+          resolveResume = () => {
+            mockCtx.state = 'running';
+            resolve();
+          };
+        });
+      },
+      suspend() {
+        suspendCalls += 1;
+        mockCtx.state = 'suspended';
+        return Promise.resolve();
+      },
+    };
+
+    const internal = engine as unknown as {
+      ctx: unknown;
+      bgmPausedByVisibility: boolean;
+      status: ReturnType<AudioEngine['getStatus']>;
+      startBgmScheduler: (resetStep?: boolean) => void;
+    };
+
+    let schedulerStarts = 0;
+    internal.ctx = mockCtx;
+    internal.bgmPausedByVisibility = true;
+    internal.status = {
+      ...engine.getStatus(),
+      unlocked: true,
+      bgmEnabled: true,
+      bgmPlaying: true,
+      muted: false,
+    };
+    internal.startBgmScheduler = () => {
+      schedulerStarts += 1;
+    };
+
+    const origDocument = globalThis.document;
+    let visibilityState: DocumentVisibilityState = 'visible';
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        get visibilityState() {
+          return visibilityState;
+        },
+      },
+    });
+
+    try {
+      const pending = engine.resumeFromLifecycle('visibilitychange');
+      // User backgrounds tab before ctx.resume() finishes resolving
+      visibilityState = 'hidden';
+      resolveResume();
+      await pending;
+
+      expect(schedulerStarts).toBe(0);
+      expect(suspendCalls).toBe(1);
+      expect(internal.bgmPausedByVisibility).toBe(true);
+
+      // Also verify muted state never resumes scheduler even when visible
+      visibilityState = 'visible';
+      mockCtx.state = 'running';
+      internal.status = { ...internal.status, muted: true };
+      await engine.resumeFromLifecycle('visibilitychange');
+      expect(schedulerStarts).toBe(0);
+    } finally {
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        value: origDocument,
+      });
+    }
+  });
 });

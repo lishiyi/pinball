@@ -850,8 +850,10 @@ export function App() {
       {/* Solid Opaque Sticky Top Bar */}
       <header className="top-bar-solid shrink-0 border-b border-white/10">
         <div
-          className={`flex h-[46px] items-center justify-between gap-1 px-2 ${
-            phase === 'battle' ? 'mx-auto w-full max-w-[520px]' : 'mx-auto w-full max-w-[460px]'
+          className={`flex h-[46px] items-center justify-between gap-1 ${
+            phase === 'battle'
+              ? 'mx-auto w-full max-w-[520px] px-1.5'
+              : 'mx-auto w-full max-w-[460px] px-2'
           }`}
         >
           {phase === 'battle' ? (
@@ -859,7 +861,7 @@ export function App() {
               {/* Zero-collision discrete HeartBar pill + low-HP pulse + damage shake */}
               <div
                 data-testid="battle-hp-badge"
-                className={`flex shrink-0 items-center rounded-xl border px-1.5 py-1 ${
+                className={`flex shrink-0 items-center rounded-xl border px-1 py-1 ${
                   hpShaking
                     ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
                     : lowHp
@@ -870,10 +872,10 @@ export function App() {
                 <HeartBar hp={displayHp} maxHp={displayMaxHp} compact shaking={hpShaking} />
               </div>
 
-              {/* Stage Objective Pill (🎯 / 👑) */}
+              {/* Stage Objective Pill (🎯 / 👑) — prioritized never to truncate on 375px during Multiball */}
               <span
                 data-testid="battle-objective-pill"
-                className="min-w-0 flex-1 truncate rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-1.5 py-0.5 text-center text-[10px] font-extrabold text-[#ffbe55]"
+                className="flex-1 whitespace-nowrap rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-1.5 py-0.5 text-center text-[10px] font-extrabold tracking-tight text-[#ffbe55]"
               >
                 {objectiveLabel}
               </span>
@@ -881,14 +883,14 @@ export function App() {
               {/* Compact Rank ★ & Multiball ×2 pill */}
               <span
                 data-testid="battle-rank-pill"
-                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${
+                className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold tracking-tight ${
                   hud.rankLevel >= 5
                     ? 'border-[#ffbe55] bg-[#ffbe55] text-[#23152a]'
                     : 'border-[#ffbe55]/40 bg-[#3b2747] text-[#ffbe55]'
                 }`}
               >
                 ★{hud.rankLevel >= 5 ? 'MAX' : `Lv.${hud.rankLevel}`}
-                {hud.ballCount >= 2 ? ' · ×2' : ''}
+                {hud.ballCount >= 2 ? ' ×2' : ''}
               </span>
             </div>
           ) : (
@@ -927,7 +929,7 @@ export function App() {
                     setGuideFirstVisit(false);
                     setGuideOpen(true);
                   }}
-                  className="sticker-btn flex h-[34px] w-[32px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#ffbe55]"
+                  className="sticker-btn flex h-[34px] w-[30px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#ffbe55]"
                 >
                   ?
                 </button>
@@ -936,7 +938,7 @@ export function App() {
                   data-testid="battle-pause-btn"
                   aria-label="暂停游戏"
                   onClick={() => setManualPause(true)}
-                  className="sticker-btn flex h-[34px] w-[32px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#fff8ec]"
+                  className="sticker-btn flex h-[34px] w-[30px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#fff8ec]"
                 >
                   ⏸
                 </button>
@@ -1156,14 +1158,14 @@ export function App() {
                           <div
                             data-testid="support-badge-1"
                             data-proc-active={leftSupport.procActive ? 'true' : 'false'}
-                            className={`flex max-w-[66px] items-center gap-0.5 rounded-full border px-1 py-0.5 transition-all duration-150 ${
+                            className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-0.5 transition-all duration-150 ${
                               leftSupport.procActive
                                 ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
+                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/90'
                             }`}
                           >
-                            <CreatureBadge creatureId={leftSupport.creatureId} size={20} />
-                            <span className="truncate text-[10px] font-extrabold leading-none">
+                            <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
+                            <span className="mt-0.5 whitespace-nowrap text-[10px] font-extrabold leading-none">
                               {leftSupport.shortLabel}
                             </span>
                           </div>
@@ -1214,48 +1216,24 @@ export function App() {
                       )}
                     </div>
 
-                    {/* Right Wing: inner pass-through Right Support badge + Far-right Mode Toggle */}
-                    <div className="flex min-w-0 items-center justify-between gap-1">
-                      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-start">
-                        {rightSupport && (
-                          <div
-                            data-testid="support-badge-2"
-                            data-proc-active={rightSupport.procActive ? 'true' : 'false'}
-                            className={`flex max-w-[66px] items-center gap-0.5 rounded-full border px-1 py-0.5 transition-all duration-150 ${
-                              rightSupport.procActive
-                                ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/85'
-                            }`}
-                          >
-                            <CreatureBadge creatureId={rightSupport.creatureId} size={20} />
-                            <span className="truncate text-[10px] font-extrabold leading-none">
-                              {rightSupport.shortLabel}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div data-no-flipper="true" className="flex shrink-0">
-                        <button
-                          type="button"
-                          onClick={handleToggleControlMode}
-                          aria-label={
-                            controlMode === 'one-hand' ? '切换为双手模式' : '切换为单手模式'
-                          }
-                          className={`flex h-[46px] w-[46px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
-                            controlMode === 'one-hand'
-                              ? 'border-[#5bd1a4]/80 bg-[#5bd1a4] text-[#1d3a2f]'
-                              : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
+                    {/* Right Wing: pass-through Right Support badge + unobstructed right-flipper touch zone */}
+                    <div className="pointer-events-none flex min-w-0 items-center justify-start">
+                      {rightSupport && (
+                        <div
+                          data-testid="support-badge-2"
+                          data-proc-active={rightSupport.procActive ? 'true' : 'false'}
+                          className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-0.5 transition-all duration-150 ${
+                            rightSupport.procActive
+                              ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
+                              : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/90'
                           }`}
                         >
-                          <span className="text-sm leading-none">
-                            {controlMode === 'one-hand' ? '☝️' : '🙌'}
+                          <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
+                          <span className="mt-0.5 whitespace-nowrap text-[10px] font-extrabold leading-none">
+                            {rightSupport.shortLabel}
                           </span>
-                          <span className="mt-0.5">
-                            {controlMode === 'one-hand' ? zhCN.m1.modeOneHand : zhCN.m1.modeDual}
-                          </span>
-                        </button>
-                      </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

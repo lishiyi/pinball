@@ -129,44 +129,83 @@ export function PauseModal({
           <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
+              data-testid="pause-mute-toggle"
+              aria-pressed={!muted}
               onClick={onToggleMute}
-              className={`sticker-btn min-h-[38px] py-2 text-xs font-extrabold ${
-                !muted ? 'bg-[#ffbe55]/75 text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]/80'
+              className={`sticker-btn flex min-h-[42px] flex-col items-center justify-center py-1.5 text-[11px] font-extrabold leading-tight ${
+                !muted ? 'bg-[#5bd1a4] text-[#17362b]' : 'bg-[#e5d8c5] text-[#5a385e]/70 opacity-85'
               }`}
             >
-              {muted ? '🔇 静音' : '🔊 声音'}
+              <span>{muted ? '🔇 声音' : '🔊 声音'}</span>
+              <span
+                className={`mt-0.5 rounded-full px-1.5 py-0.2 text-[9px] font-extrabold ${
+                  !muted ? 'bg-[#17362b]/15 text-[#17362b]' : 'bg-[#462c49]/15 text-[#5a385e]/80'
+                }`}
+              >
+                {muted ? '已静音' : '已开启'}
+              </span>
             </button>
             <button
               type="button"
               data-testid="pause-bgm-toggle"
+              aria-pressed={bgmEnabled}
               onClick={onToggleBgm}
-              className={`sticker-btn min-h-[38px] py-2 text-xs font-extrabold ${
-                bgmEnabled ? 'bg-[#ffbe55]/75 text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]/80'
+              className={`sticker-btn flex min-h-[42px] flex-col items-center justify-center py-1.5 text-[11px] font-extrabold leading-tight ${
+                bgmEnabled
+                  ? 'bg-[#5bd1a4] text-[#17362b]'
+                  : 'bg-[#e5d8c5] text-[#5a385e]/70 opacity-85'
               }`}
             >
-              {bgmEnabled ? '🎶 BGM' : '🔇 BGM'}
+              <span>{bgmEnabled ? '🎶 BGM' : '🔇 BGM'}</span>
+              <span
+                className={`mt-0.5 rounded-full px-1.5 py-0.2 text-[9px] font-extrabold ${
+                  bgmEnabled
+                    ? 'bg-[#17362b]/15 text-[#17362b]'
+                    : 'bg-[#462c49]/15 text-[#5a385e]/80'
+                }`}
+              >
+                {bgmEnabled ? '已开启' : '已关闭'}
+              </span>
             </button>
             <button
               type="button"
+              data-testid="pause-control-mode-toggle"
+              aria-pressed={controlMode === 'one-hand'}
               onClick={onToggleControlMode}
-              className={`sticker-btn min-h-[38px] py-2 text-xs font-extrabold ${
+              className={`sticker-btn flex min-h-[42px] flex-col items-center justify-center py-1.5 text-[11px] font-extrabold leading-tight ${
                 controlMode === 'one-hand'
-                  ? 'bg-[#6ec8ff]/70 text-[#1c334a]'
-                  : 'bg-[#f7ebd4] text-[#462c49]'
+                  ? 'bg-[#6ec8ff] text-[#142c44]'
+                  : 'bg-[#ffbe55] text-[#23152a]'
               }`}
             >
-              {controlMode === 'one-hand' ? '☝️ 单手' : '🙌 双手'}
+              <span>{controlMode === 'one-hand' ? '☝️ 单手' : '🙌 双手'}</span>
+              <span className="mt-0.5 rounded-full bg-black/12 px-1.5 py-0.2 text-[9px] font-extrabold">
+                {controlMode === 'one-hand' ? '单手操控' : '双手操控'}
+              </span>
             </button>
           </div>
 
           <button
             type="button"
+            data-testid="pause-autoskill-toggle"
+            aria-pressed={autoSkill}
             onClick={onToggleAutoSkill}
-            className={`sticker-btn min-h-[40px] w-full py-2 text-xs font-extrabold ${
-              autoSkill ? 'bg-[#ffbe55] text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]'
+            className={`sticker-btn flex min-h-[42px] w-full items-center justify-between px-3 py-2 text-xs font-extrabold ${
+              autoSkill ? 'bg-[#5bd1a4] text-[#17362b]' : 'bg-[#e5d8c5] text-[#462c49]'
             }`}
           >
-            ⚡ 满能自动放技：{autoSkill ? '已开启' : '手动释放'}
+            <span>⚡ 满能自动放技</span>
+            <span className="flex items-center gap-2">
+              <span className="text-[11px] font-extrabold">{autoSkill ? '已开启' : '已关闭'}</span>
+              <span
+                aria-hidden="true"
+                className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
+                  autoSkill ? 'justify-end bg-[#17362b]/35' : 'justify-start bg-[#462c49]/30'
+                }`}
+              >
+                <span className="h-4 w-4 rounded-full bg-[#fff8ec] shadow-xs" />
+              </span>
+            </span>
           </button>
 
           {/* Collapsible Camera & Diagnostics (expanded automatically under ?debug=1) */}

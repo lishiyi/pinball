@@ -13,7 +13,12 @@ import {
   type TableArtTheme,
 } from './playfieldInserts';
 
-const MAX_BACKDROP_ENTRIES = 6;
+export const MAX_BACKDROP_ENTRIES = 2;
+
+function releaseCanvasMemory(canvas: OffscreenCanvasLike): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
 
 function clampBackdropDpr(dpr: number): number {
   const safe = Number.isFinite(dpr) ? dpr : 1;
@@ -1313,7 +1318,9 @@ export class TableBackdropCache {
     if (this.cache.size >= MAX_BACKDROP_ENTRIES) {
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey !== undefined) {
+        const evicted = this.cache.get(oldestKey);
         this.cache.delete(oldestKey);
+        if (evicted) releaseCanvasMemory(evicted);
       }
     }
     this.cache.set(key, canvas);
@@ -1351,6 +1358,9 @@ export class TableBackdropCache {
   }
 
   clear(): void {
+    for (const canvas of this.cache.values()) {
+      releaseCanvasMemory(canvas);
+    }
     this.cache.clear();
     this.hits = 0;
     this.misses = 0;

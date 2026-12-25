@@ -251,6 +251,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       backdropCacheRef.current = new TableBackdropCache(createHtmlOffscreenCanvas);
     }
 
+    useEffect(() => {
+      return () => {
+        backdropCacheRef.current?.clear();
+        backdropCacheRef.current = null;
+      };
+    }, []);
+
     // Recreate room simulation only when roomKey or seed changes (camera/viewport changes are live!)
     useEffect(() => {
       void roomKey;

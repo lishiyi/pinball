@@ -10,10 +10,15 @@ export const LOWER_ENTER_Y = DECK_SPLIT_Y + DECK_HYSTERESIS; // 676
 export const MAX_CAMERA_SPEED = 1450;
 export const DECK_SWITCH_COOLDOWN = 0.35;
 export const EMERGENCY_LOWER_Y = 760;
+export const LOWER_LEAD_TIME = 0.15;
+export const FAST_DROP_VY = 400;
+export const UPPER_APEX_Y = 520;
+export const CAMERA_GRAVITY = 740;
 export const CONTINUOUS_DEADZONE = 42;
 
 export interface CameraBallSample {
   readonly y: number;
+  readonly vy?: number;
   readonly inLaunchLane: boolean;
   readonly atPlungerRest: boolean;
   readonly respawnTimer: number;
@@ -118,9 +123,26 @@ function smoothDampCamera(
   return { value: nextValue, velocity: nextVelocity };
 }
 
+function shouldSwitchLower(ball: CameraBallSample): boolean {
+  const vy = ball.vy ?? 0;
+  return ball.y > LOWER_ENTER_Y || ball.y + vy * LOWER_LEAD_TIME > DECK_SPLIT_Y;
+}
+
+function isFastDropLower(ball: CameraBallSample): boolean {
+  const vy = ball.vy ?? 0;
+  return vy > FAST_DROP_VY && shouldSwitchLower(ball);
+}
+
+function canEnterUpperDeck(ball: CameraBallSample): boolean {
+  if (ball.y >= UPPER_ENTER_Y || shouldSwitchLower(ball)) return false;
+  if (ball.vy === undefined) return true;
+  const predictedApexY = ball.vy < 0 ? ball.y - (ball.vy * ball.vy) / (2 * CAMERA_GRAVITY) : ball.y;
+  return predictedApexY <= UPPER_APEX_Y;
+}
+
 /**
- * Updates the twin-deck camera with wider hysteresis, anti-jitter cooldown lock,
- * emergency lower-deck fall break, continuous vertical deadzone, and speed-capped SmoothDamp.
+ * Updates the twin-deck camera with predictive lower-deck lead, fast-drop cooldown override,
+ * upward apex anti-jitter guard, continuous vertical deadzone, and speed-capped SmoothDamp.
  */
 export function updateCameraState(
   camera: CameraState,
@@ -169,19 +191,20 @@ export function updateCameraState(
   if (singleAtRest) {
     camera.activeDeck = 'lower';
   } else {
-    // Emergency lower break: if viewing upper deck and any ball is diving deep toward lower flippers,
-    // immediately override cooldown so the player never loses sight of an incoming drain.
+    // Emergency lower break: if viewing upper deck and any ball is diving fast toward lower deck
+    // or already deep below EMERGENCY_LOWER_Y, immediately override cooldown.
     const emergencyLower =
-      camera.activeDeck === 'upper' && liveBalls.some((b) => b.y > EMERGENCY_LOWER_Y);
+      camera.activeDeck === 'upper' &&
+      liveBalls.some((b) => b.y > EMERGENCY_LOWER_Y || isFastDropLower(b));
 
     if (emergencyLower) {
       camera.activeDeck = 'lower';
       camera.switchCooldown = DECK_SWITCH_COOLDOWN;
     } else if (camera.switchCooldown <= 0) {
-      // Multi-ball priority: if ANY ball is on the lower deck, lock/prefer lower deck to prevent drains
-      const hasLowerBallStrict = liveBalls.some((b) => b.y > LOWER_ENTER_Y);
-      const hasLowerBallSoft = liveBalls.some((b) => b.y >= UPPER_ENTER_Y);
-      const allUpper = liveBalls.every((b) => b.y < UPPER_ENTER_Y);
+      // Multi-ball priority: if ANY ball is on/entering the lower deck, lock lower deck to prevent drains
+      const hasLowerBallStrict = liveBalls.some(shouldSwitchLower);
+      const hasLowerBallSoft = liveBalls.some((b) => b.y >= UPPER_ENTER_Y || shouldSwitchLower(b));
+      const allUpper = liveBalls.every(canEnterUpperDeck);
 
       if (camera.activeDeck === 'lower') {
         if (allUpper) {

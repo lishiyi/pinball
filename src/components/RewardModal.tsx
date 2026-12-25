@@ -45,9 +45,12 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
     );
   }, [reward.relicChoices]);
 
-  // Sync default upgradable skill target and fall back if all squad skills are maxed
+  // Sync default upgradable skill target and fall back if full HP or all squad skills are maxed
   useEffect(() => {
     if (reward.isTableBoss) return;
+    if (isFullHp && campKind === 'heal') {
+      setCampKind('egg');
+    }
     const firstUpgradable = run.squad.find((id) => (run.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL);
     if (!firstUpgradable) {
       setCampKind((prev) => (prev === 'upgrade_skill' ? (isFullHp ? 'egg' : 'heal') : prev));
@@ -59,7 +62,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
         ? prev
         : firstUpgradable,
     );
-  }, [isFullHp, reward.isTableBoss, run.squad, run.skillLevels]);
+  }, [campKind, isFullHp, reward.isTableBoss, run.squad, run.skillLevels]);
 
   const tableCfg = getExpeditionTable(reward.tableNumber);
   const nextTableNum = reward.isTableBoss ? getNextPlayableTable(reward.tableNumber) : null;
@@ -78,7 +81,10 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
       onClaim(null, null);
       return;
     }
-    const effectiveCampKind = campKind === 'upgrade_skill' && allSkillsMaxed ? 'egg' : campKind;
+    const effectiveCampKind =
+      (campKind === 'upgrade_skill' && allSkillsMaxed) || (campKind === 'heal' && isFullHp)
+        ? 'egg'
+        : campKind;
     const campAction: CampSupplyAction =
       effectiveCampKind === 'upgrade_skill'
         ? { kind: 'upgrade_skill', creatureId: selectedSkillCreatureId }
@@ -89,11 +95,11 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
   return (
     <div
       data-testid="reward-modal"
-      className="mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col overflow-hidden px-3 pt-2.5"
+      className="mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col overflow-hidden px-3 pt-2"
     >
-      <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pb-2">
+      <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-4">
         {/* Stage Clear / Boss Victory Summary Card */}
-        <div className="sticker-card p-3 text-center">
+        <div className="sticker-card p-2.5 text-center">
           <div className="text-2xl">{reward.isTableBoss ? '👑' : '🎉'}</div>
           <h2 className="mt-1 text-base font-extrabold text-[#462c49]">
             {reward.isTableBoss
@@ -243,11 +249,11 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                     audioEngine.playFlipperClick();
                     setSelectedRelicId(relicId);
                   }}
-                  className={`sticker-card flex items-center gap-2.5 p-2.5 text-left transition-all ${
+                  className={`sticker-card flex items-center gap-2 p-2 text-left transition-all ${
                     selected ? 'bg-[#fff4d4] ring-3 ring-[#ffbe55]' : 'opacity-90'
                   }`}
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffbe55]/30 text-xl">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#ffbe55]/30 text-lg">
                     {relic.icon}
                   </span>
                   <div className="min-w-0 flex-1">
@@ -280,7 +286,7 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
 
         {/* Part 2: Unified Camp Supply 3-Choice */}
         {!reward.isTableBoss && (
-          <section className="flex flex-col gap-1.5">
+          <section className="flex flex-col gap-1.5 pb-1">
             <div className="flex flex-wrap items-center justify-between gap-1 px-1">
               <h3 className="text-xs font-extrabold text-[#5bd1a4]">② 🔥 营地补给三选一</h3>
               <HeartBar hp={run.hp} maxHp={run.maxHp} compact />
@@ -290,19 +296,22 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
               <button
                 type="button"
                 data-testid="rest-camp-heal"
-                onClick={() => setCampKind('heal')}
+                disabled={isFullHp}
+                onClick={() => {
+                  if (!isFullHp) setCampKind('heal');
+                }}
                 className={`rounded-xl border-2 p-2 text-center transition-all ${
-                  campKind === 'heal'
-                    ? 'border-[#462c49] bg-[#5bd1a4] text-[#1d3a2f] ring-2 ring-[#fff8ec]'
-                    : isFullHp
-                      ? 'border-white/15 bg-[#3b2747]/70 text-[#fff8ec]/75'
+                  isFullHp
+                    ? 'cursor-not-allowed border-white/10 bg-[#3b2747]/45 text-[#fff8ec]/45 opacity-65'
+                    : campKind === 'heal'
+                      ? 'border-[#462c49] bg-[#5bd1a4] text-[#1d3a2f] ring-2 ring-[#fff8ec]'
                       : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
                 }`}
               >
                 <div className="text-lg">🍖</div>
                 <div className="mt-0.5 text-[11px] font-extrabold">回血 35%</div>
                 <div className="text-[10px] font-bold opacity-85">
-                  {isFullHp ? '当前已满血' : `+${formatHeartsText(healPreview)}`}
+                  {isFullHp ? '已满血' : `+${formatHeartsText(healPreview)}`}
                 </div>
               </button>
 
@@ -377,8 +386,8 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
         )}
       </div>
 
-      {/* Pinned Primary Action CTA */}
-      <div className="shrink-0 pt-2 pb-3">
+      {/* Pinned Solid Primary Action CTA (separated cleanly from scroll area) */}
+      <div className="relative z-10 shrink-0 border-t border-white/10 bg-[#2d1f36] pt-2 pb-2.5">
         <button
           type="button"
           data-testid="reward-continue-btn"

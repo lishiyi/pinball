@@ -13,7 +13,12 @@ import {
   stepPhysics,
   TABLE_NUDGE_COOLDOWN_SECONDS,
 } from '../engine/physics';
-import { buildTableLayout, TABLE_HEIGHT_OPTIONS, TABLE_WIDTH } from '../engine/tableBuilder';
+import {
+  buildTableLayout,
+  buildTwinDeckTableLayout,
+  TABLE_HEIGHT_OPTIONS,
+  TABLE_WIDTH,
+} from '../engine/tableBuilder';
 import { createRoomSimulation, stepRoomFrame, triggerTableNudge } from '../engine/tableSimulation';
 import type { TableHeightOption } from '../game/debugProbe';
 
@@ -506,5 +511,87 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
     sim.world.ball.campHoldTimer = 0;
     expect(triggerTableNudge(sim)).toBe(true);
     expect(sim.world.nudgeCount).toBe(2);
+  });
+
+  it('decouples loopDetectedCount from breeze intervention when disableBreezeNudge is true', () => {
+    const layout = buildTwinDeckTableLayout(1);
+    const leftKicker = {
+      kind: 'segment' as const,
+      id: 'obs-kicker-left',
+      tag: 'slingshot' as const,
+      ax: 136,
+      ay: 840,
+      bx: 136,
+      by: 930,
+      restitution: 1,
+      kickSpeed: 300,
+      active: true,
+    };
+    const rightKicker = {
+      kind: 'segment' as const,
+      id: 'obs-kicker-right',
+      tag: 'slingshot' as const,
+      ax: 196,
+      ay: 840,
+      bx: 196,
+      by: 930,
+      restitution: 1,
+      kickSpeed: 300,
+      active: true,
+    };
+    const floorKicker = {
+      kind: 'segment' as const,
+      id: 'obs-kicker-floor',
+      tag: 'target' as const,
+      ax: 136,
+      ay: 930,
+      bx: 196,
+      by: 930,
+      restitution: 1,
+      kickSpeed: 280,
+      active: true,
+    };
+    const world = createPhysicsWorld(layout, 8081, [leftKicker, rightKicker, floorKicker], {
+      disableBreezeNudge: true,
+    });
+    world.ball.inLaunchLane = false;
+    world.ball.atPlungerRest = false;
+    world.ball.x = 166;
+    world.ball.y = 885;
+    world.ball.vx = 290;
+    world.ball.vy = 0;
+
+    for (let f = 0; f < 240; f += 1) {
+      advancePhysicsFrame(world, 1 / 60, IDLE_INPUT);
+      if (world.loopDetectedCount > 0) break;
+    }
+
+    expect(world.loopDetectedCount).toBeGreaterThanOrEqual(1);
+    expect(world.loopBreakCount).toBe(0);
+    expect(world.breezeCount).toBe(0);
+  });
+
+  it('eliminates v=0 dead-center stalling atop flipper pivot caps without altering shot feel', () => {
+    const layout = buildTwinDeckTableLayout(3);
+    const world = createPhysicsWorld(layout, 53038, [], { disableBreezeNudge: true });
+    const rightFlipper = world.flippers.right;
+
+    // Place ball dead-center directly atop the right flipper pivot cap at (240, 1200.5) with v=0
+    world.ball.inLaunchLane = false;
+    world.ball.atPlungerRest = false;
+    world.ball.x = rightFlipper.pivot.x;
+    world.ball.y = rightFlipper.pivot.y - world.ball.radius - rightFlipper.radius;
+    world.ball.vx = 0;
+    world.ball.vy = 0;
+
+    const startX = world.ball.x;
+    const startY = world.ball.y;
+    for (let f = 0; f < 45; f += 1) {
+      advancePhysicsFrame(world, 1 / 60, IDLE_INPUT);
+    }
+
+    // Within 0.75s the ball must roll smoothly inward onto the flipper blade instead of stalling
+    expect(world.ball.x).toBeLessThan(startX - 8);
+    expect(Math.hypot(world.ball.x - startX, world.ball.y - startY)).toBeGreaterThan(10);
   });
 });

@@ -518,317 +518,209 @@ describe('M2.5a Twin-Deck Camera Controller', () => {
     );
     expect(cam.activeDeck).toBe('lower');
   });
+
+  it('triggers predictive downward deck switch (y + vy*0.15 > 640), breaks cooldown on fast drop (vy > 400), and debounces weak upward shots', () => {
+    // 1. Predictive lower lead: y=612 < 640 with vy=240 -> 612 + 36 = 648 > 640 switches early
+    const leadCam = createCameraState(1280, 640, 'discrete-640');
+    leadCam.activeDeck = 'upper';
+    leadCam.cameraY = 0;
+    leadCam.targetY = 0;
+    leadCam.switchCooldown = 0;
+    updateCameraState(
+      leadCam,
+      [{ y: 612, vy: 240, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(leadCam.activeDeck).toBe('lower');
+    expect(leadCam.targetY).toBe(640);
+
+    // 2. Fast-drop cooldown bypass: even during 0.35s cooldown, vy=450 > 400 with y+vy*0.15 > 640 switches immediately
+    const fastCam = createCameraState(1280, 640, 'discrete-640');
+    fastCam.activeDeck = 'upper';
+    fastCam.cameraY = 0;
+    fastCam.targetY = 0;
+    fastCam.switchCooldown = 0.3;
+    updateCameraState(
+      fastCam,
+      [{ y: 585, vy: 450, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(fastCam.activeDeck).toBe('lower');
+    expect(fastCam.targetY).toBe(640);
+
+    // 3. Upward weak-shot debounce: crossing y=590 with weak vy=-120 (apex ~580 > 520) stays on lower deck
+    const upCam = createCameraState(1280, 640, 'discrete-640');
+    upCam.activeDeck = 'lower';
+    upCam.cameraY = 640;
+    upCam.targetY = 640;
+    upCam.switchCooldown = 0;
+    updateCameraState(
+      upCam,
+      [{ y: 590, vy: -120, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(upCam.activeDeck).toBe('lower');
+
+    // Strong upward shot (y=590, vy=-460 -> apex ~447 <= 520) switches cleanly to upper deck
+    updateCameraState(
+      upCam,
+      [{ y: 590, vy: -460, inLaunchLane: false, atPlungerRest: false, respawnTimer: 0 }],
+      1 / 60,
+    );
+    expect(upCam.activeDeck).toBe('upper');
+    expect(upCam.targetY).toBe(0);
+    // SmoothDamp anti-nausea cap still enforced on fast upward switch
+    expect(Math.abs(640 - upCam.cameraY)).toBeLessThanOrEqual(1450 / 60 + 0.05);
+  });
 });
 
-describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true)', () => {
+describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-only loop detection)', () => {
   const yieldEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  it('runs 20 deterministic seeds x 45s with disabled auto-unstuck and guarantees zero jams (>2.5s in 20u radius), zero NaN, and zero tunneling', async () => {
-    const SEEDS = 20;
-    const DURATION_SEC = 45;
+  function runZeroRescueFuzzSeed(
+    seed: number,
+    options: { mode: 'sandbox' | 'dungeon'; tableNumber: 1 | 2 | 3; stage?: 1 | 2 | 3 },
+    durationSec: number,
+    rngSalt: number,
+  ): { worstDwellSec: number; totalHits: number } {
     const FPS = 60;
     const FRAME_DT = 1 / FPS;
-    const TOTAL_FRAMES = DURATION_SEC * FPS;
+    const TOTAL_FRAMES = durationSec * FPS;
     const MAX_DWELL_SECONDS = 2.5;
     const DWELL_RADIUS_SQ = 20 * 20;
 
+    const sim = createRoomSimulation(640, seed, {
+      mode: options.mode,
+      tableNumber: options.tableNumber,
+      ...(options.stage ? { stage: options.stage } : {}),
+      disableBreezeNudge: true,
+    });
+    const fuzzRng = createSeededRng(seed * 7919 + rngSalt);
+    const dwellByBall = new Map<number, { anchorX: number; anchorY: number; dwellSec: number }>();
+
+    let targetCharge = 0.48 + fuzzRng.next() * 0.5;
+    let leftHold = 0;
+    let leftCooldown = 0;
+    let rightHold = 0;
+    let rightCooldown = 0;
     let worstDwellSec = 0;
 
-    for (let s = 0; s < SEEDS; s += 1) {
-      if (s > 0 && s % 4 === 0) await yieldEventLoop();
-      const seed = 1001 + s;
-      const sim = createRoomSimulation(640, seed, {
-        mode: 'sandbox',
-        disableBreezeNudge: true,
-      });
-      const fuzzRng = createSeededRng(seed * 7919 + 17);
+    for (let frame = 0; frame < TOTAL_FRAMES && sim.status === 'playing'; frame += 1) {
+      const primary = sim.world.ball;
 
-      let targetCharge = 0.48 + fuzzRng.next() * 0.5;
-      let leftHold = 0;
-      let leftCooldown = 0;
-      let rightHold = 0;
-      let rightCooldown = 0;
+      // Deterministic randomized flipper pulses (single-hold cap < 0.8s: 0.08s..0.38s)
+      leftHold = Math.max(0, leftHold - FRAME_DT);
+      leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
+      rightHold = Math.max(0, rightHold - FRAME_DT);
+      rightCooldown = Math.max(0, rightCooldown - FRAME_DT);
 
-      let anchorX = sim.world.ball.x;
-      let anchorY = sim.world.ball.y;
-      let dwellSec = 0;
-
-      for (let frame = 0; frame < TOTAL_FRAMES; frame += 1) {
-        const ball = sim.world.ball;
-
-        // Deterministic randomized flipper pulses (single-hold cap < 0.8s: 0.08s..0.38s)
-        leftHold = Math.max(0, leftHold - FRAME_DT);
-        leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
-        rightHold = Math.max(0, rightHold - FRAME_DT);
-        rightCooldown = Math.max(0, rightCooldown - FRAME_DT);
-
-        let plungerHeld = false;
-        if (ball.atPlungerRest) {
-          if (sim.world.plunger.charge < targetCharge) {
-            plungerHeld = true;
-          } else {
-            plungerHeld = false;
-            targetCharge = 0.48 + fuzzRng.next() * 0.5;
-          }
+      let plungerHeld = false;
+      if (primary.atPlungerRest) {
+        if (sim.world.plunger.charge < targetCharge) {
+          plungerHeld = true;
         } else {
-          if (leftHold <= 0 && leftCooldown <= 0 && fuzzRng.next() < 0.14) {
-            leftHold = 0.08 + fuzzRng.next() * 0.28;
-            leftCooldown = leftHold + 0.12 + fuzzRng.next() * 0.35;
-          }
-          if (rightHold <= 0 && rightCooldown <= 0 && fuzzRng.next() < 0.14) {
-            rightHold = 0.08 + fuzzRng.next() * 0.28;
-            rightCooldown = rightHold + 0.12 + fuzzRng.next() * 0.35;
-          }
+          plungerHeld = false;
+          targetCharge = 0.48 + fuzzRng.next() * 0.5;
         }
-
-        stepRoomFrame(sim, FRAME_DT, {
-          leftPressed: leftHold > 0,
-          rightPressed: rightHold > 0,
-          plungerHeld,
-        });
-        sim.eventBus.flush();
-
-        // Finite & containment invariants
-        expect(Number.isFinite(ball.x)).toBe(true);
-        expect(Number.isFinite(ball.y)).toBe(true);
-        expect(Number.isFinite(ball.vx)).toBe(true);
-        expect(Number.isFinite(ball.vy)).toBe(true);
-        expect(ball.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
-        expect(ball.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
-        expect(ball.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
-
-        // Explicitly exclude plunger rest, 0.6s drain respawn, and 0.4s camp hole hold
-        const exempt = ball.atPlungerRest || ball.respawnTimer > 0 || ball.campHoldTimer > 0;
-        if (exempt) {
-          anchorX = ball.x;
-          anchorY = ball.y;
-          dwellSec = 0;
-          continue;
+      } else {
+        if (leftHold <= 0 && leftCooldown <= 0 && fuzzRng.next() < 0.14) {
+          leftHold = 0.08 + fuzzRng.next() * 0.28;
+          leftCooldown = leftHold + 0.12 + fuzzRng.next() * 0.35;
         }
-
-        const dx = ball.x - anchorX;
-        const dy = ball.y - anchorY;
-        if (dx * dx + dy * dy > DWELL_RADIUS_SQ) {
-          anchorX = ball.x;
-          anchorY = ball.y;
-          dwellSec = 0;
-        } else {
-          dwellSec += FRAME_DT;
-          if (dwellSec > worstDwellSec) worstDwellSec = dwellSec;
-          expect(
-            dwellSec,
-            `Seed ${seed} jammed at (${ball.x.toFixed(1)}, ${ball.y.toFixed(1)}) for ${dwellSec.toFixed(2)}s`,
-          ).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
+        if (rightHold <= 0 && rightCooldown <= 0 && fuzzRng.next() < 0.14) {
+          rightHold = 0.08 + fuzzRng.next() * 0.28;
+          rightCooldown = rightHold + 0.12 + fuzzRng.next() * 0.35;
         }
       }
 
-      expect(sim.world.breezeCount).toBe(0);
-      const hud = getRoomHudSnapshot(sim);
-      expect(hud.totalHits).toBeGreaterThan(0);
+      stepRoomFrame(sim, FRAME_DT, {
+        leftPressed: leftHold > 0,
+        rightPressed: rightHold > 0,
+        plungerHeld,
+      });
+      sim.eventBus.flush();
+
+      // Check EVERY active ball (primary + multiball + ghost balls) for containment, NaN, and dwell
+      const activeIds = new Set<number>();
+      for (const b of sim.world.balls) {
+        activeIds.add(b.id);
+        expect(Number.isFinite(b.x)).toBe(true);
+        expect(Number.isFinite(b.y)).toBe(true);
+        expect(Number.isFinite(b.vx)).toBe(true);
+        expect(Number.isFinite(b.vy)).toBe(true);
+        expect(b.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
+        expect(b.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
+        expect(b.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
+
+        const exempt = b.atPlungerRest || b.respawnTimer > 0 || b.campHoldTimer > 0;
+        let rec = dwellByBall.get(b.id);
+        if (!rec || exempt) {
+          rec = { anchorX: b.x, anchorY: b.y, dwellSec: 0 };
+          dwellByBall.set(b.id, rec);
+          continue;
+        }
+
+        const dx = b.x - rec.anchorX;
+        const dy = b.y - rec.anchorY;
+        if (dx * dx + dy * dy > DWELL_RADIUS_SQ) {
+          rec.anchorX = b.x;
+          rec.anchorY = b.y;
+          rec.dwellSec = 0;
+        } else {
+          rec.dwellSec += FRAME_DT;
+          if (rec.dwellSec > worstDwellSec) worstDwellSec = rec.dwellSec;
+          expect(
+            rec.dwellSec,
+            `T${options.tableNumber} ${options.mode} seed ${seed} ball ${b.id} jammed at (${b.x.toFixed(1)}, ${b.y.toFixed(1)}) for ${rec.dwellSec.toFixed(2)}s`,
+          ).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
+        }
+      }
+      for (const id of dwellByBall.keys()) {
+        if (!activeIds.has(id)) dwellByBall.delete(id);
+      }
     }
 
-    expect(worstDwellSec).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
+    expect(sim.world.breezeCount).toBe(0);
+    expect(sim.world.loopDetectedCount).toBe(0);
+    const hud = getRoomHudSnapshot(sim);
+    expect(hud.totalHits).toBeGreaterThan(0);
+    return { worstDwellSec, totalHits: hud.totalHits };
+  }
+
+  it('runs 20 deterministic seeds x 45s on Table 1 sandbox with observe-only loop detection and guarantees zero jams, zero loops, zero NaN, and zero tunneling', async () => {
+    let worstDwellSec = 0;
+    for (let s = 0; s < 20; s += 1) {
+      if (s > 0 && s % 4 === 0) await yieldEventLoop();
+      const res = runZeroRescueFuzzSeed(1001 + s, { mode: 'sandbox', tableNumber: 1 }, 45, 17);
+      if (res.worstDwellSec > worstDwellSec) worstDwellSec = res.worstDwellSec;
+    }
+    expect(worstDwellSec).toBeLessThanOrEqual(2.5);
   }, 60_000);
 
-  it('passes strict Table-1-parity zero-rescue anti-jam fuzz tests on M3 Table 2 (Crystal Mine) and Table 3 (Starlight Ruins)', async () => {
-    const SEEDS = 20;
-    const DURATION_SEC = 45;
-    const FPS = 60;
-    const FRAME_DT = 1 / FPS;
-    const TOTAL_FRAMES = DURATION_SEC * FPS;
-    const DWELL_RADIUS_SQ = 20 * 20;
-    const MAX_DWELL_SECONDS = 2.5;
-
+  it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 2 (Crystal Mine) and Table 3 (Starlight Ruins, incl. seed 53038) across all active balls', async () => {
     for (const tableNumber of [2, 3] as const) {
-      for (let s = 0; s < SEEDS; s += 1) {
+      for (let s = 0; s < 20; s += 1) {
         if (s > 0 && s % 4 === 0) await yieldEventLoop();
-        const seed = tableNumber * 1000 + 101 + s;
-        const sim = createRoomSimulation(640, seed, {
-          mode: 'dungeon',
-          tableNumber,
-          stage: ((s % 3) + 1) as 1 | 2 | 3,
-          disableBreezeNudge: true,
-        });
-        const fuzzRng = createSeededRng(seed * 7919 + tableNumber * 31);
-
-        let anchorX = sim.world.ball.x;
-        let anchorY = sim.world.ball.y;
-        let dwellSec = 0;
-        let leftHold = 0;
-        let rightHold = 0;
-        let leftCooldown = 0;
-        let rightCooldown = 0;
-        let targetCharge = 0.48 + fuzzRng.next() * 0.5;
-
-        for (let frame = 0; frame < TOTAL_FRAMES && sim.status === 'playing'; frame += 1) {
-          const ball = sim.world.ball;
-          leftHold = Math.max(0, leftHold - FRAME_DT);
-          leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
-          rightHold = Math.max(0, rightHold - FRAME_DT);
-          rightCooldown = Math.max(0, rightCooldown - FRAME_DT);
-
-          let plungerHeld = false;
-          if (ball.atPlungerRest) {
-            if (sim.world.plunger.charge < targetCharge) {
-              plungerHeld = true;
-            } else {
-              plungerHeld = false;
-              targetCharge = 0.48 + fuzzRng.next() * 0.5;
-            }
-          } else {
-            if (leftHold <= 0 && leftCooldown <= 0 && fuzzRng.next() < 0.14) {
-              leftHold = 0.08 + fuzzRng.next() * 0.28;
-              leftCooldown = leftHold + 0.12 + fuzzRng.next() * 0.35;
-            }
-            if (rightHold <= 0 && rightCooldown <= 0 && fuzzRng.next() < 0.14) {
-              rightHold = 0.08 + fuzzRng.next() * 0.28;
-              rightCooldown = rightHold + 0.12 + fuzzRng.next() * 0.35;
-            }
-          }
-
-          stepRoomFrame(sim, FRAME_DT, {
-            leftPressed: leftHold > 0,
-            rightPressed: rightHold > 0,
-            plungerHeld,
-          });
-          sim.eventBus.flush();
-
-          expect(Number.isFinite(ball.x)).toBe(true);
-          expect(Number.isFinite(ball.y)).toBe(true);
-          expect(Number.isFinite(ball.vx)).toBe(true);
-          expect(Number.isFinite(ball.vy)).toBe(true);
-          expect(ball.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
-          expect(ball.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
-          expect(ball.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
-
-          const exempt = ball.atPlungerRest || ball.respawnTimer > 0 || ball.campHoldTimer > 0;
-          if (exempt) {
-            anchorX = ball.x;
-            anchorY = ball.y;
-            dwellSec = 0;
-            continue;
-          }
-
-          const dx = ball.x - anchorX;
-          const dy = ball.y - anchorY;
-          if (dx * dx + dy * dy > DWELL_RADIUS_SQ) {
-            anchorX = ball.x;
-            anchorY = ball.y;
-            dwellSec = 0;
-          } else {
-            dwellSec += FRAME_DT;
-            expect(
-              dwellSec,
-              `Table ${tableNumber} seed ${seed} jammed at (${ball.x.toFixed(1)}, ${ball.y.toFixed(1)}) for ${dwellSec.toFixed(2)}s`,
-            ).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
-          }
-        }
-
-        expect(sim.world.breezeCount).toBe(0);
-        const hud = getRoomHudSnapshot(sim);
-        expect(hud.totalHits).toBeGreaterThan(0);
+        const seed = tableNumber === 3 && s === 0 ? 53038 : tableNumber * 1000 + 101 + s;
+        runZeroRescueFuzzSeed(
+          seed,
+          { mode: 'dungeon', tableNumber, stage: ((s % 3) + 1) as 1 | 2 | 3 },
+          45,
+          tableNumber * 31,
+        );
       }
     }
   }, 60_000);
 
-  it('passes strict zero-rescue anti-jam fuzz tests on Table 1 dungeon mode (20 seeds x 45s with all dungeon gimmicks)', async () => {
-    const SEEDS = 20;
-    const DURATION_SEC = 45;
-    const FPS = 60;
-    const FRAME_DT = 1 / FPS;
-    const TOTAL_FRAMES = DURATION_SEC * FPS;
-    const DWELL_RADIUS_SQ = 20 * 20;
-    const MAX_DWELL_SECONDS = 2.5;
-
-    for (let s = 0; s < SEEDS; s += 1) {
+  it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 1 dungeon mode (20 seeds x 45s with all dungeon gimmicks & active balls)', async () => {
+    for (let s = 0; s < 20; s += 1) {
       if (s > 0 && s % 4 === 0) await yieldEventLoop();
-      const seed = 1101 + s;
-      const sim = createRoomSimulation(640, seed, {
-        mode: 'dungeon',
-        tableNumber: 1,
-        stage: ((s % 3) + 1) as 1 | 2 | 3,
-        disableBreezeNudge: true,
-      });
-      const fuzzRng = createSeededRng(seed * 7919 + 19);
-
-      let anchorX = sim.world.ball.x;
-      let anchorY = sim.world.ball.y;
-      let dwellSec = 0;
-      let leftHold = 0;
-      let rightHold = 0;
-      let leftCooldown = 0;
-      let rightCooldown = 0;
-      let targetCharge = 0.48 + fuzzRng.next() * 0.5;
-
-      for (let frame = 0; frame < TOTAL_FRAMES && sim.status === 'playing'; frame += 1) {
-        const ball = sim.world.ball;
-        leftHold = Math.max(0, leftHold - FRAME_DT);
-        leftCooldown = Math.max(0, leftCooldown - FRAME_DT);
-        rightHold = Math.max(0, rightHold - FRAME_DT);
-        rightCooldown = Math.max(0, rightCooldown - FRAME_DT);
-
-        let plungerHeld = false;
-        if (ball.atPlungerRest) {
-          if (sim.world.plunger.charge < targetCharge) {
-            plungerHeld = true;
-          } else {
-            plungerHeld = false;
-            targetCharge = 0.48 + fuzzRng.next() * 0.5;
-          }
-        } else {
-          if (leftHold <= 0 && leftCooldown <= 0 && fuzzRng.next() < 0.14) {
-            leftHold = 0.08 + fuzzRng.next() * 0.28;
-            leftCooldown = leftHold + 0.12 + fuzzRng.next() * 0.35;
-          }
-          if (rightHold <= 0 && rightCooldown <= 0 && fuzzRng.next() < 0.14) {
-            rightHold = 0.08 + fuzzRng.next() * 0.28;
-            rightCooldown = rightHold + 0.12 + fuzzRng.next() * 0.35;
-          }
-        }
-
-        stepRoomFrame(sim, FRAME_DT, {
-          leftPressed: leftHold > 0,
-          rightPressed: rightHold > 0,
-          plungerHeld,
-        });
-        sim.eventBus.flush();
-
-        for (const b of sim.world.balls) {
-          expect(Number.isFinite(b.x)).toBe(true);
-          expect(Number.isFinite(b.y)).toBe(true);
-          expect(Number.isFinite(b.vx)).toBe(true);
-          expect(Number.isFinite(b.vy)).toBe(true);
-          expect(b.x).toBeGreaterThanOrEqual(sim.layout.bounds.left + BALL_RADIUS - 1.5);
-          expect(b.x).toBeLessThanOrEqual(sim.layout.bounds.right - BALL_RADIUS + 1.5);
-          expect(b.y).toBeGreaterThanOrEqual(sim.layout.bounds.top + BALL_RADIUS - 1.5);
-        }
-
-        const exempt = ball.atPlungerRest || ball.respawnTimer > 0 || ball.campHoldTimer > 0;
-        if (exempt) {
-          anchorX = ball.x;
-          anchorY = ball.y;
-          dwellSec = 0;
-          continue;
-        }
-
-        const dx = ball.x - anchorX;
-        const dy = ball.y - anchorY;
-        if (dx * dx + dy * dy > DWELL_RADIUS_SQ) {
-          anchorX = ball.x;
-          anchorY = ball.y;
-          dwellSec = 0;
-        } else {
-          dwellSec += FRAME_DT;
-          expect(
-            dwellSec,
-            `Table 1 dungeon seed ${seed} jammed at (${ball.x.toFixed(1)}, ${ball.y.toFixed(1)}) for ${dwellSec.toFixed(2)}s`,
-          ).toBeLessThanOrEqual(MAX_DWELL_SECONDS);
-        }
-      }
-
-      expect(sim.world.breezeCount).toBe(0);
-      const hud = getRoomHudSnapshot(sim);
-      expect(hud.totalHits).toBeGreaterThan(0);
+      runZeroRescueFuzzSeed(
+        1101 + s,
+        { mode: 'dungeon', tableNumber: 1, stage: ((s % 3) + 1) as 1 | 2 | 3 },
+        45,
+        19,
+      );
     }
   }, 60_000);
 });

@@ -33,7 +33,7 @@ export function HeartBar({
   const heartsText = formatHeartsValue(halfUnits * HP_PER_HALF_HEART);
   const maxHeartsText = String(totalHearts);
 
-  const iconSize = compact ? 11 : 14;
+  const iconSize = compact ? (totalHearts > 12 ? 9.5 : 10.5) : 14;
   const cols = compact && totalHearts > 5 ? Math.ceil(totalHearts / 2) : totalHearts;
 
   const hearts = Array.from({ length: totalHearts }, (_, idx) => {
@@ -57,7 +57,7 @@ export function HeartBar({
           compact
             ? {
                 gridTemplateColumns: `repeat(${cols}, ${iconSize}px)`,
-                gap: '1.5px',
+                gap: '1px',
               }
             : { gap: '2px' }
         }

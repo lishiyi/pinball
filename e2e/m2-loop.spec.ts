@@ -168,7 +168,8 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       });
       await expect(page.getByTestId('reward-modal')).toBeVisible();
       await expect(page.getByTestId('reward-modal')).toContainText('双球将带入下一阶段');
-      await page.getByTestId('rest-camp-heal').click();
+      await expect(page.getByTestId('rest-camp-heal')).toBeDisabled();
+      await expect(page.getByTestId('rest-camp-heal')).toContainText('已满血');
       await page.getByTestId('reward-continue-btn').click();
 
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();

@@ -372,15 +372,42 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     const leaderUlt = page.getByTestId('leader-ult-btn');
     const support1 = page.getByTestId('support-badge-1');
     const support2 = page.getByTestId('support-badge-2');
+    const nudgeBtn = page.getByTestId('nudge-table-btn');
     await expect(leaderUlt).toBeVisible();
     await expect(support1).toBeVisible();
     await expect(support2).toBeVisible();
+    await expect(nudgeBtn).toBeVisible();
+
+    // Bottom bar keeps Nudge on the far left and removes the far-right hand-mode toggle button
+    await expect(
+      page.getByTestId('battle-bottom-bar').getByRole('button', { name: /切换为(单手|双手)模式/ }),
+    ).toHaveCount(0);
+
+    // Support passive short labels must never be truncated on 375x667
+    for (const badge of [support1, support2]) {
+      const noTrunc = await badge.evaluate((el) => {
+        const span = el.querySelector('span');
+        return span ? span.scrollWidth <= span.clientWidth + 1 : true;
+      });
+      expect(noTrunc).toBe(true);
+    }
 
     // Verify no horizontal overflow on iPhone SE 375x667
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
     );
     expect(overflow).toBe(true);
+
+    // Verify top objective pill stays untruncated even during Multiball on 375x667
+    await page.evaluate(() => {
+      window.__PINBALL_DEBUG__?.actions?.grantRankEnergyForDebug?.(400);
+      window.__PINBALL_DEBUG__?.actions?.triggerMultiballForDebug?.();
+    });
+    await expect(page.getByTestId('battle-rank-pill')).toContainText('×2');
+    const objNoTrunc = await page.getByTestId('battle-objective-pill').evaluate((el) => {
+      return el.scrollWidth <= el.clientWidth + 1;
+    });
+    expect(objNoTrunc).toBe(true);
 
     // 3. Touching directly over support-badge-1 (pointer-events: none) drives LEFT flipper
     const s1Box = await support1.boundingBox();
@@ -410,5 +437,14 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
         .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed))
         .toBe(false);
     }
+
+    // 5. Control mode toggle lives cleanly in PauseModal with clear ON/OFF toggle states
+    await page.getByTestId('battle-pause-btn').click();
+    const modeToggle = page.getByTestId('pause-control-mode-toggle');
+    await expect(modeToggle).toBeVisible();
+    await expect(modeToggle).toHaveAttribute('aria-pressed', 'false');
+    await modeToggle.click();
+    await expect(modeToggle).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('pause-resume-btn').click();
   });
 });
