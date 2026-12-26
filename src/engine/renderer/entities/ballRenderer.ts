@@ -1,0 +1,414 @@
+import type { TableNumber } from '../../../data/biomes';
+import type { BallState } from '../../physics';
+import { computeBallVelocityStretch } from '../jellyMotion';
+import {
+  drawCachedGlow as drawGlow,
+  drawCachedRingGlow as drawRingGlow,
+  drawCachedSparkle as drawSparkle,
+  type OffscreenGlowCache,
+} from '../offscreenCache';
+import { getTableArtTheme, hexToRgba } from '../playfieldInserts';
+
+const PRISMATIC_TRAIL_COLORS = ['#ff7eb6', '#ffbe55', '#5bd1a4', '#6ec8ff', '#c084fc'] as const;
+
+export function renderBall(
+  ctx: CanvasRenderingContext2D,
+  ball: BallState,
+  trail: readonly { x: number; y: number }[],
+  glowCache: OffscreenGlowCache,
+  leaderColor = '#ffbe55',
+  rankLevel = 1,
+  elapsedSeconds = 0,
+  isExtraBall = false,
+  tableNumber: TableNumber = 1,
+  enchantKind: 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer' | null = null,
+  tempered = false,
+  ambientLightColor: string | null = null,
+  ambientLightStrength = 0,
+  hasRampSurge = false,
+): void {
+  if (ball.respawnTimer > 0) return;
+
+  const theme = getTableArtTheme(tableNumber);
+  const isGhost = ball.isGhost;
+  const isElevated = ball.elevation === 'elevated';
+  const z = isElevated ? Math.max(0, Math.min(1, ball.rampZ)) : 0;
+  const zScale = isElevated ? 1 + 0.18 * z : 1;
+  const isPrismatic = rankLevel >= 5;
+  const isUpgradedTrail = rankLevel >= 2;
+  const enchantColor =
+    enchantKind === 'venom-fire'
+      ? '#4ee28a'
+      : enchantKind === 'frost-prism'
+        ? '#6ec8ff'
+        : enchantKind === 'starfall'
+          ? '#d6a4ff'
+          : enchantKind === 'molten-hammer'
+            ? '#ff8c2e'
+            : tempered
+              ? '#ffd166'
+              : null;
+  const ballCoreColor = isGhost
+    ? theme.accent
+    : (enchantColor ?? (isExtraBall ? '#6ec8ff' : leaderColor));
+
+  ctx.save();
+  if (isGhost) {
+    ctx.globalAlpha = 0.72 + 0.08 * Math.sin(elapsedSeconds * 10);
+  }
+
+  // 1. Smooth tapered glowing light-ribbon trail (monotonically increasing width & alpha)
+  if (trail.length >= 2) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < trail.length; i += 1) {
+      const pA = trail[i]!;
+      const pB = i + 1 < trail.length ? trail[i + 1]! : { x: ball.x, y: ball.y };
+      const frac = (i + 1) / (trail.length + 1);
+      const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+      if (segLen > 85) continue; // Guard against warp/respawn teleport jumps
+
+      const trailColor =
+        enchantColor !== null
+          ? i % 2 === 1
+            ? theme.accentBright
+            : enchantColor
+          : isElevated || hasRampSurge
+            ? i % 2 === 1
+              ? theme.accentBright
+              : theme.accent
+            : isPrismatic
+              ? PRISMATIC_TRAIL_COLORS[
+                  (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
+                ]!
+              : isUpgradedTrail && i % 2 === 1
+                ? '#ffe49e'
+                : ballCoreColor;
+
+      const widthBoost =
+        enchantColor !== null
+          ? 1.38
+          : isElevated
+            ? 1.24 * zScale
+            : isPrismatic
+              ? 1.35
+              : isUpgradedTrail
+                ? 1.18
+                : 0.96;
+      const alphaBoost =
+        enchantColor !== null
+          ? 0.56
+          : isElevated
+            ? 0.46
+            : isPrismatic
+              ? 0.5
+              : isUpgradedTrail
+                ? 0.38
+                : 0.26;
+      const width = ball.radius * (0.28 + frac * widthBoost);
+      const alpha = frac * frac * alphaBoost;
+
+      ctx.strokeStyle = hexToRgba(trailColor, alpha);
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+
+      // Inner bright core ribbon on upper trail segment
+      if (frac > 0.45) {
+        ctx.strokeStyle = `rgba(255, 253, 245, ${(alpha * 0.55).toFixed(3)})`;
+        ctx.lineWidth = width * 0.38;
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Soft outer aura
+  drawGlow(
+    ctx,
+    glowCache,
+    ball.x,
+    ball.y,
+    enchantColor ?? (hasRampSurge ? theme.accentBright : isPrismatic ? '#ffbe55' : ballCoreColor),
+    ball.radius * zScale * (enchantColor ? 2.85 : isPrismatic || hasRampSurge ? 2.55 : 2.1),
+    enchantColor ? 0.62 : isPrismatic ? 0.55 : hasRampSurge ? 0.48 : 0.36,
+  );
+  if (enchantColor || isPrismatic || isExtraBall || isGhost || hasRampSurge) {
+    drawRingGlow(
+      ctx,
+      glowCache,
+      ball.x,
+      ball.y,
+      enchantColor ??
+        (hasRampSurge
+          ? theme.accentBright
+          : isGhost
+            ? theme.accent
+            : isPrismatic
+              ? '#ffbe55'
+              : '#6ec8ff'),
+      ball.radius * zScale + (enchantColor ? 5 : 4),
+      enchantColor
+        ? 0.6 + Math.sin(elapsedSeconds * 12) * 0.16
+        : hasRampSurge
+          ? 0.46 + Math.sin(elapsedSeconds * 11) * 0.14
+          : isPrismatic
+            ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
+            : 0.42,
+      enchantColor ? 2.2 : 1.8,
+    );
+  }
+  if ((rankLevel >= 3 || enchantColor !== null) && trail.length >= 2) {
+    const sparkPt = trail[trail.length - 2]!;
+    drawSparkle(
+      ctx,
+      glowCache,
+      sparkPt.x,
+      sparkPt.y,
+      enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor),
+      enchantColor || isPrismatic ? 8.5 : 6,
+      enchantColor || isPrismatic ? 0.82 : 0.55,
+    );
+  }
+
+  // 2. Contact elliptical shadow (dynamically projected & softened when elevated on wireform ramp)
+  ctx.save();
+  ctx.beginPath();
+  if (isElevated) {
+    const shadowOffX = 4 + z * 10;
+    const shadowOffY = 6 + z * 14;
+    const shadowAlpha = (isGhost ? 0.18 : 0.34) * (1 - 0.52 * z);
+    ctx.ellipse(
+      ball.x + shadowOffX,
+      ball.y + shadowOffY,
+      ball.radius * (1.02 + 0.26 * z),
+      ball.radius * (0.86 + 0.22 * z),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
+  } else {
+    ctx.ellipse(
+      ball.x + 3,
+      ball.y + 4.5,
+      ball.radius * 0.98,
+      ball.radius * 0.84,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fillStyle = isGhost ? 'rgba(0, 0, 0, 0.22)' : 'rgba(0, 0, 0, 0.44)';
+  }
+  ctx.fill();
+  ctx.restore();
+
+  const stretch = computeBallVelocityStretch(ball.vx, ball.vy);
+  const r = ball.radius;
+
+  ctx.save();
+  ctx.translate(ball.x, ball.y);
+  if (isElevated) {
+    ctx.scale(zScale, zScale);
+  }
+
+  if (hasRampSurge && !isElevated) {
+    // Restrained flowing Ramp Surge outer ring (twin sweeping arcs, zero setLineDash)
+    const surgeSpin = elapsedSeconds * 5.2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.72);
+    for (let i = 0; i < 2; i += 1) {
+      const a0 = surgeSpin + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 3.8, a0, a0 + 1.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (ball.bubbleShieldTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
+    ctx.stroke();
+  } else if (enchantColor) {
+    // Rotating segmented elemental aura arcs + 3 orbiting elemental glints (zero setLineDash)
+    const spin = elapsedSeconds * 4.6;
+    const orbitR = r + 4.0;
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(enchantColor, 0.82);
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i += 1) {
+      const a0 = spin + (i * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, orbitR, a0, a0 + 1.15);
+      ctx.stroke();
+
+      const gx = Math.cos(a0 + 1.28) * orbitR;
+      const gy = Math.sin(a0 + 1.28) * orbitR;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(a0 + 1.28);
+      if (enchantKind === 'frost-prism') {
+        // Faceted ice diamond glint
+        ctx.fillStyle = '#e8fbff';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.5);
+        ctx.lineTo(1.8, 0);
+        ctx.lineTo(0, 2.5);
+        ctx.lineTo(-1.8, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (enchantKind === 'starfall') {
+        // 4-point gilded star spark
+        ctx.fillStyle = '#fff2be';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.8);
+        ctx.lineTo(0.85, -0.85);
+        ctx.lineTo(2.8, 0);
+        ctx.lineTo(0.85, 0.85);
+        ctx.lineTo(0, 2.8);
+        ctx.lineTo(-0.85, 0.85);
+        ctx.lineTo(-2.8, 0);
+        ctx.lineTo(-0.85, -0.85);
+        ctx.closePath();
+        ctx.fill();
+      } else if (enchantKind === 'molten-hammer') {
+        // Molten-gold forged ember spark
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.6);
+        ctx.lineTo(1.7, 0);
+        ctx.lineTo(0, 2.6);
+        ctx.lineTo(-1.7, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Venom-fire glowing ember wisp
+        ctx.fillStyle = '#d8ff9e';
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (isPrismatic) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 212, 71, 0.78)';
+    ctx.stroke();
+  }
+
+  if (stretch.sx > 1.005) {
+    ctx.rotate(stretch.angle);
+    ctx.scale(stretch.sx, stretch.sy);
+    ctx.rotate(-stretch.angle);
+  }
+
+  // 3. Chrome steel sphere with off-center radial gradient (-0.32r, -0.35r)
+  const steelGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.35, r * 0.06, 0, 0, r);
+  steelGrad.addColorStop(0, '#ffffff');
+  steelGrad.addColorStop(0.24, isGhost ? theme.accentBright : isExtraBall ? '#e8f9ff' : '#eef3fa');
+  steelGrad.addColorStop(0.56, isGhost ? theme.accent : isExtraBall ? '#7ab8dc' : '#96a5ba');
+  steelGrad.addColorStop(0.84, isGhost ? theme.accentDeep : '#36445c');
+  steelGrad.addColorStop(1, '#1a2334');
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = steelGrad;
+  ctx.fill();
+
+  // Subtle leader/enchant iridescent reflection band across chrome equator
+  const tintGrad = ctx.createRadialGradient(-r * 0.12, -r * 0.12, r * 0.2, 0, 0, r);
+  tintGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  tintGrad.addColorStop(
+    0.58,
+    hexToRgba(ballCoreColor, enchantColor ? 0.44 : isExtraBall ? 0.34 : 0.24),
+  );
+  tintGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = tintGrad;
+  ctx.fill();
+
+  // 4. High-contrast warm dark gunmetal + crisp thin bright metallic bevel ring so silver-blue chrome balls
+  // stay unmistakable against Table 2 icy cyan/white crystal bumpers (zero shadowBlur)
+  const dynamicBounceColor =
+    ambientLightColor && ambientLightStrength > 0.08
+      ? ambientLightColor
+      : (enchantColor ?? (isGhost ? theme.ambientRim : '#ffd670'));
+  const dynamicBounceIntensity = Math.min(
+    1,
+    (enchantColor ? 0.55 : 0.22) + ambientLightStrength * 0.72,
+  );
+
+  // Dynamic lower-right curved environmental light reflection cast across chrome steel belly
+  if (dynamicBounceIntensity > 0.14) {
+    const envGrad = ctx.createRadialGradient(
+      r * 0.42,
+      r * 0.44,
+      r * 0.08,
+      r * 0.22,
+      r * 0.24,
+      r * 0.92,
+    );
+    envGrad.addColorStop(0, hexToRgba(dynamicBounceColor, 0.52 * dynamicBounceIntensity));
+    envGrad.addColorStop(0.55, hexToRgba(dynamicBounceColor, 0.2 * dynamicBounceIntensity));
+    envGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+    ctx.fillStyle = envGrad;
+    ctx.fill();
+  }
+
+  if (!isGhost) {
+    // Crisp thin inner warm-bright specular rim ring
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.85, 0, Math.PI * 2);
+    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = enchantColor
+      ? hexToRgba(enchantColor, 0.9)
+      : tableNumber === 2
+        ? 'rgba(255, 214, 114, 0.92)'
+        : 'rgba(255, 210, 108, 0.86)';
+    ctx.stroke();
+  }
+
+  // Bottom-right dynamic environmental bounce rim accent (shifts color/intensity near lit lamps/braziers/bumpers)
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 1.15, 0.06 * Math.PI, 0.58 * Math.PI);
+  ctx.lineWidth = 1.7 + dynamicBounceIntensity * 0.65;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = hexToRgba(dynamicBounceColor, 0.72 + dynamicBounceIntensity * 0.26);
+  ctx.stroke();
+
+  // Crisp warm-dark machined outer metallic edge for unmistakable figure-ground separation
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 0.3, 0, Math.PI * 2);
+  ctx.lineWidth = 1.65;
+  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.72) : 'rgba(18, 12, 16, 0.92)';
+  ctx.stroke();
+
+  // 5. Sharp miniature studio softbox specular highlight at top-left
+  ctx.save();
+  ctx.translate(-r * 0.34, -r * 0.34);
+  ctx.rotate(-0.65);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.24, -r * 0.13, r * 0.46, r * 0.24, r * 0.08);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+  ctx.restore();
+}

@@ -1,0 +1,751 @@
+import {
+  CAMP_HOLE_FIRST_ENERGY,
+  CAMP_HOLE_HEAL_HP,
+  CAMP_HOLE_REPEAT_ENERGY,
+  DRAIN_DAMAGE_HP,
+  HP_PER_HALF_HEART,
+  roundToHalfHeart,
+} from '../../data/biomes';
+import { getCreature, getScaledSkillEnergyCost } from '../../data/creatures';
+import { computeAutoFlipperInput } from '../autoFlipperBot';
+import { type ActiveDeck, DECK_SPLIT_Y, updateCameraState } from '../cameraController';
+import { CAPTURE_FAIL_COOLDOWN, selectCaptureTarget } from '../captureSystem';
+import { StarRolloverMechanic } from '../mechanics/builtInMechanics';
+import { advancePhysicsFrame, type FlipperInput, grantBottomShield, SUB_DT } from '../physics';
+import {
+  getTableBondMultiplier,
+  MAX_TABLE_BOND_STACKS,
+  RANK_ENERGY_REWARDS,
+  RANK_MAX_DMG_LEVEL,
+} from '../rankSystem';
+import { clamp } from '../vector';
+import { spawnBossSporeling } from './combatSkills';
+import {
+  addCombo,
+  addSquadEnergy,
+  addTableRankEnergy,
+  applyTeamDamage,
+  buildSupportPassiveState,
+  deckFromY,
+  findNextAliveEnemyIndex,
+  findNextEligibleEnemyIndexOnDecks,
+  getActiveBallDecks,
+  recomputeSquadStats,
+  syncLeaderUltReadyCue,
+  triggerMechSynergyPassives,
+} from './coreHelpers';
+import {
+  flushPendingDynamicColliderRemovals,
+  removeCurseTile,
+  removeEchoBumper,
+  removePickupMote,
+  spawnCurseTileForCaster,
+  spawnSealedDungeonChest,
+} from './dungeonObjects';
+import { handleGimmickOrEnemyHit } from './gimmickColliderHandlers';
+import { type ColliderHitContext, handleTableColliderHit } from './tableColliderHandlers';
+import {
+  type RoomSimulation,
+  SPINNER_MAX_BASE_ENERGY_NORMAL,
+  SPINNER_MAX_BASE_ENERGY_OVERDRIVE,
+} from './types';
+import {
+  checkRoomOrWaveCleared,
+  clearSingleBallTrail,
+  handleElevatedRampComplete,
+  isInReturnRailZone,
+  respawnWave,
+  rotateRollovers,
+  spawnNextContinuousWave,
+  triggerReturnRailArc,
+} from './waveLifecycle';
+
+export function stepRoomFrame(
+  sim: RoomSimulation,
+  rawFrameDt: number,
+  manualInput: FlipperInput,
+): number {
+  if (sim.status !== 'playing') return 0;
+
+  if (rawFrameDt > 0 && Number.isFinite(rawFrameDt)) {
+    const instFps = clamp(1 / rawFrameDt, 1, 240);
+    sim.fpsEstimate = sim.fpsEstimate * 0.88 + instFps * 0.12;
+  }
+
+  // 90ms Ultimate Hitstop: freezes physics integration without accumulating fixed-step dt debt
+  if (sim.ultHitstopTimer > 0) {
+    const safeDt = Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, 1 / 20) : 0;
+    sim.ultHitstopTimer = Math.max(0, sim.ultHitstopTimer - safeDt);
+    sim.world.accumulator = 0;
+    sim.world.lastSubsteps = 0;
+    return 0;
+  }
+
+  // Re-arm Skill Shot when sole ball returns to plunger rest
+  if (sim.world.ball.atPlungerRest) {
+    sim.skillShotReady = true;
+  }
+
+  // Lane Change: rising edge of left/right input rotates top ★ rollovers & Skill Shot target
+  if (!sim.autoFlipperBot && !sim.world.ball.atPlungerRest) {
+    if (sim.controlMode === 'one-hand') {
+      if (
+        (manualInput.leftPressed && !sim.prevLeftPressed) ||
+        (manualInput.rightPressed && !sim.prevRightPressed)
+      ) {
+        rotateRollovers(sim, 1);
+      }
+    } else {
+      if (manualInput.leftPressed && !sim.prevLeftPressed) {
+        rotateRollovers(sim, -1);
+      }
+      if (manualInput.rightPressed && !sim.prevRightPressed) {
+        rotateRollovers(sim, 1);
+      }
+    }
+  }
+  sim.prevLeftPressed = manualInput.leftPressed;
+  sim.prevRightPressed = manualInput.rightPressed;
+
+  // Sync Capture Ring availability, overdrive step, and sensor presence before physics step
+  const preTarget = selectCaptureTarget(
+    sim.enemies,
+    sim.layout.captureRing.x,
+    sim.layout.captureRing.y,
+    sim.unlockedSet,
+  );
+  sim.lockedCaptureTargetId = preTarget?.id ?? null;
+  sim.captureRing.setAvailable(preTarget !== null);
+  const preOverdriveMult = sim.overdriveTimer > 0 ? 2 : 1;
+  sim.myceliumRing?.setChargeStep(preOverdriveMult);
+  for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
+  sim.myceliumRing?.syncBallPresence(sim.world.balls);
+  for (const g of sim.runeGates) g.syncBallPresence(sim.world.balls);
+  for (const sp of sim.spinners) {
+    sp.overdriveMult = preOverdriveMult;
+    sp.syncBallPresence(sim.world.balls);
+  }
+  for (const plate of sim.pressurePlates) plate.syncBallPresence(sim.world.balls);
+  for (const brazier of sim.braziers) brazier.syncBallPresence(sim.world.balls);
+
+  // Table 3 Starfall Enchant expands enemy attack-only hit radius by +3u (zero wall/solid collision change)
+  sim.world.enemyExtraHitRadius =
+    sim.ballEnchantTimer > 0 && sim.ballEnchantKind === 'starfall' ? 3 : 0;
+
+  const { mechanicByColliderId } = sim;
+  const prevDrainCount = sim.world.drainCount;
+
+  let steps = 0;
+  sim.isSteppingPhysics = true;
+  try {
+    steps = advancePhysicsFrame(
+      sim.world,
+      rawFrameDt,
+      () =>
+        sim.autoFlipperBot
+          ? computeAutoFlipperInput(sim.world, sim.botProfile, sim.combatRng, sim, SUB_DT)
+          : manualInput,
+      sim.eventBus,
+      {
+        onSubstepForce: (ball, subDt) => {
+          if (sim.status !== 'playing') return;
+          sim.sporeGeyser?.applyForceToBall(ball, subDt);
+          sim.gravityWell?.applyForceToBall(ball, subDt);
+        },
+        onCampHoleTrigger: (_ball, isFirstHealMode) => {
+          if (sim.status !== 'playing') return;
+          if (isFirstHealMode && !sim.campHoleHealedThisStage) {
+            sim.hp = Math.min(sim.maxHp, sim.hp + CAMP_HOLE_HEAL_HP);
+            addSquadEnergy(sim, CAMP_HOLE_FIRST_ENERGY);
+            sim.campHoleHealedThisStage = true;
+            sim.world.campHoleInstantEject = true;
+          } else {
+            addSquadEnergy(sim, CAMP_HOLE_REPEAT_ENERGY);
+          }
+        },
+        onRampEnter: (ball, ramp, approachSpeed) => {
+          clearSingleBallTrail(sim, ball);
+          sim.eventBus.push(
+            'ramp-enter',
+            ramp.entryX,
+            ramp.entryY,
+            approachSpeed,
+            sim.rampComboCount,
+            ramp.id,
+          );
+        },
+        onRampComplete: (ball, ramp) => {
+          handleElevatedRampComplete(sim, ball, ramp);
+        },
+        onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
+          if (sim.status !== 'playing') return;
+          const hitDeck = deckFromY(hitBall.y);
+
+          const mech = mechanicByColliderId.get(collider.id);
+          const wasRolloverLit =
+            collider.tag === 'rollover' && mech instanceof StarRolloverMechanic
+              ? mech.isLit()
+              : false;
+          const preTargetMech =
+            collider.tag === 'target'
+              ? sim.dropTargets.find((t) => t.id === collider.id)
+              : undefined;
+          const wasTargetLit = preTargetMech ? preTargetMech.isLit() : false;
+          const triggered = mech
+            ? mech.onBallInteract({
+                colliderId: collider.id,
+                ballId: hitBall.id,
+                ballX: hitBall.x,
+                ballY: hitBall.y,
+                impactSpeed,
+                normalX: nx,
+                normalY: ny,
+              })
+            : true;
+
+          const hitCtx: ColliderHitContext = {
+            sim,
+            collider,
+            impactSpeed,
+            nx,
+            ny,
+            hitBall,
+            hitDeck,
+            mech,
+            triggered,
+            wasRolloverLit,
+            wasTargetLit,
+            preTargetMech,
+          };
+          if (!handleTableColliderHit(hitCtx)) {
+            handleGimmickOrEnemyHit(hitCtx);
+          }
+        },
+      },
+    );
+  } finally {
+    sim.isSteppingPhysics = false;
+    flushPendingDynamicColliderRemovals(sim);
+  }
+
+  // Prune exited balls from sensor presence sets after physics step
+  for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
+  sim.myceliumRing?.syncBallPresence(sim.world.balls);
+  for (const g of sim.runeGates) g.syncBallPresence(sim.world.balls);
+  for (const sp of sim.spinners) sp.syncBallPresence(sim.world.balls);
+  for (const plate of sim.pressurePlates) plate.syncBallPresence(sim.world.balls);
+  for (const brazier of sim.braziers) brazier.syncBallPresence(sim.world.balls);
+
+  const simDt = steps * SUB_DT;
+  sim.elapsedSeconds += simDt;
+  if (sim.ultChargeLockTimer > 0) {
+    sim.ultChargeLockTimer = Math.max(0, sim.ultChargeLockTimer - simDt);
+  }
+  if (sim.ultCooldownTimer > 0) {
+    sim.ultCooldownTimer = Math.max(0, sim.ultCooldownTimer - simDt);
+    if (sim.ultCooldownTimer === 0) {
+      syncLeaderUltReadyCue(sim);
+    }
+  }
+  if (sim.railArcCooldown > 0) {
+    sim.railArcCooldown = Math.max(0, sim.railArcCooldown - simDt);
+  }
+  if (sim.railBoostTimer > 0) {
+    sim.railBoostTimer = Math.max(0, sim.railBoostTimer - simDt);
+  }
+  if (sim.temperedBallTimer > 0) {
+    sim.temperedBallTimer = Math.max(0, sim.temperedBallTimer - simDt);
+  }
+  if (sim.bellowsBoostTimer > 0) {
+    sim.bellowsBoostTimer = Math.max(0, sim.bellowsBoostTimer - simDt);
+  }
+  if (sim.guardPostCounterCooldown > 0) {
+    sim.guardPostCounterCooldown = Math.max(0, sim.guardPostCounterCooldown - simDt);
+  }
+  if (sim.rampComboTimer > 0 && sim.waveTransitionTimer <= 0) {
+    sim.rampComboTimer = Math.max(0, sim.rampComboTimer - simDt);
+    if (sim.rampComboTimer === 0) {
+      sim.rampComboCount = 0;
+    }
+  }
+  if (sim.rampSurgeTimer > 0) {
+    sim.rampSurgeTimer = Math.max(0, sim.rampSurgeTimer - simDt);
+    if (sim.rampSurgeTimer === 0) {
+      sim.rampSurgeBonus = 0;
+    }
+  }
+  for (let i = 0; i < sim.supportPassives.length; i += 1) {
+    const p = sim.supportPassives[i]!;
+    if (p.cooldownTimer > 0) {
+      p.cooldownTimer = Math.max(0, p.cooldownTimer - simDt);
+    }
+    if (p.procFlashTimer > 0) {
+      p.procFlashTimer = Math.max(0, p.procFlashTimer - simDt);
+    }
+  }
+
+  // Update Overdrive timer (8s double spinner combo/rank yield + 2-charge center pad; spinner ult energy stays capped)
+  if (sim.overdriveTimer > 0) {
+    sim.overdriveTimer = Math.max(0, sim.overdriveTimer - simDt);
+    if (sim.overdriveTimer === 0) {
+      sim.myceliumRing?.setChargeStep(1);
+      for (const sp of sim.spinners) sp.overdriveMult = 1;
+    }
+  }
+
+  // Settle Spinner damped rotation ticks (capped base energy <= 6 per spin even during Overdrive)
+  const spinnerMult = sim.overdriveTimer > 0 ? 2 : 1;
+  const maxSpinEnergy =
+    spinnerMult > 1 ? SPINNER_MAX_BASE_ENERGY_OVERDRIVE : SPINNER_MAX_BASE_ENERGY_NORMAL;
+  for (const sp of sim.spinners) {
+    sp.overdriveMult = spinnerMult;
+    const ticksDone = sp.consumeTicks(simDt);
+    if (ticksDone > 0 && sim.status === 'playing') {
+      const vis = sp.getVisualState();
+      const spinnerDeck = deckFromY(vis.y);
+      for (let t = 0; t < ticksDone; t += 1) {
+        addCombo(sim, spinnerMult, { grantRelicEnergy: false, deck: spinnerDeck });
+        const remaining = Math.max(0, maxSpinEnergy - sp.spinEnergyGranted);
+        const energyGrant = Math.min(1, remaining);
+        if (energyGrant > 0) {
+          sp.spinEnergyGranted += energyGrant;
+          addSquadEnergy(sim, energyGrant);
+        }
+        addTableRankEnergy(sim, spinnerMult);
+        sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerMult, sp.pendingTicks, sp.id);
+      }
+      triggerMechSynergyPassives(sim, vis.x, vis.y);
+    }
+  }
+
+  // Update Cross-Shot Combo Insert countdown
+  if (sim.comboShotTarget.timer > 0 && sim.waveTransitionTimer <= 0) {
+    sim.comboShotTarget.timer = Math.max(0, sim.comboShotTarget.timer - simDt);
+    if (sim.comboShotTarget.timer === 0) {
+      sim.comboShotTarget.target = null;
+      sim.comboShotTarget.chainCount = 0;
+    }
+  }
+
+  // Update Ball Enchant countdown
+  if (sim.ballEnchantTimer > 0) {
+    sim.ballEnchantTimer = Math.max(0, sim.ballEnchantTimer - simDt);
+    if (sim.ballEnchantTimer === 0) {
+      sim.ballEnchantKind = null;
+      sim.world.enemyExtraHitRadius = 0;
+    }
+  }
+
+  // Spawn 1 Sealed Dungeon Chest ~3s into each dungeon stage (prioritizing open safe slots)
+  if (
+    sim.mode === 'dungeon' &&
+    sim.status === 'playing' &&
+    !sim.dungeonChestSpawnedThisStage &&
+    sim.elapsedSeconds >= sim.dungeonChestSpawnDelay
+  ) {
+    spawnSealedDungeonChest(sim);
+  }
+  if (sim.dungeonChest) {
+    if (sim.dungeonChest.hitCooldown > 0) {
+      sim.dungeonChest.hitCooldown = Math.max(0, sim.dungeonChest.hitCooldown - simDt);
+    }
+    if (sim.dungeonChest.pulse > 0) {
+      sim.dungeonChest.pulse = Math.max(0, sim.dungeonChest.pulse - simDt * 4.5);
+    }
+  }
+
+  const activeBallDecks = getActiveBallDecks(sim);
+
+  // Update Curse Tiles TTL -> pause while no live ball occupies that deck;
+  // timeout boosts caster charge by +0.25 (capped at 0.90 so returning players still have reaction time)
+  for (let i = sim.curseTiles.length - 1; i >= 0; i -= 1) {
+    const curse = sim.curseTiles[i]!;
+    if (activeBallDecks.has(curse.deck)) {
+      curse.ttl -= simDt;
+    }
+    if (curse.ttl <= 0 || curse.dispelled) {
+      const cx = curse.x;
+      const cy = curse.y;
+      const casterId = curse.casterId;
+      const wasDispelled = curse.dispelled;
+      removeCurseTile(sim, curse.id);
+      if (!wasDispelled && sim.status === 'playing') {
+        const caster = sim.enemyById.get(casterId);
+        if (caster?.alive) {
+          caster.chargeProgress = Math.max(
+            caster.chargeProgress,
+            Math.min(0.9, caster.chargeProgress + 0.25),
+          );
+        }
+        sim.eventBus.push('curse-tile-explode', cx, cy, 25, 0, casterId);
+      }
+    }
+  }
+
+  // Update Echo Bumpers & Pickup Motes TTL/cooldowns and prune expired entities
+  for (let i = sim.echoBumpers.length - 1; i >= 0; i -= 1) {
+    const echo = sim.echoBumpers[i]!;
+    if (echo.hitCooldown > 0) echo.hitCooldown = Math.max(0, echo.hitCooldown - simDt);
+    if (echo.pulse > 0) echo.pulse = Math.max(0, echo.pulse - simDt * 5);
+    echo.ttl -= simDt;
+    if (echo.ttl <= 0) {
+      removeEchoBumper(sim, echo.id);
+    }
+  }
+  for (let i = sim.pickupMotes.length - 1; i >= 0; i -= 1) {
+    const mote = sim.pickupMotes[i]!;
+    mote.ttl -= simDt;
+    if (mote.ttl <= 0 || mote.collected) {
+      removePickupMote(sim, mote.id);
+    }
+  }
+
+  // Track upward return rail climbs -> trigger Break Arc when exiting to upper deck
+  for (const b of sim.world.balls) {
+    if (b.respawnTimer > 0 || b.inLaunchLane || b.elevation === 'elevated') {
+      sim.ballInReturnRailIds.delete(b.id);
+      continue;
+    }
+    if (isInReturnRailZone(b.x, b.y) && b.vy < -80) {
+      if (sim.railBoostTimer > 0 && b.vy > -820) {
+        b.vy = -820;
+        sim.railBoostTimer = 0;
+      } else if (sim.bellowsBoostTimer > 0 && b.vy > -780) {
+        b.vy = Math.max(-780, b.vy - 120 * simDt * 60);
+      } else if (sim.rampSurgeTimer > 0 && b.vy > -760) {
+        b.vy = Math.max(-760, b.vy - 95 * simDt * 60);
+      }
+      sim.ballInReturnRailIds.add(b.id);
+    } else if (sim.ballInReturnRailIds.has(b.id) && b.y < 512) {
+      sim.ballInReturnRailIds.delete(b.id);
+      if (sim.bellowsBoostTimer > 0) {
+        sim.temperedBallTimer = Math.max(sim.temperedBallTimer, 2.5);
+      }
+      if (sim.railArcCooldown <= 0 && sim.status === 'playing') {
+        triggerReturnRailArc(sim, b.x, b.y);
+      }
+    } else if (b.y > 860) {
+      sim.ballInReturnRailIds.delete(b.id);
+    }
+  }
+
+  // Detect first safe upper->lower drop for Tier 2 newbie toast
+  const mainBall = sim.world.ball;
+  if (!mainBall.inLaunchLane && mainBall.respawnTimer <= 0) {
+    const curDeck: ActiveDeck = mainBall.y < DECK_SPLIT_Y ? 'upper' : 'lower';
+    if (
+      !sim.safeDropEmitted &&
+      sim.prevBallDeck === 'upper' &&
+      curDeck === 'lower' &&
+      mainBall.y > 668
+    ) {
+      sim.safeDropEmitted = true;
+      sim.eventBus.push('deck-drop-safe', mainBall.x, mainBall.y, 0, 0, 'safe-drop');
+    }
+    sim.prevBallDeck = curDeck;
+  }
+
+  // Handle lower-deck drain penalty (with bubble_charm free drain save & heart_sustain first-drain shield)
+  if (sim.world.drainCount > prevDrainCount) {
+    if (sim.freeDrainSavesLeft > 0) {
+      sim.freeDrainSavesLeft -= 1;
+      sim.eventBus.push('bubble-saved', sim.layout.playfieldCenterX, sim.layout.height - 20, 1);
+    } else {
+      // Preserve combo during wave transition grace buffer
+      if (sim.waveTransitionTimer <= 0) {
+        sim.combo = 0;
+      }
+      let drainDamage = DRAIN_DAMAGE_HP;
+      for (let i = 0; i < sim.supportPassives.length; i += 1) {
+        const p = sim.supportPassives[i]!;
+        if (
+          p.kind === 'heart_sustain' &&
+          p.firstDrainShieldAvailable &&
+          p.firstDrainMitigationHp > 0 &&
+          drainDamage > 0
+        ) {
+          const mitigation = roundToHalfHeart(
+            Math.min(drainDamage, p.firstDrainMitigationHp),
+            HP_PER_HALF_HEART,
+          );
+          p.firstDrainShieldAvailable = false;
+          p.procFlashTimer = 0.7;
+          p.procCount += 1;
+          drainDamage = roundToHalfHeart(Math.max(0, drainDamage - mitigation), 0);
+          grantBottomShield(sim.world, 3);
+          sim.eventBus.push(
+            'passive-proc',
+            sim.layout.playfieldCenterX,
+            sim.layout.height - 32,
+            mitigation,
+            p.slotIndex,
+            p.creatureId,
+          );
+        }
+      }
+      if (drainDamage > 0) {
+        applyTeamDamage(sim, drainDamage);
+      }
+    }
+  }
+
+  // Update mechanic animations & timers
+  for (const mech of sim.mechanics) {
+    mech.update(simDt);
+  }
+
+  // Update flying capture ball, curved arc projectiles, resonance waves & frost crackle arcs
+  if (sim.captureProjectile) {
+    sim.captureProjectile.elapsed += simDt;
+    if (sim.captureProjectile.elapsed >= sim.captureProjectile.duration) {
+      sim.captureProjectile = null;
+    }
+  }
+  for (let i = sim.arcProjectiles.length - 1; i >= 0; i -= 1) {
+    const proj = sim.arcProjectiles[i]!;
+    proj.elapsed += simDt;
+    if (proj.elapsed >= proj.duration) {
+      sim.arcProjectiles.splice(i, 1);
+    }
+  }
+  for (let i = sim.resonanceWaves.length - 1; i >= 0; i -= 1) {
+    const wave = sim.resonanceWaves[i]!;
+    wave.elapsed += simDt;
+    if (wave.elapsed >= wave.duration) {
+      sim.resonanceWaves.splice(i, 1);
+    }
+  }
+  for (let i = sim.frostArcs.length - 1; i >= 0; i -= 1) {
+    const arc = sim.frostArcs[i]!;
+    arc.elapsed += simDt;
+    if (arc.elapsed >= arc.duration) {
+      sim.frostArcs.splice(i, 1);
+    }
+  }
+
+  // Update enemies (cooldowns, freeze timers, break timers, capture shake resolution)
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const enemy = sim.enemies[i]!;
+    if (enemy.hitCooldown > 0) enemy.hitCooldown = Math.max(0, enemy.hitCooldown - simDt);
+    if (enemy.mercyInvulnTimer > 0) {
+      enemy.mercyInvulnTimer = Math.max(0, enemy.mercyInvulnTimer - simDt);
+    }
+    if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - simDt * 5.5);
+    if (enemy.squash > 0) enemy.squash = Math.max(0, enemy.squash - simDt * 6.5);
+    if (enemy.freezeTimer > 0) enemy.freezeTimer = Math.max(0, enemy.freezeTimer - simDt);
+    if (enemy.freezeCooldown > 0) enemy.freezeCooldown = Math.max(0, enemy.freezeCooldown - simDt);
+    if (enemy.moltenVulnerableTimer > 0) {
+      enemy.moltenVulnerableTimer = Math.max(0, enemy.moltenVulnerableTimer - simDt);
+    }
+    if (enemy.captureCooldown > 0) {
+      enemy.captureCooldown = Math.max(0, enemy.captureCooldown - simDt);
+    }
+    if (enemy.broken) {
+      enemy.breakTimer = Math.max(0, enemy.breakTimer - simDt);
+      if (enemy.breakTimer === 0) {
+        enemy.broken = false;
+      }
+    }
+    if (enemy.alive && enemy.captureShakeTimer > 0) {
+      enemy.captureShakeTimer = Math.max(0, enemy.captureShakeTimer - simDt);
+      if (enemy.captureShakeTimer === 0) {
+        if (enemy.pendingCaptureSuccess) {
+          enemy.captured = true;
+          enemy.alive = false;
+          enemy.collider.active = false;
+          sim.capturedCreatureIds.push(enemy.creatureId);
+          sim.unlockedSet.add(enemy.creatureId);
+          addTableRankEnergy(
+            sim,
+            enemy.isElite ? RANK_ENERGY_REWARDS.eliteOrChest : RANK_ENERGY_REWARDS.normalEnemy,
+          );
+          sim.eventBus.push('capture-success', enemy.x, enemy.y, 1, 0, enemy.creatureId);
+
+          // M2.5c orthogonal in-run squad auto-join (< 3 & unique ID) or in-table +8% bond stack (max 3)
+          const alreadyInSquad = sim.squad.some((m) => m.creatureId === enemy.creatureId);
+          if (sim.squad.length < 3 && !alreadyInSquad) {
+            const cfg = getCreature(enemy.creatureId);
+            const newSlotIndex = sim.squad.length;
+            sim.squad.push({
+              slotIndex: newSlotIndex,
+              role: 'support',
+              creatureId: enemy.creatureId,
+              name: cfg.name,
+              element: cfg.element,
+              color: cfg.color,
+              accentColor: cfg.accentColor,
+              shape: cfg.shape,
+              skillName: cfg.skill.name,
+              passiveShortLabel: cfg.passive.shortLabel,
+              skillLevel: 1,
+              maxEnergy: getScaledSkillEnergyCost(cfg.maxEnergy, 1),
+              energy: 0,
+            });
+            if (newSlotIndex === 1 || newSlotIndex === 2) {
+              sim.supportPassives.push(buildSupportPassiveState(newSlotIndex, enemy.creatureId, 1));
+            }
+            recomputeSquadStats(sim);
+            sim.eventBus.push(
+              'squad-joined',
+              enemy.x,
+              enemy.y,
+              sim.squad.length,
+              0,
+              enemy.creatureId,
+            );
+          } else {
+            if (sim.tableBondStacks < MAX_TABLE_BOND_STACKS) {
+              sim.tableBondStacks += 1;
+              recomputeSquadStats(sim);
+            }
+            sim.eventBus.push(
+              'bond-stack-up',
+              enemy.x,
+              enemy.y,
+              sim.tableBondStacks,
+              Math.round((getTableBondMultiplier(sim.tableBondStacks) - 1) * 100),
+              enemy.creatureId,
+            );
+          }
+
+          const nextAlive = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
+          if (nextAlive === -1) {
+            checkRoomOrWaveCleared(sim);
+          } else if (!sim.enemies[sim.activeEnemyIndex]?.alive) {
+            sim.activeEnemyIndex = nextAlive;
+          }
+        } else {
+          enemy.captureCooldown = CAPTURE_FAIL_COOLDOWN;
+          enemy.squash = 0.8;
+          sim.eventBus.push('capture-fail', enemy.x, enemy.y, 0, 0, enemy.id);
+        }
+      }
+    }
+  }
+
+  // Same-deck single-enemy action queue & continuous 3-wave transition timer:
+  // Leader Ultimate is strictly manual-only (never auto-cast!).
+  if (sim.status === 'playing') {
+    syncLeaderUltReadyCue(sim);
+    if (sim.waveTransitionTimer > 0) {
+      sim.waveTransitionTimer = Math.max(0, sim.waveTransitionTimer - simDt);
+      if (sim.waveTransitionTimer === 0) {
+        spawnNextContinuousWave(sim);
+      }
+    } else if (sim.mode === 'sandbox' && sim.waveRespawnTimer > 0) {
+      sim.waveRespawnTimer = Math.max(0, sim.waveRespawnTimer - simDt);
+      if (sim.waveRespawnTimer === 0) {
+        respawnWave(sim);
+      }
+    } else if (activeBallDecks.size > 0) {
+      let active = sim.enemies[sim.activeEnemyIndex];
+      if (!active?.alive || active.broken || !activeBallDecks.has(active.deck)) {
+        const nextIdx = findNextEligibleEnemyIndexOnDecks(
+          sim.enemies,
+          sim.activeEnemyIndex,
+          activeBallDecks,
+          sim.camera.activeDeck,
+        );
+        if (nextIdx >= 0) {
+          sim.activeEnemyIndex = nextIdx;
+          active = sim.enemies[nextIdx];
+        } else {
+          active = undefined;
+        }
+      }
+      if (
+        active?.alive &&
+        !active.broken &&
+        active.freezeTimer <= 0 &&
+        activeBallDecks.has(active.deck) &&
+        active.captureShakeTimer <= 0
+      ) {
+        const prevCharge = active.chargeProgress;
+        active.chargeProgress += simDt / active.chargeDuration;
+        if ((active.isElite || active.isBoss) && prevCharge < 0.5 && active.chargeProgress >= 0.5) {
+          spawnCurseTileForCaster(sim, active);
+        }
+        if (active.chargeProgress >= 1) {
+          active.chargeProgress = 0;
+          active.squash = 0.85;
+          applyTeamDamage(sim, active.attackDamage);
+
+          // Flag whether attacking enemy was offscreen above (1), below (2), or onscreen (0)
+          const offscreenDir =
+            active.y + active.radius < sim.camera.cameraY + 6
+              ? 1
+              : active.y - active.radius > sim.camera.cameraY + sim.camera.viewportHeight - 6
+                ? 2
+                : 0;
+          sim.eventBus.push(
+            'enemy-attack',
+            active.x,
+            active.y,
+            active.attackDamage,
+            offscreenDir,
+            active.id,
+          );
+          if (active.isBoss && sim.status === 'playing') {
+            spawnBossSporeling(sim);
+          }
+          const nextIdx = findNextEligibleEnemyIndexOnDecks(
+            sim.enemies,
+            sim.activeEnemyIndex,
+            activeBallDecks,
+            sim.camera.activeDeck,
+          );
+          if (nextIdx >= 0) {
+            sim.activeEnemyIndex = nextIdx;
+          }
+        }
+      }
+    }
+  }
+
+  // Refresh capture target lock after step
+  const postTarget = selectCaptureTarget(
+    sim.enemies,
+    sim.layout.captureRing.x,
+    sim.layout.captureRing.y,
+    sim.unlockedSet,
+  );
+  sim.lockedCaptureTargetId = postTarget?.id ?? null;
+  sim.captureRing.setAvailable(postTarget !== null);
+
+  // Clear Skill Shot grace once ball drops to lower half of upper deck
+  if (sim.skillShotReady && !sim.world.ball.inLaunchLane && sim.world.ball.y > 260) {
+    sim.skillShotReady = false;
+  }
+
+  // Update twin-deck camera with hysteresis & one-way launch climb
+  updateCameraState(sim.camera, sim.world.balls, simDt);
+
+  // Record smooth per-ball trails scaled by Rank (Lv.1: 6, Lv.2-4: 10, Lv.5: 12)
+  const maxTrailLen = sim.rankLevel >= RANK_MAX_DMG_LEVEL ? 12 : sim.rankLevel >= 2 ? 10 : 6;
+  const activeBallIds = new Set<number>();
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    activeBallIds.add(b.id);
+    let trail = sim.ballTrails.get(b.id);
+    if (!trail) {
+      trail = [];
+      sim.ballTrails.set(b.id, trail);
+    }
+    if (b.respawnTimer <= 0) {
+      trail.push({ x: b.x, y: b.y });
+      while (trail.length > maxTrailLen) {
+        trail.shift();
+      }
+    } else if (trail.length > 0) {
+      trail.length = 0;
+    }
+  }
+  for (const id of sim.ballTrails.keys()) {
+    if (!activeBallIds.has(id)) {
+      sim.ballTrails.delete(id);
+    }
+  }
+  sim.ballTrail = sim.ballTrails.get(sim.world.ball.id) ?? [];
+
+  return steps;
+}

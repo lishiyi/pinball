@@ -38,6 +38,9 @@ jobs:
       - name: Lint (Biome)
         run: npm run lint
 
+      - name: Static invariants check
+        run: npm run check:invariants
+
       - name: Unit tests
         run: npm run test -- --reporter=dot
 

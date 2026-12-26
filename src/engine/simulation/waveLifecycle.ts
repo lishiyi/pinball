@@ -1,0 +1,514 @@
+import {
+  getExpeditionTable,
+  HP_PER_HALF_HEART,
+  roundToHalfHeart,
+  type TableStageNumber,
+  WAVE_CLEAR_HEAL_HP,
+  WAVE_TRANSITION_DURATION,
+  WAVES_PER_TABLE,
+} from '../../data/biomes';
+import { buildTableStageEncounter } from '../../data/encounters';
+import type { TableHeightOption } from '../../game/debugProbe';
+import { type CameraMode, updateCameraState } from '../cameraController';
+import type { ElevatedRampDef } from '../elevatedRamp';
+import { applyTableNudge, type BallState, MAX_BALL_SPEED, resetBallToLaunchLane } from '../physics';
+import {
+  getRankDmgMultiplier,
+  RANK_ENERGY_REWARDS,
+  RANK_KICKBACK_ARC_LEVEL,
+  RANK_RAIL_ARC_DAMAGE_MULT,
+} from '../rankSystem';
+import { clamp } from '../vector';
+import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
+import {
+  addCombo,
+  addSquadEnergy,
+  addTableRankEnergy,
+  deckFromY,
+  getDefaultArcStyle,
+  spawnArcProjectile,
+  triggerMechSynergyPassives,
+} from './coreHelpers';
+import { buildEnemyFromStageSpawn } from './createRoomSimulation';
+import {
+  clearCurseTiles,
+  clearDynamicAftermath,
+  ECHO_BUMPER_MIN_CLEARANCE,
+  removeDungeonChest,
+  removeDynamicCollider,
+  removeEchoBumper,
+  spawnTreasureMotes,
+} from './dungeonObjects';
+import { findPriorityAliveEnemy, handleOrbitCrossShot } from './echoAndShots';
+import { DMG_TABLE, EMPTY_DECK_FALLBACK_ENERGY, type RoomSimulation, type SimEnemy } from './types';
+
+export function pushBallsOutOfSpawnedEnemies(
+  sim: RoomSimulation,
+  newEnemies: readonly SimEnemy[],
+): void {
+  const minX = sim.layout.bounds.left + 12;
+  const maxX = sim.layout.launchLane.dividerX - 12;
+  const minY = sim.layout.bounds.top + 12;
+  const maxY = sim.layout.worldHeight - 40;
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < sim.world.balls.length; i += 1) {
+      const b = sim.world.balls[i]!;
+      if (b.respawnTimer > 0 || b.inLaunchLane) continue;
+      for (let j = 0; j < newEnemies.length; j += 1) {
+        const e = newEnemies[j]!;
+        if (!e.alive) continue;
+        const minDist = e.radius + b.radius + 6;
+        const dx = b.x - e.x;
+        const dy = b.y - e.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < minDist) {
+          let nx = dist > 1e-4 ? dx / dist : 0;
+          let ny = dist > 1e-4 ? dy / dist : 1;
+          if (!Number.isFinite(nx) || !Number.isFinite(ny) || (nx === 0 && ny === 0)) {
+            nx = 0;
+            ny = 1;
+          }
+          b.x = clamp(e.x + nx * minDist, minX, maxX);
+          b.y = clamp(e.y + ny * minDist, minY, maxY);
+          const radialVel = b.vx * nx + b.vy * ny;
+          if (!Number.isFinite(radialVel) || radialVel < 260) {
+            const pushBoost = Number.isFinite(radialVel) ? 260 - radialVel : 260;
+            b.vx = (Number.isFinite(b.vx) ? b.vx : 0) + nx * pushBoost;
+            b.vy = (Number.isFinite(b.vy) ? b.vy : 0) + ny * pushBoost;
+            const spd = Math.hypot(b.vx, b.vy);
+            if (spd > MAX_BALL_SPEED) {
+              const s = MAX_BALL_SPEED / spd;
+              b.vx *= s;
+              b.vy *= s;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export function pushSingleBallOutOfAliveEnemies(sim: RoomSimulation, ball: BallState): void {
+  const minX = sim.layout.bounds.left + 12;
+  const maxX = sim.layout.launchLane.dividerX - 12;
+  const minY = sim.layout.bounds.top + 12;
+  const maxY = sim.layout.worldHeight - 40;
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let j = 0; j < sim.enemies.length; j += 1) {
+      const e = sim.enemies[j]!;
+      if (!e.alive) continue;
+      const minDist = e.radius + ball.radius + 6;
+      const dx = ball.x - e.x;
+      const dy = ball.y - e.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < minDist) {
+        let nx = dist > 1e-4 ? dx / dist : 0;
+        let ny = dist > 1e-4 ? dy / dist : 1;
+        if (!Number.isFinite(nx) || !Number.isFinite(ny) || (nx === 0 && ny === 0)) {
+          nx = 0;
+          ny = 1;
+        }
+        ball.x = clamp(e.x + nx * minDist, minX, maxX);
+        ball.y = clamp(e.y + ny * minDist, minY, maxY);
+        const radialVel = ball.vx * nx + ball.vy * ny;
+        if (!Number.isFinite(radialVel) || radialVel < 260) {
+          const pushBoost = Number.isFinite(radialVel) ? 260 - radialVel : 260;
+          ball.vx = (Number.isFinite(ball.vx) ? ball.vx : 0) + nx * pushBoost;
+          ball.vy = (Number.isFinite(ball.vy) ? ball.vy : 0) + ny * pushBoost;
+          const spd = Math.hypot(ball.vx, ball.vy);
+          if (spd > MAX_BALL_SPEED) {
+            const s = MAX_BALL_SPEED / spd;
+            ball.vx *= s;
+            ball.vy *= s;
+          }
+        }
+      }
+    }
+  }
+}
+
+export function clearSingleBallTrail(sim: RoomSimulation, ball: BallState): void {
+  const trail = sim.ballTrails.get(ball.id);
+  if (trail) trail.length = 0;
+  if (ball === sim.world.ball) {
+    sim.ballTrail.length = 0;
+  }
+}
+
+export function handleElevatedRampComplete(
+  sim: RoomSimulation,
+  ball: BallState,
+  ramp: ElevatedRampDef,
+): void {
+  pushSingleBallOutOfAliveEnemies(sim, ball);
+  clearSingleBallTrail(sim, ball);
+
+  if (sim.status !== 'playing') {
+    sim.eventBus.push('ramp-complete', ramp.exitX, ramp.exitY, 1, 0, ramp.id);
+    return;
+  }
+
+  sim.rampCompletions += 1;
+  sim.rampComboCount += 1;
+  sim.rampComboTimer = 6.5;
+
+  addCombo(sim, 2, { deck: 'lower' });
+  sim.totalHits += 1;
+  sim.chestBonusCoins += Math.min(6, 2 + sim.rampComboCount);
+  addSquadEnergy(sim, 4);
+  triggerMechSynergyPassives(sim, ramp.exitX, ramp.exitY);
+
+  const surgeBonus = sim.rampComboCount >= 3 ? 0.4 : sim.rampComboCount === 2 ? 0.3 : 0.2;
+  sim.rampSurgeBonus = Math.max(sim.rampSurgeBonus, surgeBonus);
+  sim.rampSurgeTimer = Math.max(sim.rampSurgeTimer, 3.5);
+
+  // Strict same-deck pulse: ONLY target alive lower-deck enemies; never attack upper deck!
+  const lowerTarget = findPriorityAliveEnemy(sim, 'lower');
+  if (lowerTarget) {
+    const pulseDmg = Math.max(1, Math.round(sim.baseAtk * 0.55));
+    spawnArcProjectile(
+      sim,
+      ramp.exitX,
+      ramp.exitY,
+      lowerTarget.x,
+      lowerTarget.y,
+      getDefaultArcStyle(sim.tableNumber),
+      0.24,
+    );
+    applyEnemyDamage(sim, lowerTarget, pulseDmg, false, DMG_TABLE);
+  } else {
+    // Empty lower deck -> extend Ramp Surge to 4.5s to empower upward rail assault
+    sim.rampSurgeTimer = Math.max(sim.rampSurgeTimer, 4.5);
+  }
+
+  // 3-chain Ramp Master bonus: 2 safe lower-deck PickupMotes + 5 bonus coins
+  if (sim.rampComboCount % 3 === 0) {
+    const safeSlot = sim.layout.curseSafeSlots?.lower[0] ?? {
+      x: sim.layout.playfieldCenterX,
+      y: 1008,
+    };
+    spawnTreasureMotes(sim, safeSlot.x, safeSlot.y, 2, 24);
+    sim.chestBonusCoins += 5;
+  }
+
+  sim.eventBus.push(
+    'ramp-complete',
+    ramp.exitX,
+    ramp.exitY,
+    sim.rampComboCount,
+    lowerTarget ? 1 : 0,
+    ramp.id,
+  );
+}
+
+export function pruneOverlappingEchoBumpers(
+  sim: RoomSimulation,
+  newEnemies: readonly SimEnemy[],
+): void {
+  for (let i = sim.echoBumpers.length - 1; i >= 0; i -= 1) {
+    const echo = sim.echoBumpers[i]!;
+    const overlaps = newEnemies.some(
+      (e) =>
+        e.alive &&
+        Math.hypot(echo.x - e.x, echo.y - e.y) < echo.radius + e.radius + ECHO_BUMPER_MIN_CLEARANCE,
+    );
+    if (overlaps) {
+      removeEchoBumper(sim, echo.id);
+    }
+  }
+}
+
+export function spawnNextContinuousWave(sim: RoomSimulation): void {
+  const nextWaveIndex = Math.min(WAVES_PER_TABLE - 1, sim.waveIndex + 1) as 0 | 1 | 2;
+  const nextStage = (nextWaveIndex + 1) as TableStageNumber;
+
+  // Remove previous wave enemy colliders cleanly
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const old = sim.enemies[i]!;
+    old.collider.active = false;
+    removeDynamicCollider(sim, old.collider.id);
+  }
+  sim.enemies.length = 0;
+  sim.enemyById.clear();
+
+  const spawns =
+    sim.pendingWaveSpawns.length > 0
+      ? sim.pendingWaveSpawns
+      : buildTableStageEncounter(sim.tableNumber, nextStage, sim.tableVariantBase + nextStage * 31);
+
+  const spawnedEnemies = spawns.map((spawn, idx) =>
+    buildEnemyFromStageSpawn(spawn, nextWaveIndex * 10 + idx),
+  );
+  for (let i = 0; i < spawnedEnemies.length; i += 1) {
+    const e = spawnedEnemies[i]!;
+    sim.enemies.push(e);
+    sim.enemyById.set(e.id, e);
+    sim.world.dynamicColliders.push(e.collider);
+  }
+
+  sim.waveIndex = nextWaveIndex;
+  sim.stage = nextStage;
+  sim.wave = nextStage;
+  sim.stageTargetTotal = nextStage === 3 ? 1 : spawnedEnemies.length;
+  sim.activeEnemyIndex = 0;
+  sim.bossSummonCounter = 0;
+  sim.bossEchoMilestones = 0;
+  sim.pendingWaveSpawns = [];
+  sim.waveBannerText = '';
+
+  // Safe anti-overlap ball push-out & overlapping EchoBumper cleanup
+  pushBallsOutOfSpawnedEnemies(sim, spawnedEnemies);
+  pruneOverlappingEchoBumpers(sim, spawnedEnemies);
+
+  // Refresh Sealed Dungeon Chest eligibility if previous chest was unsealed or overlaps new spawns
+  if (sim.dungeonChest) {
+    const chestOverlaps = spawnedEnemies.some(
+      (e) =>
+        e.alive &&
+        Math.hypot(sim.dungeonChest!.x - e.x, sim.dungeonChest!.y - e.y) <
+          sim.dungeonChest!.radius + e.radius + 20,
+    );
+    if (chestOverlaps) {
+      removeDungeonChest(sim);
+    }
+  }
+  if (sim.dungeonChest === null) {
+    sim.dungeonChestSpawnedThisStage = false;
+    sim.dungeonChestSpawnDelay = sim.elapsedSeconds + 3.0;
+  }
+}
+
+export function checkRoomOrWaveCleared(sim: RoomSimulation): void {
+  const anyAlive = sim.enemies.some((e) => e.alive);
+  if (anyAlive) return;
+
+  if (sim.mode === 'dungeon') {
+    if (sim.status !== 'playing') return;
+
+    // Continuous 3-wave table combat: Wave 1 & Wave 2 clear transition smoothly without pausing ball physics
+    if (sim.continuousWaves && sim.waveIndex < WAVES_PER_TABLE - 1) {
+      if (sim.waveTransitionTimer > 0) return;
+
+      const clearedWaveStage = (sim.waveIndex + 1) as TableStageNumber;
+      const nextStage = (sim.waveIndex + 2) as TableStageNumber;
+      const tableCfg = getExpeditionTable(sim.tableNumber);
+
+      sim.wavesCleared += 1;
+      sim.waveCoinsEarned += tableCfg.stageCoins[clearedWaveStage] ?? 20;
+
+      // Clear enemy curse traps from the cleared wave while keeping balls, motes, and table mechanics live
+      clearCurseTiles(sim);
+
+      // Wave-clear sustain: base +10 HP (1❤ via WAVE_CLEAR_HEAL_HP); heart_sustain heals strictly once on full table clear
+      const totalWaveHeal = roundToHalfHeart(WAVE_CLEAR_HEAL_HP, 0);
+      const beforeHp = sim.hp;
+      if (totalWaveHeal > 0) {
+        sim.hp = Math.min(sim.maxHp, roundToHalfHeart(sim.hp + totalWaveHeal, HP_PER_HALF_HEART));
+      }
+      const actualHeal = Math.max(0, sim.hp - beforeHp);
+
+      sim.pendingWaveSpawns = buildTableStageEncounter(
+        sim.tableNumber,
+        nextStage,
+        sim.tableVariantBase + nextStage * 31,
+      );
+      sim.waveTransitionTimer = WAVE_TRANSITION_DURATION;
+      sim.waveBannerText =
+        sim.waveIndex === 0
+          ? '✨ 第 1 波清除 · 精英来袭！'
+          : `⚠️ 第 2 波清除 · ${tableCfg.bossName}降临！`;
+
+      sim.eventBus.push(
+        'wave-cleared',
+        sim.layout.playfieldCenterX,
+        sim.camera.cameraY + sim.camera.viewportHeight * 0.35,
+        clearedWaveStage,
+        actualHeal,
+        'table-wave',
+      );
+      return;
+    }
+
+    // Wave 3 (Boss) cleared — or legacy non-continuous single-room clear -> table victory!
+    sim.wavesCleared += 1;
+
+    // Apply support `heart_sustain` table-clear heal (strictly quantized to 5-HP / 0.5❤ increments)
+    let sustainRaw = 0;
+    for (let i = 0; i < sim.supportPassives.length; i += 1) {
+      const p = sim.supportPassives[i]!;
+      if (p.kind === 'heart_sustain' && p.effectiveValue > 0) {
+        sustainRaw += p.effectiveValue;
+        p.procFlashTimer = 0.7;
+        p.procCount += 1;
+      }
+    }
+    const sustainHeal = sustainRaw > 0 ? roundToHalfHeart(sustainRaw, 0) : 0;
+    if (sustainHeal > 0) {
+      const beforeHp = sim.hp;
+      sim.hp = Math.min(sim.maxHp, sim.hp + sustainHeal);
+      const actualHeal = Math.max(0, sim.hp - beforeHp);
+      if (actualHeal > 0) {
+        const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
+        sim.eventBus.push(
+          'passive-proc',
+          sim.layout.playfieldCenterX,
+          sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
+          actualHeal,
+          healer?.slotIndex ?? 1,
+          healer?.creatureId ?? 'heart_sustain',
+        );
+      }
+    }
+
+    sim.status = 'victory';
+    clearDynamicAftermath(sim);
+    sim.eventBus.push(
+      'stage-cleared',
+      sim.layout.playfieldCenterX,
+      sim.camera.cameraY + sim.camera.viewportHeight * 0.35,
+      sim.stage,
+      sim.capturedCreatureIds.length,
+    );
+    sim.eventBus.push(
+      'room-cleared',
+      sim.layout.playfieldCenterX,
+      sim.layout.height * 0.32,
+      sim.capturedCreatureIds.length,
+    );
+    return;
+  }
+
+  if (sim.waveRespawnTimer <= 0) {
+    sim.waveRespawnTimer = 1.1;
+    sim.hp = Math.min(sim.maxHp, sim.hp + 10);
+    sim.eventBus.push(
+      'wave-cleared',
+      sim.layout.playfieldCenterX,
+      sim.layout.height * 0.3,
+      sim.wave,
+    );
+  }
+}
+
+/**
+ * Debug-only helper (gated behind ?debug=1) that defeats remaining enemies of the current wave
+ * and runs the genuine wave-clear transition & event emission.
+ */
+export function clearCurrentWaveForDebug(sim: RoomSimulation): boolean {
+  if (sim.mode !== 'dungeon' || sim.status !== 'playing') return false;
+  if (!sim.continuousWaves || sim.waveIndex >= WAVES_PER_TABLE - 1) return false;
+  for (const e of sim.enemies) {
+    e.alive = false;
+    e.hp = 0;
+    e.collider.active = false;
+  }
+  checkRoomOrWaveCleared(sim);
+  return true;
+}
+
+export function respawnWave(sim: RoomSimulation): void {
+  clearDynamicAftermath(sim);
+  sim.wave += 1;
+  const scale = 1 + (sim.wave - 1) * 0.16;
+  for (const enemy of sim.enemies) {
+    enemy.hp = Math.round(enemy.maxHp * scale);
+    enemy.alive = true;
+    enemy.captured = false;
+    enemy.broken = false;
+    enemy.breakTimer = 0;
+    enemy.mercyBreakTriggered = false;
+    enemy.mercyInvulnTimer = 0;
+    enemy.captureCooldown = 0;
+    enemy.captureShakeTimer = 0;
+    enemy.chargeProgress = 0;
+    enemy.hitFlash = 0;
+    enemy.squash = 0;
+    enemy.collider.active = true;
+  }
+  sim.activeEnemyIndex = 0;
+}
+
+export function resetRoomBall(sim: RoomSimulation): void {
+  const hadUnopenedChest = sim.dungeonChest !== null;
+  clearDynamicAftermath(sim);
+  if (hadUnopenedChest) {
+    sim.dungeonChestSpawnedThisStage = false;
+  }
+  resetBallToLaunchLane(sim.world);
+  sim.ballTrail.length = 0;
+  sim.ballTrails.clear();
+}
+
+/**
+ * Triggers a player-initiated table nudge/shake to rescue stuck or looping balls.
+ */
+export function triggerTableNudge(sim: RoomSimulation): boolean {
+  if (sim.status !== 'playing') return false;
+  return applyTableNudge(sim.world, sim.eventBus);
+}
+
+export function setRoomCameraConfig(
+  sim: RoomSimulation,
+  cameraMode: CameraMode,
+  viewportHeight: TableHeightOption,
+): void {
+  sim.viewportHeight = viewportHeight;
+  sim.camera.viewportHeight = viewportHeight;
+  sim.camera.mode = cameraMode;
+  updateCameraState(sim.camera, sim.world.balls, 0);
+}
+
+export function rotateRollovers(sim: RoomSimulation, direction: -1 | 1): void {
+  const count = sim.rollovers.length;
+  if (count < 2) return;
+  const prevLit = sim.rollovers.map((r) => r.isLit());
+  for (let i = 0; i < count; i += 1) {
+    const fromIdx = (i - direction + count) % count;
+    sim.rollovers[i]!.setLit(prevLit[fromIdx]!);
+  }
+  sim.skillShotLaneIndex = (sim.skillShotLaneIndex + direction + count) % count;
+}
+
+export function isInReturnRailZone(x: number, y: number): boolean {
+  if (y < 492 || y > 838) return false;
+  return x <= 46 || (x >= 286 && x <= 318);
+}
+
+export function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number): void {
+  sim.railArcCooldown = 1.2;
+  const arcDeck = deckFromY(y);
+  addCombo(sim, 2, { deck: arcDeck });
+  addSquadEnergy(sim, 10);
+  addTableRankEnergy(sim, RANK_ENERGY_REWARDS.railArc);
+
+  const target = findPriorityAliveEnemy(sim, arcDeck);
+  let interrupted = false;
+  let arcDmg = 0;
+
+  if (target) {
+    interrupted = interruptOrStaggerEnemy(sim, target, 0.35, true, false);
+    const arcMult = sim.rankLevel >= RANK_KICKBACK_ARC_LEVEL ? RANK_RAIL_ARC_DAMAGE_MULT : 1;
+    arcDmg = Math.max(
+      1,
+      Math.round(sim.baseAtk * 0.92 * arcMult * getRankDmgMultiplier(sim.rankLevel)),
+    );
+    applyEnemyDamage(sim, target, arcDmg, interrupted, DMG_TABLE);
+  } else {
+    addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
+    sim.chestBonusCoins += 1;
+  }
+
+  sim.eventBus.push('rail-arc', x, y, arcDmg, interrupted ? 1 : 0, target?.id ?? '');
+
+  // Also arm/complete Cross-Shot orbit if not already triggered by the rail entrance spinner
+  const side: 'left' | 'right' = x < sim.layout.playfieldCenterX ? 'left' : 'right';
+  if (sim.status === 'playing' && sim.elapsedSeconds - sim.lastSpinnerTriggerTime[side] > 1.2) {
+    handleOrbitCrossShot(sim, side, x, y);
+  }
+}
+
+/**
+ * Advances the twin-deck table simulation by one animation frame using the 480Hz physics accumulator.
+ */
