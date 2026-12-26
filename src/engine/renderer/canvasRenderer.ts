@@ -245,7 +245,12 @@ function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulat
     else hasLowerAlive = true;
   }
 
-  const guideUpper = camera.activeDeck === 'lower' && !hasLowerAlive && hasUpperAlive;
+  const suppressTopCue =
+    sim.world.ball.atPlungerRest ||
+    (sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane);
+
+  const guideUpper =
+    camera.activeDeck === 'lower' && !hasLowerAlive && hasUpperAlive && !suppressTopCue;
   const guideLower = camera.activeDeck === 'upper' && !hasUpperAlive && hasLowerAlive;
 
   if (!guideUpper && !guideLower) {
@@ -260,12 +265,12 @@ function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulat
         if (e.y + e.radius < vpTop + 12) hasAliveAbove = true;
         if (e.y - e.radius > vpBottom - 12) hasAliveBelow = true;
       }
-      if (!hasAliveAbove && !hasAliveBelow) return;
+      if ((!hasAliveAbove || suppressTopCue) && !hasAliveBelow) return;
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = 'bold 10px sans-serif';
-      if (hasAliveAbove) {
+      if (hasAliveAbove && !suppressTopCue) {
         ctx.fillStyle = 'rgba(35, 21, 42, 0.82)';
         ctx.beginPath();
         ctx.roundRect(128, 8, 104, 18, 9);

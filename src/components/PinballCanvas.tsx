@@ -1291,14 +1291,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Capture Ring active callout pill (always visible even when perf overlay is enabled) */}
+            {/* Capture Ring active callout pill (centered in top safe margin, never overlaps deck badge or upper-deck cue) */}
             {localHud.captureRingActive && !localHud.inLaunchLane && (
               <div
-                className={`pointer-events-none absolute right-2 z-10 flex justify-end ${
-                  showPerfOverlay ? 'top-12' : 'top-2'
+                data-testid="capture-ring-hint"
+                className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
+                  showPerfOverlay ? 'top-12 left-2' : 'top-2 left-12'
                 }`}
               >
-                <span className="rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8]">
+                <span className="max-w-full truncate rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8] shadow">
                   {zhCN.m2.captureHint}
                 </span>
               </div>
@@ -1318,15 +1319,20 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Mid-battle contextual toast (never overlaps opening launch capsule, top bumper, or capture pill) */}
+            {/* Mid-battle contextual toast (stacked below any active top cue and enchant plaque) */}
             {activeToast && !paused && !localHud.atPlungerRest && (
               <div
                 data-testid="battle-tip-toast"
-                className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
-                  localHud.captureRingActive && !localHud.inLaunchLane
-                    ? 'top-8 left-2'
-                    : 'top-2 left-12'
-                }`}
+                className={`pointer-events-none absolute right-2 z-10 flex justify-center ${(() => {
+                  const hasTopPrimaryCue =
+                    (localHud.captureRingActive && !localHud.inLaunchLane) ||
+                    (!localHud.inLaunchLane && localHud.offscreenObjectiveDeck === 'upper');
+                  const hasEnchantPill =
+                    localHud.ballEnchantTimer > 0 && Boolean(localHud.ballEnchantKind);
+                  if (hasTopPrimaryCue && hasEnchantPill) return 'top-[60px] left-2';
+                  if (hasTopPrimaryCue || hasEnchantPill) return 'top-9 left-2';
+                  return 'top-2 left-12';
+                })()}`}
               >
                 <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
                   {activeToast}

@@ -1260,7 +1260,9 @@ export class HudEffectsRenderer {
         0,
         Math.min(1, sim.ballEnchantTimer / Math.max(1, sim.ballEnchantMaxDuration)),
       );
-      const hasTopCue =
+      const hasCaptureHint = sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane;
+      const hasLaunchHint = sim.world.ball.atPlungerRest;
+      const hasUpperGuide =
         sim.layout.isTwinDeck &&
         ((sim.camera.mode !== 'continuous' &&
           sim.camera.activeDeck === 'lower' &&
@@ -1268,6 +1270,7 @@ export class HudEffectsRenderer {
           !sim.enemies.some((e) => e.alive && e.y >= DECK_SPLIT_Y)) ||
           (sim.camera.mode === 'continuous' &&
             sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
+      const hasTopCue = hasCaptureHint || hasLaunchHint || hasUpperGuide;
       const pillW = 136;
       const pillH = 22;
       const px = (w - pillW) * 0.5;

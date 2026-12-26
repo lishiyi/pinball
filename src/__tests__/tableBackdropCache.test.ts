@@ -400,4 +400,73 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       }
     }
   });
+
+  it('suppresses top upper-deck guide when capture hint is active and offsets enchant plaque below it', () => {
+    const glowCache = new OffscreenGlowCache(
+      (width: number, height: number): OffscreenCanvasLike => {
+        const { ctx } = createMock2dContext();
+        return { width, height, getContext: () => ctx };
+      },
+    );
+    const backdropCache = new TableBackdropCache(
+      (width: number, height: number): OffscreenCanvasLike => {
+        const { ctx } = createMock2dContext();
+        return { width, height, getContext: () => ctx };
+      },
+    );
+    const effects = new HudEffectsRenderer();
+
+    const sim = createRoomSimulation(600, 1337, {
+      roomType: 'normal',
+      tableNumber: 1,
+      stage: 1,
+      floor: 1,
+    });
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.camera.activeDeck = 'lower';
+    for (const enemy of sim.enemies) {
+      enemy.alive = enemy.deck === 'upper';
+    }
+    sim.ballEnchantKind = 'venom-fire';
+    sim.ballEnchantTimer = 5;
+    sim.ballEnchantMaxDuration = 10;
+
+    const captureDrawnText = (): Array<{ text: string; x: number; y: number }> => {
+      const drawn: Array<{ text: string; x: number; y: number }> = [];
+      const { ctx } = createMock2dContext();
+      ctx.fillText = (text: string, x: number, y: number) => {
+        drawn.push({ text, x, y });
+      };
+      renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache);
+      return drawn;
+    };
+
+    // 1. With capture ring active: top upper-deck guide must be suppressed so DOM capture hint owns slot 1,
+    //    while enchant plaque stays pushed down below slot 1 (y >= 34).
+    const upperTarget = sim.enemies.find((e) => e.deck === 'upper' && e.alive);
+    expect(upperTarget).toBeDefined();
+    sim.lockedCaptureTargetId = upperTarget!.id;
+    const withCapture = captureDrawnText();
+    expect(withCapture.some((t) => t.text.includes('目标在上层'))).toBe(false);
+    const enchantWithCapture = withCapture.find((t) => t.text.includes('毒火附魔'));
+    expect(enchantWithCapture).toBeDefined();
+    expect(enchantWithCapture!.y).toBeGreaterThanOrEqual(34);
+
+    // 2. Even on upper deck with capture ring active, enchant plaque must stay offset below DOM capture hint.
+    sim.camera.activeDeck = 'upper';
+    const upperDeckWithCapture = captureDrawnText();
+    const enchantUpperCapture = upperDeckWithCapture.find((t) => t.text.includes('毒火附魔'));
+    expect(enchantUpperCapture).toBeDefined();
+    expect(enchantUpperCapture!.y).toBeGreaterThanOrEqual(34);
+
+    // 3. Without capture ring (back on lower deck, only upper enemies alive): upper-deck guide renders cleanly.
+    sim.camera.activeDeck = 'lower';
+    sim.lockedCaptureTargetId = null;
+    const withoutCapture = captureDrawnText();
+    expect(withoutCapture.some((t) => t.text.includes('目标在上层'))).toBe(true);
+    const enchantWithGuide = withoutCapture.find((t) => t.text.includes('毒火附魔'));
+    expect(enchantWithGuide).toBeDefined();
+    expect(enchantWithGuide!.y).toBeGreaterThanOrEqual(34);
+  });
 });
