@@ -199,17 +199,34 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await expect(page.getByTestId('pinball-canvas')).toBeVisible();
       await expect(page.getByTestId('battle-objective-pill')).toContainText('台3 · 第1/3波');
 
-      // 9. Clear Final Table 3 (瞌睡星月龙 -> 眠眠龙) -> Directly opens RunResultView (no rest modal on final table!)
+      // 9. Clear Table 3 (瞌睡星月龙 -> 眠眠龙) -> Cross-Table Rest Modal -> Advance to Table 4 (熔岩锻炉)
+      await page.evaluate(() => {
+        window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
+      });
+      await expect(page.getByTestId('reward-modal')).toBeVisible();
+      await expect(page.getByTestId('reward-modal')).toContainText('眠眠龙');
+      await expect(page.getByTestId('reward-continue-btn')).toContainText('熔岩锻炉');
+      await page.locator('[data-testid^="relic-choice-"]').first().click();
+      await page.getByTestId('reward-continue-btn').click();
+
+      // ExpeditionView shows Tables 1-3 cleared and Table 4 active!
+      await expect(page.getByTestId('expedition-view')).toBeVisible();
+      await expect(page.getByTestId('expedition-table-4')).toHaveAttribute('data-state', 'active');
+      await page.getByTestId('enter-table-4-btn').click();
+      await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+      await expect(page.getByTestId('battle-objective-pill')).toContainText('台4 · 第1/3波');
+
+      // 10. Clear Final Table 4 (熔核铁匠王 -> 熔岩糯米龙) -> Directly opens RunResultView (no rest modal on final table!)
       await page.evaluate(() => {
         window.__PINBALL_DEBUG__?.actions?.completeRoomForDebug?.([]);
       });
 
       await expect(page.getByTestId('run-result-view')).toBeVisible();
-      await expect(page.getByTestId('run-result-view')).toContainText('三大主题弹珠台全通胜利');
-      await expect(page.getByTestId('run-result-view')).toContainText('眠眠龙');
+      await expect(page.getByTestId('run-result-view')).toContainText('四大主题弹珠台全通胜利');
+      await expect(page.getByTestId('run-result-view')).toContainText('熔岩糯米龙');
       await page.getByTestId('result-return-home-btn').click();
       await expect(page.getByTestId('home-view')).toBeVisible();
-      await expect(page.getByTestId('home-view')).toContainText('已首通 3/3 台');
+      await expect(page.getByTestId('home-view')).toContainText('已首通 4/4 台');
 
       expect(pageErrors).toEqual([]);
       expect(consoleErrors).toEqual([]);

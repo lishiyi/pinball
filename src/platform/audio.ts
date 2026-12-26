@@ -1,3 +1,4 @@
+import type { TableNumber } from '../data/biomes';
 import {
   ALL_BGM_META,
   type BgmIntensity,
@@ -38,7 +39,7 @@ type BgmSynthRuntime = typeof import('./bgmSynth');
 export type AudioLifecycleState = AudioContextState | 'interrupted' | 'uninitialized';
 
 export interface BgmContext {
-  tableNumber: 1 | 2 | 3;
+  tableNumber: TableNumber;
   intensity: BgmIntensity;
 }
 
@@ -688,7 +689,7 @@ export class AudioEngine {
   /**
    * Synchronizes automatic per-table dungeon BGM with battle play/pause state.
    */
-  setBattleBgmActive(active: boolean, tableNumber: 1 | 2 | 3, intensity?: BgmIntensity): void {
+  setBattleBgmActive(active: boolean, tableNumber: TableNumber, intensity?: BgmIntensity): void {
     const theme = getBgmThemeForTable(tableNumber);
     this.battleBgmWanted = active;
 
@@ -775,7 +776,7 @@ export class AudioEngine {
    * Plays a key-adapted musical stinger (Boss intro, Victory fanfare, or Defeat cadence).
    * Temporarily ducks any running BGM so the jingle stands out cleanly.
    */
-  playStinger(type: BgmStingerType, tableNumber?: 1 | 2 | 3): void {
+  playStinger(type: BgmStingerType, tableNumber?: TableNumber): void {
     if (!this.status.bgmEnabled || this.status.muted) return;
     if (!this.canPlayThrottled(`stinger:${type}`, 450)) return;
     const ctx = this.ensureContext();
@@ -1097,6 +1098,22 @@ export class AudioEngine {
     if (!this.canPlayThrottled('r', 80)) return;
     this.withReadySfxContext((ctx, dest) => {
       this.scheduleSfxTone(ctx, dest, 'sine', 1480, 620, 0, 0.18, 0.2);
+    });
+  }
+
+  /** Crisp metallic hammer-on-anvil ring for Table 4 Quenching Forge Anvil (with anti-spam throttle). */
+  playAnvilStrike(slam = false): void {
+    if (!this.canPlayThrottled(slam ? 'anvil-slam' : 'anvil', slam ? 110 : 75)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      if (slam) {
+        this.duckBgm(0.62, 0.16, 0.24);
+        this.scheduleSfxTone(ctx, dest, 'triangle', 150, 52, 0, 0.22, 0.34);
+        this.scheduleSfxTone(ctx, dest, 'square', 988, 659, 0.01, 0.18, 0.18);
+        this.scheduleSfxTone(ctx, dest, 'sine', 1976, 1318, 0.015, 0.24, 0.16);
+      } else {
+        this.scheduleSfxTone(ctx, dest, 'triangle', 880, 660, 0, 0.09, 0.22);
+        this.scheduleSfxTone(ctx, dest, 'sine', 1760, 1480, 0.008, 0.14, 0.14);
+      }
     });
   }
 

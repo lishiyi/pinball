@@ -1,7 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CreatureBadge } from './components/CreatureBadge';
-import { HeartBar } from './components/HeartBar';
-import { HomeView } from './components/HomeView';
 import { LandscapeGuard } from './components/LandscapeGuard';
 import type {
   PerfSnapshot,
@@ -11,7 +8,12 @@ import type {
 } from './components/PinballCanvas';
 import type { RunSummaryInfo } from './components/RunResultView';
 import { UpdateBanner } from './components/UpdateBanner';
-import { formatHeartsValue, HP_PER_HEART, type TableStageNumber } from './data/biomes';
+import {
+  formatHeartsValue,
+  HP_PER_HEART,
+  type TableNumber,
+  type TableStageNumber,
+} from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraConfig';
@@ -51,6 +53,11 @@ import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { zhCN } from './locales/zh-CN';
 import { type AudioStatus, audioEngine, type BgmIntensity } from './platform/audio';
 
+const HomeView = lazy(() => import('./components/HomeView').then((m) => ({ default: m.HomeView })));
+const HeartBar = lazy(() => import('./components/HeartBar').then((m) => ({ default: m.HeartBar })));
+const CreatureBadge = lazy(() =>
+  import('./components/CreatureBadge').then((m) => ({ default: m.CreatureBadge })),
+);
 const BattleStageView = lazy(() =>
   import('./components/BattleStageView').then((m) => ({ default: m.BattleStageView })),
 );
@@ -390,7 +397,7 @@ export function App() {
 
   const { scale, fittedW, fittedH } = computeAspectFit(stageBox, tableHeight);
 
-  const activeBattleTable: 1 | 2 | 3 = battleConfig?.tableNumber ?? 1;
+  const activeBattleTable: TableNumber = battleConfig?.tableNumber ?? 1;
   const isBossPhase =
     phase === 'battle' &&
     (hud.waveIndex === 2 ||
@@ -941,7 +948,15 @@ export function App() {
                       : 'border-[#ff5c77]/45 bg-[#3b2747]'
                 }`}
               >
-                <HeartBar hp={displayHp} maxHp={displayMaxHp} compact shaking={hpShaking} />
+                <Suspense
+                  fallback={
+                    <span className="px-1 text-[10px] font-extrabold text-[#ffd4dc]">
+                      ❤️ {formatHeartsValue(displayHp)}
+                    </span>
+                  }
+                >
+                  <HeartBar hp={displayHp} maxHp={displayMaxHp} compact shaking={hpShaking} />
+                </Suspense>
               </div>
 
               {/* Stage Objective Pill (🎯 / 👑) — prioritized never to truncate on 375px during Multiball */}
@@ -1094,17 +1109,19 @@ export function App() {
         )}
 
         {phase === 'home' && save && (
-          <HomeView
-            save={save}
-            standalone={metrics.standalone}
-            onContinueRun={handleContinueRun}
-            onStartNewRun={handleStartNewRun}
-            onUpdateSquad={handleUpdateSquad}
-            onOpenPokedex={() => setActiveMetaModal('pokedex')}
-            onOpenSquad={() => setActiveMetaModal('squad')}
-            onOpenCamp={() => setActiveMetaModal('camp')}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+          <Suspense fallback={null}>
+            <HomeView
+              save={save}
+              standalone={metrics.standalone}
+              onContinueRun={handleContinueRun}
+              onStartNewRun={handleStartNewRun}
+              onUpdateSquad={handleUpdateSquad}
+              onOpenPokedex={() => setActiveMetaModal('pokedex')}
+              onOpenSquad={() => setActiveMetaModal('squad')}
+              onOpenCamp={() => setActiveMetaModal('camp')}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          </Suspense>
         )}
 
         {phase === 'map' && save?.activeRun && (
@@ -1208,7 +1225,9 @@ export function App() {
             className="pointer-events-none fixed top-[calc(var(--safe-top)+52px)] left-1/2 z-[45] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-[#ffbe55] bg-[#2a1935]/95 px-3.5 py-2 text-xs font-extrabold text-[#fff8ec] shadow-lg"
           >
             {restOutcomeToast.hatchedCreatureId && (
-              <CreatureBadge creatureId={restOutcomeToast.hatchedCreatureId} size={22} />
+              <Suspense fallback={null}>
+                <CreatureBadge creatureId={restOutcomeToast.hatchedCreatureId} size={22} />
+              </Suspense>
             )}
             <span>{restOutcomeToast.summary}</span>
           </div>

@@ -1,8 +1,10 @@
+import type { TableNumber } from '../data/biomes';
 import type {
   BrazierMechanicConfig,
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
   DropTargetMechanicConfig,
+  ForgeAnvilMechanicConfig,
   GravityWellMechanicConfig,
   GuardPostMechanicConfig,
   KickbackMechanicConfig,
@@ -73,7 +75,7 @@ export interface TwinDeckGeometryMetrics {
 export interface TwinDeckPresetData {
   readonly id: string;
   readonly name: string;
-  readonly tableNumber: 1 | 2 | 3;
+  readonly tableNumber: TableNumber;
   readonly left: number;
   readonly right: number;
   readonly top: number;
@@ -115,6 +117,7 @@ export interface TwinDeckPresetData {
   readonly sporeGeyser?: SporeGeyserMechanicConfig;
   readonly prismTurret?: PrismTurretMechanicConfig;
   readonly gravityWell?: GravityWellMechanicConfig;
+  readonly forgeAnvil?: ForgeAnvilMechanicConfig;
   readonly chestSafeSlots: readonly Vec2[];
   readonly curseSafeSlots: {
     readonly upper: readonly Vec2[];
@@ -1279,8 +1282,97 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
   };
 }
 
-export function buildTwinDeckPresetForTable(tableNumber: 1 | 2 | 3): TwinDeckPresetData {
+/**
+ * Builds Table 4 (熔岩锻炉 / Magma Forge) 360x1280 twin-deck preset:
+ * - Top 3 flame rollover channels (🔥)
+ * - Upper Quenching Forge Anvil at open center axis (166, 392, r=14, 0.25s cooldown)
+ * - Staggered lower forged-iron bumper triad ((106,764 r=14), (226,764 r=14), (166,836 r=13))
+ * - Lower 3-charge Furnace Bellows center pad (166, 945) + 9s counter-firing scorching Guard Post
+ * - Verified zero-overlap, >=28u clearance safe slots for dynamic Sealed Dungeon Chest & Curse Tiles
+ */
+export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
+  const base = buildMushroomGrottoTwinDeckPreset();
+  const cx = base.playfieldCenterX;
+
+  return {
+    ...base,
+    id: 'magma_forge',
+    name: '熔岩锻炉',
+    tableNumber: 4,
+    boostZones: base.boostZones.map((zone) =>
+      zone.id.startsWith('boost-return-rail-')
+        ? {
+            ...zone,
+            accelY: -1200,
+            maxUpwardSpeed: 910,
+            gravityScale: 0.3,
+          }
+        : zone,
+    ),
+    rollovers: [
+      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '🔥' },
+      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '🔥' },
+      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '🔥' },
+    ],
+    bumpers: [
+      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
+      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
+      { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 500, label: '🔥' },
+      { id: 'bumper-lower-left', x: 106, y: 764, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-lower-right', x: 226, y: 764, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-lower-center', x: cx, y: 826, radius: 13, kickSpeed: 470, label: '⚒' },
+    ],
+    sporeGeyser: undefined,
+    forgeAnvil: {
+      id: 'forge-anvil',
+      x: cx,
+      y: 392,
+      radius: 14,
+      kickSpeed: 485,
+      cooldownSeconds: 0.25,
+    },
+    chestSafeSlots: [
+      { x: cx, y: 896 },
+      { x: 114, y: 1022 },
+      { x: cx, y: 1126 },
+    ],
+    curseSafeSlots: {
+      upper: [
+        { x: 118, y: 488 },
+        { x: 214, y: 488 },
+        { x: cx, y: 272 },
+      ],
+      lower: [
+        { x: 114, y: 1022 },
+        { x: cx, y: 896 },
+        { x: cx, y: 1126 },
+      ],
+    },
+    myceliumRing: {
+      ...base.myceliumRing,
+      theme: 'bellows',
+      requiredCharges: 3,
+      cooldownSeconds: 0.56,
+    },
+    guardPost: {
+      ...base.guardPost,
+      durationSeconds: 9,
+      kickSpeed: 310,
+    },
+    slingshots: base.slingshots.map((s) => ({
+      ...s,
+      kickSpeed: 550,
+    })),
+    dropTargets: base.dropTargets.map((t) => ({
+      ...t,
+      kickSpeed: 395,
+    })),
+  };
+}
+
+export function buildTwinDeckPresetForTable(tableNumber: TableNumber): TwinDeckPresetData {
   if (tableNumber === 2) return buildCandyCrystalMineTwinDeckPreset();
   if (tableNumber === 3) return buildStarlightRuinsTwinDeckPreset();
+  if (tableNumber === 4) return buildMagmaForgeTwinDeckPreset();
   return buildMushroomGrottoTwinDeckPreset();
 }

@@ -13,6 +13,7 @@
  * - Sustain/tie tokens: `~` (extends the previous note's hold duration without re-attacking)
  */
 
+import type { TableNumber } from '../data/biomes';
 import {
   type BgmIntensity,
   type BgmPercHit,
@@ -74,7 +75,7 @@ export interface BgmStingerNote {
 
 export interface BgmTrackSpec {
   readonly id: BgmTheme;
-  readonly tableNumber: 1 | 2 | 3 | 0;
+  readonly tableNumber: TableNumber | 0;
   readonly name: string;
   readonly shortLabel: string;
   readonly mood: string;
@@ -543,6 +544,70 @@ const TABLE3_PERC = parsePercBars([
 ]);
 
 // ============================================================================
+// Table 4: Magma Forge — 134 BPM, E Phrygian heavy anvil metal & driving bass
+// 8 bars (64 eighth-note steps): A (1-2) -> A' (3-4) -> B (5-6) -> C (7-8)
+// ============================================================================
+const TABLE4_LEAD = parseMelodicBars([
+  // Section A (bars 1-2): Em -> F (Phrygian b2 tension)
+  'E5 ~  F5 E5 G5 F5 E5 B4',
+  'F5 ~  A5 G5 F5 E5 D5 - ',
+  // Section A' (bars 3-4): forged anvil octave climb
+  'E5 G5 B5 ~  C6 B5 A5 G5',
+  'F5 ~  E5 D5 E5 G5 F5 E5',
+  // Section B (bars 5-6): Am -> G -> F heavy furnace riff
+  'A5 ~  C6 B5 A5 G5 F5 E5',
+  'G5 ~  B5 A5 G5 F5 E5 D5',
+  // Section C (bars 7-8): molten hammer cadence -> E Phrygian resolve
+  'F5 A5 C6 ~  B5 A5 G5 F5',
+  'E5 ~  F5 ~  G5 F5 E5 - ',
+]);
+
+const TABLE4_ARP = parseMelodicBars([
+  // Section A
+  'E4 G4 B4 E5 B4 G4 B4 G4',
+  'F4 A4 C5 F5 C5 A4 C5 A4',
+  // Section A'
+  'E4 G4 B4 E5 G5 E5 B4 G4',
+  'D4 F4 A4 D5 F4 A4 B4 F4',
+  // Section B
+  'A4 C5 E5 A5 E5 C5 E5 C5',
+  'G4 B4 D5 G5 D5 B4 D5 B4',
+  // Section C
+  'F4 A4 C5 F5 C5 A4 F4 A4',
+  'E4 F4 B4 E5 B4 G4 F4 E4',
+]);
+
+const TABLE4_BASS = parseMelodicBars([
+  // Section A: heavy driving E2 -> F2 Phrygian pedal
+  'E2 ~  E2 B2 E2 ~  F2 - ',
+  'F2 ~  F2 C3 F2 ~  D2 - ',
+  // Section A'
+  'E2 ~  B2 E2 G2 ~  F2 E2',
+  'D2 ~  A2 D2 F2 ~  E2 B1',
+  // Section B: Am -> G heavy pulse
+  'A2 ~  E2 A2 A2 ~  G2 - ',
+  'G2 ~  D2 G2 G2 ~  F2 - ',
+  // Section C: molten descent back to E2
+  'F2 ~  C3 F2 G2 ~  F2 D2',
+  'E2 ~  F2 E2 B2 ~  E2 - ',
+]);
+
+const TABLE4_PERC = parsePercBars([
+  // Section A: heavy metallic hammer groove (rim = anvil clank)
+  'X R S H K R S H',
+  'X R S H K K S O',
+  // Section A'
+  'X R S R K H S H',
+  'X R S K X R S O',
+  // Section B: full furnace double-kick propulsion
+  'X H S R X K S H',
+  'X H S R K K S O',
+  // Section C: climactic anvil fill
+  'X R S R K R S H',
+  'X R S K X R S O',
+]);
+
+// ============================================================================
 // Camp / Expedition Map: Starlight Camp — 92 BPM, F Major cozy hearth ambience
 // 8 bars (64 eighth-note steps): gentle harp & warm celesta lullaby
 // ============================================================================
@@ -803,6 +868,77 @@ export const DUNGEON_BGM_TRACKS: readonly BgmTrackSpec[] = [
     leadWave: 'sawtooth',
     bassWave: 'sawtooth',
     shimmerRatio: 0.5,
+  },
+  {
+    id: 'table4',
+    tableNumber: 4,
+    name: '熔岩锻炉',
+    shortLabel: '台4 锻炉',
+    mood: '134 BPM · E弗里吉亚锻铁 · A/B段',
+    bpm: 134,
+    stepsPerBeat: 2,
+    stepMs: stepMsFromBpm(134, 2),
+    sectionLength: 16,
+    busFilterHz: 2650,
+    bossBpmMultiplier: 1.052,
+    gainScale: 1.0,
+    delayFeedback: 0.24,
+    delayWet: 0.14,
+    delayStepRatio: 1.5,
+    scaleRootMidi: 64, // E4
+    scaleMode: 'phrygian',
+    leadTimbre: {
+      wave: 'sawtooth',
+      filterCutoffHz: 1550,
+      filterQ: 1.6,
+      filterEnvHz: 3900,
+      filterEnvDecaySec: 0.1,
+      attackSec: 0.009,
+      decaySec: 0.12,
+      sustainLevel: 0.6,
+      releaseSec: 0.18,
+      gain: 0.095,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.22,
+      detuneCents: 6,
+      pluckClick: 0.28,
+      delaySend: 0.45,
+    },
+    arpTimbre: {
+      wave: 'square',
+      filterCutoffHz: 2050,
+      filterEnvHz: 3300,
+      filterEnvDecaySec: 0.065,
+      attackSec: 0.006,
+      decaySec: 0.085,
+      sustainLevel: 0.42,
+      releaseSec: 0.14,
+      gain: 0.062,
+      delaySend: 0.48,
+    },
+    bassTimbre: {
+      wave: 'sawtooth',
+      filterCutoffHz: 320,
+      filterQ: 1.4,
+      filterEnvHz: 980,
+      filterEnvDecaySec: 0.09,
+      attackSec: 0.006,
+      decaySec: 0.11,
+      sustainLevel: 0.68,
+      releaseSec: 0.17,
+      gain: 0.145,
+    },
+    percGain: 0.115,
+    leadNotes: TABLE4_LEAD.notes,
+    leadHolds: TABLE4_LEAD.holds,
+    arpNotes: TABLE4_ARP.notes,
+    arpHolds: TABLE4_ARP.holds,
+    bassNotes: TABLE4_BASS.notes,
+    bassHolds: TABLE4_BASS.holds,
+    percSteps: TABLE4_PERC,
+    leadWave: 'sawtooth',
+    bassWave: 'sawtooth',
+    shimmerRatio: 1.5,
   },
 ];
 

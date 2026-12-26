@@ -182,5 +182,19 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
     for (const kind of VALID_PASSIVE_KINDS) {
       expect(combinedKinds.has(kind), `T1/T2 wild pool missing passive kind ${kind}`).toBe(true);
     }
+
+    // Table 4 wild pool reuses high-synergy collectible creatures covering combo_bolt, break_power, and mech_synergy
+    const t4WildIds = new Set<string>();
+    for (const stage of [1, 2, 3] as const) {
+      for (let v = 0; v < 6; v += 1) {
+        for (const s of buildTableStageEncounter(4, stage, v)) {
+          if (s.capturable && !s.isBoss && !s.isChest) t4WildIds.add(s.creatureId);
+        }
+      }
+    }
+    const t4Kinds = new Set([...t4WildIds].map((id) => getCreature(id).passive.kind));
+    expect(t4Kinds.has('combo_bolt')).toBe(true);
+    expect(t4Kinds.has('break_power')).toBe(true);
+    expect(t4Kinds.has('mech_synergy')).toBe(true);
   });
 });

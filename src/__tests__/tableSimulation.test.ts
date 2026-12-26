@@ -2893,3 +2893,256 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     expect(ULT_BOSS_CHARGE_CUT).toBeCloseTo(0.55, 5);
   });
 });
+
+describe('Table 4 (Magma Forge) exclusive mechanics and strict same-deck invariants', () => {
+  it('heats Forge Anvil over 3 hits, grants 2.5s Tempered Ball (+20% ballDirect + 0.15 stagger), and slams upper-deck enemies only + spawns 2 slag motes', () => {
+    const sim = createTableSimulation(640, 9501, {
+      mode: 'dungeon',
+      tableNumber: 4,
+      stage: 1,
+      squadIds: ['ember_fox', 'shroom_calf'],
+      disableBreezeNudge: true,
+    });
+    expect(sim.forgeAnvil).not.toBeNull();
+    const anvil = sim.layout.forgeAnvil!;
+    const upperEnemies = sim.enemies.filter((e) => e.deck === 'upper');
+    const lowerEnemies = sim.enemies.filter((e) => e.deck === 'lower');
+    expect(upperEnemies.length).toBe(2);
+    expect(lowerEnemies.length).toBe(2);
+
+    const upperHpBefore = upperEnemies.map((e) => e.hp);
+    const lowerHpBefore = lowerEnemies.map((e) => e.hp);
+    for (const u of upperEnemies) u.chargeProgress = 0.5;
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    const strikeAnvil = () => {
+      ball.x = anvil.x;
+      ball.y = anvil.y + anvil.radius + ball.radius - 1;
+      ball.vx = 0;
+      ball.vy = -460;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      // Advance past 0.25s hit cooldown safely in open air
+      for (let f = 0; f < 18; f += 1) {
+        ball.x = 166;
+        ball.y = 480;
+        ball.vx = 0;
+        ball.vy = 0;
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+    };
+
+    // Hit 1 & 2 build heat and grant 2.5s Tempered Ball
+    strikeAnvil();
+    expect(sim.forgeAnvilHeat).toBe(1);
+    expect(sim.temperedBallTimer).toBeGreaterThan(2.0);
+    strikeAnvil();
+    expect(sim.forgeAnvilHeat).toBe(2);
+    expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBefore);
+
+    // Hit 3 resets heat to 0, slams all upper enemies (tableMechanic), staggers charge, spawns 2 slag PickupMotes, never touches lower deck
+    const slamDmgExpected = Math.max(2, Math.round(sim.baseAtk * 1.15));
+    const tableDmgBefore = sim.damageBySource.tableMechanic;
+    strikeAnvil();
+    expect(sim.forgeAnvilHeat).toBe(0);
+    expect(sim.pickupMotes.length).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < upperEnemies.length; i += 1) {
+      expect(upperEnemies[i]!.hp).toBeLessThanOrEqual(upperHpBefore[i]! - slamDmgExpected);
+      expect(upperEnemies[i]!.chargeProgress).toBeLessThan(0.5);
+    }
+    expect(lowerEnemies.map((e) => e.hp)).toEqual(lowerHpBefore);
+    expect(sim.damageBySource.tableMechanic).toBeGreaterThanOrEqual(
+      tableDmgBefore + slamDmgExpected * upperEnemies.length,
+    );
+
+    // Tempered Ball (+20% ballDirect) boosts the next single direct enemy hit and is then consumed
+    const target = upperEnemies[0]!;
+    target.hp = 5000;
+    target.hitCooldown = 0;
+    sim.temperedBallTimer = 2.5;
+    const directBefore = sim.damageBySource.ballDirect;
+    ball.x = target.x;
+    ball.y = target.y + target.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -520;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    const temperedDmg = sim.damageBySource.ballDirect - directBefore;
+    expect(sim.temperedBallTimer).toBe(0);
+    expect(temperedDmg).toBeGreaterThan(0);
+
+    // Follow-up hit without Tempered Ball deals strictly less damage at identical speed
+    target.hitCooldown = 0;
+    target.broken = false;
+    sim.combo = 1;
+    const directBeforePlain = sim.damageBySource.ballDirect;
+    ball.x = target.x;
+    ball.y = target.y + target.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -520;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    const plainDmg = sim.damageBySource.ballDirect - directBeforePlain;
+    expect(temperedDmg).toBeGreaterThan(plainDmg);
+  });
+
+  it('triggers Furnace Bellows empty-deck boost (+4 energy + 6s bellowsBoostTimer, never cross-deck) and 9s counter Guard Post strictly on lower deck', () => {
+    const sim = createTableSimulation(640, 9502, {
+      mode: 'dungeon',
+      tableNumber: 4,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      disableBreezeNudge: true,
+    });
+    const upperEnemies = sim.enemies.filter((e) => e.deck === 'upper');
+    const lowerEnemies = sim.enemies.filter((e) => e.deck === 'lower');
+    const ring = sim.layout.myceliumRing!;
+    const gp = sim.layout.guardPost!;
+    expect(gp.durationSeconds).toBe(9);
+
+    // Clear lower deck enemies to test empty-lower-deck Bellows Boost & Guard Post fallback
+    for (const le of lowerEnemies) {
+      le.alive = false;
+      le.hp = 0;
+      le.collider.active = false;
+    }
+    const upperHpBefore = upperEnemies.map((e) => e.hp);
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    // Charge Bellows ring 3 times
+    for (let i = 0; i < 3; i += 1) {
+      ball.x = ring.x;
+      ball.y = ring.y;
+      ball.vx = 0;
+      ball.vy = -120;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      for (let f = 0; f < 38; f += 1) {
+        ball.x = 166;
+        ball.y = 1040;
+        ball.vx = 0;
+        ball.vy = 0;
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+    }
+
+    // Must never damage upper deck; must activate 6s bellowsBoostTimer and raise 9s Guard Post
+    expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBefore);
+    expect(sim.bellowsBoostTimer).toBeGreaterThan(4.5);
+    expect(sim.guardPost?.isActive()).toBe(true);
+
+    // Climbing left return rail and exiting upper mouth (y < 512) grants 2.5s Tempered Ball
+    sim.temperedBallTimer = 0;
+    ball.x = 28;
+    ball.y = 700;
+    ball.vx = 0;
+    ball.vy = -500;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    ball.x = 28;
+    ball.y = 500;
+    ball.vx = 40;
+    ball.vy = -480;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(sim.temperedBallTimer).toBeGreaterThan(2.0);
+
+    // Guard Post counter-fire when lower deck is empty -> +2 energy, never hits upper deck
+    const upperHpBeforeGuardPost = upperEnemies.map((e) => e.hp);
+    const leader = sim.squad[0]!;
+    leader.energy = 0;
+    sim.guardPostCounterCooldown = 0;
+    ball.x = gp.x;
+    ball.y = gp.y - gp.radius - ball.radius + 1;
+    ball.vx = 0;
+    ball.vy = 320;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBeforeGuardPost);
+    expect(leader.energy).toBeGreaterThanOrEqual(5); // +3 guard-post hit +2 empty-deck counter
+
+    // Revive one lower enemy -> Guard Post counter-fire hits lower enemy (DMG_TABLE) after 0.6s cooldown
+    const lowerTarget = lowerEnemies[0]!;
+    lowerTarget.alive = true;
+    lowerTarget.hp = 500;
+    lowerTarget.collider.active = true;
+    sim.guardPostCounterCooldown = 0;
+    const expectedSparkDmg = Math.max(1, Math.round(sim.baseAtk * 0.55));
+    const tableDmgBefore = sim.damageBySource.tableMechanic;
+    ball.x = gp.x;
+    ball.y = gp.y - gp.radius - ball.radius + 1;
+    ball.vx = 0;
+    ball.vy = 320;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(lowerTarget.hp).toBe(500 - expectedSparkDmg);
+    expect(sim.damageBySource.tableMechanic).toBe(tableDmgBefore + expectedSparkDmg);
+    expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBeforeGuardPost);
+  });
+
+  it('applies Table 4 Molten Hammer (+25% ballDirect molten vulnerability) and triggers 95u same-deck iron-spark splash every 2 direct hits', () => {
+    const sim = createTableSimulation(640, 9503, {
+      mode: 'dungeon',
+      tableNumber: 4,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      disableBreezeNudge: true,
+    });
+    const upperA = sim.enemies.find((e) => e.deck === 'upper')!;
+    const upperB = sim.enemies.filter((e) => e.deck === 'upper')[1]!;
+    const lowerA = sim.enemies.find((e) => e.deck === 'lower')!;
+
+    // Place upperB within 95u of upperA to verify 2nd-hit splash radius; lowerA is on lower deck
+    (upperB as { x: number; y: number }).x = upperA.x + 80;
+    (upperB as { x: number; y: number }).y = upperA.y;
+    upperB.collider.x = upperB.x;
+    upperB.collider.y = upperB.y;
+    upperA.hp = 5000;
+    upperB.hp = 5000;
+    const lowerHpBefore = lowerA.hp;
+
+    // Activate Molten Hammer 10s enchant
+    sim.ballEnchantKind = 'molten-hammer';
+    sim.ballEnchantTimer = 10;
+    sim.moltenHammerHitCount = 0;
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+
+    // Hit 1: sets moltenVulnerableTimer = 4, deals +25% ballDirect, no spark splash yet
+    const directBefore = sim.damageBySource.ballDirect;
+    const tableBefore = sim.damageBySource.tableMechanic;
+    ball.x = upperA.x;
+    ball.y = upperA.y + upperA.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -520;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    expect(upperA.moltenVulnerableTimer).toBeGreaterThan(3.8);
+    expect(sim.damageBySource.ballDirect).toBeGreaterThan(directBefore);
+    expect(upperB.hp).toBe(5000);
+    expect(sim.damageBySource.tableMechanic).toBe(tableBefore);
+
+    // Hit 2: triggers 95u same-deck iron-spark splash hitting upperB (tableMechanic) but never lowerA
+    upperA.hitCooldown = 0;
+    const expectedSplash = Math.max(1, Math.round(sim.baseAtk * 0.45));
+    ball.x = upperA.x;
+    ball.y = upperA.y + upperA.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -520;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+
+    expect(upperB.hp).toBe(5000 - expectedSplash);
+    expect(sim.damageBySource.tableMechanic).toBe(tableBefore + expectedSplash);
+    expect(lowerA.hp).toBe(lowerHpBefore);
+  });
+});

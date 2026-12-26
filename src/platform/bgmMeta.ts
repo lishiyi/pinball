@@ -4,7 +4,9 @@
  * 16-bar procedural scores or the Web Audio synthesizer graph before unlock.
  */
 
-export type BgmTheme = 'table1' | 'table2' | 'table3' | 'camp';
+import type { TableNumber } from '../data/biomes';
+
+export type BgmTheme = 'table1' | 'table2' | 'table3' | 'table4' | 'camp';
 
 export type BgmIntensity = 'normal' | 'boss' | 'multiball' | 'boss_multiball';
 
@@ -12,13 +14,13 @@ export type BgmPercHit = 'kick' | 'hat' | 'rim' | 'kick+hat' | 'snare' | 'openha
 
 export type BgmSourceMode = 'procedural' | 'external';
 
-export type BgmScaleMode = 'major' | 'dorian' | 'minor';
+export type BgmScaleMode = 'major' | 'dorian' | 'minor' | 'phrygian';
 
 export type BgmStingerType = 'boss_intro' | 'victory' | 'defeat';
 
 export interface BgmTrackMeta {
   readonly id: BgmTheme;
-  readonly tableNumber: 1 | 2 | 3 | 0;
+  readonly tableNumber: TableNumber | 0;
   readonly name: string;
   readonly shortLabel: string;
   readonly mood: string;
@@ -54,6 +56,15 @@ export const DUNGEON_BGM_META: readonly BgmTrackMeta[] = [
     scaleRootMidi: 67, // G4
     scaleMode: 'minor',
   },
+  {
+    id: 'table4',
+    tableNumber: 4,
+    name: '熔岩锻炉',
+    shortLabel: '台4 锻炉',
+    mood: '134 BPM · E弗里吉亚锻铁 · A/B段',
+    scaleRootMidi: 64, // E4
+    scaleMode: 'phrygian',
+  },
 ];
 
 export const CAMP_BGM_META: BgmTrackMeta = {
@@ -72,6 +83,7 @@ const SCALE_INTERVALS: Readonly<Record<BgmScaleMode, readonly number[]>> = {
   major: [0, 2, 4, 5, 7, 9, 11],
   dorian: [0, 2, 3, 5, 7, 9, 10],
   minor: [0, 2, 3, 5, 7, 8, 10],
+  phrygian: [0, 1, 3, 5, 7, 8, 10],
 };
 
 export function midiToFreq(midi: number): number {
@@ -95,8 +107,11 @@ export function getScaleDegreeFreq(
   return midiToFreq(midi);
 }
 
-export function getBgmThemeForTable(tableNumber: 1 | 2 | 3): BgmTheme {
-  return tableNumber === 2 ? 'table2' : tableNumber === 3 ? 'table3' : 'table1';
+export function getBgmThemeForTable(tableNumber: TableNumber): BgmTheme {
+  if (tableNumber === 2) return 'table2';
+  if (tableNumber === 3) return 'table3';
+  if (tableNumber === 4) return 'table4';
+  return 'table1';
 }
 
 export function getBgmTrackMeta(theme: BgmTheme): BgmTrackMeta {

@@ -82,6 +82,7 @@ import {
   type CaptureRingMechanic,
   createBuiltInMechanicRegistry,
   type DropTargetMechanic,
+  type ForgeAnvilMechanic,
   type GravityWellMechanic,
   type GuardPostMechanic,
   type KickbackMechanic,
@@ -212,6 +213,7 @@ export interface SimEnemy {
   chargeDuration: number;
   freezeTimer: number;
   freezeCooldown: number;
+  moltenVulnerableTimer: number;
   hitCooldown: number;
   collider: CircleCollider;
 }
@@ -424,7 +426,7 @@ export interface RoomHudSnapshot {
   hasGhostBall: boolean;
 }
 
-export type BallEnchantKind = 'venom-fire' | 'frost-prism' | 'starfall';
+export type BallEnchantKind = 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer';
 
 export interface SimCurseTile {
   readonly id: string;
@@ -451,7 +453,8 @@ export interface SimDungeonChest {
   readonly collider: CircleCollider;
 }
 
-export type ArcProjectileStyle = 'spore' | 'crystal-shard' | 'star-meteor' | 'curse-counter';
+export type ArcProjectileStyle =
+  'spore' | 'crystal-shard' | 'star-meteor' | 'curse-counter' | 'molten-slag';
 
 export interface ActiveArcProjectile {
   readonly startX: number;
@@ -551,6 +554,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly sporeGeyser: SporeGeyserMechanic | null;
   readonly prismTurret: PrismTurretMechanic | null;
   readonly gravityWell: GravityWellMechanic | null;
+  readonly forgeAnvil: ForgeAnvilMechanic | null;
   readonly captureRing: CaptureRingMechanic;
   readonly myceliumRing: MyceliumRingMechanic | null;
   readonly guardPost: GuardPostMechanic | null;
@@ -571,6 +575,11 @@ export interface RoomSimulation extends BotTimerState {
   ballEnchantTimer: number;
   ballEnchantMaxDuration: number;
   ballEnchantKind: BallEnchantKind | null;
+  forgeAnvilHeat: 0 | 1 | 2;
+  temperedBallTimer: number;
+  bellowsBoostTimer: number;
+  guardPostCounterCooldown: number;
+  moltenHammerHitCount: number;
   dungeonChest: SimDungeonChest | null;
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;
@@ -705,6 +714,7 @@ function buildEnemyFromStageSpawn(spawn: StageEnemySpawn, index: number): SimEne
     chargeDuration: spawn.chargeDuration,
     freezeTimer: 0,
     freezeCooldown: 0,
+    moltenVulnerableTimer: 0,
     hitCooldown: 0,
     collider,
   };
@@ -804,6 +814,7 @@ function createSandboxEnemies(layout: TableLayout): SimEnemy[] {
       chargeDuration: 9.5 + index * 0.7,
       freezeTimer: 0,
       freezeCooldown: 0,
+      moltenVulnerableTimer: 0,
       hitCooldown: 0,
       collider,
     };
@@ -906,6 +917,10 @@ export function createRoomSimulation(
     ? (registry.create('gravity-well', layout.gravityWell) as GravityWellMechanic)
     : null;
   if (gravityWell) mechanics.push(gravityWell);
+  const forgeAnvil = layout.forgeAnvil
+    ? (registry.create('forge-anvil', layout.forgeAnvil) as ForgeAnvilMechanic)
+    : null;
+  if (forgeAnvil) mechanics.push(forgeAnvil);
 
   const enemies =
     mode === 'dungeon'
@@ -1056,6 +1071,7 @@ export function createRoomSimulation(
     sporeGeyser,
     prismTurret,
     gravityWell,
+    forgeAnvil,
     captureRing,
     myceliumRing,
     guardPost,
@@ -1076,6 +1092,11 @@ export function createRoomSimulation(
     ballEnchantTimer: 0,
     ballEnchantMaxDuration: 10,
     ballEnchantKind: null,
+    forgeAnvilHeat: 0,
+    temperedBallTimer: 0,
+    bellowsBoostTimer: 0,
+    guardPostCounterCooldown: 0,
+    moltenHammerHitCount: 0,
     dungeonChest: null,
     dungeonChestSpawnedThisStage: false,
     dungeonChestSpawnDelay: 3.0,
@@ -1180,12 +1201,14 @@ export const createTableSimulation = createRoomSimulation;
 function getDefaultArcStyle(tableNumber: TableNumber): ArcProjectileStyle {
   if (tableNumber === 2) return 'crystal-shard';
   if (tableNumber === 3) return 'star-meteor';
+  if (tableNumber === 4) return 'molten-slag';
   return 'spore';
 }
 
 function getTableThemeRippleColors(tableNumber: TableNumber): { color: string; accent: string } {
   if (tableNumber === 2) return { color: '#6ec8ff', accent: '#ff99c8' };
   if (tableNumber === 3) return { color: '#c490ff', accent: '#ffdf7a' };
+  if (tableNumber === 4) return { color: '#ff8c2e', accent: '#ffd166' };
   return { color: '#5bd1a4', accent: '#ffbe55' };
 }
 
@@ -1812,6 +1835,15 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   sim.resonanceWaves.length = 0;
   sim.frostArcs.length = 0;
   sim.railBoostTimer = 0;
+  sim.forgeAnvilHeat = 0;
+  sim.forgeAnvil?.resetHeat();
+  sim.temperedBallTimer = 0;
+  sim.bellowsBoostTimer = 0;
+  sim.guardPostCounterCooldown = 0;
+  sim.moltenHammerHitCount = 0;
+  for (const enemy of sim.enemies) {
+    enemy.moltenVulnerableTimer = 0;
+  }
   sim.overdriveTimer = 0;
   sim.upperTargetGuideSide = null;
   sim.myceliumRing?.setChargeStep(1);
@@ -1839,6 +1871,7 @@ const GHOST_BALL_TTL = 12;
 export function getTableEnchantKind(tableNumber: TableNumber): BallEnchantKind {
   if (tableNumber === 2) return 'frost-prism';
   if (tableNumber === 3) return 'starfall';
+  if (tableNumber === 4) return 'molten-hammer';
   return 'venom-fire';
 }
 
@@ -1981,7 +2014,13 @@ export function spawnSealedDungeonChest(sim: RoomSimulation): SimDungeonChest | 
   return chest;
 }
 
-function spawnTreasureMotes(sim: RoomSimulation, cx: number, cy: number, count: number): void {
+function spawnTreasureMotes(
+  sim: RoomSimulation,
+  cx: number,
+  cy: number,
+  count: number,
+  spreadRadius = 22,
+): void {
   const minX = sim.layout.bounds.left + 26;
   const maxX = sim.layout.launchLane.dividerX - 26;
   const minY = sim.layout.bounds.top + 36;
@@ -1993,8 +2032,8 @@ function spawnTreasureMotes(sim: RoomSimulation, cx: number, cy: number, count: 
       removePickupMote(sim, oldest.id);
     }
     const angle = (Math.PI * 2 * i) / count + Math.PI * 0.25;
-    const mx = clamp(cx + Math.cos(angle) * 22, minX, maxX);
-    const my = clamp(cy + Math.sin(angle) * 22, minY, maxY);
+    const mx = clamp(cx + Math.cos(angle) * spreadRadius, minX, maxX);
+    const my = clamp(cy + Math.sin(angle) * spreadRadius, minY, maxY);
     sim.echoSpawnCounter += 1;
     const moteId = `pickup-mote-${sim.echoSpawnCounter}`;
     const moteCol: CircleCollider = {
@@ -2341,6 +2380,14 @@ function isEchoBumperPositionSafe(
     sim.layout.starWheel &&
     Math.hypot(sim.layout.starWheel.x - px, sim.layout.starWheel.y - py) <
       sim.layout.starWheel.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+  ) {
+    return false;
+  }
+
+  if (
+    sim.layout.forgeAnvil &&
+    Math.hypot(sim.layout.forgeAnvil.x - px, sim.layout.forgeAnvil.y - py) <
+      sim.layout.forgeAnvil.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
   ) {
     return false;
   }
@@ -2988,7 +3035,14 @@ function spawnBossSporeling(sim: RoomSimulation): void {
 
   sim.bossSummonCounter += 1;
   const summonAttack = 5;
-  const summonChargeDuration = sim.tableNumber === 3 ? 12.0 : sim.tableNumber === 2 ? 12.6 : 13.4;
+  const summonChargeDuration =
+    sim.tableNumber === 4
+      ? 11.4
+      : sim.tableNumber === 3
+        ? 12.0
+        : sim.tableNumber === 2
+          ? 12.6
+          : 13.4;
   const spawned = buildEnemyFromStageSpawn(
     {
       creatureId: tableCfg.summonId,
@@ -3471,6 +3525,36 @@ export function stepRoomFrame(
               sim.combo,
               collider.id,
             );
+            if (sim.tableNumber === 4 && sim.guardPostCounterCooldown <= 0) {
+              sim.guardPostCounterCooldown = 0.6;
+              const lowerTarget = findPriorityAliveEnemy(sim, 'lower');
+              if (lowerTarget) {
+                const sparkDmg = Math.max(1, Math.round(sim.baseAtk * 0.55));
+                applyEnemyDamage(sim, lowerTarget, sparkDmg, false, DMG_TABLE);
+                spawnArcProjectile(
+                  sim,
+                  collider.x,
+                  collider.y,
+                  lowerTarget.x,
+                  lowerTarget.y,
+                  'molten-slag',
+                  0.22,
+                );
+                spawnResonanceWave(sim, collider.x, collider.y, 46, '#ff8c2e', '#ffd166', 0.24);
+                sim.eventBus.push(
+                  'guard-post-counter',
+                  lowerTarget.x,
+                  lowerTarget.y,
+                  sparkDmg,
+                  1,
+                  lowerTarget.id,
+                );
+              } else {
+                addSquadEnergy(sim, 2);
+                spawnResonanceWave(sim, collider.x, collider.y, 42, '#ff8c2e', '#ffd166', 0.22);
+                sim.eventBus.push('guard-post-counter', collider.x, collider.y, 2, 0, collider.id);
+              }
+            }
           } else if (collider.tag === 'slingshot') {
             addCombo(sim, 1, { deck: hitDeck });
             sim.totalHits += 1;
@@ -3790,9 +3874,14 @@ export function stepRoomFrame(
                   target.id,
                 );
               } else {
-                // Upward Assault Charge Boost: +4 Leader energy + raise/extend Guard Post + upward rail boost
+                // Upward Assault Charge Boost / Table 4 Furnace Bellows Boost:
+                // +4 Leader energy + raise/extend Guard Post + upward rail boost (never cross-deck)
                 addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
-                sim.railBoostTimer = 6.0;
+                if (sim.tableNumber === 4) {
+                  sim.bellowsBoostTimer = 6.0;
+                } else {
+                  sim.railBoostTimer = 6.0;
+                }
                 if (sim.guardPost) {
                   const dur = sim.guardPost.getDefaultDuration();
                   sim.guardPost.activate(dur);
@@ -3980,6 +4069,7 @@ export function stepRoomFrame(
               sim.ballEnchantTimer = BALL_ENCHANT_DURATION;
               sim.ballEnchantMaxDuration = BALL_ENCHANT_DURATION;
               sim.ballEnchantKind = enchantKind;
+              sim.moltenHammerHitCount = 0;
               sim.eventBus.push(
                 'ball-enchant-start',
                 collider.x,
@@ -4037,6 +4127,54 @@ export function stepRoomFrame(
               sim.combo,
               collider.id,
             );
+          } else if (collider.tag === 'forge-anvil' && collider.kind === 'circle') {
+            if (!triggered || !sim.forgeAnvil) return;
+            const anvilDeck = deckFromY(collider.y);
+            addCombo(sim, 1, { deck: anvilDeck });
+            sim.totalHits += 1;
+            addSquadEnergy(sim, 4);
+            sim.temperedBallTimer = 2.5;
+
+            const nextHeat = sim.forgeAnvilHeat + 1;
+            if (nextHeat >= 3) {
+              sim.forgeAnvilHeat = 0;
+              sim.forgeAnvil.setHeat(0);
+              spawnResonanceWave(sim, collider.x, collider.y, 148, '#ff8c2e', '#ffd166', 0.42);
+              const slamDmg = Math.max(2, Math.round(sim.baseAtk * 1.15));
+              let hitCount = 0;
+              for (let i = 0; i < sim.enemies.length; i += 1) {
+                const target = sim.enemies[i]!;
+                if (!target.alive || target.deck !== 'upper') continue;
+                hitCount += 1;
+                const interrupted = interruptOrStaggerEnemy(sim, target, 0.2, true, false);
+                applyEnemyDamage(sim, target, slamDmg, interrupted, DMG_TABLE);
+              }
+              if (hitCount === 0) {
+                addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
+              }
+              spawnTreasureMotes(sim, collider.x, collider.y, 2, 34);
+              sim.eventBus.push(
+                'forge-anvil-slam',
+                collider.x,
+                collider.y,
+                hitCount > 0 ? slamDmg : EMPTY_DECK_FALLBACK_ENERGY,
+                hitCount,
+                collider.id,
+              );
+              triggerMechSynergyPassives(sim, collider.x, collider.y);
+            } else {
+              sim.forgeAnvilHeat = nextHeat as 1 | 2;
+              sim.forgeAnvil.setHeat(sim.forgeAnvilHeat);
+              spawnResonanceWave(sim, collider.x, collider.y, 52, '#ff8c2e', '#ffd166', 0.24);
+              sim.eventBus.push(
+                'forge-anvil-hit',
+                collider.x,
+                collider.y,
+                sim.forgeAnvilHeat,
+                3,
+                collider.id,
+              );
+            }
           } else if (collider.tag === 'pickup-mote' && collider.kind === 'circle') {
             const mote = sim.pickupMoteById.get(collider.id);
             if (!mote || mote.collected) return;
@@ -4105,13 +4243,22 @@ export function stepRoomFrame(
 
             // M2.5b: regular hits push back charge (boosted by support `break_power`);
             // ANY hit in last 30% red danger zone interrupts & breaks!
+            const hadTemperedBall = sim.temperedBallTimer > 0;
+            if (hadTemperedBall) {
+              sim.temperedBallTimer = 0;
+            }
             const staggerAmount =
               (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) *
-              (1 + sim.supportBreakPowerBonus);
+                (1 + sim.supportBreakPowerBonus) +
+              (hadTemperedBall ? 0.15 : 0);
             const highSpeedBreak = impactSpeed >= 1080;
             interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
 
             const activeEnchant = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
+            if (activeEnchant === 'molten-hammer') {
+              enemy.moltenVulnerableTimer = 4.0;
+            }
+            const hasMoltenVuln = enemy.moltenVulnerableTimer > 0;
             const isHighSpeedCrit = impactSpeed >= 940;
             const coinRankMaxBonus =
               sim.rankLevel >= MAX_RANK_LEVEL ? sim.supportMaxRankBallDmgBonus : 0;
@@ -4128,13 +4275,19 @@ export function stepRoomFrame(
               coinRankMaxBonus,
               isCrit: isHighSpeedCrit,
               enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
+              temperedBonus: hadTemperedBall ? 0.2 : 0,
+              moltenVulnBonus: hasMoltenVuln ? 0.25 : 0,
             });
 
             applyEnemyDamage(
               sim,
               enemy,
               breakdown.damage,
-              isHighSpeedCrit || breakdown.elementMult > 1 || enemy.broken,
+              isHighSpeedCrit ||
+                breakdown.elementMult > 1 ||
+                enemy.broken ||
+                hadTemperedBall ||
+                hasMoltenVuln,
               'ballDirect',
             );
 
@@ -4202,6 +4355,33 @@ export function stepRoomFrame(
               );
             } else if (activeEnchant === 'starfall') {
               sim.eventBus.push('enchant-proc', enemy.x, enemy.y, breakdown.damage, 3, enemy.id);
+            } else if (activeEnchant === 'molten-hammer') {
+              sim.moltenHammerHitCount += 1;
+              if (sim.moltenHammerHitCount >= 2) {
+                sim.moltenHammerHitCount = 0;
+                const sparkRadius = 95;
+                const sparkDmg = Math.max(1, Math.round(sim.baseAtk * 0.45));
+                spawnResonanceWave(sim, enemy.x, enemy.y, sparkRadius, '#ff8c2e', '#ffd166', 0.3);
+                let splashed = 0;
+                for (let i = 0; i < sim.enemies.length; i += 1) {
+                  const other = sim.enemies[i]!;
+                  if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
+                  if (Math.hypot(other.x - enemy.x, other.y - enemy.y) > sparkRadius) continue;
+                  splashed += 1;
+                  applyEnemyDamage(sim, other, sparkDmg, false, DMG_TABLE);
+                  spawnArcProjectile(sim, enemy.x, enemy.y, other.x, other.y, 'molten-slag', 0.19);
+                }
+                sim.eventBus.push(
+                  'enchant-proc',
+                  enemy.x,
+                  enemy.y,
+                  splashed > 0 ? sparkDmg : 0,
+                  4,
+                  enemy.id,
+                );
+              } else {
+                sim.eventBus.push('enchant-proc', enemy.x, enemy.y, 0, 4, enemy.id);
+              }
             }
 
             if (sim.supportBreakPowerBonus > 0 || coinRankMaxBonus > 0) {
@@ -4260,6 +4440,15 @@ export function stepRoomFrame(
   }
   if (sim.railBoostTimer > 0) {
     sim.railBoostTimer = Math.max(0, sim.railBoostTimer - simDt);
+  }
+  if (sim.temperedBallTimer > 0) {
+    sim.temperedBallTimer = Math.max(0, sim.temperedBallTimer - simDt);
+  }
+  if (sim.bellowsBoostTimer > 0) {
+    sim.bellowsBoostTimer = Math.max(0, sim.bellowsBoostTimer - simDt);
+  }
+  if (sim.guardPostCounterCooldown > 0) {
+    sim.guardPostCounterCooldown = Math.max(0, sim.guardPostCounterCooldown - simDt);
   }
   for (let i = 0; i < sim.supportPassives.length; i += 1) {
     const p = sim.supportPassives[i]!;
@@ -4397,10 +4586,15 @@ export function stepRoomFrame(
       if (sim.railBoostTimer > 0 && b.vy > -820) {
         b.vy = -820;
         sim.railBoostTimer = 0;
+      } else if (sim.bellowsBoostTimer > 0 && b.vy > -780) {
+        b.vy = Math.max(-780, b.vy - 120 * simDt * 60);
       }
       sim.ballInReturnRailIds.add(b.id);
     } else if (sim.ballInReturnRailIds.has(b.id) && b.y < 512) {
       sim.ballInReturnRailIds.delete(b.id);
+      if (sim.bellowsBoostTimer > 0) {
+        sim.temperedBallTimer = Math.max(sim.temperedBallTimer, 2.5);
+      }
       if (sim.railArcCooldown <= 0 && sim.status === 'playing') {
         triggerReturnRailArc(sim, b.x, b.y);
       }
@@ -4514,6 +4708,9 @@ export function stepRoomFrame(
     if (enemy.squash > 0) enemy.squash = Math.max(0, enemy.squash - simDt * 6.5);
     if (enemy.freezeTimer > 0) enemy.freezeTimer = Math.max(0, enemy.freezeTimer - simDt);
     if (enemy.freezeCooldown > 0) enemy.freezeCooldown = Math.max(0, enemy.freezeCooldown - simDt);
+    if (enemy.moltenVulnerableTimer > 0) {
+      enemy.moltenVulnerableTimer = Math.max(0, enemy.moltenVulnerableTimer - simDt);
+    }
     if (enemy.captureCooldown > 0) {
       enemy.captureCooldown = Math.max(0, enemy.captureCooldown - simDt);
     }

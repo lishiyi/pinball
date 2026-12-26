@@ -237,14 +237,15 @@ describe('M4 offscreen glow cache, jelly motion, and 3 dungeon BGM tracks', () =
     expect(fastBall.sy).toBeLessThan(1);
   });
 
-  it('defines 3 distinct procedural dungeon BGM tracks for Tables 1-3', () => {
-    expect(DUNGEON_BGM_TRACKS).toHaveLength(3);
+  it('defines 4 distinct procedural dungeon BGM tracks for Tables 1-4', () => {
+    expect(DUNGEON_BGM_TRACKS).toHaveLength(4);
     expect(getBgmThemeForTable(1)).toBe('table1');
     expect(getBgmThemeForTable(2)).toBe('table2');
     expect(getBgmThemeForTable(3)).toBe('table3');
+    expect(getBgmThemeForTable(4)).toBe('table4');
 
     const ids = new Set(DUNGEON_BGM_TRACKS.map((t) => t.id));
-    expect(ids.size).toBe(3);
+    expect(ids.size).toBe(4);
     for (const track of DUNGEON_BGM_TRACKS) {
       expect(track.leadNotes.length).toBeGreaterThanOrEqual(16);
       expect(track.bassNotes.length).toBeGreaterThanOrEqual(16);

@@ -167,19 +167,30 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     const glowCache = new OffscreenGlowCache(createMockCanvas);
     const backdropCache = new TableBackdropCache(createMockCanvas);
 
-    for (const tableNumber of [1, 2, 3] as readonly TableNumber[]) {
+    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
       const sim = createRoomSimulation(640, 12345 + tableNumber, {
         tableNumber,
         wireframe: true,
       });
       // Populate dynamic visual states (ball trail, plunger charge, combo shot, bubble shield,
-      // plus 2c43f19 dungeon gimmicks: curse tiles, sealed chest, enchant, frozen enemy, prism laser)
+      // plus dungeon gimmicks: curse tiles, sealed chest, enchant, frozen enemy, prism/anvil)
       sim.ballTrail.push({ x: 160, y: 920 }, { x: 164, y: 900 }, { x: 168, y: 880 });
       sim.world.plunger.charge = 0.72;
       sim.world.ball.bubbleShieldTimer = 4;
       sim.ballEnchantTimer = 6.5;
       sim.ballEnchantKind =
-        tableNumber === 2 ? 'frost-prism' : tableNumber === 3 ? 'starfall' : 'venom-fire';
+        tableNumber === 2
+          ? 'frost-prism'
+          : tableNumber === 3
+            ? 'starfall'
+            : tableNumber === 4
+              ? 'molten-hammer'
+              : 'venom-fire';
+      if (tableNumber === 4) {
+        sim.temperedBallTimer = 2.0;
+        sim.forgeAnvilHeat = 2;
+        sim.forgeAnvil?.setHeat(2);
+      }
       sim.curseTiles.push({
         id: 'test-curse',
         deck: 'lower',
@@ -229,7 +240,14 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
         endY: 260,
         elapsed: 0.08,
         duration: 0.24,
-        style: tableNumber === 2 ? 'crystal-shard' : tableNumber === 3 ? 'star-meteor' : 'spore',
+        style:
+          tableNumber === 2
+            ? 'crystal-shard'
+            : tableNumber === 3
+              ? 'star-meteor'
+              : tableNumber === 4
+                ? 'molten-slag'
+                : 'spore',
       });
       sim.resonanceWaves.push({
         x: 166,

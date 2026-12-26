@@ -7,6 +7,7 @@ import {
   renderBrazier,
   renderCurseTile,
   renderDungeonChest,
+  renderForgeAnvil,
   renderGravityWell,
   renderPressurePlate,
   renderPrismTurret,
@@ -517,6 +518,8 @@ export function renderPinballFrame(
       renderPrismTurret(ctx, vis, glowCache, sim.elapsedSeconds);
     } else if (vis.type === 'gravity-well') {
       renderGravityWell(ctx, vis, glowCache);
+    } else if (vis.type === 'forge-anvil') {
+      renderForgeAnvil(ctx, vis, glowCache, sim.elapsedSeconds);
     }
   }
   if (layout.campHole) {
@@ -615,6 +618,7 @@ export function renderPinballFrame(
 
   // 6. Pinball(s) with per-ball chrome steel shading, Enchanted Ball aura & Ghost Ball translucency
   const activeEnchantKind = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
+  const isBallTempered = sim.temperedBallTimer > 0;
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
     const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
@@ -629,6 +633,7 @@ export function renderPinballFrame(
       i > 0,
       sim.tableNumber,
       activeEnchantKind,
+      isBallTempered,
     );
   }
 

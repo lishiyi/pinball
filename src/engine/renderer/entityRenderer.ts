@@ -1228,7 +1228,8 @@ export function renderBall(
   elapsedSeconds = 0,
   isExtraBall = false,
   tableNumber: TableNumber = 1,
-  enchantKind: 'venom-fire' | 'frost-prism' | 'starfall' | null = null,
+  enchantKind: 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer' | null = null,
+  tempered = false,
 ): void {
   if (ball.respawnTimer > 0) return;
 
@@ -1243,7 +1244,11 @@ export function renderBall(
         ? '#6ec8ff'
         : enchantKind === 'starfall'
           ? '#d6a4ff'
-          : null;
+          : enchantKind === 'molten-hammer'
+            ? '#ff8c2e'
+            : tempered
+              ? '#ffd166'
+              : null;
   const ballCoreColor = isGhost
     ? theme.accent
     : (enchantColor ?? (isExtraBall ? '#6ec8ff' : leaderColor));
@@ -1405,6 +1410,16 @@ export function renderBall(
         ctx.lineTo(-0.85, 0.85);
         ctx.lineTo(-2.8, 0);
         ctx.lineTo(-0.85, -0.85);
+        ctx.closePath();
+        ctx.fill();
+      } else if (enchantKind === 'molten-hammer') {
+        // Molten-gold forged ember spark
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.6);
+        ctx.lineTo(1.7, 0);
+        ctx.lineTo(0, 2.6);
+        ctx.lineTo(-1.7, 0);
         ctx.closePath();
         ctx.fill();
       } else {
@@ -1692,8 +1707,16 @@ export function renderMyceliumRing(
   const r = visual.radius;
   const theme = visual.theme ?? 'mycelium';
   const artTheme = getTableArtTheme(tableNumber);
-  const primaryColor = theme === 'vortex' ? '#c490ff' : theme === 'crystal' ? '#6ec8ff' : '#5bd1a4';
-  const icon = theme === 'vortex' ? '🌀' : theme === 'crystal' ? '💎' : '🍄';
+  const primaryColor =
+    theme === 'vortex'
+      ? '#c490ff'
+      : theme === 'crystal'
+        ? '#6ec8ff'
+        : theme === 'bellows'
+          ? '#ff8c2e'
+          : '#5bd1a4';
+  const icon =
+    theme === 'vortex' ? '🌀' : theme === 'crystal' ? '💎' : theme === 'bellows' ? '🔥' : '🍄';
 
   if (charge > 0 || visual.pulse > 0.05 || theme === 'vortex') {
     drawGlow(
@@ -2057,6 +2080,10 @@ export function renderArcProjectile(
     mainColor = '#ffd56b';
     coreColor = '#ffffff';
     accentColor = '#5bd1a4';
+  } else if (proj.style === 'molten-slag') {
+    mainColor = '#ff8c2e';
+    coreColor = '#fff4d1';
+    accentColor = '#ffd166';
   }
 
   const headAlpha = t < 0.88 ? 1 : Math.max(0, (1 - t) / 0.12);
@@ -2279,7 +2306,9 @@ export function renderWaveSummonIndicator(
         ? '#6ec8ff'
         : tableNumber === 3
           ? '#c490ff'
-          : '#5bd1a4';
+          : tableNumber === 4
+            ? '#ff8c2e'
+            : '#5bd1a4';
 
   const baseR = spawn.radius + 4;
   const convergingR = baseR * (1.75 - progress * 0.78);

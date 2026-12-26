@@ -61,6 +61,8 @@ export interface DamageContext {
   readonly coinRankMaxBonus?: number;
   readonly isCrit?: boolean;
   readonly enchantBreakCritBonus?: number;
+  readonly temperedBonus?: number;
+  readonly moltenVulnBonus?: number;
   readonly source?: DamageSource;
 }
 
@@ -229,6 +231,12 @@ export class CombatPipeline {
       (ctx.isBroken || ctx.isCrit || elementMult > 1)
     ) {
       modifierMult *= 1 + ctx.enchantBreakCritBonus;
+    }
+    if (!ctx.isSkill && ctx.temperedBonus && ctx.temperedBonus > 0) {
+      modifierMult *= 1 + ctx.temperedBonus;
+    }
+    if (!ctx.isSkill && ctx.moltenVulnBonus && ctx.moltenVulnBonus > 0) {
+      modifierMult *= 1 + ctx.moltenVulnBonus;
     }
 
     const raw = ctx.isSkill

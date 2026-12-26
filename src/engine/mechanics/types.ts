@@ -23,7 +23,8 @@ export type ColliderTag =
   | 'brazier'
   | 'dungeon-chest'
   | 'prism-turret'
-  | 'gravity-well-core';
+  | 'gravity-well-core'
+  | 'forge-anvil';
 
 export interface CircleCollider {
   readonly kind: 'circle';
@@ -100,7 +101,7 @@ export interface MechanicVisualState {
   readonly spinVelocity?: number;
   readonly overdrive?: boolean;
   readonly bank?: string;
-  readonly theme?: 'mycelium' | 'crystal' | 'vortex';
+  readonly theme?: 'mycelium' | 'crystal' | 'vortex' | 'bellows';
   readonly deck?: 'upper' | 'lower';
   readonly outerRadius?: number;
   readonly phase?: 'charging' | 'erupting';

@@ -28,7 +28,7 @@ export function RunResultView({ summary, onReturnHome }: RunResultViewProps) {
         <h2 className="mt-1.5 text-lg font-extrabold text-[#462c49]">
           {summary.victory
             ? summary.tableNumber >= TOTAL_TABLES
-              ? '三大主题弹珠台全通胜利！'
+              ? '四大主题弹珠台全通胜利！'
               : zhCN.m2.resultVictoryTitle
             : zhCN.m2.resultDefeatTitle}
         </h2>

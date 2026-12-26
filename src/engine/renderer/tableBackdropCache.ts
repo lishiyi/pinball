@@ -406,6 +406,127 @@ function drawTable3Surface(
 /**
  * Adds soft perimeter vignette and subtle upper-left under-glass focus lighting.
  */
+/**
+ * Table 4 (熔岩锻炉): Deep basalt charcoal playfield (#171315 -> #241b1c) with low-luminance
+ * charred volcanic cracks (preserving high contrast for red enemy charge arcs & purple curse tiles),
+ * central forged anvil watermark, and subtle molten-amber recessed accent lines.
+ */
+function drawTable4Surface(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  theme: TableArtTheme,
+): void {
+  const { width: w, worldHeight: h } = layout;
+  const cx = layout.playfieldCenterX;
+
+  // Deep charcoal basalt gradient (kept low-luminance so red enemy charge telegraphs pop cleanly)
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, theme.bgTop);
+  bg.addColorStop(0.35, theme.bgUpperMid);
+  bg.addColorStop(0.68, theme.bgLowerMid);
+  bg.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle forged-stone horizontal strata slabs
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 215, 175, 0.035)';
+  ctx.lineWidth = 1;
+  for (let y = 76; y < h - 40; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(layout.bounds.left + 8, y);
+    ctx.lineTo(layout.launchLane.dividerX - 8, y);
+    ctx.stroke();
+  }
+
+  // Low-luminance charred crimson/ochre volcanic fissure veins (never bright enough to clash with red danger rings)
+  const fissures: readonly (readonly [number, number][])[] = [
+    [
+      [48, 170],
+      [88, 224],
+      [74, 290],
+      [112, 344],
+    ],
+    [
+      [278, 184],
+      [246, 240],
+      [262, 304],
+      [226, 358],
+    ],
+    [
+      [56, 730],
+      [96, 792],
+      [78, 868],
+      [118, 932],
+    ],
+    [
+      [274, 742],
+      [238, 804],
+      [252, 876],
+      [216, 944],
+    ],
+  ];
+  for (const fissure of fissures) {
+    ctx.beginPath();
+    for (let i = 0; i < fissure.length; i += 1) {
+      const pt = fissure[i]!;
+      if (i === 0) ctx.moveTo(pt[0], pt[1]);
+      else ctx.lineTo(pt[0], pt[1]);
+    }
+    ctx.strokeStyle = 'rgba(92, 32, 22, 0.42)';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(172, 68, 28, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Central Forge Anvil Emblem Watermark (upper deck center & lower deck center)
+  for (const emblemY of [392, 945]) {
+    ctx.save();
+    ctx.translate(cx, emblemY);
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(217, 119, 54, 0.14)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 140, 46, 0.1)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Stylized polygonal anvil silhouette watermark
+    ctx.fillStyle = 'rgba(217, 119, 54, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(-24, -10);
+    ctx.lineTo(22, -10);
+    ctx.lineTo(30, -3);
+    ctx.lineTo(14, 3);
+    ctx.lineTo(16, 14);
+    ctx.lineTo(22, 18);
+    ctx.lineTo(-22, 18);
+    ctx.lineTo(-16, 14);
+    ctx.lineTo(-14, 3);
+    ctx.lineTo(-28, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Subtle recessed molten-amber channel inlays along upper/lower side trims
+  for (const xPos of [layout.bounds.left + 14, layout.launchLane.dividerX - 14]) {
+    ctx.fillStyle = 'rgba(255, 140, 46, 0.09)';
+    ctx.fillRect(xPos - 2, 150, 4, 410);
+    ctx.fillRect(xPos - 2, 700, 4, 360);
+  }
+  ctx.restore();
+}
+
 function drawUnderGlassVignette(ctx: CanvasRenderingContext2D, layout: TableLayout): void {
   const w = layout.width;
   const h = layout.worldHeight;
@@ -1236,6 +1357,8 @@ export function renderStaticTableBackdrop(
     drawTable2Surface(ctx, layout, theme);
   } else if (layout.tableNumber === 3) {
     drawTable3Surface(ctx, layout, theme);
+  } else if (layout.tableNumber === 4) {
+    drawTable4Surface(ctx, layout, theme);
   } else {
     drawTable1Surface(ctx, layout, theme);
   }

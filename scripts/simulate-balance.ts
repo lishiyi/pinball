@@ -48,7 +48,7 @@ interface ProfileStats {
   perTable: Record<TableNumber, TableMetricBucket>;
 }
 
-const MAX_TABLE_SECONDS = 600;
+const MAX_TABLE_SECONDS = 780;
 const FRAME_DT = 1 / 60;
 const IDLE_INPUT = { leftPressed: false, rightPressed: false, plungerHeld: false };
 
@@ -123,18 +123,24 @@ function simulateFullRun(
   let finalBondStacks = 0;
   let cleared = false;
 
-  const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
-  const perTableUltCasts: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
-  const perTableRankMaxTimeSec: Record<TableNumber, number | null> = { 1: null, 2: null, 3: null };
-  const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
-  const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0 };
-  const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false };
-  const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false };
+  const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableUltCasts: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableRankMaxTimeSec: Record<TableNumber, number | null> = {
+    1: null,
+    2: null,
+    3: null,
+    4: null,
+  };
+  const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
+  const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const totalDamageBySource = makeEmptyDamageStats();
   const perTableDamageBySource: Record<TableNumber, DamageBySourceStats> = {
     1: makeEmptyDamageStats(),
     2: makeEmptyDamageStats(),
     3: makeEmptyDamageStats(),
+    4: makeEmptyDamageStats(),
   };
 
   while (save.activeRun) {
@@ -321,6 +327,8 @@ function average(values: number[]): number {
   return sum / values.length;
 }
 
+const ALL_TABLES: readonly TableNumber[] = [1, 2, 3, 4];
+
 function runBatch(
   profile: BotSkillProfile,
   runs: number,
@@ -347,6 +355,7 @@ function runBatch(
       1: makeTableBucket(),
       2: makeTableBucket(),
       3: makeTableBucket(),
+      4: makeTableBucket(),
     },
   };
 
@@ -365,7 +374,7 @@ function runBatch(
       (stats.finalRankCounts[res.finalRankLevel] ?? 0) + 1;
     stats.durationsSec.push(res.totalDurationSec);
 
-    for (const tbl of [1, 2, 3] as const) {
+    for (const tbl of ALL_TABLES) {
       if (res.perTableEntered[tbl]) {
         const b = stats.perTable[tbl];
         b.entries += 1;
@@ -391,7 +400,7 @@ function runBatch(
 }
 
 function getAvgNudgesPerTable(s: ProfileStats): number {
-  const totalEntries = s.perTable[1].entries + s.perTable[2].entries + s.perTable[3].entries;
+  const totalEntries = ALL_TABLES.reduce((acc, tbl) => acc + s.perTable[tbl].entries, 0);
   return totalEntries > 0 ? s.totalBreezeNudges / totalEntries : 0;
 }
 
@@ -415,47 +424,47 @@ function printBatch(label: string, s: ProfileStats): void {
   const medMin = (median(s.durationsSec) / 60).toFixed(2);
   const rank5AvgMin =
     s.rankMaxTimesSec.length > 0 ? (average(s.rankMaxTimesSec) / 60).toFixed(2) : '--';
-  const totalTableEntries = s.perTable[1].entries + s.perTable[2].entries + s.perTable[3].entries;
+  const totalTableEntries = ALL_TABLES.reduce((acc, tbl) => acc + s.perTable[tbl].entries, 0);
   const avgUltCastsPerTable =
     totalTableEntries > 0 ? (s.totalUltCasts / totalTableEntries).toFixed(2) : '0.00';
   const avgUltIntervalSec =
     s.totalUltCasts > 0 ? (s.totalElapsedSec / s.totalUltCasts).toFixed(1) : '--';
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
 
-  const perTableSummary = ([1, 2, 3] as const)
-    .map((tbl) => {
-      const b = s.perTable[tbl];
-      const tClear = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(0) : '0';
-      const tMed = (median(b.durationsSec) / 60).toFixed(2);
-      const tNudge = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
-      const tUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
-      const tUltInt = b.totalUltCasts > 0 ? (b.totalElapsedSec / b.totalUltCasts).toFixed(1) : '--';
-      const tRank5 =
-        b.rankMaxTimesSec.length > 0 ? (average(b.rankMaxTimesSec) / 60).toFixed(2) : '--';
-      return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/r5:${tRank5}m`;
-    })
-    .join(' | ');
+  const perTableSummary = ALL_TABLES.map((tbl) => {
+    const b = s.perTable[tbl];
+    const tClear = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(0) : '0';
+    const tMed = (median(b.durationsSec) / 60).toFixed(2);
+    const tNudge = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
+    const tUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
+    const tUltInt = b.totalUltCasts > 0 ? (b.totalElapsedSec / b.totalUltCasts).toFixed(1) : '--';
+    const tRank5 =
+      b.rankMaxTimesSec.length > 0 ? (average(b.rankMaxTimesSec) / 60).toFixed(2) : '--';
+    return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/r5:${tRank5}m`;
+  }).join(' | ');
 
   console.log(
-    `[${label.padEnd(15)}] runs=${s.runs} | 3-tbl=${clearRate}% | med=${medMin}m | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
+    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | med=${medMin}m | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
   console.log(`  ${formatDamageShareLine('DMG ALL', s.damageBySource)}`);
-  for (const tbl of [1, 2, 3] as const) {
+  for (const tbl of ALL_TABLES) {
     console.log(`  ${formatDamageShareLine(`DMG T${tbl} `, s.perTable[tbl].damageBySource)}`);
   }
 }
 
 const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 50);
 const INCLUDE_CAMP_PRESET = process.env.SIM_CAMP === '1';
+const SIM_ONLY = process.env.SIM_ONLY?.trim();
 const MAX_NUDGES_PER_TABLE = Number(process.env.SIM_MAX_NUDGE_PER_TABLE ?? 1.0);
 const ENFORCE_NUDGE_GATE = process.env.SIM_ENFORCE_NUDGE_GATE !== '0';
 
 console.log(
-  `\n=== Poko Pinball Dungeon M3 Balance Simulation (${RUNS_PER_PROFILE * 2} full 3-Table runs, App-parity seeds, 360x1280) ===`,
+  `\n=== Poko Pinball Dungeon M4 Balance Simulation (${RUNS_PER_PROFILE * 2} full 4-Table runs, App-parity seeds, 360x1280) ===`,
 );
 
 const gateFailures: string[] = [];
 for (const profile of ['normal', 'skilled'] as const) {
+  if (SIM_ONLY && SIM_ONLY !== profile) continue;
   const label = `fresh:${profile}`;
   const batch = runBatch(profile, RUNS_PER_PROFILE);
   printBatch(label, batch);
@@ -466,7 +475,7 @@ for (const profile of ['normal', 'skilled'] as const) {
       `${label} overall avg nudges/table=${avgPerTbl.toFixed(2)} > ${MAX_NUDGES_PER_TABLE.toFixed(2)}`,
     );
   }
-  for (const tbl of [1, 2, 3] as const) {
+  for (const tbl of ALL_TABLES) {
     const b = batch.perTable[tbl];
     const tAvg = b.entries > 0 ? b.totalBreezeNudges / b.entries : 0;
     if (tAvg > MAX_NUDGES_PER_TABLE) {
@@ -477,12 +486,12 @@ for (const profile of ['normal', 'skilled'] as const) {
   }
 }
 
-if (INCLUDE_CAMP_PRESET) {
+if (INCLUDE_CAMP_PRESET && (!SIM_ONLY || SIM_ONLY === 'camp')) {
   const midCamp: CampLevels = { tent: 2, wax: 2, cookie: 2, pocket: 2, nest: 2 };
   printBatch('camp2/2★:skill', runBatch('skilled', Math.min(25, RUNS_PER_PROFILE), midCamp, 2));
 }
 
-if (process.env.SIM_BOLT !== '0') {
+if (process.env.SIM_BOLT !== '0' && (!SIM_ONLY || SIM_ONLY === 'bolt')) {
   printBatch(
     'bolt+mech:skill',
     runBatch('skilled', Math.min(12, RUNS_PER_PROFILE), undefined, 1, [

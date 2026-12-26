@@ -1,4 +1,4 @@
-import { formatHeartsText } from '../../data/biomes';
+import { formatHeartsText, type TableNumber } from '../../data/biomes';
 import { getCreature } from '../../data/creatures';
 import { DECK_SPLIT_Y } from '../cameraController';
 import type { CombatEventSlot } from '../combatEvents';
@@ -234,7 +234,7 @@ export class HudEffectsRenderer {
     }
   }
 
-  onCombatEvent(event: Readonly<CombatEventSlot>, tableNumber: 1 | 2 | 3 = 1): void {
+  onCombatEvent(event: Readonly<CombatEventSlot>, tableNumber: TableNumber = 1): void {
     switch (event.kind) {
       case 'bumper-hit':
         this.spawnBurst(event.x, event.y, 7, '#ffbe55', 145);
@@ -259,7 +259,8 @@ export class HudEffectsRenderer {
         } else {
           this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
           if (lit >= 1 && lit < total) {
-            const icon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
+            const icon =
+              tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '🔥' : '★';
             this.spawnText(event.x, event.y + 16, `${icon} ${lit}/${total}`, '#ffbe55', 0.96);
           }
         }
@@ -505,7 +506,14 @@ export class HudEffectsRenderer {
         break;
       case 'target-bank-cleared': {
         const isUpperSide = event.secondaryValue === 2;
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         this.spawnBurst(event.x, event.y, isUpperSide ? 10 : 12, color, 175);
         this.spawnRing(event.x, event.y, 12, 46, color, 0.32, 2.8);
         this.spawnText(
@@ -527,14 +535,31 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 6, '#ffbe55', 120);
         this.spawnText(224, event.y - 16, '🔥 营地余温 +5能量', '#f7ebd4', 0.9, 0.8);
         break;
-      case 'skill-shot':
+      case 'skill-shot': {
+        const icon =
+          tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '🔥' : '★';
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
         this.spawnRing(event.x, event.y, 12, 44, '#ffbe55', 0.32, 2.8);
-        this.spawnText(event.x, event.y + 18, '★ Skill Shot!', '#ffbe55', 1.16);
+        this.spawnText(event.x, event.y + 18, `${icon} Skill Shot!`, '#ffbe55', 1.16);
         break;
+      }
       case 'mycelium-charge': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
-        const label = tableNumber === 2 ? '💎 晶阵' : tableNumber === 3 ? '🌀 涡流' : '🍄 菌丝';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
+        const label =
+          tableNumber === 2
+            ? '💎 晶阵'
+            : tableNumber === 3
+              ? '🌀 涡流'
+              : tableNumber === 4
+                ? '🔥 风箱'
+                : '🍄 菌丝';
         this.spawnBurst(event.x, event.y, 6, color, 120);
         this.spawnText(
           event.x,
@@ -555,13 +580,15 @@ export class HudEffectsRenderer {
             ? '#6ec8ff'
             : tableNumber === 3
               ? '#c490ff'
-              : '#5bd1a4';
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         this.spawnBurst(event.x, event.y, 16, color, 210);
         this.spawnRing(event.x, event.y, 14, 56, color, 0.36, 3.2);
         const dmgVal = Math.round(event.value);
         let text: string;
         if (isUpwardBoost) {
-          text = `⬆️ 上攻充能助推 +${dmgVal}能！`;
+          text = tableNumber === 4 ? '🔥 风箱鼓风！' : `⬆️ 上攻充能助推 +${dmgVal}能！`;
         } else if (isRuneResonance) {
           text =
             event.secondaryValue > 0
@@ -578,6 +605,8 @@ export class HudEffectsRenderer {
               : dmgVal > 0
                 ? `🌀 星陨魔弹 -${dmgVal}`
                 : '🌀 星光传送！';
+        } else if (tableNumber === 4) {
+          text = event.secondaryValue > 0 ? '🔥 熔渣弹！打断破防' : `🔥 熔渣弹 -${dmgVal}`;
         } else {
           text = event.secondaryValue > 0 ? '🍄 孢子魔弹！打断破防' : `🍄 孢子魔弹 -${dmgVal}`;
         }
@@ -586,13 +615,22 @@ export class HudEffectsRenderer {
       }
       case 'guard-post-up': {
         const sec = Math.max(1, Math.round(event.value));
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         const label =
           tableNumber === 2
             ? `💎 晶石护柱 ${sec}s!`
             : tableNumber === 3
               ? `✨ 星光护柱 ${sec}s!`
-              : `🍄 护球中柱 ${sec}s!`;
+              : tableNumber === 4
+                ? `🔥 炙铁护柱 ${sec}s!`
+                : `🍄 护球中柱 ${sec}s!`;
         this.spawnBurst(event.x, event.y, 8, color, 135);
         this.spawnText(event.x, event.y - 18, label, color, 0.96, 0.85);
         break;
@@ -648,26 +686,49 @@ export class HudEffectsRenderer {
         );
         break;
       case 'echo-bumper-hit': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#ffbe55' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#ffbe55'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         this.spawnBurst(event.x, event.y, 5, color, 125);
         this.spawnRing(event.x, event.y, 10, 26, color, 0.22, 2.2);
         break;
       }
       case 'echo-bumper-burst': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#ffbe55' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#ffbe55'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         const burstLabel =
           tableNumber === 2
             ? '💎 碎晶爆裂！'
             : tableNumber === 3
               ? '✦ 星骸脉冲！'
-              : '🍄 孢子残响！';
+              : tableNumber === 4
+                ? '🔥 炉渣爆裂！'
+                : '🍄 孢子残响！';
         this.spawnBurst(event.x, event.y, 14, color, 200);
         this.spawnRing(event.x, event.y, 12, 54, color, 0.36, 3.2);
         this.spawnText(event.x, event.y - 16, burstLabel, color, 1.12, 0.95);
         break;
       }
       case 'pickup-mote': {
-        const color = tableNumber === 2 ? '#8ce4ff' : tableNumber === 3 ? '#ffe082' : '#8ef0c7';
+        const color =
+          tableNumber === 2
+            ? '#8ce4ff'
+            : tableNumber === 3
+              ? '#ffe082'
+              : tableNumber === 4
+                ? '#ffd166'
+                : '#8ef0c7';
         this.spawnBurst(event.x, event.y, 4, color, 95);
         break;
       }
@@ -679,7 +740,9 @@ export class HudEffectsRenderer {
               ? '#6ec8ff'
               : tableNumber === 3
                 ? '#c490ff'
-                : '#5bd1a4';
+                : tableNumber === 4
+                  ? '#ff8c2e'
+                  : '#5bd1a4';
         this.spawnBurst(event.x, event.y, 2, color, 85);
         if (event.secondaryValue === 0) {
           this.spawnText(
@@ -694,13 +757,22 @@ export class HudEffectsRenderer {
         break;
       }
       case 'overdrive-start': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         const label =
           tableNumber === 2
             ? '💎 棱镜超载 8s！风车×2 · 阵+2'
             : tableNumber === 3
               ? '✦ 星轨超载 8s！风车×2 · 阵+2'
-              : '🍄 轨道超载 8s！风车×2 · 阵+2';
+              : tableNumber === 4
+                ? '🔥 锻炉超载 8s！风车×2 · 阵+2'
+                : '🍄 轨道超载 8s！风车×2 · 阵+2';
         this.skillFlash = Math.max(this.skillFlash, 0.55);
         this.spawnBurst(event.x, event.y, 16, color, 210);
         this.spawnRing(event.x, event.y, 14, 62, '#ffbe55', 0.4, 3.4);
@@ -708,7 +780,14 @@ export class HudEffectsRenderer {
         break;
       }
       case 'cross-shot': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#ffbe55' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#ffbe55'
+              : tableNumber === 4
+                ? '#ffd166'
+                : '#5bd1a4';
         const chain = Math.max(1, Math.round(event.secondaryValue));
         const dmg = Math.round(event.value);
         this.spawnBurst(event.x, event.y, 14, color, 200);
@@ -759,7 +838,14 @@ export class HudEffectsRenderer {
         break;
       }
       case 'pressure-plate-trigger': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#5bd1a4';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#5bd1a4';
         const hitCount = Math.round(event.secondaryValue);
         const dmg = Math.round(event.value);
         this.spawnBurst(event.x, event.y, 12, color, 175);
@@ -800,7 +886,14 @@ export class HudEffectsRenderer {
         break;
       }
       case 'brazier-lit': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#c490ff' : '#4ee28a';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#c490ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#4ee28a';
         const lit = Math.round(event.value);
         const total = Math.round(event.secondaryValue);
         this.spawnBurst(event.x, event.y, 8, color, 130);
@@ -809,13 +902,22 @@ export class HudEffectsRenderer {
         break;
       }
       case 'ball-enchant-start': {
-        const color = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#d6a4ff' : '#4ee28a';
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#d6a4ff'
+              : tableNumber === 4
+                ? '#ff8c2e'
+                : '#4ee28a';
         const label =
           tableNumber === 2
             ? '💎 冰棱附魔 10s!'
             : tableNumber === 3
               ? '✦ 星陨附魔 10s!'
-              : '🍄 毒火附魔 10s!';
+              : tableNumber === 4
+                ? '🔥 熔核重锤 10s!'
+                : '🍄 毒火附魔 10s!';
         this.skillFlash = Math.max(this.skillFlash, 0.5);
         this.spawnBurst(event.x, event.y, 18, color, 220);
         this.spawnRing(event.x, event.y, 12, 62, color, 0.4, 3.4);
@@ -842,6 +944,12 @@ export class HudEffectsRenderer {
         } else if (kind === 3) {
           this.spawnBurst(event.x, event.y, 7, '#d6a4ff', 135);
           this.spawnRing(event.x, event.y, 8, 32, '#ffe47a', 0.24, 2.0);
+        } else if (kind === 4) {
+          this.spawnBurst(event.x, event.y, 9, '#ff8c2e', 150);
+          this.spawnRing(event.x, event.y, 10, 42, '#ffd166', 0.28, 2.4);
+          if (dmg > 0) {
+            this.spawnText(event.x, event.y - 18, `🔥 铁花溅射 -${dmg}`, '#ffd166', 0.88, 0.65);
+          }
         }
         break;
       }
@@ -900,6 +1008,45 @@ export class HudEffectsRenderer {
       case 'gravity-well-pulse': {
         this.spawnBurst(event.x, event.y, 8, '#c490ff', 150);
         this.spawnRing(event.x, event.y, 12, 36, '#e2c06b', 0.26, 2.2);
+        break;
+      }
+      case 'forge-anvil-hit': {
+        const heat = Math.round(event.value);
+        const maxHeat = Math.max(3, Math.round(event.secondaryValue));
+        this.spawnBurst(event.x, event.y, 9, '#ffd166', 160);
+        this.spawnRing(event.x, event.y, 10, 38, '#ff8c2e', 0.26, 2.4);
+        this.spawnText(event.x, event.y - 18, `⚒️ 余温锻打 ${heat}/${maxHeat}`, '#ffd166', 0.9, 0.7);
+        break;
+      }
+      case 'forge-anvil-slam': {
+        const val = Math.round(event.value);
+        const hits = Math.round(event.secondaryValue);
+        this.skillFlash = Math.max(this.skillFlash, 0.45);
+        this.spawnBurst(event.x, event.y, 18, '#ff8c2e', 230);
+        this.spawnRing(event.x, event.y, 14, 74, '#ffd166', 0.42, 3.6);
+        this.spawnText(
+          event.x,
+          event.y - 20,
+          hits > 0 ? `🔥 锻炉震荡！-${val}` : `🔥 锻炉震荡 +${val}能`,
+          '#ffd166',
+          1.12,
+          1.05,
+        );
+        break;
+      }
+      case 'guard-post-counter': {
+        const val = Math.round(event.value);
+        const hitEnemy = Math.round(event.secondaryValue) > 0;
+        this.spawnBurst(event.x, event.y, 8, '#ff8c2e', 150);
+        this.spawnRing(event.x, event.y, 10, 34, '#ffd166', 0.24, 2.2);
+        this.spawnText(
+          event.x,
+          event.y - 16,
+          hitEnemy ? `🔥 火星反击 -${val}` : `🔥 炙铁充能 +${val}`,
+          '#ffd166',
+          0.9,
+          0.65,
+        );
         break;
       }
       default:

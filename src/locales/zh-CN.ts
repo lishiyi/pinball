@@ -74,7 +74,7 @@ export const zhCN = {
     captureHint: '💖 撞击上层粉色捕获环收服目标！',
   },
   m25b: {
-    expeditionTitle: '三大主题弹珠台巡礼',
+    expeditionTitle: '四大主题弹珠台巡礼',
     expeditionSubtitle: '每台 3 波连续作战 · 清台进跨台营地选遗物与整备',
     guideFirstTitle: '10 秒看懂双层萌弹台',
     guideRefTitle: '战斗规则与图标图例',
@@ -93,11 +93,12 @@ export const zhCN = {
     toastCampHole: '🔥 营地洞穴！每台首次进入可回血并上射',
     toastPrismTurret: '💎 晶石棱柱共振！释放范围激光冲击敌怪',
     toastGravityWell: '🌌 星界引力井甩射！借轨道高速冲击敌怪',
+    toastForgeAnvil: '⚒️ 淬火铁砧！3 击触发熔金震荡并附带余温锻打',
     toastWaveCheckpoint: '✨ 清波回 1❤ 并已自动存档，捕获的萌宠永久保留',
   },
   m4: {
     settingsTitle: '设置与存档迁移',
-    settingsSubtitle: '音效与 3 套地牢 BGM · 操控视角 · 存档码备份',
+    settingsSubtitle: '音效与 4 套地牢 BGM · 操控视角 · 存档码备份',
     saveCodeTitle: 'PKP1. 存档码导入导出',
     saveCodeHint: 'iPhone Safari 与主屏幕应用存档相互独立，可导出存档码跨设备备份与迁移。',
     settingsButton: '设置',

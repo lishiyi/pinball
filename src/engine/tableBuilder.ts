@@ -5,6 +5,7 @@ import type {
   BumperMechanicConfig,
   CaptureRingMechanicConfig,
   DropTargetMechanicConfig,
+  ForgeAnvilMechanicConfig,
   GravityWellMechanicConfig,
   GuardPostMechanicConfig,
   KickbackMechanicConfig,
@@ -106,6 +107,7 @@ export interface TableLayout {
   readonly sporeGeyser?: SporeGeyserMechanicConfig;
   readonly prismTurret?: PrismTurretMechanicConfig;
   readonly gravityWell?: GravityWellMechanicConfig;
+  readonly forgeAnvil?: ForgeAnvilMechanicConfig;
   readonly chestSafeSlots?: readonly Vec2[];
   readonly curseSafeSlots?: {
     readonly upper: readonly Vec2[];
@@ -266,6 +268,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     sporeGeyser: preset.sporeGeyser,
     prismTurret: preset.prismTurret,
     gravityWell: preset.gravityWell,
+    forgeAnvil: preset.forgeAnvil,
     chestSafeSlots: preset.chestSafeSlots,
     curseSafeSlots: preset.curseSafeSlots,
     campHole: preset.campHole,

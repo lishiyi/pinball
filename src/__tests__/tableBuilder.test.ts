@@ -68,8 +68,8 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
     }
   });
 
-  it('keeps all colliders in legal bounds and zero overlap across Tables 1-3 x Stages 1-3 x 3 variants', () => {
-    for (const tableNumber of [1, 2, 3] as const) {
+  it('keeps all colliders in legal bounds and zero overlap across Tables 1-4 x Stages 1-3 x 3 variants', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
       const layout = buildTwinDeckTableLayout(tableNumber);
       expect(layout.captureRing.x).toBe(166);
       expect(layout.captureRing.y).toBe(210);
@@ -108,6 +108,11 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         expect(layout.starWheel).toBeDefined();
         expect(layout.runeGates?.length).toBe(2);
         expect(layout.myceliumRing?.warpToUpper).toBe(true);
+      }
+      if (tableNumber === 4) {
+        expect(layout.forgeAnvil).toBeDefined();
+        expect(layout.myceliumRing?.theme).toBe('bellows');
+        expect(layout.guardPost?.durationSeconds).toBe(9);
       }
 
       // Check top 3 channel divider top caps maintain >= 28u clear gap to the elliptical arch
@@ -204,7 +209,7 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
       // Check all 3 stages x 3 encounter variants (+ sandbox for Table 1)
       const configs: {
         mode: 'sandbox' | 'dungeon';
-        tableNumber: 1 | 2 | 3;
+        tableNumber: 1 | 2 | 3 | 4;
         stage?: 1 | 2 | 3;
         variantIndex?: number;
       }[] = tableNumber === 1 ? [{ mode: 'sandbox', tableNumber: 1 }] : [];
@@ -631,7 +636,7 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
 
   function runZeroRescueFuzzSeed(
     seed: number,
-    options: { mode: 'sandbox' | 'dungeon'; tableNumber: 1 | 2 | 3; stage?: 1 | 2 | 3 },
+    options: { mode: 'sandbox' | 'dungeon'; tableNumber: 1 | 2 | 3 | 4; stage?: 1 | 2 | 3 },
     durationSec: number,
     rngSalt: number,
   ): { worstDwellSec: number; totalHits: number } {
@@ -749,8 +754,8 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
     expect(worstDwellSec).toBeLessThanOrEqual(2.5);
   }, 60_000);
 
-  it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 2 (Crystal Mine) and Table 3 (Starlight Ruins, incl. seed 53038) across all active balls', async () => {
-    for (const tableNumber of [2, 3] as const) {
+  it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 2 (Crystal Mine), Table 3 (Starlight Ruins, incl. seed 53038), and Table 4 (Magma Forge) across all active balls', async () => {
+    for (const tableNumber of [2, 3, 4] as const) {
       for (let s = 0; s < 20; s += 1) {
         if (s > 0 && s % 4 === 0) await yieldEventLoop();
         const seed = tableNumber === 3 && s === 0 ? 53038 : tableNumber * 1000 + 101 + s;
@@ -762,7 +767,7 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
         );
       }
     }
-  }, 60_000);
+  }, 90_000);
 
   it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 1 dungeon mode (20 seeds x 45s with all dungeon gimmicks & active balls)', async () => {
     for (let s = 0; s < 20; s += 1) {
@@ -778,8 +783,8 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
 });
 
 describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', () => {
-  it('verifies zero overlap and >= 28u solid clearance for pressure plates, braziers, chest slots, and Table 1-3 unique gimmicks', () => {
-    for (const tableNumber of [1, 2, 3] as const) {
+  it('verifies zero overlap and >= 28u solid clearance for pressure plates, braziers, chest slots, and Table 1-4 unique gimmicks', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
       const layout = buildTwinDeckTableLayout(tableNumber);
       const plates = layout.pressurePlates ?? [];
       const braziers = layout.braziers ?? [];
@@ -795,14 +800,22 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
         expect(layout.sporeGeyser).toBeDefined();
         expect(layout.prismTurret).toBeUndefined();
         expect(layout.gravityWell).toBeUndefined();
+        expect(layout.forgeAnvil).toBeUndefined();
       } else if (tableNumber === 2) {
         expect(layout.sporeGeyser).toBeUndefined();
         expect(layout.prismTurret).toBeDefined();
         expect(layout.gravityWell).toBeUndefined();
-      } else {
+        expect(layout.forgeAnvil).toBeUndefined();
+      } else if (tableNumber === 3) {
         expect(layout.sporeGeyser).toBeUndefined();
         expect(layout.prismTurret).toBeUndefined();
         expect(layout.gravityWell).toBeDefined();
+        expect(layout.forgeAnvil).toBeUndefined();
+      } else {
+        expect(layout.sporeGeyser).toBeUndefined();
+        expect(layout.prismTurret).toBeUndefined();
+        expect(layout.gravityWell).toBeUndefined();
+        expect(layout.forgeAnvil).toBeDefined();
       }
 
       // 1. Pressure plates & braziers (pure sensors): zero overlap with bumpers, rollovers, targets, spinners, campHole, myceliumRing, captureRing
@@ -851,7 +864,7 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
         }
       }
 
-      // 2. Solid unique gimmicks (Table 2 Prism Turret r=13, Table 3 Gravity Well core r=12) & Chest Safe Slots (r=15):
+      // 2. Solid unique gimmicks (Table 2 Prism Turret r=13, Table 3 Gravity Well core r=12, Table 4 Forge Anvil r=14) & Chest Safe Slots (r=15):
       //    strict >= 28u clear passage against all bumpers, walls, postCaps, targets, and guardPost
       const solidChecks: { id: string; x: number; y: number; r: number }[] = chestSlots.map(
         (slot, idx) => ({ id: `chest-slot-${idx}`, x: slot.x, y: slot.y, r: 15 }),
@@ -870,6 +883,14 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
           x: layout.gravityWell.x,
           y: layout.gravityWell.y,
           r: layout.gravityWell.coreRadius,
+        });
+      }
+      if (layout.forgeAnvil) {
+        solidChecks.push({
+          id: layout.forgeAnvil.id,
+          x: layout.forgeAnvil.x,
+          y: layout.forgeAnvil.y,
+          r: layout.forgeAnvil.radius,
         });
       }
 

@@ -541,6 +541,173 @@ export function buildTable3StageEncounter(
   ];
 }
 
+/**
+ * Deterministic Table 4 (熔岩锻炉) 3-stage twin-deck encounter presets.
+ * Core 3-wave HP = 10,760 (W1: 780x2 + 640x2 = 2,840; W2: 1580 + 810x2 + 920 = 4,120; W3 Boss: 3,800).
+ * Reuses collectible fire/forge-themed wild creatures covering combo_bolt, break_power, and mech_synergy.
+ */
+export function buildTable4StageEncounter(
+  stage: TableStageNumber,
+  variantIndex: number,
+): StageEnemySpawn[] {
+  const v = Math.abs(variantIndex);
+  if (stage === 1) {
+    const upperPairs: readonly [string, string][] = [
+      ['coal_dragon', 'leaf_hedgehog'],
+      ['lantern_wisp', 'shroom_calf'],
+      ['ember_fox', 'snowball_penguin'],
+    ];
+    const lowerPairs: readonly [string, string][] = [
+      ['gem_turtle_baby', 'coal_dragon'],
+      ['shroom_calf', 'gem_turtle_baby'],
+      ['coal_dragon', 'shroom_calf'],
+    ];
+    const [uLeft, uRight] = upperPairs[v % upperPairs.length]!;
+    const [lLeft, lRight] = lowerPairs[v % lowerPairs.length]!;
+
+    return [
+      {
+        creatureId: uLeft,
+        x: 82,
+        y: 404,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 780,
+        attackDamage: 5,
+        chargeDuration: 11.2,
+        capturable: true,
+        customName: '煤渣小恶魔',
+      },
+      {
+        creatureId: uRight,
+        x: 250,
+        y: 404,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 780,
+        attackDamage: 5,
+        chargeDuration: 12.0,
+        capturable: true,
+        customName: '煤渣小恶魔',
+      },
+      {
+        creatureId: lLeft,
+        x: 106,
+        y: 902,
+        deck: 'lower',
+        radius: 19,
+        maxHp: 640,
+        attackDamage: 5,
+        chargeDuration: 11.4,
+        capturable: false,
+        customName: '铁壳熔岩蟹',
+      },
+      {
+        creatureId: lRight,
+        x: 212,
+        y: 902,
+        deck: 'lower',
+        radius: 19,
+        maxHp: 640,
+        attackDamage: 5,
+        chargeDuration: 12.0,
+        capturable: false,
+        customName: '铁壳熔岩蟹',
+      },
+    ];
+  }
+
+  if (stage === 2) {
+    const elitePool = ['shroom_calf', 'snowball_penguin', 'lantern_wisp'] as const;
+    const guardPairs: readonly [string, string][] = [
+      ['coal_dragon', 'leaf_hedgehog'],
+      ['ember_fox', 'shroom_calf'],
+      ['lantern_wisp', 'snowball_penguin'],
+    ];
+    const eliteId = elitePool[v % elitePool.length]!;
+    const [guardLeft, guardRight] = guardPairs[v % guardPairs.length]!;
+
+    return [
+      {
+        creatureId: eliteId,
+        x: 166,
+        y: 146,
+        deck: 'upper',
+        radius: 23,
+        maxHp: 1580,
+        attackDamage: 10,
+        chargeDuration: 10.2,
+        capturable: true,
+        isElite: true,
+        customName: '熔炉重锤魔像',
+      },
+      {
+        creatureId: guardLeft,
+        x: 82,
+        y: 404,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 810,
+        attackDamage: 5,
+        chargeDuration: 11.2,
+        capturable: true,
+        customName: '炽铜火卫',
+      },
+      {
+        creatureId: guardRight,
+        x: 250,
+        y: 404,
+        deck: 'upper',
+        radius: 19,
+        maxHp: 810,
+        attackDamage: 5,
+        chargeDuration: 11.2,
+        capturable: true,
+        customName: '炽铜火卫',
+      },
+      {
+        creatureId: 'chest_stardust',
+        x: 166,
+        y: 896,
+        deck: 'lower',
+        radius: 20,
+        maxHp: 920,
+        attackDamage: 10,
+        chargeDuration: 10.8,
+        capturable: false,
+        isChest: true,
+        customName: '秘银铸币箱怪',
+      },
+    ];
+  }
+
+  return [
+    {
+      creatureId: 'boss_magma_smith',
+      x: 166,
+      y: 144,
+      deck: 'upper',
+      radius: 26,
+      maxHp: 3800,
+      attackDamage: 15,
+      chargeDuration: 11.0,
+      capturable: false,
+      isBoss: true,
+    },
+    {
+      creatureId: 'summon_ember_golem',
+      x: 82,
+      y: 404,
+      deck: 'upper',
+      radius: 17,
+      maxHp: 450,
+      attackDamage: 5,
+      chargeDuration: 11.4,
+      capturable: false,
+    },
+  ];
+}
+
 export function buildTableStageEncounter(
   tableNumber: TableNumber,
   stage: TableStageNumber,
@@ -548,6 +715,7 @@ export function buildTableStageEncounter(
 ): StageEnemySpawn[] {
   if (tableNumber === 2) return buildTable2StageEncounter(stage, variantIndex);
   if (tableNumber === 3) return buildTable3StageEncounter(stage, variantIndex);
+  if (tableNumber === 4) return buildTable4StageEncounter(stage, variantIndex);
   return buildTable1StageEncounter(stage, variantIndex);
 }
 

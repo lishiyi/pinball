@@ -217,7 +217,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(advancedToTable3.runCompleted).toBe(false);
     expect(advancedToTable3.save.activeRun!.tableNumber).toBe(3);
 
-    // Table 3 Boss -> unlocks 眠眠龙 and completes the full 3-table run
+    // Table 3 Boss -> unlocks 眠眠龙 and advances to Table 4 cross-table rest
     const table3 = getExpeditionTable(3);
     save = {
       ...advancedToTable3.save,
@@ -226,13 +226,31 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     save = resolveStageCleared(save, { endingHp: 70, capturedIds: [] });
     expect(save.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBe(table3.bossBabyId);
     expect(save.meta.unlockedCreatures).toContain(table3.bossBabyId);
+    expect(save.activeRun!.pendingStageRest!.relicChoices.length).toBeGreaterThan(0);
+    const advancedToTable4 = completeStageRestAndAdvance(save, {
+      chosenRelicId: null,
+      campAction: null,
+    });
+    expect(advancedToTable4.runCompleted).toBe(false);
+    expect(advancedToTable4.save.activeRun!.tableNumber).toBe(4);
+
+    // Table 4 Boss -> unlocks 熔岩糯米龙 and completes the full 4-table run
+    const table4 = getExpeditionTable(4);
+    save = {
+      ...advancedToTable4.save,
+      activeRun: { ...advancedToTable4.save.activeRun!, stage: 3 },
+    };
+    save = resolveStageCleared(save, { endingHp: 75, capturedIds: [] });
+    expect(save.activeRun!.pendingStageRest!.bossFirstClearBabyId).toBe(table4.bossBabyId);
+    expect(save.meta.unlockedCreatures).toContain(table4.bossBabyId);
+    expect(save.activeRun!.pendingStageRest!.relicChoices).toEqual([]);
     const runFinished = completeStageRestAndAdvance(save, {
       chosenRelicId: null,
       campAction: null,
     });
     expect(runFinished.runCompleted).toBe(true);
     expect(runFinished.save.activeRun).toBeNull();
-    expect(runFinished.save.meta.firstClearFloors).toEqual([1, 2, 3]);
+    expect(runFinished.save.meta.firstClearFloors).toEqual([1, 2, 3, 4]);
 
     // Repeat Table 1 Boss clear -> +3 boss baby candies
     let repeat = startNewRun(runFinished.save, 3030);
@@ -277,13 +295,14 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(totalCandies).toBe(BONFIRE_DUPLICATE_EGG_CANDIES);
   });
 
-  it('builds 3-table expedition itinerary and persists v2 checkpoints', async () => {
+  it('builds 4-table expedition itinerary and persists v2 checkpoints', async () => {
     const itinerary = buildExpeditionItinerary(1, 2, []);
-    expect(itinerary).toHaveLength(3);
+    expect(itinerary).toHaveLength(4);
     expect(itinerary[0]!.state).toBe('active');
     expect(itinerary[0]!.currentStage).toBe(2);
     expect(itinerary[1]!.state).toBe('locked');
     expect(itinerary[2]!.state).toBe('locked');
+    expect(itinerary[3]!.state).toBe('locked');
 
     expect(deriveStageSeed(1234, 1, 1, 'combat')).not.toBe(deriveStageSeed(1234, 1, 2, 'combat'));
 
@@ -345,16 +364,19 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.carryMultiball).toBe(true);
   });
 
-  it('supports M3 21 creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 30 WebP budget', () => {
+  it('supports M3 21 creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 30 unique WebP sprite budget', () => {
     expect(COLLECTIBLE_CREATURE_IDS).toHaveLength(21);
-    expect(ALL_SPRITE_CREATURE_IDS).toHaveLength(30);
+    const uniqueSpritePaths = new Set(
+      ALL_SPRITE_CREATURE_IDS.map((id) => getCreature(id).spritePath),
+    );
+    expect(uniqueSpritePaths.size).toBe(30);
     expect(ALL_RELICS).toHaveLength(18);
     expect(CAMP_UPGRADES).toHaveLength(5);
 
-    // Verify all 30 WebP sprites exist on disk and stay strictly < 450 KB combined
+    // Verify all 30 unique WebP sprites exist on disk and stay strictly < 450 KB combined
     let totalBytes = 0;
-    for (const id of ALL_SPRITE_CREATURE_IDS) {
-      const spritePath = join(process.cwd(), 'public', getCreature(id).spritePath);
+    for (const relPath of uniqueSpritePaths) {
+      const spritePath = join(process.cwd(), 'public', relPath);
       expect(existsSync(spritePath), `Missing WebP sprite ${spritePath}`).toBe(true);
       totalBytes += statSync(spritePath).size;
     }

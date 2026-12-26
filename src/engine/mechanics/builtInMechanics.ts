@@ -637,7 +637,7 @@ export interface MyceliumRingMechanicConfig {
   radius: number;
   requiredCharges?: number;
   cooldownSeconds?: number;
-  theme?: 'mycelium' | 'crystal' | 'vortex';
+  theme?: 'mycelium' | 'crystal' | 'vortex' | 'bellows';
   warpToUpper?: boolean;
 }
 
@@ -645,7 +645,7 @@ export class MyceliumRingMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'mycelium-ring';
   readonly requiredCharges: number;
-  readonly theme: 'mycelium' | 'crystal' | 'vortex';
+  readonly theme: 'mycelium' | 'crystal' | 'vortex' | 'bellows';
   readonly warpToUpper: boolean;
   private readonly cooldownSeconds: number;
   private readonly collider: CircleCollider;
@@ -1710,6 +1710,91 @@ export class GravityWellMechanic implements TableMechanic {
   }
 }
 
+export interface ForgeAnvilMechanicConfig {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  kickSpeed: number;
+  cooldownSeconds?: number;
+}
+
+/**
+ * Table 4 unique upper-deck physical gimmick: Quenching Forge Anvil.
+ * Struck balls bounce off with a 0.25s hit cooldown, build heat (0 -> 1 -> 2 -> slam reset),
+ * grant 2.5s Tempered Ball buff, and trigger a molten-gold upper-deck shockwave on the 3rd hit.
+ */
+export class ForgeAnvilMechanic implements TableMechanic {
+  readonly id: string;
+  readonly type = 'forge-anvil';
+  readonly cooldownSeconds: number;
+  private readonly collider: CircleCollider;
+  private heat: 0 | 1 | 2 = 0;
+  private cooldown = 0;
+  private pulse = 0;
+
+  constructor(config: ForgeAnvilMechanicConfig) {
+    this.id = config.id;
+    this.cooldownSeconds = config.cooldownSeconds ?? 0.25;
+    this.collider = {
+      kind: 'circle',
+      id: config.id,
+      tag: 'forge-anvil',
+      x: config.x,
+      y: config.y,
+      radius: config.radius,
+      restitution: 0.88,
+      kickSpeed: config.kickSpeed,
+      isSensor: false,
+      active: true,
+    };
+  }
+
+  getColliders(): readonly PhysicsCollider[] {
+    return [this.collider];
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 4);
+  }
+
+  onBallInteract(): boolean {
+    if (this.cooldown > 0) return false;
+    this.cooldown = this.cooldownSeconds;
+    this.pulse = 1;
+    return true;
+  }
+
+  getHeat(): 0 | 1 | 2 {
+    return this.heat;
+  }
+
+  setHeat(heat: 0 | 1 | 2): void {
+    this.heat = heat;
+  }
+
+  resetHeat(): void {
+    this.heat = 0;
+    this.cooldown = 0;
+    this.pulse = 0;
+  }
+
+  getVisualState(): MechanicVisualState {
+    return {
+      id: this.id,
+      type: this.type,
+      x: this.collider.x,
+      y: this.collider.y,
+      radius: this.collider.radius,
+      pulse: this.pulse,
+      lit: this.heat > 0 || this.pulse > 0.1,
+      charge: this.heat,
+      maxCharge: 3,
+    };
+  }
+}
+
 export function createBuiltInMechanicRegistry(): MechanicRegistry {
   const registry = new MechanicRegistry();
   registry.register<BumperMechanicConfig>('bumper', (cfg) => new MushroomBumperMechanic(cfg));
@@ -1750,5 +1835,6 @@ export function createBuiltInMechanicRegistry(): MechanicRegistry {
     'gravity-well',
     (cfg) => new GravityWellMechanic(cfg),
   );
+  registry.register<ForgeAnvilMechanicConfig>('forge-anvil', (cfg) => new ForgeAnvilMechanic(cfg));
   return registry;
 }

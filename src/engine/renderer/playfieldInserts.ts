@@ -85,6 +85,30 @@ export function getTableArtTheme(tableNumber: TableNumber): TableArtTheme {
       ambientRim: '#d9b8ff',
     };
   }
+  if (tableNumber === 4) {
+    return {
+      tableNumber: 4,
+      bgTop: palette.bgTop,
+      bgUpperMid: palette.bgUpperMid,
+      bgLowerMid: palette.bgLowerMid,
+      bgBottom: palette.bgBottom,
+      metalLight: '#6b707c',
+      metalMid: '#4a4e57',
+      metalDark: '#22252b',
+      metalHighlight: '#d97736',
+      metalShadow: '#121317',
+      accent: '#ff8c2e',
+      accentBright: '#ffd166',
+      accentDeep: '#5c2614',
+      secondary: '#d97736',
+      plasticFillTop: 'rgba(255, 140, 46, 0.34)',
+      plasticFillBottom: 'rgba(56, 26, 18, 0.78)',
+      plasticStripe: 'rgba(255, 209, 102, 0.28)',
+      railAcrylicTop: 'rgba(255, 140, 46, 0.16)',
+      railAcrylicBottom: 'rgba(46, 22, 16, 0.28)',
+      ambientRim: '#ff8c2e',
+    };
+  }
   return {
     tableNumber: 1,
     bgTop: palette.bgTop,

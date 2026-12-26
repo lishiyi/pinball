@@ -392,11 +392,13 @@ function isBumperLoopCollider(colliderId: string, colliderTag?: string): boolean
     colliderTag === 'dungeon-chest' ||
     colliderTag === 'prism-turret' ||
     colliderTag === 'gravity-well-core' ||
+    colliderTag === 'forge-anvil' ||
     colliderId.startsWith('bumper-') ||
     colliderId.startsWith('echo-bumper-') ||
     colliderId.startsWith('dungeon-chest-') ||
     colliderId.startsWith('prism-turret') ||
-    colliderId.startsWith('gravity-well')
+    colliderId.startsWith('gravity-well') ||
+    colliderId.startsWith('forge-anvil')
   );
 }
 

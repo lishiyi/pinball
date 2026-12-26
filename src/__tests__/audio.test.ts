@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AudioEngine } from '../platform/audio';
+import { BGM_ASSET_MANIFEST, getBgmManifestEntry } from '../platform/bgmManifest';
 import {
   ALL_BGM_TRACKS,
   BGM_STINGERS,
@@ -15,39 +16,44 @@ import {
 } from '../platform/bgmTracks';
 
 describe('procedural 4-voice BGM track library (bgmTracks.ts)', () => {
-  it('defines 3 dungeon 16-bar tracks with equal 4-voice arrangements, holds, and multi-section variation', () => {
-    expect(DUNGEON_BGM_TRACKS).toHaveLength(3);
-    expect(ALL_BGM_TRACKS).toHaveLength(4);
+  it('defines 4 dungeon tracks (T1-T4) with equal 4-voice arrangements, holds, and multi-section variation', () => {
+    expect(DUNGEON_BGM_TRACKS).toHaveLength(4);
+    expect(ALL_BGM_TRACKS).toHaveLength(5);
     expect(getBgmThemeForTable(1)).toBe('table1');
     expect(getBgmThemeForTable(2)).toBe('table2');
     expect(getBgmThemeForTable(3)).toBe('table3');
+    expect(getBgmThemeForTable(4)).toBe('table4');
     expect(getBgmTrackSpec('camp')).toBe(CAMP_BGM_TRACK);
 
-    const expectedLen = DUNGEON_BGM_TRACKS[0]!.leadNotes.length;
-    expect(expectedLen).toBeGreaterThanOrEqual(128);
+    // External MP3 manifest registers all 4 dungeon themes + camp with procedural fallback
+    expect(getBgmManifestEntry('table4').assetPath).toBe('audio/table4.mp3');
+    expect(BGM_ASSET_MANIFEST.table4.fallback).toBe('procedural');
 
     const bpms = new Set<number>();
     for (const track of DUNGEON_BGM_TRACKS) {
       bpms.add(track.bpm);
       expect(getBgmTrackSpec(track.id)).toBe(track);
 
-      // Equal step counts across all 4 voices, hold arrays, and all 3 tables
-      expect(track.leadNotes).toHaveLength(expectedLen);
-      expect(track.leadHolds).toHaveLength(expectedLen);
-      expect(track.arpNotes).toHaveLength(expectedLen);
-      expect(track.arpHolds).toHaveLength(expectedLen);
-      expect(track.bassNotes).toHaveLength(expectedLen);
-      expect(track.bassHolds).toHaveLength(expectedLen);
-      expect(track.percSteps).toHaveLength(expectedLen);
+      const trackLen = track.leadNotes.length;
+      expect(trackLen).toBeGreaterThanOrEqual(64);
+
+      // Equal step counts across all 4 voices and hold arrays
+      expect(track.leadNotes).toHaveLength(trackLen);
+      expect(track.leadHolds).toHaveLength(trackLen);
+      expect(track.arpNotes).toHaveLength(trackLen);
+      expect(track.arpHolds).toHaveLength(trackLen);
+      expect(track.bassNotes).toHaveLength(trackLen);
+      expect(track.bassHolds).toHaveLength(trackLen);
+      expect(track.percSteps).toHaveLength(trackLen);
 
       // Verify sustain (~) notation produced real multi-step held notes
       expect(track.leadHolds.some((h) => h >= 2)).toBe(true);
       expect(track.bassHolds.some((h) => h >= 2)).toBe(true);
 
-      // Verify A, A', B, and C sections all differ (non-trivial 16-bar progression)
+      // Verify A, A', B, and C sections all differ
       const split = track.sectionLength;
-      expect(split).toBe(32);
-      expect(expectedLen).toBe(split * 4);
+      expect(split).toBeGreaterThanOrEqual(16);
+      expect(trackLen).toBe(split * 4);
       const sectionA = track.leadNotes.slice(0, split);
       const sectionAPrime = track.leadNotes.slice(split, split * 2);
       const sectionB = track.leadNotes.slice(split * 2, split * 3);
@@ -88,8 +94,15 @@ describe('procedural 4-voice BGM track library (bgmTracks.ts)', () => {
       }
     }
 
+    // Table 4 Magma Forge uses 134 BPM E Phrygian (degree 1 = F4 ~349.23Hz)
+    const t4 = getBgmTrackSpec('table4');
+    expect(t4.bpm).toBe(134);
+    expect(t4.scaleMode).toBe('phrygian');
+    expect(getScaleDegreeFreq(t4, 0)).toBeCloseTo(329.63, 1);
+    expect(getScaleDegreeFreq(t4, 1)).toBeCloseTo(349.23, 1);
+
     // Distinct tempo identity per table
-    expect(bpms.size).toBe(3);
+    expect(bpms.size).toBe(4);
 
     // Camp ambient track is softer, slower, and 64-step 4-voice aligned
     expect(CAMP_BGM_TRACK.bpm).toBeLessThan(DUNGEON_BGM_TRACKS[0]!.bpm);
@@ -157,14 +170,14 @@ describe('procedural 4-voice BGM track library (bgmTracks.ts)', () => {
 });
 
 describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
-  it('switches across tables 1/2/3 and intensities without throwing or resetting step mid-bar', () => {
+  it('switches across tables 1/2/3/4 and intensities without throwing or resetting step mid-bar', () => {
     const engine = new AudioEngine();
     const internal = engine as unknown as {
       status: ReturnType<AudioEngine['getStatus']>;
       bgmStep: number;
     };
 
-    const tables: readonly (1 | 2 | 3)[] = [1, 2, 3];
+    const tables: readonly (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
     const intensities: readonly BgmIntensity[] = ['normal', 'boss', 'multiball', 'boss_multiball'];
 
     for (const tableNumber of tables) {
@@ -175,6 +188,8 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
         expect(status.bgmIntensity).toBe(intensity);
       }
     }
+    expect(() => engine.playAnvilStrike(false)).not.toThrow();
+    expect(() => engine.playAnvilStrike(true)).not.toThrow();
 
     // Changing intensity on the same table preserves current step position for seamless transition
     engine.setBgmContext({ tableNumber: 2, intensity: 'normal' });

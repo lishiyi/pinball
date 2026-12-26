@@ -18,7 +18,8 @@ interface GuideCard {
 }
 
 function getFirstVisitCards(tableNumber: TableNumber): readonly GuideCard[] {
-  const topIcon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
+  const topIcon =
+    tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '🔥' : '★';
   return [
     {
       icon: '🚀',
@@ -51,16 +52,27 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
             railDesc: '紫金上行轨',
             mechanics: '星界引力井甩射、顶部 3 ✦ 破防、3 火盆触发 10s「星陨附魔」强化暴击。',
           }
-        : {
-            bossName: tableCfg.bossName,
-            railDesc: '绿色上行轨',
-            mechanics: '孢子喷口托举上轨、顶部 3 ★ 破防、3 火盆触发 10s「毒火附魔」溅射同层敌怪。',
-          };
+        : tableNumber === 4
+          ? {
+              bossName: tableCfg.bossName,
+              railDesc: '炽橙锻铁上行轨',
+              mechanics:
+                '上层淬火铁砧 3 击震荡上层并赋「余温锻打」、下层熔炉风箱鼓风助推、9s 炙铁护柱反击下层敌怪、3 火盆触发 10s「熔核重锤」易伤溅射。',
+            }
+          : {
+              bossName: tableCfg.bossName,
+              railDesc: '绿色上行轨',
+              mechanics:
+                '孢子喷口托举上轨、顶部 3 ★ 破防、3 火盆触发 10s「毒火附魔」溅射同层敌怪。',
+            };
 
   return [
     {
       icon: '🎯',
-      accent: 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
+      accent:
+        tableNumber === 4
+          ? 'bg-[#ff8c2e]/25 border-[#ff8c2e]/65'
+          : 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
       title: `第 ${tableNumber} 台 · 3 波连续作战`,
       body: `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接；每清一波回 1❤ 并自动存档，整台通关后进跨台营地整备。`,
     },
@@ -78,7 +90,10 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
     },
     {
       icon: '✨',
-      accent: 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
+      accent:
+        tableNumber === 4
+          ? 'bg-[#ffd166]/24 border-[#ff8c2e]/60'
+          : 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
       title: '本台机关 · 增益标签与陷阱反制',
       body: `${tableSpec.mechanics} 绿色/金色标签为增益机关，红色「⚠ 踩灭」紫色诅咒阵为敌方陷阱，滚过踩灭可反噬同层敌怪。`,
     },
@@ -102,7 +117,8 @@ export function BattleGuideModal({
   if (!visible) return null;
 
   const cards = isFirstVisit ? getFirstVisitCards(tableNumber) : getReferenceCards(tableNumber);
-  const topIcon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
+  const topIcon =
+    tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '🔥' : '★';
 
   const handleClose = () => {
     void audioEngine.unlock();

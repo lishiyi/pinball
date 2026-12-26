@@ -2,7 +2,12 @@ import type { TableNumber } from '../../data/biomes';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { SimCurseTile, SimDungeonChest } from '../tableSimulation';
 import { computeBumperJellyScale } from './jellyMotion';
-import { drawCachedGlow, drawCachedSparkle, type OffscreenGlowCache } from './offscreenCache';
+import {
+  drawCachedGlow,
+  drawCachedRingGlow,
+  drawCachedSparkle,
+  type OffscreenGlowCache,
+} from './offscreenCache';
 import {
   drawContactShadowEllipse,
   drawMetalRivet,
@@ -392,8 +397,22 @@ export function renderBrazier(
 ): void {
   const theme = getTableArtTheme(tableNumber);
   const { x, y, radius: r, lit, pulse } = vis;
-  const flameOuter = tableNumber === 2 ? '#54c8ff' : tableNumber === 3 ? '#c490ff' : '#4ee28a';
-  const flameMid = tableNumber === 2 ? '#b8f2ff' : tableNumber === 3 ? '#ffbe6b' : '#b8ff7a';
+  const flameOuter =
+    tableNumber === 2
+      ? '#54c8ff'
+      : tableNumber === 3
+        ? '#c490ff'
+        : tableNumber === 4
+          ? '#ff8c2e'
+          : '#4ee28a';
+  const flameMid =
+    tableNumber === 2
+      ? '#b8f2ff'
+      : tableNumber === 3
+        ? '#ffbe6b'
+        : tableNumber === 4
+          ? '#ffd166'
+          : '#b8ff7a';
   const flameInner = '#fffdf0';
 
   if (lit) {
@@ -602,7 +621,14 @@ export function renderDungeonChest(
   const { x, y, radius: r, locks, maxLocks, pulse } = chest;
   const bob = Math.sin(elapsedSeconds * 3.8) * 1.4;
   const jelly = computeBumperJellyScale(pulse, 0.24);
-  const auraColor = tableNumber === 2 ? '#6ec8ff' : tableNumber === 3 ? '#e2c06b' : '#ffbe55';
+  const auraColor =
+    tableNumber === 2
+      ? '#6ec8ff'
+      : tableNumber === 3
+        ? '#e2c06b'
+        : tableNumber === 4
+          ? '#ff8c2e'
+          : '#ffbe55';
 
   drawCachedGlow(ctx, glowCache, x, y, auraColor, r * 2.45, 0.34 + pulse * 0.38);
 
@@ -635,15 +661,33 @@ export function renderDungeonChest(
     const bodyGrad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
     bodyGrad.addColorStop(
       0,
-      tableNumber === 2 ? '#98d6ee' : tableNumber === 3 ? '#7c6ea8' : '#d28945',
+      tableNumber === 2
+        ? '#98d6ee'
+        : tableNumber === 3
+          ? '#7c6ea8'
+          : tableNumber === 4
+            ? '#7d828f'
+            : '#d28945',
     );
     bodyGrad.addColorStop(
       0.55,
-      tableNumber === 2 ? '#4d8fb5' : tableNumber === 3 ? '#4c3e75' : '#8a4c21',
+      tableNumber === 2
+        ? '#4d8fb5'
+        : tableNumber === 3
+          ? '#4c3e75'
+          : tableNumber === 4
+            ? '#464a54'
+            : '#8a4c21',
     );
     bodyGrad.addColorStop(
       1,
-      tableNumber === 2 ? '#234a6b' : tableNumber === 3 ? '#271e42' : '#4a2410',
+      tableNumber === 2
+        ? '#234a6b'
+        : tableNumber === 3
+          ? '#271e42'
+          : tableNumber === 4
+            ? '#22252b'
+            : '#4a2410',
     );
 
     ctx.beginPath();
@@ -1224,4 +1268,130 @@ export function renderGravityWell(
   ctx.restore();
 
   drawGimmickTag(ctx, x, y + coreR + 10.5, '引力', 'buff', '#c490ff');
+}
+
+/**
+ * Renders Table 4's Quenching Forge Anvil (r=14 dark forged-iron base + polygonal anvil silhouette +
+ * 3 recessed heat lamp slots 0..2 + molten-gold concentric glow on impact).
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
+ */
+export function renderForgeAnvil(
+  ctx: CanvasRenderingContext2D,
+  vis: MechanicVisualState,
+  glowCache: OffscreenGlowCache,
+  elapsedSeconds = 0,
+): void {
+  const { x, y, radius: r, pulse } = vis;
+  const heat = Math.max(0, Math.min(3, vis.charge ?? 0));
+  const jelly = computeBumperJellyScale(pulse, 0.22);
+  const breath = 0.5 + 0.5 * Math.sin(elapsedSeconds * (3.2 + heat * 1.4));
+
+  // Warm molten-orange / gold aura scaling with anvil heat & hit pulse
+  const auraAlpha = 0.18 + heat * 0.14 + breath * 0.08 + pulse * 0.42;
+  drawCachedGlow(ctx, glowCache, x, y, '#ff8c2e', r * (2.25 + heat * 0.25), auraAlpha);
+  if (pulse > 0.08 || heat >= 2) {
+    drawCachedRingGlow(
+      ctx,
+      glowCache,
+      x,
+      y,
+      '#ffd166',
+      r + 4 + pulse * 8,
+      Math.max(pulse * 0.72, heat >= 2 ? 0.28 + breath * 0.2 : 0),
+      2.2,
+    );
+  }
+
+  // Contact shadow under anvil pedestal
+  drawContactShadowEllipse(ctx, x, y + 3.2, r * 1.12, r * 0.78, 0.48);
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Dark recessed iron socket plate with 4 bronze corner rivets
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 3.0, 0, Math.PI * 2);
+  ctx.fillStyle = '#181a20';
+  ctx.fill();
+  ctx.strokeStyle = '#d97736';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  const pedGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 1, 0, 0, r + 1.8);
+  pedGrad.addColorStop(0, '#5a5f6b');
+  pedGrad.addColorStop(0.6, '#323640');
+  pedGrad.addColorStop(1, '#1a1c22');
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 1.6, 0, Math.PI * 2);
+  ctx.fillStyle = pedGrad;
+  ctx.fill();
+
+  for (let i = 0; i < 4; i += 1) {
+    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * (r + 0.3), Math.sin(a) * (r + 0.3), 1.35, 0, Math.PI * 2);
+    ctx.fillStyle = '#d97736';
+    ctx.fill();
+  }
+
+  // Sculpted polygonal Forge Anvil body (scales with hit jelly)
+  ctx.save();
+  ctx.scale(jelly.sx, jelly.sy);
+  const anvilGrad = ctx.createLinearGradient(-r * 0.8, -r * 0.7, r * 0.8, r * 0.8);
+  anvilGrad.addColorStop(0, heat >= 2 ? '#ffd166' : heat === 1 ? '#ffb366' : '#9ca3b2');
+  anvilGrad.addColorStop(0.45, heat >= 2 ? '#ff8c2e' : '#555b68');
+  anvilGrad.addColorStop(1, '#22252b');
+
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.76, -r * 0.44);
+  ctx.lineTo(r * 0.58, -r * 0.44);
+  ctx.lineTo(r * 0.92, -r * 0.14);
+  ctx.lineTo(r * 0.42, r * 0.12);
+  ctx.lineTo(r * 0.48, r * 0.46);
+  ctx.lineTo(r * 0.68, r * 0.64);
+  ctx.lineTo(-r * 0.68, r * 0.64);
+  ctx.lineTo(-r * 0.48, r * 0.46);
+  ctx.lineTo(-r * 0.42, r * 0.12);
+  ctx.lineTo(-r * 0.84, -r * 0.14);
+  ctx.closePath();
+  ctx.fillStyle = anvilGrad;
+  ctx.fill();
+  ctx.strokeStyle = pulse > 0.2 || heat >= 2 ? '#ffd166' : '#d97736';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Top face specular highlight stripe
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.62, -r * 0.34);
+  ctx.lineTo(r * 0.52, -r * 0.34);
+  ctx.strokeStyle = 'rgba(255, 245, 220, 0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // 3 recessed backlit heat lamp slots (light up 0 -> 1 -> 2, flash gold on impact)
+  for (let i = 0; i < 3; i += 1) {
+    const sx = (i - 1) * 5.6;
+    const sy = r * 0.22;
+    const isLit = i < heat || pulse > 0.45;
+    ctx.beginPath();
+    ctx.roundRect(sx - 2.0, sy - 1.7, 4.0, 3.4, 1.1);
+    ctx.fillStyle = isLit ? (i === 2 ? '#ffd166' : '#ff8c2e') : '#15161b';
+    ctx.fill();
+    ctx.strokeStyle = isLit ? '#fff4d1' : 'rgba(217, 119, 54, 0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.restore();
+
+  drawGimmickTag(
+    ctx,
+    x,
+    y + r + 10.5,
+    heat > 0 ? `铁砧 ${heat}/3` : '铁砧',
+    heat > 0 ? 'buff' : 'muted',
+    '#ff8c2e',
+  );
 }

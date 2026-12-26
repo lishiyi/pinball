@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { getExpeditionTable, type TableStageNumber } from '../data/biomes';
+import { getExpeditionTable, type TableNumber, type TableStageNumber } from '../data/biomes';
 import { buildTableStageEncounter } from '../data/encounters';
 import type { CameraMode } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
@@ -128,10 +128,11 @@ function createHtmlOffscreenCanvas(width: number, height: number) {
   return c;
 }
 
-const SKILL_SHOT_LABELS_BY_TABLE: Record<1 | 2 | 3, readonly [string, string, string]> = {
+const SKILL_SHOT_LABELS_BY_TABLE: Record<TableNumber, readonly [string, string, string]> = {
   1: ['左★', '中★', '右★'],
   2: ['左💎', '中💎', '右💎'],
   3: ['左✦', '中✦', '右✦'],
+  4: ['左🔥', '中🔥', '右🔥'],
 };
 
 type BeginnerToastKey =
@@ -147,6 +148,7 @@ type BeginnerToastKey =
   | 'camp-hole'
   | 'prism-turret'
   | 'gravity-well'
+  | 'forge-anvil'
   | 'wave-clear';
 
 export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>(
@@ -362,6 +364,17 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'gravity-well-pulse':
             audioEngine.playBumperPop();
             showToastOnce.current('gravity-well', zhCN.m25b.toastGravityWell);
+            break;
+          case 'forge-anvil-hit':
+            audioEngine.playAnvilStrike(false);
+            showToastOnce.current('forge-anvil', zhCN.m25b.toastForgeAnvil);
+            break;
+          case 'forge-anvil-slam':
+            audioEngine.playAnvilStrike(true);
+            showToastOnce.current('forge-anvil', zhCN.m25b.toastForgeAnvil);
+            break;
+          case 'guard-post-counter':
+            audioEngine.playAnvilStrike(false);
             break;
           case 'pressure-plate-trigger':
             audioEngine.playPressurePlateTrigger();

@@ -62,7 +62,10 @@ export type CombatEventKind =
   | 'dungeon-chest-hit'
   | 'dungeon-chest-unseal'
   | 'prism-laser-fire'
-  | 'gravity-well-pulse';
+  | 'gravity-well-pulse'
+  | 'forge-anvil-hit'
+  | 'forge-anvil-slam'
+  | 'guard-post-counter';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

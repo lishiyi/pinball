@@ -1,5 +1,5 @@
 export type MapNodeType = 'normal' | 'elite' | 'treasure' | 'bonfire' | 'boss';
-export type TableNumber = 1 | 2 | 3;
+export type TableNumber = 1 | 2 | 3 | 4;
 export type TableStageNumber = 1 | 2 | 3;
 
 export interface StageEnemySpawn {
@@ -153,6 +153,39 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
       metalHighlight: '#fff1c2',
       woodAccent: '#281d4a',
       ambientRim: '#d7b5ff',
+    },
+  },
+  {
+    tableNumber: 4,
+    id: 'magma_forge',
+    name: '熔岩锻炉',
+    subtitle: '第 4 台 · 淬火铁砧与熔炉风箱终极锻造（7–9 分钟）',
+    icon: '🔥',
+    upperSummary: '顶部 3 🔥 通道 · 淬火铁砧余温锻打 · 唯一捕获环 · 熔核铁匠王祭坛',
+    lowerSummary: '熔炉风箱中心阵 · 9s 反击炙铁护柱 · 锻铁撞柱阵 · 🔥 熔核重锤',
+    bossName: '熔核铁匠王',
+    bossId: 'boss_magma_smith',
+    bossBabyId: 'lava_mochi_dragon',
+    bossBabyName: '熔岩糯米龙',
+    bossBabyIcon: '🔥',
+    summonId: 'summon_ember_golem',
+    summonHp: 450,
+    stageCoins: { 1: 25, 2: 50, 3: 115 },
+    accentColor: '#ff8c2e',
+    palette: {
+      bgTop: '#171315',
+      bgUpperMid: '#1d1617',
+      bgLowerMid: '#241b1c',
+      bgBottom: '#141012',
+      railTint: 'rgba(255, 140, 46, 0.12)',
+      railChevron: 'rgba(255, 209, 102, 0.62)',
+      wallStroke: '#d97736',
+      accent: '#ff8c2e',
+      metalLight: '#6b707c',
+      metalDark: '#22252b',
+      metalHighlight: '#ffd166',
+      woodAccent: '#2c1e1c',
+      ambientRim: '#ff8c2e',
     },
   },
 ];
