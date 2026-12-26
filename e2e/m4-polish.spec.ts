@@ -72,9 +72,9 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       expect(exportedCode.startsWith('PKP1.')).toBe(true);
       expect(exportedCode.length).toBeGreaterThan(20);
 
-      // 5. Tampered save code must fail CRC32 check cleanly
-      const lastChar = exportedCode.slice(-1);
-      const tampered = `${exportedCode.slice(0, -1)}${lastChar === 'A' ? 'B' : 'A'}`;
+      // 5. Tampered save code must fail CRC32 check cleanly (flip CRC32 header char after PKP1., never trailing padding bits)
+      const headerChar = exportedCode.charAt(5);
+      const tampered = `${exportedCode.slice(0, 5)}${headerChar === 'A' ? 'B' : 'A'}${exportedCode.slice(6)}`;
       await page.getByTestId('settings-import-input').fill(tampered);
       await page.getByTestId('settings-validate-btn').click();
       await expect(page.getByTestId('settings-import-error')).toContainText('CRC32');
