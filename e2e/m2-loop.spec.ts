@@ -140,6 +140,20 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await expect(page.getByTestId('reward-continue-btn')).toContainText('糖果水晶矿洞');
       await page.locator('[data-testid^="relic-choice-"]').first().click();
       await page.getByTestId('rest-camp-skill').click();
+      await expect(page.getByTestId('rest-skill-picker')).toBeVisible();
+      await expect(page.getByTestId('rest-skill-preview')).toBeVisible();
+      const skillTargets = page.locator('[data-testid^="rest-skill-target-"]');
+      const targetCount = await skillTargets.count();
+      expect(targetCount).toBeGreaterThanOrEqual(1);
+      if (targetCount >= 2) {
+        const firstBox = await skillTargets.nth(0).boundingBox();
+        const secondBox = await skillTargets.nth(1).boundingBox();
+        expect(firstBox).not.toBeNull();
+        expect(secondBox).not.toBeNull();
+        if (firstBox && secondBox) {
+          expect(Math.abs(firstBox.y - secondBox.y)).toBeLessThanOrEqual(2);
+        }
+      }
       await page.getByTestId('reward-continue-btn').click();
 
       // ExpeditionView shows Table 1 cleared and Table 2 active!

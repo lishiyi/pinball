@@ -6,7 +6,7 @@ import {
   roundToHalfHeart,
   STAGE_REST_HEAL_PERCENT,
 } from '../data/biomes';
-import { getCreature, MAX_SKILL_LEVEL } from '../data/creatures';
+import { getCreature, MAX_SKILL_LEVEL, SKILL_POWER_PER_LEVEL } from '../data/creatures';
 import { getRelic } from '../data/relics';
 import { getNextPlayableTable } from '../game/expeditionPlan';
 import type { CampSupplyAction } from '../game/progression';
@@ -352,34 +352,82 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
             </div>
 
             {campKind === 'upgrade_skill' && !allSkillsMaxed && (
-              <div className="flex flex-wrap justify-center gap-1.5 rounded-xl bg-[#24182c] p-2">
-                {run.squad.map((id, idx) => {
-                  const lv = run.skillLevels[id] ?? 1;
-                  const maxed = lv >= MAX_SKILL_LEVEL;
-                  const active = selectedSkillCreatureId === id;
-                  const isLeader = idx === 0;
-                  const roleTag = isLeader ? '👑 必杀' : '✨ 被动';
+              <div
+                data-testid="rest-skill-picker"
+                className="rounded-xl border border-[#6ec8ff]/35 bg-[#24182c] p-2"
+              >
+                <div
+                  className={`grid gap-1.5 ${
+                    run.squad.length <= 1
+                      ? 'grid-cols-1'
+                      : run.squad.length === 2
+                        ? 'grid-cols-2'
+                        : 'grid-cols-3'
+                  }`}
+                >
+                  {run.squad.map((id, idx) => {
+                    const creature = getCreature(id);
+                    const lv = run.skillLevels[id] ?? 1;
+                    const maxed = lv >= MAX_SKILL_LEVEL;
+                    const active = selectedSkillCreatureId === id;
+                    const isLeader = idx === 0;
+                    const roleTag = isLeader ? '👑 必杀' : '✨ 被动';
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-testid={`rest-skill-target-${idx}`}
+                        disabled={maxed}
+                        onClick={() => {
+                          void audioEngine.unlock();
+                          audioEngine.playFlipperClick();
+                          setSelectedSkillCreatureId(id);
+                        }}
+                        className={`relative flex min-w-0 flex-col items-center gap-0.5 rounded-xl border-2 px-1.5 py-2 text-center transition-all ${
+                          active
+                            ? 'border-[#ffbe55] bg-[#ffbe55] text-[#23152a] ring-1 ring-[#fff8ec]'
+                            : 'border-white/15 bg-[#3b2747] text-[#fff8ec]'
+                        } ${maxed ? 'cursor-not-allowed opacity-45' : ''}`}
+                      >
+                        {active && (
+                          <span className="absolute top-1 right-1.5 text-[10px] font-black text-[#23152a]">
+                            ✓
+                          </span>
+                        )}
+                        <CreatureBadge creatureId={id} size={26} />
+                        <span className="w-full truncate text-[11px] font-extrabold leading-tight">
+                          {creature.name}
+                        </span>
+                        <span className="text-[10px] font-bold leading-tight opacity-85">
+                          {roleTag}
+                        </span>
+                        <span
+                          className={`mt-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                            active ? 'bg-[#23152a]/15 text-[#23152a]' : 'bg-black/25 text-[#ffbe55]'
+                          }`}
+                        >
+                          {maxed ? 'MAX' : `Lv.${lv}→${lv + 1}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  const selectedIdx = run.squad.indexOf(selectedSkillCreatureId);
+                  if (selectedIdx < 0) return null;
+                  const selectedCreature = getCreature(selectedSkillCreatureId);
+                  const selectedIsLeader = selectedIdx === 0;
                   return (
-                    <button
-                      key={id}
-                      type="button"
-                      data-testid={`rest-skill-target-${idx}`}
-                      disabled={maxed}
-                      onClick={() => setSelectedSkillCreatureId(id)}
-                      className={`flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${
-                        active
-                          ? 'border-[#ffbe55] bg-[#ffbe55] text-[#23152a]'
-                          : 'border-white/20 bg-[#3b2747] text-[#fff8ec]'
-                      } ${maxed ? 'opacity-45' : ''}`}
+                    <div
+                      data-testid="rest-skill-preview"
+                      className="mt-1.5 rounded-lg bg-[#3b2747]/75 px-2 py-1 text-center text-[10px] font-bold leading-snug text-[#f7ebd4]/95"
                     >
-                      <CreatureBadge creatureId={id} size={18} />
-                      <span>{getCreature(id).name}</span>
-                      <span className="opacity-90">
-                        {roleTag} {maxed ? 'MAX' : `Lv.${lv}→Lv.${lv + 1}`}
-                      </span>
-                    </button>
+                      {selectedIsLeader
+                        ? `👑 ${selectedCreature.skill.name} · 必杀威力 +${Math.round(SKILL_POWER_PER_LEVEL * 100)}%`
+                        : `✨ ${selectedCreature.passive.name}：${selectedCreature.passive.description}`}
+                    </div>
                   );
-                })}
+                })()}
               </div>
             )}
           </section>
