@@ -6,12 +6,22 @@ import { buildTableStageEncounter } from '../data/encounters';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { renderRollover } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
-import { type OffscreenCanvasLike, OffscreenGlowCache } from '../engine/renderer/offscreenCache';
+import {
+  drawAdditiveGlow,
+  type OffscreenCanvasLike,
+  OffscreenGlowCache,
+} from '../engine/renderer/offscreenCache';
+import {
+  renderOverpassLayer,
+  renderPlayfieldGlassGlare,
+  TableRealismState,
+} from '../engine/renderer/realismEffects';
 import {
   MAX_BACKDROP_ENTRIES,
   renderStaticTableBackdrop,
   TableBackdropCache,
 } from '../engine/renderer/tableBackdropCache';
+import { MicroTextureCache } from '../engine/renderer/tableRealismBackdrop';
 import { buildTwinDeckTableLayout } from '../engine/tableBuilder';
 import { createRoomSimulation } from '../engine/tableSimulation';
 
@@ -468,5 +478,150 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     const enchantWithGuide = withoutCapture.find((t) => t.text.includes('毒火附魔'));
     expect(enchantWithGuide).toBeDefined();
     expect(enchantWithGuide!.y).toBeGreaterThanOrEqual(34);
+  });
+
+  it('bakes deterministic 64x64 micro-textures across all 4 tables and gracefully degrades without DOM ImageData/Pattern', () => {
+    let putImageDataCalls = 0;
+    let createPatternCalls = 0;
+
+    const createPatternCapableCanvas = (width: number, height: number): OffscreenCanvasLike => {
+      const { ctx } = createMock2dContext();
+      const extended = ctx as unknown as Record<string, unknown>;
+      extended.createImageData = (w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      });
+      extended.putImageData = () => {
+        putImageDataCalls += 1;
+      };
+      extended.createPattern = () => {
+        createPatternCalls += 1;
+        return {} as CanvasPattern;
+      };
+      return { width, height, getContext: () => ctx };
+    };
+
+    const textureCache = new MicroTextureCache(createPatternCapableCanvas);
+    const backdropCache = new TableBackdropCache(
+      createPatternCapableCanvas,
+      createPatternCapableCanvas,
+    );
+
+    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const tile = textureCache.getTile(tableNumber);
+      expect(tile).not.toBeNull();
+      expect(tile?.width).toBe(64);
+      expect(tile?.height).toBe(64);
+      // Repeated lookup hits cache without re-running putImageData
+      expect(textureCache.getTile(tableNumber)).toBe(tile);
+
+      const { ctx } = createMock2dContext();
+      (ctx as unknown as Record<string, unknown>).createPattern = () => {
+        createPatternCalls += 1;
+        return {} as CanvasPattern;
+      };
+      expect(() => renderStaticTableBackdrop(ctx, layout, textureCache)).not.toThrow();
+      expect(backdropCache.getBackdrop(layout, 1)).not.toBeNull();
+    }
+
+    expect(textureCache.getEntryCount()).toBe(4);
+    expect(putImageDataCalls).toBe(8); // 4 from standalone textureCache + 4 from backdropCache
+    expect(createPatternCalls).toBeGreaterThanOrEqual(8);
+
+    textureCache.clear();
+    expect(textureCache.getEntryCount()).toBe(0);
+    backdropCache.clear();
+
+    // Headless/no-DOM graceful degradation (null factory + no createPattern)
+    const nullTextureCache = new MicroTextureCache(() => null);
+    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const { ctx } = createMock2dContext();
+      expect(nullTextureCache.getTile(tableNumber)).toBeNull();
+      expect(() => renderStaticTableBackdrop(ctx, layout, nullTextureCache)).not.toThrow();
+    }
+  });
+
+  it('supports pre-baked 64x64 additive glow sprites, incandescent decay, GI ball reflections, overpass & parallax glass across all 4 tables', () => {
+    const createMockCanvas = (width: number, height: number): OffscreenCanvasLike => {
+      const { ctx } = createMock2dContext();
+      return { width, height, getContext: () => ctx };
+    };
+    const glowCache = new OffscreenGlowCache(createMockCanvas);
+    const soft = glowCache.getSoftGlowSprite('#5bd1a4');
+    expect(soft).not.toBeNull();
+    expect(soft?.width).toBe(64);
+    expect(soft?.height).toBe(64);
+    expect(glowCache.getSoftGlowSprite('#5bd1a4')).toBe(soft);
+
+    const { ctx: additiveCtx, calls: additiveCalls } = createMock2dContext();
+    const compositeOps: string[] = [];
+    Object.defineProperty(additiveCtx, 'globalCompositeOperation', {
+      set(val: string) {
+        compositeOps.push(val);
+      },
+      get() {
+        return compositeOps[compositeOps.length - 1] ?? 'source-over';
+      },
+    });
+    drawAdditiveGlow(additiveCtx, glowCache, 120, 240, '#ffbe55', 42, 0.22);
+    expect(compositeOps).toContain('lighter');
+    expect(additiveCalls.drawImage).toBe(1);
+
+    // Incandescent decay (~100ms), GI ball reflections, and launch one-way gate spring swing
+    const realism = new TableRealismState();
+    const sim = createRoomSimulation(640, 2026, { tableNumber: 2 });
+    sim.elapsedSeconds = 1.0;
+    realism.beginFrame(sim, glowCache);
+    expect(realism.sampleIncandescent('lamp-1', 1)).toBeCloseTo(1, 5);
+
+    // 50ms after turning off: should still hold warm incandescent afterglow
+    sim.elapsedSeconds = 1.05;
+    realism.beginFrame(sim, glowCache);
+    const after50ms = realism.sampleIncandescent('lamp-1', 0);
+    expect(after50ms).toBeGreaterThan(0.45);
+    expect(after50ms).toBeLessThan(0.8);
+
+    // 600ms later: smoothly settled near 0
+    for (let step = 0; step < 12; step += 1) {
+      sim.elapsedSeconds += 0.05;
+      realism.beginFrame(sim, glowCache);
+      realism.sampleIncandescent('lamp-1', 0);
+    }
+    expect(realism.sampleIncandescent('lamp-1', 0)).toBeLessThan(0.02);
+
+    // GI light registration -> ball ambient reflection sampling
+    realism.registerLight(160, 820, '#ff8c2e', 90, 0.9);
+    const nearSample = realism.sampleBallAmbientLight(170, 825);
+    expect(nearSample.color).toBe('#ff8c2e');
+    expect(nearSample.strength).toBeGreaterThan(0.5);
+    const farSample = realism.sampleBallAmbientLight(20, 120);
+    expect(farSample.strength).toBe(0);
+
+    // Visual launch one-way gate deflection when ball exits launch lane (zero physics mutation)
+    const gateBefore = { ...sim.layout.oneWayGate };
+    sim.world.ball.x = sim.layout.oneWayGate.ax - 4;
+    sim.world.ball.y = (sim.layout.oneWayGate.ay + sim.layout.oneWayGate.by) * 0.5;
+    sim.world.ball.vx = -220;
+    sim.world.ball.vy = -140;
+    sim.world.ball.respawnTimer = 0;
+    sim.elapsedSeconds += 0.016;
+    realism.beginFrame(sim, glowCache);
+    expect(realism.getLaunchGateAngle()).toBeLessThan(0);
+    expect(sim.layout.oneWayGate).toEqual(gateBefore);
+
+    // Render overpass & parallax glass glare cleanly across all 4 tables and camera positions
+    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const tSim = createRoomSimulation(640, 999 + tableNumber, { tableNumber });
+      const { ctx, calls } = createMock2dContext();
+      tSim.camera.cameraY = 0;
+      expect(() => renderOverpassLayer(ctx, tSim, realism)).not.toThrow();
+      expect(() => renderPlayfieldGlassGlare(ctx, tSim)).not.toThrow();
+      tSim.camera.cameraY = 640;
+      expect(() => renderPlayfieldGlassGlare(ctx, tSim)).not.toThrow();
+      expect(calls.setLineDash ?? 0).toBe(0);
+    }
   });
 });

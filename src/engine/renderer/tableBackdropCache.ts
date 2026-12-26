@@ -12,6 +12,12 @@ import {
   SHADOW_OFFSET_Y,
   type TableArtTheme,
 } from './playfieldInserts';
+import {
+  applyProceduralMicroTexture,
+  drawInnerCabinetSideBlades,
+  drawPlayfieldClearcoatWear,
+  MicroTextureCache,
+} from './tableRealismBackdrop';
 
 export const MAX_BACKDROP_ENTRIES = 2;
 
@@ -1349,6 +1355,7 @@ function drawFourLayerStaticWalls(
 export function renderStaticTableBackdrop(
   ctx: CanvasRenderingContext2D,
   layout: TableLayout,
+  microTextures?: MicroTextureCache,
 ): void {
   const theme = getTableArtTheme(layout.tableNumber);
 
@@ -1363,11 +1370,18 @@ export function renderStaticTableBackdrop(
     drawTable1Surface(ctx, layout, theme);
   }
 
+  // 1b. One-time procedural surface micro-texture pattern (gracefully skipped in no-DOM environments)
+  applyProceduralMicroTexture(ctx, layout, microTextures);
+
+  // 1c. Baked playfield clearcoat wear (flipper arcs, launch trough, rail entrances, bumper rings)
+  drawPlayfieldClearcoatWear(ctx, layout);
+
   // 2. Under-glass perimeter vignette & center focus depth
   drawUnderGlassVignette(ctx, layout);
 
-  // 3. Solid cabinet outer frame, arch surround & rivets
+  // 3. Solid cabinet outer frame, arch surround, rivets & 2.5D inner cabinet side blades
   drawCabinetOuterFrame(ctx, layout, theme);
+  drawInnerCabinetSideBlades(ctx, layout, theme);
 
   // 4. Sculpted bevel housings behind side shoulder deflectors & target banks
   drawSculptedBevelHousings(ctx, layout, theme);
@@ -1393,11 +1407,12 @@ export function renderStaticTableBackdrop(
 export class TableBackdropCache {
   private readonly cache = new Map<string, OffscreenCanvasLike>();
   private readonly createCanvas: CanvasFactory;
+  private readonly microTextures: MicroTextureCache;
   private hits = 0;
   private misses = 0;
   private lastKey = '';
 
-  constructor(createCanvas?: CanvasFactory) {
+  constructor(createCanvas?: CanvasFactory, createPatternCanvas?: CanvasFactory) {
     this.createCanvas =
       createCanvas ??
       ((width: number, height: number) => {
@@ -1406,6 +1421,7 @@ export class TableBackdropCache {
         }
         return null;
       });
+    this.microTextures = new MicroTextureCache(createPatternCanvas);
   }
 
   static buildKey(layout: TableLayout, dpr: number): string {
@@ -1435,7 +1451,7 @@ export class TableBackdropCache {
 
     offCtx.save();
     offCtx.setTransform(qDpr, 0, 0, qDpr, 0, 0);
-    renderStaticTableBackdrop(offCtx, layout);
+    renderStaticTableBackdrop(offCtx, layout, this.microTextures);
     offCtx.restore();
 
     if (this.cache.size >= MAX_BACKDROP_ENTRIES) {
@@ -1460,7 +1476,7 @@ export class TableBackdropCache {
       ctx.drawImage(cached as CanvasImageSource, 0, 0, layout.width, layout.worldHeight);
       return true;
     }
-    renderStaticTableBackdrop(ctx, layout);
+    renderStaticTableBackdrop(ctx, layout, this.microTextures);
     return false;
   }
 
@@ -1485,6 +1501,7 @@ export class TableBackdropCache {
       releaseCanvasMemory(canvas);
     }
     this.cache.clear();
+    this.microTextures.clear();
     this.hits = 0;
     this.misses = 0;
     this.lastKey = '';

@@ -302,7 +302,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       glowCacheRef.current = new OffscreenGlowCache(createHtmlOffscreenCanvas);
     }
     if (!backdropCacheRef.current) {
-      backdropCacheRef.current = new TableBackdropCache(createHtmlOffscreenCanvas);
+      backdropCacheRef.current = new TableBackdropCache(
+        createHtmlOffscreenCanvas,
+        createHtmlOffscreenCanvas,
+      );
     }
 
     useEffect(() => {

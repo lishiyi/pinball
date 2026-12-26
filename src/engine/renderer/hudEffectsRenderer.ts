@@ -5,6 +5,7 @@ import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
 import { getTableArtTheme, hexToRgba } from './playfieldInserts';
+import { TableRealismState } from './realismEffects';
 
 interface ParticleSlot {
   active: boolean;
@@ -47,6 +48,7 @@ interface ShockwaveRingSlot {
  * and ?debug=1 wireframe overlay (zero shadowBlur / zero ctx.filter).
  */
 export class HudEffectsRenderer {
+  readonly realism = new TableRealismState();
   private readonly particles: ParticleSlot[];
   private readonly rings: ShockwaveRingSlot[];
   private readonly texts: FloatingTextSlot[];
@@ -1108,7 +1110,7 @@ export class HudEffectsRenderer {
     }
   }
 
-  render(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+  renderPlayfieldEffects(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
     if (this.skillFlash > 0) {
       ctx.save();
       ctx.fillStyle = `rgba(255, 190, 85, ${(this.skillFlash * 0.22).toFixed(3)})`;
@@ -1191,8 +1193,10 @@ export class HudEffectsRenderer {
       ctx.fill();
       ctx.restore();
     }
+  }
 
-    // World-space floating numbers & callouts
+  renderWorldHud(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+    // World-space floating numbers & callouts (rendered above overpass & glass glare for clarity)
     for (let i = 0; i < this.texts.length; i += 1) {
       const t = this.texts[i]!;
       if (!t.active) continue;
@@ -1214,6 +1218,11 @@ export class HudEffectsRenderer {
     if (sim.wireframe) {
       this.renderWireframe(ctx, sim);
     }
+  }
+
+  render(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+    this.renderPlayfieldEffects(ctx, sim);
+    this.renderWorldHud(ctx, sim);
   }
 
   /**

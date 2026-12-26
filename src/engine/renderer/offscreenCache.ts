@@ -169,6 +169,46 @@ export class OffscreenGlowCache {
     return this.remember(key, canvas);
   }
 
+  /**
+   * Pre-baked lightweight 64x64 radial soft-circle glow sprite keyed solely by color.
+   * Designed for ultra-cheap additive ('lighter') GI light bleed & bloom via drawImage.
+   */
+  getSoftGlowSprite(color: string): OffscreenCanvasLike | null {
+    const key = `soft64|${color}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const size = 64;
+    const half = 32;
+    const canvas = this.createCanvas(size, size);
+    if (!canvas) return null;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.28, safeHexAlpha(color, 'cc'));
+    grad.addColorStop(0.6, safeHexAlpha(color, '44'));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(half, half, half, 0, Math.PI * 2);
+    ctx.fill();
+
+    return this.remember(key, canvas);
+  }
+
+  /**
+   * Pre-warms core 64x64 soft radial glow sprites for a table palette + warm white + danger red.
+   */
+  prewarmSoftGlows(colors: readonly string[]): void {
+    for (let i = 0; i < colors.length; i += 1) {
+      this.getSoftGlowSprite(colors[i]!);
+    }
+  }
+
   getEntryCount(): number {
     return this.cache.size;
   }
@@ -176,6 +216,25 @@ export class OffscreenGlowCache {
   clear(): void {
     this.cache.clear();
   }
+}
+
+export function drawAdditiveGlow(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.01 || radius <= 0.5) return;
+  const sprite = glowCache.getSoftGlowSprite(color);
+  if (!sprite) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.restore();
 }
 
 export function drawCachedGlow(

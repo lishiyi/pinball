@@ -323,9 +323,26 @@ export function drawPlayfieldInsert(
   ctx.fillStyle = bevelColor;
   ctx.fill();
 
-  // Acrylic lens interior
+  // Acrylic lens interior (always draw dark frosted base first so incandescent decay smoothly blends)
   traceInsertPath(ctx, shape, Math.max(2, radius - 0.6));
-  if (lit || clamped > 0.15) {
+  const unlitGrad = ctx.createRadialGradient(
+    -radius * 0.25,
+    -radius * 0.25,
+    radius * 0.1,
+    0,
+    0,
+    radius,
+  );
+  unlitGrad.addColorStop(0, hexToRgba(color, 0.24));
+  unlitGrad.addColorStop(0.55, hexToRgba(color, 0.12));
+  unlitGrad.addColorStop(1, 'rgba(12, 10, 20, 0.72)');
+  ctx.fillStyle = unlitGrad;
+  ctx.fill();
+
+  const glowLevel = lit ? Math.max(0.55, clamped) : clamped;
+  if (glowLevel > 0.04) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, glowLevel);
     const litGrad = ctx.createRadialGradient(
       -radius * 0.14,
       -radius * 0.18,
@@ -337,48 +354,69 @@ export function drawPlayfieldInsert(
     litGrad.addColorStop(0, '#fffdf5');
     litGrad.addColorStop(0.28, hexToRgba(color, 0.96));
     litGrad.addColorStop(0.76, hexToRgba(color, 0.78));
-    litGrad.addColorStop(1, hexToRgba(color, 0.46));
+    litGrad.addColorStop(1, hexToRgba(color, 0.44));
     ctx.fillStyle = litGrad;
     ctx.fill();
-  } else {
-    // Frosted dark acrylic lens (unlit physical insert)
-    const unlitGrad = ctx.createRadialGradient(
-      -radius * 0.25,
-      -radius * 0.25,
-      radius * 0.1,
-      0,
-      0,
-      radius,
-    );
-    unlitGrad.addColorStop(0, hexToRgba(color, 0.24));
-    unlitGrad.addColorStop(0.55, hexToRgba(color, 0.12));
-    unlitGrad.addColorStop(1, 'rgba(12, 10, 20, 0.72)');
-    ctx.fillStyle = unlitGrad;
-    ctx.fill();
+    ctx.restore();
   }
 
   // Inner dark plastic bezel stroke
   traceInsertPath(ctx, shape, Math.max(2, radius - 0.5));
   ctx.lineWidth = 1.6;
-  ctx.strokeStyle = lit ? 'rgba(255, 250, 238, 0.65)' : 'rgba(8, 8, 16, 0.78)';
+  ctx.strokeStyle =
+    glowLevel > 0.35
+      ? `rgba(255, 250, 238, ${(0.25 + glowLevel * 0.4).toFixed(3)})`
+      : 'rgba(8, 8, 16, 0.78)';
   ctx.stroke();
 
-  // Subtle top-left diagonal acrylic glass sheen
+  // Subtle radial acrylic prism diffraction ribs + incandescent bulb filament core + diagonal glass sheen
   ctx.save();
   traceInsertPath(ctx, shape, Math.max(1.8, radius - 1.2));
   ctx.clip();
+
+  // 8 fine radial prism scatter lines inside the molded acrylic lens
+  const ribAlpha = 0.065 + glowLevel * 0.145;
+  ctx.strokeStyle = `rgba(255, 252, 240, ${ribAlpha.toFixed(3)})`;
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i += 1) {
+    const a = (Math.PI * i) / 4 + 0.18;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    ctx.moveTo(c * radius * 0.18, s * radius * 0.18);
+    ctx.lineTo(c * radius * 0.98, s * radius * 0.98);
+  }
+  ctx.stroke();
+
+  // Warm incandescent bulb hot-core underneath the prism center
+  if (glowLevel > 0.06) {
+    const coreR = Math.max(1.4, radius * (0.22 + glowLevel * 0.14));
+    const coreGrad = ctx.createRadialGradient(0, 0, 0.2, 0, 0, coreR);
+    coreGrad.addColorStop(0, `rgba(255, 254, 245, ${(0.82 * glowLevel).toFixed(3)})`);
+    coreGrad.addColorStop(0.55, hexToRgba(color, 0.45 * glowLevel));
+    coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Diagonal acrylic glass sheen
   ctx.beginPath();
   ctx.moveTo(-radius * 0.85, -radius * 0.15);
   ctx.lineTo(-radius * 0.12, -radius * 0.88);
   ctx.lineTo(radius * 0.24, -radius * 0.88);
   ctx.lineTo(-radius * 0.85, radius * 0.22);
   ctx.closePath();
-  ctx.fillStyle = lit ? 'rgba(255, 255, 255, 0.34)' : 'rgba(255, 255, 255, 0.14)';
+  ctx.fillStyle =
+    glowLevel > 0.35
+      ? `rgba(255, 255, 255, ${(0.14 + glowLevel * 0.2).toFixed(3)})`
+      : 'rgba(255, 255, 255, 0.14)';
   ctx.fill();
   ctx.restore();
 
   if (label) {
-    ctx.fillStyle = labelColor ?? (lit ? '#23152a' : 'rgba(247, 238, 220, 0.62)');
+    ctx.fillStyle = labelColor ?? (glowLevel > 0.45 ? '#23152a' : 'rgba(247, 238, 220, 0.62)');
     ctx.font = `bold ${Math.max(8, Math.round(radius * 0.92))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

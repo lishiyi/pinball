@@ -44,10 +44,21 @@ export function renderRollover(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  smoothedGlow?: number,
+  highlightLit = false,
 ): void {
   const label = visual.label ?? '★';
   const accent = label === '💎' ? '#6ec8ff' : label === '✦' ? '#cfa3ff' : '#ffbe55';
-  if (visual.lit || visual.pulse > 0.05) {
+  const effectiveLit = visual.lit || highlightLit;
+  const effectiveIntensity =
+    smoothedGlow !== undefined
+      ? smoothedGlow
+      : effectiveLit
+        ? 0.92 + visual.pulse * 0.08
+        : visual.pulse * 0.6;
+  const effectivePulse = highlightLit ? Math.max(visual.pulse, 0.45) : visual.pulse;
+
+  if (effectiveLit || effectiveIntensity > 0.05) {
     drawGlow(
       ctx,
       glowCache,
@@ -55,21 +66,21 @@ export function renderRollover(
       visual.y,
       accent,
       visual.radius * 2.2,
-      0.48 + visual.pulse * 0.35,
+      Math.max(effectiveIntensity * 0.52, effectiveLit ? 0.48 : 0) + effectivePulse * 0.35,
     );
   }
 
-  const pulseScale = 1 + Math.max(0, Math.min(1, visual.pulse)) * 0.08;
+  const pulseScale = 1 + Math.max(0, Math.min(1, effectivePulse)) * 0.08;
   drawPlayfieldInsert(ctx, {
     x: visual.x,
     y: visual.y,
     radius: visual.radius,
     color: accent,
-    lit: visual.lit,
-    intensity: visual.lit ? 0.92 + visual.pulse * 0.08 : visual.pulse * 0.6,
+    lit: effectiveLit,
+    intensity: effectiveIntensity,
     shape: 'circle',
     label,
-    labelColor: visual.lit ? '#24142c' : 'rgba(247, 238, 220, 0.58)',
+    labelColor: effectiveIntensity > 0.45 || effectiveLit ? '#24142c' : 'rgba(247, 238, 220, 0.58)',
     scaleX: pulseScale,
     scaleY: pulseScale,
   });
@@ -182,9 +193,12 @@ export function renderMushroomBumper(
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
+  smoothedPulse?: number,
 ): void {
   const r = visual.radius;
   const jelly = computeBumperJellyScale(visual.pulse, 0.28);
+  const lampPulse =
+    smoothedPulse !== undefined ? Math.max(visual.pulse, smoothedPulse) : visual.pulse;
   const isGolden = visual.golden === true;
   const isCrystal =
     visual.label === '💎' || (!isGolden && tableNumber === 2 && visual.label !== '✦');
@@ -197,7 +211,7 @@ export function renderMushroomBumper(
       ? '#6ec8ff'
       : isStar
         ? '#c490ff'
-        : visual.pulse > 0.2
+        : lampPulse > 0.2
           ? '#ffbe55'
           : '#ff7b6b';
 
@@ -208,17 +222,17 @@ export function renderMushroomBumper(
     visual.y,
     baseGlow,
     r * (isGolden ? 2.5 : 2.2),
-    (isGolden ? 0.52 : 0.34) + visual.pulse * 0.48,
+    (isGolden ? 0.52 : 0.34) + lampPulse * 0.48,
   );
-  if (visual.pulse > 0.08 || isGolden) {
+  if (lampPulse > 0.08 || isGolden) {
     drawRingGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
       baseGlow,
-      r + 2 + visual.pulse * 9,
-      isGolden ? 0.38 + visual.pulse * 0.52 : visual.pulse * 0.72,
+      r + 2 + lampPulse * 9,
+      isGolden ? 0.38 + lampPulse * 0.52 : lampPulse * 0.72,
       2.2,
     );
   }
@@ -237,7 +251,7 @@ export function renderMushroomBumper(
   // 2. Translucent backlit lower bumper skirt
   const skirtGrad = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r + 1.8);
   skirtGrad.addColorStop(0, hexToRgba(baseGlow, 0.25));
-  skirtGrad.addColorStop(0.7, hexToRgba(baseGlow, 0.55 + visual.pulse * 0.35));
+  skirtGrad.addColorStop(0.7, hexToRgba(baseGlow, 0.55 + lampPulse * 0.35));
   skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.85)');
   ctx.beginPath();
   ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
@@ -396,7 +410,7 @@ export function renderSlingshot(
 
   ctx.save();
 
-  // 1. Offset contact shadow (+2.5, +4)
+  // 1a. Ground contact shadow of lower rubber base (+2.5, +4)
   ctx.save();
   ctx.translate(SHADOW_OFFSET_X, SHADOW_OFFSET_Y);
   ctx.beginPath();
@@ -410,6 +424,18 @@ export function renderSlingshot(
   ctx.lineJoin = 'round';
   ctx.strokeStyle = SHADOW_COLOR;
   ctx.stroke();
+  ctx.restore();
+
+  // 1b. Elevated suspended plastic cover shadow (+4.5, +6.5) showing standoff clearance above playfield
+  ctx.save();
+  ctx.translate(4.5, 6.5);
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.fill();
   ctx.restore();
 
   // 2. Dark rubber base body + taut glossy rubber band wrapping all 3 posts
@@ -1230,6 +1256,8 @@ export function renderBall(
   tableNumber: TableNumber = 1,
   enchantKind: 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer' | null = null,
   tempered = false,
+  ambientLightColor: string | null = null,
+  ambientLightStrength = 0,
 ): void {
   if (ball.respawnTimer > 0) return;
 
@@ -1470,29 +1498,62 @@ export function renderBall(
   ctx.fillStyle = tintGrad;
   ctx.fill();
 
-  // 4. Restrained warm gold/amber precision edge bevel so silver-blue balls stay unmistakable
-  // against Table 2 icy cyan/white crystal bumpers (zero shadowBlur)
+  // 4. High-contrast warm dark gunmetal + crisp thin bright metallic bevel ring so silver-blue chrome balls
+  // stay unmistakable against Table 2 icy cyan/white crystal bumpers (zero shadowBlur)
+  const dynamicBounceColor =
+    ambientLightColor && ambientLightStrength > 0.08
+      ? ambientLightColor
+      : (enchantColor ?? (isGhost ? theme.ambientRim : '#ffd670'));
+  const dynamicBounceIntensity = Math.min(
+    1,
+    (enchantColor ? 0.55 : 0.22) + ambientLightStrength * 0.72,
+  );
+
+  // Dynamic lower-right curved environmental light reflection cast across chrome steel belly
+  if (dynamicBounceIntensity > 0.14) {
+    const envGrad = ctx.createRadialGradient(
+      r * 0.42,
+      r * 0.44,
+      r * 0.08,
+      r * 0.22,
+      r * 0.24,
+      r * 0.92,
+    );
+    envGrad.addColorStop(0, hexToRgba(dynamicBounceColor, 0.52 * dynamicBounceIntensity));
+    envGrad.addColorStop(0.55, hexToRgba(dynamicBounceColor, 0.2 * dynamicBounceIntensity));
+    envGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+    ctx.fillStyle = envGrad;
+    ctx.fill();
+  }
+
   if (!isGhost) {
+    // Crisp thin inner warm-bright specular rim ring
     ctx.beginPath();
     ctx.arc(0, 0, r - 0.85, 0, Math.PI * 2);
     ctx.lineWidth = 1.45;
-    ctx.strokeStyle = enchantColor ? hexToRgba(enchantColor, 0.88) : 'rgba(255, 206, 98, 0.84)';
+    ctx.strokeStyle = enchantColor
+      ? hexToRgba(enchantColor, 0.9)
+      : tableNumber === 2
+        ? 'rgba(255, 214, 114, 0.92)'
+        : 'rgba(255, 210, 108, 0.86)';
     ctx.stroke();
   }
 
-  // Bottom-right warm ambient bounce rim accent
+  // Bottom-right dynamic environmental bounce rim accent (shifts color/intensity near lit lamps/braziers/bumpers)
   ctx.beginPath();
-  ctx.arc(0, 0, r - 1.1, 0.08 * Math.PI, 0.56 * Math.PI);
-  ctx.lineWidth = 1.75;
+  ctx.arc(0, 0, r - 1.15, 0.06 * Math.PI, 0.58 * Math.PI);
+  ctx.lineWidth = 1.7 + dynamicBounceIntensity * 0.65;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = hexToRgba(enchantColor ?? (isGhost ? theme.ambientRim : '#ffd670'), 0.88);
+  ctx.strokeStyle = hexToRgba(dynamicBounceColor, 0.72 + dynamicBounceIntensity * 0.26);
   ctx.stroke();
 
-  // Crisp outer machined dark metallic edge for high-contrast figure-ground separation
+  // Crisp warm-dark machined outer metallic edge for unmistakable figure-ground separation
   ctx.beginPath();
-  ctx.arc(0, 0, r + 0.25, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.72) : 'rgba(10, 12, 22, 0.88)';
+  ctx.arc(0, 0, r + 0.3, 0, Math.PI * 2);
+  ctx.lineWidth = 1.65;
+  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.72) : 'rgba(18, 12, 16, 0.92)';
   ctx.stroke();
 
   // 5. Sharp miniature studio softbox specular highlight at top-left
@@ -1545,6 +1606,7 @@ export function renderDropTarget(
   guided = false,
   elapsedSeconds = 0,
   tableNumber: TableNumber = 1,
+  smoothedGlow?: number,
 ): void {
   const pts = visual.points;
   if (!pts || pts.length < 2) return;
@@ -1554,16 +1616,20 @@ export function renderDropTarget(
   const isUpper = visual.bank === 'upper-left' || visual.bank === 'upper-right';
   const litColor = isUpper ? theme.accent : '#5bd1a4';
   const guidePulse = guided && !visual.lit ? 0.5 + 0.5 * Math.sin(elapsedSeconds * 11) : 0;
+  const ledIntensity =
+    smoothedGlow !== undefined ? smoothedGlow : visual.lit ? 0.95 : guidePulse * 0.85;
 
-  if (visual.lit || visual.pulse > 0.05 || guidePulse > 0.1) {
+  if (visual.lit || visual.pulse > 0.05 || guidePulse > 0.1 || ledIntensity > 0.06) {
     drawGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
-      visual.lit ? litColor : '#ffbe55',
+      visual.lit || ledIntensity > 0.35 ? litColor : '#ffbe55',
       22,
-      visual.lit ? 0.44 + visual.pulse * 0.4 : 0.22 + guidePulse * 0.42 + visual.pulse * 0.4,
+      visual.lit
+        ? 0.44 + visual.pulse * 0.4
+        : Math.max(ledIntensity * 0.42, 0.22 + guidePulse * 0.42) + visual.pulse * 0.4,
     );
   }
 
@@ -1637,9 +1703,9 @@ export function renderDropTarget(
     x: ledX,
     y: ledY,
     radius: 3.4,
-    color: visual.lit ? litColor : '#ffbe55',
+    color: visual.lit || ledIntensity > 0.35 ? litColor : '#ffbe55',
     lit: visual.lit || guidePulse > 0.45,
-    intensity: visual.lit ? 0.95 : guidePulse * 0.85,
+    intensity: ledIntensity,
     shape: 'diamond',
   });
 
@@ -2871,6 +2937,8 @@ export function renderComboShotInserts(
   comboShot: ComboShotTargetState,
   elapsedSeconds: number,
   tableNumber: TableNumber = 1,
+  sampleIntensity?: (id: string, target: number) => number,
+  emitLight?: (x: number, y: number, color: string, radius: number, alpha: number) => void,
 ): void {
   const theme = getTableThemeColors(tableNumber);
   const stations: readonly {
@@ -2888,19 +2956,31 @@ export function renderComboShotInserts(
     const isLit = comboShot.target === st.kind && comboShot.timer > 0;
     const pulse = isLit ? 0.55 + 0.45 * Math.sin(elapsedSeconds * 14) : 0;
     const cascade = isLit ? 0.55 + 0.45 * Math.sin(elapsedSeconds * 14 - 1.1) : 0;
+    const rawUpper = isLit ? 0.65 + pulse * 0.35 : 0.08;
+    const rawLower = isLit ? 0.5 + cascade * 0.45 : 0.06;
+    const upperIntensity = sampleIntensity
+      ? sampleIntensity(`combo-${st.kind}-u`, rawUpper)
+      : rawUpper;
+    const lowerIntensity = sampleIntensity
+      ? sampleIntensity(`combo-${st.kind}-l`, rawLower)
+      : rawLower;
     const timerFrac =
       isLit && comboShot.maxTimer > 0
         ? Math.max(0, Math.min(1, comboShot.timer / comboShot.maxTimer))
         : 0;
+
+    if (emitLight && (isLit || upperIntensity > 0.2)) {
+      emitLight(st.x, st.y, '#ffbe55', 42 * st.scale, 0.14 + upperIntensity * 0.1);
+    }
 
     // Stacked upper & lower recessed acrylic chevron inserts
     drawPlayfieldInsert(ctx, {
       x: st.x,
       y: st.y - 5.2 * st.scale,
       radius: 8.6 * st.scale,
-      color: isLit ? '#ffbe55' : theme.primary,
+      color: isLit || upperIntensity > 0.25 ? '#ffbe55' : theme.primary,
       lit: isLit,
-      intensity: isLit ? 0.65 + pulse * 0.35 : 0.08,
+      intensity: upperIntensity,
       shape: 'chevron',
     });
     drawPlayfieldInsert(ctx, {
@@ -2909,7 +2989,7 @@ export function renderComboShotInserts(
       radius: 8.6 * st.scale,
       color: theme.primary,
       lit: isLit,
-      intensity: isLit ? 0.5 + cascade * 0.45 : 0.06,
+      intensity: lowerIntensity,
       shape: 'chevron',
     });
 
