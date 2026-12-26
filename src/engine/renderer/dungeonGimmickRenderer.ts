@@ -2,7 +2,7 @@ import type { TableNumber } from '../../data/biomes';
 import type { MechanicVisualState } from '../mechanics/types';
 import type { SimCurseTile, SimDungeonChest } from '../tableSimulation';
 import { computeBumperJellyScale } from './jellyMotion';
-import type { OffscreenGlowCache } from './offscreenCache';
+import { drawCachedGlow, drawCachedSparkle, type OffscreenGlowCache } from './offscreenCache';
 import {
   drawContactShadowEllipse,
   drawMetalRivet,
@@ -14,40 +14,6 @@ import {
   SHADOW_OFFSET_X,
   SHADOW_OFFSET_Y,
 } from './playfieldInserts';
-
-function drawCachedGlow(
-  ctx: CanvasRenderingContext2D,
-  glowCache: OffscreenGlowCache,
-  x: number,
-  y: number,
-  color: string,
-  radius: number,
-  alpha: number,
-): void {
-  const sprite = glowCache.getGlowSprite(color, Math.round(radius), 0.72);
-  if (!sprite || alpha <= 0.01) return;
-  ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
-}
-
-function drawCachedSparkle(
-  ctx: CanvasRenderingContext2D,
-  glowCache: OffscreenGlowCache,
-  x: number,
-  y: number,
-  color: string,
-  radius: number,
-  alpha: number,
-): void {
-  const sprite = glowCache.getSparkleSprite(color, Math.max(6, Math.round(radius)));
-  if (!sprite || alpha <= 0.01) return;
-  ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
-}
 
 function traceRegularPolygon(
   ctx: CanvasRenderingContext2D,

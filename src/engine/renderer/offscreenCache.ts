@@ -177,3 +177,60 @@ export class OffscreenGlowCache {
     this.cache.clear();
   }
 }
+
+export function drawCachedGlow(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+  spriteAlpha = 0.8,
+): void {
+  if (alpha <= 0.01) return;
+  const sprite = glowCache.getGlowSprite(color, radius, spriteAlpha);
+  if (!sprite) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.restore();
+}
+
+export function drawCachedRingGlow(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+  thickness = 2.5,
+): void {
+  if (alpha <= 0.01) return;
+  const sprite = glowCache.getRingSprite(color, radius, thickness);
+  if (!sprite) return;
+  const half = sprite.width / 2;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(sprite as CanvasImageSource, x - half, y - half, sprite.width, sprite.height);
+  ctx.restore();
+}
+
+export function drawCachedSparkle(
+  ctx: CanvasRenderingContext2D,
+  glowCache: OffscreenGlowCache,
+  x: number,
+  y: number,
+  color: string,
+  radius: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.01) return;
+  const sprite = glowCache.getSparkleSprite(color, Math.max(6, Math.round(radius)));
+  if (!sprite) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.restore();
+}

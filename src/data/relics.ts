@@ -249,13 +249,34 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   },
 ];
 
-/** Backwards-compatible alias referencing the full 18-relic pool. */
-export const M2_RELICS: readonly RelicConfig[] = ALL_RELICS;
-
 export const RELICS_BY_ID: Record<string, RelicConfig> = Object.fromEntries(
   ALL_RELICS.map((r) => [r.id, r]),
 );
 
 export function getRelic(id: string): RelicConfig | undefined {
   return RELICS_BY_ID[id];
+}
+
+export interface RelicPostBattleBonuses {
+  readonly extraPostBattleHeal: number;
+  readonly coinRewardMult: number;
+}
+
+/**
+ * Lightweight relic reward aggregator for progression logic without importing CombatPipeline.
+ */
+export function summarizeRelicPostBattleBonuses(
+  relicIds: readonly string[],
+): RelicPostBattleBonuses {
+  let extraPostBattleHeal = 0;
+  let coinRewardMult = 1;
+  for (const id of relicIds) {
+    const relic = RELICS_BY_ID[id];
+    if (!relic) continue;
+    extraPostBattleHeal += relic.effects.extraPostBattleHeal ?? 0;
+    if (relic.effects.coinRewardMult !== undefined) {
+      coinRewardMult *= relic.effects.coinRewardMult;
+    }
+  }
+  return { extraPostBattleHeal, coinRewardMult };
 }

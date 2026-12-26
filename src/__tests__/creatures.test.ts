@@ -14,6 +14,7 @@ import {
   MECH_SYNERGY_COOLDOWN_SECONDS,
   MECH_SYNERGY_EMPTY_DECK_ENERGY,
 } from '../data/creatures';
+import { buildTableStageEncounter } from '../data/encounters';
 
 const VALID_PASSIVE_KINDS: ReadonlySet<CreaturePassiveKind> = new Set([
   'combo_bolt',
@@ -146,6 +147,40 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
         minBreakPowerLv1,
       );
       expect(c.passive.description).toContain('满 Rank');
+    }
+  });
+
+  it('covers all 6 passive archetypes and >=2 distinct combo_bolt species in T1/T2 capturable wild pools', () => {
+    const t1WildIds = new Set<string>();
+    const t2WildIds = new Set<string>();
+    for (const stage of [1, 2, 3] as const) {
+      for (let v = 0; v < 6; v += 1) {
+        for (const s of buildTableStageEncounter(1, stage, v)) {
+          if (s.capturable && !s.isBoss && !s.isChest) t1WildIds.add(s.creatureId);
+        }
+        for (const s of buildTableStageEncounter(2, stage, v)) {
+          if (s.capturable && !s.isBoss && !s.isChest) t2WildIds.add(s.creatureId);
+        }
+      }
+    }
+
+    const t1ComboBolt = [...t1WildIds].filter(
+      (id) => getCreature(id).passive.kind === 'combo_bolt',
+    );
+    const t2ComboBolt = [...t2WildIds].filter(
+      (id) => getCreature(id).passive.kind === 'combo_bolt',
+    );
+    const combinedWildIds = new Set([...t1WildIds, ...t2WildIds]);
+    const combinedComboBolt = [...combinedWildIds].filter(
+      (id) => getCreature(id).passive.kind === 'combo_bolt',
+    );
+    const combinedKinds = new Set([...combinedWildIds].map((id) => getCreature(id).passive.kind));
+
+    expect(t1ComboBolt.length).toBeGreaterThanOrEqual(1);
+    expect(t2ComboBolt.length).toBeGreaterThanOrEqual(1);
+    expect(combinedComboBolt.length).toBeGreaterThanOrEqual(2);
+    for (const kind of VALID_PASSIVE_KINDS) {
+      expect(combinedKinds.has(kind), `T1/T2 wild pool missing passive kind ${kind}`).toBe(true);
     }
   });
 });

@@ -1,9 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import {
-  buildTableStageEncounter,
-  getExpeditionTable,
-  type TableStageNumber,
-} from '../data/biomes';
+import { getExpeditionTable, type TableStageNumber } from '../data/biomes';
+import { buildTableStageEncounter } from '../data/encounters';
 import type { CameraMode } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
@@ -24,7 +21,6 @@ import {
   stepRoomFrame,
   triggerMultiball,
   triggerSkillPulse,
-  triggerSquadSkill,
   triggerTableNudge,
 } from '../engine/tableSimulation';
 import type {
@@ -74,7 +70,6 @@ export interface PinballCanvasHandle {
   resetBall: () => void;
   nudgeTable: () => boolean;
   triggerSkill: () => boolean;
-  triggerSquadSkill: (slotIndex: number) => boolean;
   forceRoomClearForDebug: (capturedIds?: string[]) => void;
   grantRankEnergyForDebug: (amount: number) => void;
   triggerMultiballForDebug: () => void;
@@ -933,18 +928,6 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           const sim = simRef.current;
           if (!sim) return false;
           const ok = triggerSkillPulse(sim);
-          sim.eventBus.flush();
-          if (ok) {
-            const snap = getRoomHudSnapshot(sim);
-            setLocalHud(snap);
-            onHudUpdate(snap);
-          }
-          return ok;
-        },
-        triggerSquadSkill: (slotIndex: number) => {
-          const sim = simRef.current;
-          if (!sim) return false;
-          const ok = triggerSquadSkill(sim, slotIndex);
           sim.eventBus.flush();
           if (ok) {
             const snap = getRoomHudSnapshot(sim);

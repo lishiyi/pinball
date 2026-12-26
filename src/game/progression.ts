@@ -37,8 +37,7 @@ import {
   MAX_SKILL_LEVEL,
   type StarterId,
 } from '../data/creatures';
-import { ALL_RELICS, type RelicConfig } from '../data/relics';
-import { CombatPipeline } from '../engine/combatPipeline';
+import { ALL_RELICS, type RelicConfig, summarizeRelicPostBattleBonuses } from '../data/relics';
 import {
   computeRankLevelFromEnergy,
   getRankCoinMultiplier,
@@ -466,8 +465,8 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     }
   }
 
-  const pipeline = new CombatPipeline(run.relicIds);
-  const baseHeal = roundToHalfHeart(STAGE_BASE_HEAL + pipeline.relicSummary.extraPostBattleHeal, 0);
+  const relicBonuses = summarizeRelicPostBattleBonuses(run.relicIds);
+  const baseHeal = roundToHalfHeart(STAGE_BASE_HEAL + relicBonuses.extraPostBattleHeal, 0);
   const safeEndingHp = Math.min(
     run.maxHp,
     roundToHalfHeart(Math.max(HP_PER_HALF_HEART, input.endingHp), HP_PER_HALF_HEART),
@@ -492,11 +491,9 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const supportCoinMult = getSquadSupportCoinMultiplier(squad, skillLevels);
   const coinsAfterRank = Math.round(rawCoins * rankCoinMult);
   const rankBonusCoins = Math.max(0, coinsAfterRank - rawCoins);
-  const coinsAfterRelic = Math.round(
-    rawCoins * rankCoinMult * pipeline.relicSummary.coinRewardMult,
-  );
+  const coinsAfterRelic = Math.round(rawCoins * rankCoinMult * relicBonuses.coinRewardMult);
   const relicBonusCoins = Math.max(0, coinsAfterRelic - coinsAfterRank);
-  const coinMult = rankCoinMult * pipeline.relicSummary.coinRewardMult * supportCoinMult;
+  const coinMult = rankCoinMult * relicBonuses.coinRewardMult * supportCoinMult;
   const coinsEarned = Math.round(rawCoins * coinMult);
   const supportBonusCoins = Math.max(0, coinsEarned - coinsAfterRelic);
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildTableStageEncounter,
   CAMP_HOLE_HEAL_HP,
   CHEST_BONUS_COINS,
   CHEST_SHIELD_SECONDS,
@@ -14,6 +13,7 @@ import {
   MECH_SYNERGY_COOLDOWN_SECONDS,
   MECH_SYNERGY_EMPTY_DECK_ENERGY,
 } from '../data/creatures';
+import { buildTableStageEncounter } from '../data/encounters';
 import {
   BALL_MULT_HARD_CAP,
   BASE_BREAK_MULTIPLIER,

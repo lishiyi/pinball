@@ -9,8 +9,6 @@ import type {
   RoomFinishedOutcome,
 } from './components/PinballCanvas';
 import type { RunSummaryInfo } from './components/RunResultView';
-import { SaveRecoveryBanner } from './components/SaveRecoveryBanner';
-import { StarterPickerView } from './components/StarterPickerView';
 import { UpdateBanner } from './components/UpdateBanner';
 import { formatHeartsValue, HP_PER_HEART } from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
@@ -47,8 +45,14 @@ import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { zhCN } from './locales/zh-CN';
 import { type AudioStatus, audioEngine, type BgmIntensity } from './platform/audio';
 
-const PinballCanvas = lazy(() =>
-  import('./components/PinballCanvas').then((m) => ({ default: m.PinballCanvas })),
+const BattleStageView = lazy(() =>
+  import('./components/BattleStageView').then((m) => ({ default: m.BattleStageView })),
+);
+const SaveRecoveryBanner = lazy(() =>
+  import('./components/SaveRecoveryBanner').then((m) => ({ default: m.SaveRecoveryBanner })),
+);
+const StarterPickerView = lazy(() =>
+  import('./components/StarterPickerView').then((m) => ({ default: m.StarterPickerView })),
 );
 const ExpeditionView = lazy(() =>
   import('./components/ExpeditionView').then((m) => ({ default: m.ExpeditionView })),
@@ -218,7 +222,6 @@ export function App() {
   }, [restOutcomeToast]);
 
   const canvasHandleRef = useRef<PinballCanvasHandle | null>(null);
-  const battleSurfaceRef = useRef<HTMLDivElement | null>(null);
   const activeUnpausedBattleRef = useRef(false);
   const { safeProbeRef, metrics, isLandscapeBlocked } = useViewportMetrics();
   const debugEnabled = isDebugQueryEnabled();
@@ -355,32 +358,6 @@ export function App() {
     phase !== 'battle';
   activeUnpausedBattleRef.current =
     phase === 'battle' && !manualPause && !guideOpen && !settingsOpen && !isLandscapeBlocked;
-  const isPausedRef = useRef(isPaused);
-  isPausedRef.current = isPaused;
-
-  useEffect(() => {
-    if (phase !== 'battle') return undefined;
-    const surface = battleSurfaceRef.current;
-    if (!surface) return undefined;
-    const interactiveSelector = 'button, a, input, [role="button"], [data-no-flipper="true"]';
-    const preventNativeTouch = (e: TouchEvent) => {
-      if (isPausedRef.current) return;
-      const target = e.target as Element | null;
-      if (target && typeof target.closest === 'function' && target.closest(interactiveSelector)) {
-        return;
-      }
-      e.preventDefault();
-    };
-    const preventSelect = (e: Event) => {
-      e.preventDefault();
-    };
-    surface.addEventListener('touchstart', preventNativeTouch, { passive: false });
-    surface.addEventListener('selectstart', preventSelect);
-    return () => {
-      surface.removeEventListener('touchstart', preventNativeTouch);
-      surface.removeEventListener('selectstart', preventSelect);
-    };
-  }, [phase]);
 
   const { scale, fittedW, fittedH } = computeAspectFit(stageBox, tableHeight);
 
@@ -1031,10 +1008,16 @@ export function App() {
         )}
 
         {saveLoadIssue && (phase === 'starter' || phase === 'home') && (
-          <SaveRecoveryBanner issue={saveLoadIssue} onDismiss={() => setSaveLoadIssue(null)} />
+          <Suspense fallback={null}>
+            <SaveRecoveryBanner issue={saveLoadIssue} onDismiss={() => setSaveLoadIssue(null)} />
+          </Suspense>
         )}
 
-        {phase === 'starter' && <StarterPickerView onSelectStarter={handleSelectStarter} />}
+        {phase === 'starter' && (
+          <Suspense fallback={null}>
+            <StarterPickerView onSelectStarter={handleSelectStarter} />
+          </Suspense>
+        )}
 
         {phase === 'home' && save && (
           <HomeView
@@ -1084,261 +1067,44 @@ export function App() {
         )}
 
         {phase === 'battle' && (
-          <div
-            ref={battleSurfaceRef}
-            data-testid="battle-touch-surface"
-            className="touch-canvas relative flex min-h-0 flex-1 flex-col overflow-hidden"
-            onPointerDown={(e) => canvasHandleRef.current?.handleSurfacePointerDown(e)}
-            onPointerMove={(e) => canvasHandleRef.current?.handleSurfacePointerMove(e)}
-            onPointerUp={(e) => canvasHandleRef.current?.handleSurfacePointerUpOrCancel(e)}
-            onPointerCancel={(e) => canvasHandleRef.current?.handleSurfacePointerUpOrCancel(e)}
-            onContextMenu={(e) => e.preventDefault()}
+          <Suspense
+            fallback={
+              <div className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#fff8ec]">
+                {zhCN.app.loadingBattle}
+              </div>
+            }
           >
-            <Suspense
-              fallback={
-                <div className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#fff8ec]">
-                  {zhCN.app.loadingBattle}
-                </div>
+            <BattleStageView
+              canvasHandleRef={canvasHandleRef}
+              hud={hud}
+              tableHeight={tableHeight}
+              cameraMode={cameraMode}
+              showPerfOverlay={showPerfOverlay}
+              enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
+              seed={roomSeed}
+              roomKey={roomKey}
+              roomLabel={
+                !quickSandboxBattle && save?.activeRun
+                  ? `台${hud.tableNumber}·第${hud.waveIndex + 1}/${hud.wavesPerTable}波`
+                  : undefined
               }
-            >
-              <PinballCanvas
-                ref={canvasHandleRef}
-                tableHeight={tableHeight}
-                cameraMode={cameraMode}
-                showPerfOverlay={showPerfOverlay}
-                enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
-                seed={roomSeed}
-                roomKey={roomKey}
-                roomLabel={
-                  !quickSandboxBattle && save?.activeRun
-                    ? `台${hud.tableNumber}·第${hud.waveIndex + 1}/${hud.wavesPerTable}波`
-                    : undefined
-                }
-                battleConfig={battleConfig}
-                controlMode={controlMode}
-                autoFlipperBot={autoFlipperBot}
-                wireframe={wireframe}
-                debugEnabled={debugEnabled}
-                paused={isPaused}
-                stageBox={stageBox}
-                onStageBoxChange={setStageBox}
-                onHudUpdate={setHud}
-                onPerfUpdate={setPerfMetrics}
-                onRoomFinished={handleRoomFinished}
-                onSelectTableHeight={(h) => setDebugHeightOverride(h)}
-                onToggleAutoFlipperBot={setAutoFlipperBot}
-                onToggleWireframe={setWireframe}
-                onRerollSeed={handleRerollSeed}
-              />
-            </Suspense>
-
-            {/* Symmetrical Battle Bottom Bar: Far-Left Nudge | Center Leader Ult (+ Support Badges) | Far-Right Mode */}
-            <footer
-              data-testid="battle-bottom-bar"
-              className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/10"
-            >
-              {(() => {
-                const leaderUlt = hud.leaderUltimate;
-                const leaderPct = leaderUlt
-                  ? leaderUlt.energyFull
-                    ? 100
-                    : Math.min(100, Math.round((leaderUlt.energy / leaderUlt.maxEnergy) * 100))
-                  : 0;
-                const leaderCdSec = Math.ceil(hud.ultCooldown);
-                const leaderOnCooldown = Boolean(leaderUlt && hud.ultCooldown > 0.05);
-                const leaderFullOnCooldown = Boolean(leaderUlt?.energyFull && leaderOnCooldown);
-                const leaderCastable = Boolean(leaderUlt?.ready && leaderUlt.hasValidTarget);
-                const leaderStandby = Boolean(leaderUlt?.ready && !leaderUlt.hasValidTarget);
-                const leftSupport = hud.supports[0] ?? null;
-                const rightSupport = hud.supports[1] ?? null;
-                return (
-                  <div className="mx-auto grid h-[64px] w-full max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-1 px-2">
-                    {/* Left Wing: Far-left Nudge button + inner pass-through Left Support badge */}
-                    <div className="flex min-w-0 items-center justify-between gap-1">
-                      <div data-no-flipper="true" className="flex shrink-0">
-                        <button
-                          type="button"
-                          data-testid="nudge-table-btn"
-                          aria-label={zhCN.m1.nudgeTable}
-                          disabled={hud.atPlungerRest || hud.nudgeCooldown > 0.05}
-                          onClick={() => {
-                            void audioEngine.unlock();
-                            canvasHandleRef.current?.nudgeTable();
-                          }}
-                          className={`flex h-[46px] w-[46px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
-                            !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
-                              ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
-                              : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/50'
-                          }`}
-                        >
-                          <span className="text-sm leading-none">🫨</span>
-                          <span className="mt-0.5">
-                            {hud.nudgeCooldown > 0.05
-                              ? `${Math.ceil(hud.nudgeCooldown)}s`
-                              : zhCN.m1.nudgeTable}
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-end">
-                        {leftSupport && (
-                          <div
-                            data-testid="support-badge-1"
-                            data-proc-active={leftSupport.procActive ? 'true' : 'false'}
-                            className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-0.5 transition-all duration-150 ${
-                              leftSupport.procActive
-                                ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                                : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/90'
-                            }`}
-                          >
-                            <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
-                            <span className="mt-0.5 whitespace-nowrap text-[10px] font-extrabold leading-none">
-                              {leftSupport.shortLabel}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Strictly Centered Leader Ultimate Hero Button */}
-                    <div data-no-flipper="true" className="relative flex shrink-0 justify-center">
-                      {leaderUlt && (
-                        <>
-                          {leaderCastable && (
-                            <span
-                              aria-hidden="true"
-                              className="ult-ready-ring pointer-events-none absolute -inset-1 rounded-[18px] border-2 border-[#ffe58f]"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            data-testid="leader-ult-btn"
-                            data-ready={leaderUlt.ready ? 'true' : 'false'}
-                            data-castable={leaderCastable ? 'true' : 'false'}
-                            data-cooldown={leaderOnCooldown ? String(leaderCdSec) : '0'}
-                            disabled={!leaderUlt.ready}
-                            onClick={() => {
-                              void audioEngine.unlock();
-                              canvasHandleRef.current?.triggerSkill();
-                            }}
-                            className={`sticker-btn relative flex h-[54px] w-[132px] items-center gap-1.5 overflow-hidden px-2 text-left transition-transform ${
-                              leaderCastable
-                                ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
-                                : leaderStandby
-                                  ? 'border-[#ffbe55]/45 bg-[#4c382c] text-[#f7ebd4]/85 opacity-85'
-                                  : 'bg-[#3b2747] text-[#fff8ec]/95'
-                            }`}
-                          >
-                            {leaderCastable && (
-                              <span
-                                aria-hidden="true"
-                                className="ult-ready-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2"
-                              />
-                            )}
-                            <CreatureBadge creatureId={leaderUlt.creatureId} size={32} />
-                            <div className="relative z-10 min-w-0 flex-1">
-                              <div
-                                className={`flex items-center gap-0.5 truncate leading-tight ${
-                                  leaderCastable
-                                    ? 'text-[11px] font-black tracking-tight'
-                                    : leaderStandby
-                                      ? 'text-[10px] font-bold text-[#ffcf7d]/90'
-                                      : 'text-[10px] font-extrabold'
-                                }`}
-                              >
-                                <span
-                                  className={leaderCastable ? 'inline-block animate-bounce' : ''}
-                                >
-                                  {leaderUlt.ready ? '⚡' : '👑'}
-                                </span>
-                                <span className="truncate">
-                                  {leaderCastable
-                                    ? '释放必杀!'
-                                    : leaderStandby
-                                      ? '本层无目标'
-                                      : leaderUlt.skillName}
-                                </span>
-                              </div>
-                              <div
-                                className={`mt-1 h-2 w-full overflow-hidden rounded-full ${
-                                  leaderCastable
-                                    ? 'bg-[#5c3008]/35 ring-1 ring-[#5c3008]/45'
-                                    : leaderStandby
-                                      ? 'bg-black/40 ring-1 ring-[#ffbe55]/30'
-                                      : 'bg-black/45'
-                                }`}
-                              >
-                                <div
-                                  data-testid="leader-ult-bar-fill"
-                                  className={`h-full rounded-full transition-all duration-100 ${
-                                    leaderCastable
-                                      ? 'ult-ready-bar-fill'
-                                      : leaderStandby
-                                        ? 'bg-[#ffbe55]/75'
-                                        : ''
-                                  }`}
-                                  style={{
-                                    width: `${leaderPct}%`,
-                                    backgroundColor: leaderUlt.ready ? undefined : leaderUlt.color,
-                                  }}
-                                />
-                              </div>
-                              <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold">
-                                <span className="truncate opacity-85">
-                                  Lv.{leaderUlt.skillLevel}
-                                </span>
-                                {leaderCastable ? (
-                                  <span className="rounded bg-[#23152a] px-1 py-px text-[9px] font-black leading-none text-[#ffe58f]">
-                                    100%
-                                  </span>
-                                ) : leaderStandby ? (
-                                  <span className="text-[#ffcf7d]/85">100%</span>
-                                ) : leaderOnCooldown ? (
-                                  <span className="text-[#ffcf7d]/80">{leaderCdSec}s</span>
-                                ) : (
-                                  <span className="opacity-85">{leaderPct}%</span>
-                                )}
-                              </div>
-                            </div>
-                            {leaderFullOnCooldown && (
-                              <div
-                                data-testid="leader-ult-cooldown-mask"
-                                className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#1b1024]/70"
-                              >
-                                <span className="rounded-md border border-white/20 bg-[#2a1a38]/90 px-2 py-0.5 text-xs font-black tracking-wide text-[#ffdf91]">
-                                  {leaderCdSec}s
-                                </span>
-                              </div>
-                            )}
-                          </button>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Right Wing: pass-through Right Support badge + unobstructed right-flipper touch zone */}
-                    <div className="pointer-events-none flex min-w-0 items-center justify-start">
-                      {rightSupport && (
-                        <div
-                          data-testid="support-badge-2"
-                          data-proc-active={rightSupport.procActive ? 'true' : 'false'}
-                          className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-0.5 transition-all duration-150 ${
-                            rightSupport.procActive
-                              ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                              : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/90'
-                          }`}
-                        >
-                          <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
-                          <span className="mt-0.5 whitespace-nowrap text-[10px] font-extrabold leading-none">
-                            {rightSupport.shortLabel}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-            </footer>
-          </div>
+              battleConfig={battleConfig}
+              controlMode={controlMode}
+              autoFlipperBot={autoFlipperBot}
+              wireframe={wireframe}
+              debugEnabled={debugEnabled}
+              paused={isPaused}
+              stageBox={stageBox}
+              onStageBoxChange={setStageBox}
+              onHudUpdate={setHud}
+              onPerfUpdate={setPerfMetrics}
+              onRoomFinished={handleRoomFinished}
+              onSelectTableHeight={(h) => setDebugHeightOverride(h)}
+              onToggleAutoFlipperBot={setAutoFlipperBot}
+              onToggleWireframe={setWireframe}
+              onRerollSeed={handleRerollSeed}
+            />
+          </Suspense>
         )}
 
         {phase === 'm0-checklist' && (

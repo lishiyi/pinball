@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTableStageEncounter, type TableNumber } from '../data/biomes';
+import type { TableNumber } from '../data/biomes';
+import { buildTableStageEncounter } from '../data/encounters';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { renderRollover } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';

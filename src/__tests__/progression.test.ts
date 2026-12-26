@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_MAX_HP,
   BONFIRE_DUPLICATE_EGG_CANDIES,
-  buildTableStageEncounter,
   CHEST_BONUS_COINS,
   DUPLICATE_CAPTURE_CANDIES,
   EXPEDITION_TABLES,
@@ -25,6 +24,7 @@ import {
   MAX_SKILL_LEVEL,
   STARTER_IDS,
 } from '../data/creatures';
+import { buildTableStageEncounter } from '../data/encounters';
 import { ALL_RELICS } from '../data/relics';
 import { buildExpeditionItinerary, deriveStageSeed } from '../game/expeditionPlan';
 import {

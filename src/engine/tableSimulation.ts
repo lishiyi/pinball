@@ -1,6 +1,4 @@
 import {
-  buildFloor1Encounter,
-  buildTableStageEncounter,
   CAMP_HOLE_FIRST_ENERGY,
   CAMP_HOLE_HEAL_HP,
   CAMP_HOLE_REPEAT_ENERGY,
@@ -12,7 +10,6 @@ import {
   HP_PER_HALF_HEART,
   HP_PER_HEART,
   type MapNodeType,
-  type RoomEnemySpawn,
   roundToHalfHeart,
   type StageEnemySpawn,
   type TableNumber,
@@ -40,6 +37,11 @@ import {
   MECH_SYNERGY_EMPTY_DECK_ENERGY,
   STAR_ELEMENT_ENERGY_BONUS,
 } from '../data/creatures';
+import {
+  buildFloor1Encounter,
+  buildTableStageEncounter,
+  type RoomEnemySpawn,
+} from '../data/encounters';
 import type { TableHeightOption } from '../game/debugProbe';
 import { deriveStageSeed } from '../game/expeditionPlan';
 import { createSeededRng, type SeededRng } from '../game/prng';

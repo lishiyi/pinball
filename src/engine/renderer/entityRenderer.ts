@@ -19,7 +19,12 @@ import {
   computeBumperJellyScale,
   computeJellyScale,
 } from './jellyMotion';
-import type { OffscreenGlowCache } from './offscreenCache';
+import {
+  drawCachedGlow as drawGlow,
+  drawCachedRingGlow as drawRingGlow,
+  drawCachedSparkle as drawSparkle,
+  type OffscreenGlowCache,
+} from './offscreenCache';
 import {
   drawContactShadowEllipse,
   drawMetalRivet,
@@ -33,59 +38,6 @@ import {
 } from './playfieldInserts';
 
 const OUTLINE = '#2a1a32';
-
-function drawGlow(
-  ctx: CanvasRenderingContext2D,
-  glowCache: OffscreenGlowCache,
-  x: number,
-  y: number,
-  color: string,
-  radius: number,
-  alpha: number,
-): void {
-  const sprite = glowCache.getGlowSprite(color, radius, 0.8);
-  if (!sprite) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
-}
-
-function drawRingGlow(
-  ctx: CanvasRenderingContext2D,
-  glowCache: OffscreenGlowCache,
-  x: number,
-  y: number,
-  color: string,
-  radius: number,
-  alpha: number,
-  thickness = 2.5,
-): void {
-  const sprite = glowCache.getRingSprite(color, radius, thickness);
-  if (!sprite) return;
-  const half = sprite.width / 2;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(sprite as CanvasImageSource, x - half, y - half, sprite.width, sprite.height);
-  ctx.restore();
-}
-
-function drawSparkle(
-  ctx: CanvasRenderingContext2D,
-  glowCache: OffscreenGlowCache,
-  x: number,
-  y: number,
-  color: string,
-  radius: number,
-  alpha: number,
-): void {
-  const sprite = glowCache.getSparkleSprite(color, radius);
-  if (!sprite) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(sprite as CanvasImageSource, x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
-}
 
 export function renderRollover(
   ctx: CanvasRenderingContext2D,
