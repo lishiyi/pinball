@@ -30,9 +30,9 @@ export const KICK_SPEED_JITTER = 0.035;
 export const KICK_ANGLE_JITTER_RAD = 0.045;
 export const BUBBLE_SHIELD_DURATION = 1.5;
 export const RESPAWN_DELAY_SECONDS = 0.6;
-export const RAMP_MIN_RIDE_SPEED = 380;
-export const RAMP_MAX_RIDE_SPEED = 960;
-export const RAMP_EXIT_COOLDOWN_SECONDS = 0.45;
+export const RAMP_MIN_RIDE_SPEED = 340;
+export const RAMP_MAX_RIDE_SPEED = 780;
+export const RAMP_EXIT_COOLDOWN_SECONDS = 0.5;
 export const RAMP_REJECT_COOLDOWN_SECONDS = 0.35;
 
 const RAMP_SAMPLE_SCRATCH: ElevatedRampSampleOut = {
@@ -1315,9 +1315,9 @@ export function stepPhysics(
         clearBallRampState(ball);
       } else {
         sampleElevatedRamp(ramp, ride.distance, RAMP_SAMPLE_SCRATCH);
-        // Natural elevation gradient: climbs slightly slower, descends faster, strictly clamped [380, 960]
+        // Natural elevation gradient: climbs slightly slower, descends faster, strictly clamped [340, 780]
         const nextSpeed = Number.isFinite(ride.speed)
-          ? ride.speed - RAMP_SAMPLE_SCRATCH.dzDs * 26000 * dt
+          ? ride.speed - RAMP_SAMPLE_SCRATCH.dzDs * 18000 * dt
           : RAMP_MIN_RIDE_SPEED;
         ride.speed = clamp(nextSpeed, RAMP_MIN_RIDE_SPEED, RAMP_MAX_RIDE_SPEED);
         ride.distance += ride.speed * dt;
@@ -1404,7 +1404,7 @@ export function stepPhysics(
           if (!ball.rampWasInEntry && ball.rampExitCooldown <= 0) {
             const vApproach = ball.vx * ramp.entryDirX + ball.vy * ramp.entryDirY;
             if (vApproach >= ramp.minEntrySpeed) {
-              const initSpeed = clamp(vApproach * 0.92, 520, 980);
+              const initSpeed = clamp(vApproach * 0.92, 520, RAMP_MAX_RIDE_SPEED);
               ball.elevation = 'elevated';
               ball.rampZ = 0.02;
               ball.rampRide = {

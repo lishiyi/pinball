@@ -296,7 +296,7 @@ describe('Elevated Wireform Ramp (Tables 1-4)', () => {
     expect(vAlong).toBeLessThan(0);
   });
 
-  it('boards elevated layer on high-speed shot, flies over lower bumpers & enemies with zero collisions, and lands in right inlane within ~1s', () => {
+  it('boards elevated layer on high-speed shot, flies over lower obstacles with zero collisions, and lands in left inlane within 0.45s-0.70s', () => {
     for (const tableNumber of [1, 2, 3, 4] as const) {
       const sim = createTableSimulation(640, 9610 + tableNumber, {
         mode: 'dungeon',
@@ -353,15 +353,15 @@ describe('Elevated Wireform Ramp (Tables 1-4)', () => {
 
       expect(entered).toBe(true);
       expect(completed).toBe(true);
-      expect(maxZ).toBeGreaterThan(0.9);
-      expect(flightSeconds).toBeGreaterThan(0.6);
-      expect(flightSeconds).toBeLessThan(1.4);
+      expect(maxZ).toBeGreaterThan(0.95);
+      expect(flightSeconds).toBeGreaterThanOrEqual(0.45);
+      expect(flightSeconds).toBeLessThanOrEqual(0.7);
       expect(bumperHits).toBe(0);
       expect(directHitsDuringFlight).toBe(0);
       expect(ball.elevation).toBe('playfield');
       expect(ball.rampZ).toBe(0);
       expect(ball.rampRide).toBeNull();
-      // Landed cleanly inside right inlane heading downward toward right flipper
+      // Landed cleanly inside left inlane heading downward toward left flipper
       expect(Math.abs(ball.x - ramp.exitX)).toBeLessThan(8);
       expect(ball.vy).toBeGreaterThanOrEqual(260);
     }

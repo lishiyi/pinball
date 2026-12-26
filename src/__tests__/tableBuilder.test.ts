@@ -7,11 +7,18 @@ import {
   updateCameraState,
 } from '../engine/cameraController';
 import {
+  RAMP_SHADOW_OFFSET_X,
+  RAMP_SHADOW_OFFSET_Y,
+  RAMP_WIREFORM_HALF_WIDTH,
+} from '../engine/elevatedRamp';
+import {
   advancePhysicsFrame,
   BALL_RADIUS,
   createPhysicsWorld,
   type FlipperInput,
   MAX_BALL_SPEED,
+  RAMP_MAX_RIDE_SPEED,
+  RAMP_MIN_RIDE_SPEED,
 } from '../engine/physics';
 import { buildTwinDeckTableLayout, TABLE_WIDTH, WORLD_HEIGHT } from '../engine/tableBuilder';
 import { createRoomSimulation, getRoomHudSnapshot, stepRoomFrame } from '../engine/tableSimulation';
@@ -795,18 +802,25 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       expect(braziers.length).toBe(3);
       expect(chestSlots.length).toBeGreaterThanOrEqual(3);
 
-      // Elevated Wireform Ramp LUT validity, lower-deck bounds & >=28u entrance/exit clearance
+      // Elevated Wireform Ramp LUT validity, compact single-side bounds, zero campHole occlusion & >=28u entrance clearance
       const ramps = layout.elevatedRamps ?? [];
       expect(ramps.length).toBe(1);
       const ramp = ramps[0]!;
       expect(ramp.deck).toBe('lower');
       expect(ramp.lut.length).toBeGreaterThanOrEqual(33);
       expect(ramp.lut.length).toBeLessThanOrEqual(49);
-      expect(ramp.totalLength).toBeGreaterThan(400);
+      // Compact single-side arc (~40%-50% shorter than legacy ~620u cross-table arc)
+      expect(ramp.totalLength).toBeGreaterThanOrEqual(300);
+      expect(ramp.totalLength).toBeLessThanOrEqual(390);
+      const nominalRideSpeed = (RAMP_MIN_RIDE_SPEED + RAMP_MAX_RIDE_SPEED) * 0.5;
+      const nominalFlightSeconds = ramp.totalLength / nominalRideSpeed;
+      expect(nominalFlightSeconds).toBeGreaterThanOrEqual(0.45);
+      expect(nominalFlightSeconds).toBeLessThanOrEqual(0.7);
       expect(ramp.entryWidth).toBeGreaterThanOrEqual(36);
       expect(ramp.entryWidth).toBeLessThanOrEqual(40);
       expect(ramp.lut[0]!.z).toBe(0);
       expect(ramp.lut[ramp.lut.length - 1]!.z).toBe(0);
+      expect(Math.max(...ramp.lut.map((s) => s.z))).toBeGreaterThanOrEqual(0.95);
       for (const s of ramp.lut) {
         expect(Number.isFinite(s.x)).toBe(true);
         expect(Number.isFinite(s.y)).toBe(true);
@@ -814,13 +828,42 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
         expect(Number.isFinite(s.ty)).toBe(true);
         expect(s.x).toBeGreaterThan(layout.bounds.left + 12);
         expect(s.x).toBeLessThan(layout.launchLane.dividerX - 12);
+        // Never crosses center axis (playfieldCenterX) — stays tucked on left vertical band
+        expect(s.x).toBeLessThan(layout.playfieldCenterX - 30);
         // Never crosses DECK_SPLIT_Y = 640 or camera switch threshold y < 604
         expect(s.y).toBeGreaterThanOrEqual(675);
         expect(s.y).toBeLessThanOrEqual(1140);
         expect(s.z).toBeGreaterThanOrEqual(0);
         expect(s.z).toBeLessThanOrEqual(1);
+
+        // Hard zero-occlusion constraint against campHole (spine, outer wireform rails, and drop shadow)
+        if (layout.campHole) {
+          const minCampClearance = layout.campHole.radius + 24;
+          const nx = -s.ty;
+          const ny = s.tx;
+          const checkPts = [
+            [s.x, s.y],
+            [s.x + RAMP_SHADOW_OFFSET_X, s.y + RAMP_SHADOW_OFFSET_Y],
+            [s.x + nx * RAMP_WIREFORM_HALF_WIDTH, s.y + ny * RAMP_WIREFORM_HALF_WIDTH],
+            [s.x - nx * RAMP_WIREFORM_HALF_WIDTH, s.y - ny * RAMP_WIREFORM_HALF_WIDTH],
+            [
+              s.x + RAMP_SHADOW_OFFSET_X + nx * RAMP_WIREFORM_HALF_WIDTH,
+              s.y + RAMP_SHADOW_OFFSET_Y + ny * RAMP_WIREFORM_HALF_WIDTH,
+            ],
+            [
+              s.x + RAMP_SHADOW_OFFSET_X - nx * RAMP_WIREFORM_HALF_WIDTH,
+              s.y + RAMP_SHADOW_OFFSET_Y - ny * RAMP_WIREFORM_HALF_WIDTH,
+            ],
+          ] as const;
+          for (const [px, py] of checkPts) {
+            expect(
+              Math.hypot(px - layout.campHole.x, py - layout.campHole.y),
+              `Table ${tableNumber} ramp encroaches on campHole`,
+            ).toBeGreaterThanOrEqual(minCampClearance);
+          }
+        }
       }
-      // Entrance clearance >= 28u against all bumpers, postCaps, braziers, targets, and left return rail
+      // Entrance clearance >= 28u against all bumpers, postCaps, and left return rail
       expect(ramp.entryX - 45).toBeGreaterThanOrEqual(28);
       for (const bumper of layout.bumpers) {
         const gap =
@@ -840,9 +883,9 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
           `Table ${tableNumber} ramp entrance too close to ${cap.id}`,
         ).toBeGreaterThanOrEqual(28);
       }
-      // Exit aligns cleanly inside right inlane channel (between right slingshot x=254 & right divider x=286)
-      expect(ramp.exitX).toBeGreaterThan(254 + BALL_RADIUS);
-      expect(ramp.exitX).toBeLessThan(286 - BALL_RADIUS);
+      // Exit aligns cleanly inside left inlane channel (between left divider x=46 & left slingshot x=78)
+      expect(ramp.exitX).toBeGreaterThan(46 + BALL_RADIUS);
+      expect(ramp.exitX).toBeLessThan(78 - BALL_RADIUS);
       expect(ramp.exitDirY).toBeGreaterThan(0.8);
 
       if (tableNumber === 1) {

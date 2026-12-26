@@ -1,5 +1,11 @@
 import type { TableNumber } from '../../data/biomes';
-import type { ElevatedRampDef, ElevatedRampLutSample } from '../elevatedRamp';
+import {
+  type ElevatedRampDef,
+  type ElevatedRampLutSample,
+  RAMP_SHADOW_OFFSET_X,
+  RAMP_SHADOW_OFFSET_Y,
+  RAMP_WIREFORM_HALF_WIDTH,
+} from '../elevatedRamp';
 import type { TableLayout } from '../tableBuilder';
 import type { RoomSimulation } from '../tableSimulation';
 import { drawCachedGlow, type OffscreenGlowCache } from './offscreenCache';
@@ -320,18 +326,19 @@ export function renderElevatedRampUnderLayer(
     ctx.lineJoin = 'round';
 
     // 1. Soft offset drop shadow cast onto playfield (+6, +10), zero shadowBlur
-    traceOffsetPolyline(ctx, lut, 0, 6, 10);
+    traceOffsetPolyline(ctx, lut, 0, RAMP_SHADOW_OFFSET_X, RAMP_SHADOW_OFFSET_Y);
     ctx.lineWidth = 27;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
     ctx.stroke();
 
-    traceOffsetPolyline(ctx, lut, 0, 6, 10);
+    traceOffsetPolyline(ctx, lut, 0, RAMP_SHADOW_OFFSET_X, RAMP_SHADOW_OFFSET_Y);
     ctx.lineWidth = 19;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
     ctx.stroke();
 
-    // 2. Riveted metallic support pillars at strategic elevated stations
-    const pillarFractions = [0.18, 0.36, 0.56, 0.76] as const;
+    // 2. Riveted metallic support pillars scaled to ramp arc length (3 stations for compact ramps)
+    const pillarFractions =
+      ramp.totalLength < 450 ? ([0.22, 0.5, 0.78] as const) : ([0.18, 0.36, 0.56, 0.76] as const);
     for (let p = 0; p < pillarFractions.length; p += 1) {
       const idx = Math.min(lut.length - 1, Math.round(pillarFractions[p]! * (lut.length - 1)));
       const sample = lut[idx]!;
@@ -346,19 +353,19 @@ export function renderElevatedRampUnderLayer(
     ctx.strokeStyle = 'rgba(10, 14, 22, 0.20)';
     ctx.stroke();
 
-    // 4. Equidistant curved U-shaped transverse wireform brackets
-    const clampInterval = 54;
-    let nextClampS = 34;
+    // 4. Equidistant curved U-shaped transverse wireform brackets scaled to arc length
+    const clampInterval = ramp.totalLength < 450 ? 48 : 54;
+    let nextClampS = ramp.totalLength < 450 ? 30 : 34;
     for (let i = 1; i < lut.length - 1; i += 1) {
       const sample = lut[i]!;
       if (sample.s >= nextClampS && sample.s <= ramp.totalLength - 26) {
-        drawTransverseClamp(ctx, sample, 10.5, palette);
+        drawTransverseClamp(ctx, sample, RAMP_WIREFORM_HALF_WIDTH, palette);
         nextClampS += clampInterval;
       }
     }
 
-    // 5. Dual lower metallic guide rails (±10.5u offset) with 3-pass metallic sheen
-    for (const offset of [-10.5, 10.5] as const) {
+    // 5. Dual lower metallic guide rails (±RAMP_WIREFORM_HALF_WIDTH) with 3-pass metallic sheen
+    for (const offset of [-RAMP_WIREFORM_HALF_WIDTH, RAMP_WIREFORM_HALF_WIDTH] as const) {
       traceOffsetPolyline(ctx, lut, offset);
       ctx.lineWidth = 4.6;
       ctx.strokeStyle = palette.railDark;
