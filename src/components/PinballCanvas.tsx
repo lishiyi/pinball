@@ -11,6 +11,7 @@ import { TABLE_HEIGHT_OPTIONS } from '../engine/tableBuilder';
 import {
   addTableRankEnergy,
   type ControlMode,
+  clearCurrentWaveForDebug as clearSimWaveForDebug,
   createRoomSimulation,
   getRoomHudSnapshot,
   type RoomBattleConfig,
@@ -32,6 +33,18 @@ import { FramePerfTracker } from '../game/perfTracker';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
+
+export interface WaveCheckpointEvent {
+  readonly nextStage: TableStageNumber;
+  readonly hp: number;
+  readonly rankLevel: number;
+  readonly rankEnergy: number;
+  readonly tableBondStacks: number;
+  readonly waveCoinsEarned: number;
+  readonly chestBonusCoins: number;
+  readonly wavesCleared: number;
+  readonly activeBallCount: number;
+}
 
 export interface RoomFinishedOutcome {
   readonly status: 'victory' | 'defeat';
@@ -71,6 +84,8 @@ export interface PinballCanvasHandle {
   nudgeTable: () => boolean;
   triggerSkill: () => boolean;
   forceRoomClearForDebug: (capturedIds?: string[]) => void;
+  captureCreatureForDebug: (creatureId?: string) => string | null;
+  clearCurrentWaveForDebug: () => boolean;
   grantRankEnergyForDebug: (amount: number) => void;
   triggerMultiballForDebug: () => void;
 }
@@ -80,6 +95,7 @@ interface PinballCanvasProps {
   cameraMode: CameraMode;
   showPerfOverlay: boolean;
   enableBeginnerToasts?: boolean;
+  seenHints?: readonly string[];
   seed: number;
   roomKey: string;
   roomLabel?: string;
@@ -93,6 +109,10 @@ interface PinballCanvasProps {
   onStageBoxChange: (box: StageBox) => void;
   onHudUpdate: (hud: RoomHudSnapshot) => void;
   onPerfUpdate?: (perf: PerfSnapshot) => void;
+  onHintSeen?: (hintKey: string) => void;
+  onCreatureCaptured?: (creatureId: string) => void;
+  onWaveCheckpoint?: (checkpoint: WaveCheckpointEvent) => void;
+  onHpDropped?: (hp: number, chestBonusCoins: number) => void;
   onRoomFinished?: (outcome: RoomFinishedOutcome) => void;
   onSelectTableHeight: (height: TableHeightOption) => void;
   onToggleAutoFlipperBot: (enabled: boolean) => void;
@@ -114,7 +134,20 @@ const SKILL_SHOT_LABELS_BY_TABLE: Record<1 | 2 | 3, readonly [string, string, st
   3: ['左✦', '中✦', '右✦'],
 };
 
-type BeginnerToastKey = 'launch' | 'safe-drop' | 'mechanic' | 'capture' | 'skill';
+type BeginnerToastKey =
+  | 'launch'
+  | 'safe-drop'
+  | 'mechanic'
+  | 'capture'
+  | 'skill'
+  | 'pressure-plate'
+  | 'brazier'
+  | 'curse-tile'
+  | 'dungeon-chest'
+  | 'camp-hole'
+  | 'prism-turret'
+  | 'gravity-well'
+  | 'wave-clear';
 
 export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>(
   function PinballCanvas(
@@ -123,6 +156,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       cameraMode,
       showPerfOverlay,
       enableBeginnerToasts = false,
+      seenHints,
       seed,
       roomKey,
       roomLabel,
@@ -136,6 +170,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       onStageBoxChange,
       onHudUpdate,
       onPerfUpdate,
+      onHintSeen,
+      onCreatureCaptured,
+      onWaveCheckpoint,
+      onHpDropped,
       onRoomFinished,
       onSelectTableHeight,
       onToggleAutoFlipperBot,
@@ -153,7 +191,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const backdropCacheRef = useRef<TableBackdropCache | null>(null);
     const perfTrackerRef = useRef<FramePerfTracker>(new FramePerfTracker(180));
     const finishedNotifiedRef = useRef<boolean>(false);
-    const shownToastsRef = useRef<Set<BeginnerToastKey>>(new Set());
+    const shownToastsRef = useRef<Set<string>>(new Set(seenHints ?? []));
     const toastTimerRef = useRef<number | null>(null);
     const nudgeShakeTimerRef = useRef<number | null>(null);
 
@@ -172,6 +210,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const enableToastsRef = useRef<boolean>(enableBeginnerToasts);
     const onHudUpdateRef = useRef(onHudUpdate);
     const onPerfUpdateRef = useRef(onPerfUpdate);
+    const onHintSeenRef = useRef(onHintSeen);
+    const onCreatureCapturedRef = useRef(onCreatureCaptured);
+    const onWaveCheckpointRef = useRef(onWaveCheckpoint);
+    const onHpDroppedRef = useRef(onHpDropped);
     const onRoomFinishedRef = useRef(onRoomFinished);
     const battleConfigRef = useRef(battleConfig);
     const pausedRef = useRef(paused);
@@ -180,6 +222,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const [openingHintDismissed, setOpeningHintDismissed] = useState(false);
     const prevAtPlungerRestRef = useRef(true);
     const [nudgeShakeActive, setNudgeShakeActive] = useState(false);
+
+    useEffect(() => {
+      if (!seenHints) return;
+      for (const h of seenHints) {
+        shownToastsRef.current.add(h);
+      }
+    }, [seenHints]);
 
     const triggerCabinetShake = useRef(() => {
       setNudgeShakeActive(false);
@@ -198,6 +247,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const showToastOnce = useRef((key: BeginnerToastKey, text: string) => {
       if (!enableToastsRef.current || shownToastsRef.current.has(key)) return;
       shownToastsRef.current.add(key);
+      onHintSeenRef.current?.(key);
       setActiveToast(text);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -238,6 +288,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     enableToastsRef.current = enableBeginnerToasts;
     onHudUpdateRef.current = onHudUpdate;
     onPerfUpdateRef.current = onPerfUpdate;
+    onHintSeenRef.current = onHintSeen;
+    onCreatureCapturedRef.current = onCreatureCaptured;
+    onWaveCheckpointRef.current = onWaveCheckpoint;
+    onHpDroppedRef.current = onHpDropped;
     onRoomFinishedRef.current = onRoomFinished;
     battleConfigRef.current = battleConfig;
     pausedRef.current = paused;
@@ -303,26 +357,43 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'kickback-save':
           case 'target-hit':
           case 'echo-bumper-hit':
+            audioEngine.playBumperPop();
+            break;
           case 'gravity-well-pulse':
             audioEngine.playBumperPop();
+            showToastOnce.current('gravity-well', zhCN.m25b.toastGravityWell);
             break;
           case 'pressure-plate-trigger':
             audioEngine.playPressurePlateTrigger();
+            showToastOnce.current('pressure-plate', zhCN.m25b.toastPressurePlate);
+            break;
+          case 'curse-tile-spawn':
+            showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
             break;
           case 'curse-tile-dispel':
             audioEngine.playCurseDispel();
+            showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
+            break;
+          case 'dungeon-chest-spawn':
+            showToastOnce.current('dungeon-chest', zhCN.m25b.toastDungeonChest);
             break;
           case 'dungeon-chest-hit':
             audioEngine.playChestLockBreak(false);
+            showToastOnce.current('dungeon-chest', zhCN.m25b.toastDungeonChest);
             break;
           case 'dungeon-chest-unseal':
             audioEngine.playChestLockBreak(true);
             break;
           case 'prism-laser-fire':
             audioEngine.playPrismLaser();
+            showToastOnce.current('prism-turret', zhCN.m25b.toastPrismTurret);
             break;
           case 'spinner-tick':
             audioEngine.playSpinnerTick();
+            break;
+          case 'brazier-lit':
+            audioEngine.playCoinChime();
+            showToastOnce.current('brazier', zhCN.m25b.toastBrazier);
             break;
           case 'rollover-lit':
           case 'capture-throw':
@@ -331,17 +402,19 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'mycelium-charge':
           case 'guard-post-up':
           case 'pickup-mote':
-          case 'brazier-lit':
             audioEngine.playCoinChime();
             break;
           case 'enemy-hit':
             audioEngine.playEnemyHit(event.secondaryValue > 0);
             break;
+          case 'camp-hole-enter':
+            audioEngine.playCoinChime();
+            showToastOnce.current('camp-hole', zhCN.m25b.toastCampHole);
+            break;
           case 'rollover-all-lit':
           case 'rail-arc':
           case 'chest-opened':
           case 'target-bank-cleared':
-          case 'camp-hole-enter':
           case 'mycelium-burst':
           case 'echo-bumper-burst':
           case 'cross-shot':
@@ -351,11 +424,34 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'deck-drop-safe':
             showToastOnce.current('safe-drop', zhCN.m25b.toastSafeDrop);
             break;
+          case 'capture-success':
+            audioEngine.playCaptureHeart();
+            if (sim.mode === 'dungeon' && event.targetId) {
+              onCreatureCapturedRef.current?.(event.targetId);
+            }
+            break;
+          case 'wave-cleared':
+            audioEngine.playCaptureHeart();
+            if (sim.mode === 'dungeon' && event.targetId === 'table-wave') {
+              const clearedStage = Math.max(1, Math.min(2, Math.floor(event.value || 1)));
+              const nextStage = Math.min(3, clearedStage + 1) as TableStageNumber;
+              onWaveCheckpointRef.current?.({
+                nextStage,
+                hp: sim.hp,
+                rankLevel: sim.rankLevel,
+                rankEnergy: sim.rankEnergy,
+                tableBondStacks: sim.tableBondStacks,
+                waveCoinsEarned: sim.waveCoinsEarned,
+                chestBonusCoins: sim.chestBonusCoins,
+                wavesCleared: sim.wavesCleared,
+                activeBallCount: sim.world.balls.length,
+              });
+              showToastOnce.current('wave-clear', zhCN.m25b.toastWaveCheckpoint);
+            }
+            break;
           case 'mercy-break':
           case 'enemy-break':
           case 'enemy-defeated':
-          case 'capture-success':
-          case 'wave-cleared':
           case 'stage-cleared':
           case 'room-cleared':
           case 'squad-joined':
@@ -394,8 +490,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             break;
           case 'ball-drained':
           case 'enemy-attack':
-          case 'capture-fail':
           case 'curse-tile-explode':
+            audioEngine.playDrainDrop();
+            if (sim.mode === 'dungeon' && sim.hp > 0) {
+              onHpDroppedRef.current?.(sim.hp, sim.chestBonusCoins);
+            }
+            break;
+          case 'capture-fail':
             audioEngine.playDrainDrop();
             break;
           default:
@@ -974,6 +1075,47 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             activeBallCount: sim.world.balls.length,
           });
         },
+        captureCreatureForDebug: (creatureId?: string) => {
+          const sim = simRef.current;
+          if (sim?.mode !== 'dungeon' || finishedNotifiedRef.current) return null;
+          const target =
+            sim.enemies.find((e) => e.alive && (!creatureId || e.creatureId === creatureId)) ??
+            sim.enemies.find((e) => e.alive);
+          const resolvedId = creatureId ?? target?.creatureId ?? null;
+          if (!resolvedId) return null;
+          if (target) {
+            target.captured = true;
+            target.alive = false;
+            target.hp = 0;
+            target.collider.active = false;
+          }
+          sim.capturedCreatureIds.push(resolvedId);
+          sim.unlockedSet.add(resolvedId);
+          sim.eventBus.push(
+            'capture-success',
+            target?.x ?? sim.layout.playfieldCenterX,
+            target?.y ?? 240,
+            1,
+            0,
+            resolvedId,
+          );
+          sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdateRef.current(snap);
+          return resolvedId;
+        },
+        clearCurrentWaveForDebug: () => {
+          const sim = simRef.current;
+          if (!sim || finishedNotifiedRef.current) return false;
+          const ok = clearSimWaveForDebug(sim);
+          if (!ok) return false;
+          sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdateRef.current(snap);
+          return true;
+        },
         grantRankEnergyForDebug: (amount: number) => {
           const sim = simRef.current;
           if (!sim) return;
@@ -1149,11 +1291,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Merged single compact opening launch capsule (positioned clear of top lanes & lower flippers) */}
+            {/* Merged single compact opening launch capsule (sits in top margin clear of active-deck badge & top mushroom bumper) */}
             {localHud.atPlungerRest && !openingHintDismissed && !autoFlipperBot && !paused && (
               <div
                 data-testid="opening-launch-hint"
-                className="pointer-events-none absolute top-11 right-2 left-2 z-10 flex justify-center transition-opacity duration-200"
+                className="pointer-events-none absolute top-2 right-2 left-12 z-10 flex justify-center transition-opacity duration-200"
               >
                 <span className="max-w-full truncate rounded-full border border-[#ffbe55]/75 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
                   {controlMode === 'one-hand'
@@ -1163,11 +1305,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Mid-battle contextual toast (never overlaps opening launch capsule or lower flippers) */}
+            {/* Mid-battle contextual toast (never overlaps opening launch capsule, top bumper, or capture pill) */}
             {activeToast && !paused && !localHud.atPlungerRest && (
               <div
                 data-testid="battle-tip-toast"
-                className="pointer-events-none absolute top-11 right-2 left-2 z-10 flex justify-center"
+                className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
+                  localHud.captureRingActive && !localHud.inLaunchLane
+                    ? 'top-8 left-2'
+                    : 'top-2 left-12'
+                }`}
               >
                 <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
                   {activeToast}

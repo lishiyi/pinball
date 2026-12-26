@@ -31,8 +31,14 @@ import {
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
   evolveCreature,
+  finishRunAsDefeatOrAbandon,
+  flushUnbankedTableCoins,
+  markHintSeen,
   markTutorialSeen,
   promoteSquadLeader,
+  recordMidBattleCapture,
+  recordMidBattleHpSync,
+  recordWaveCheckpoint,
   rerollStageRelics,
   resolveStageCleared,
   startNewRun,
@@ -655,5 +661,132 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(migrated?.activeRun?.pendingStageRest?.supportBonusCoins).toBe(
       bothPending.supportBonusCoins,
     );
+  });
+
+  it('persists captures and wave checkpoints immediately without losing rewards on defeat or double-counting on clear', () => {
+    const table1 = getExpeditionTable(1);
+    const wave1Coins = table1.stageCoins[1];
+    const wave2Coins = table1.stageCoins[2];
+    const wave3Coins = table1.stageCoins[3];
+
+    let save = startNewRun(createInitialSaveWithStarter('ember_fox'), 202604);
+    const startCoins = save.meta.starCoins;
+
+    // 1. Mid-battle capture immediately unlocks Pokedex & joins squad before wave clear
+    save = recordMidBattleCapture(save, 'slime_drop');
+    expect(save.meta.unlockedCreatures).toContain('slime_drop');
+    expect(save.activeRun!.squad).toContain('slime_drop');
+    expect(save.activeRun!.capturedInRun).toEqual(['slime_drop']);
+
+    // Duplicate capture awards candies immediately and increments tableBondStacks
+    save = recordMidBattleCapture(save, 'slime_drop');
+    expect(save.meta.candies.slime_drop).toBe(DUPLICATE_CAPTURE_CANDIES);
+    expect(save.activeRun!.tableBondStacks).toBe(1);
+
+    // 2. Taking damage mid-wave persists lowered HP so force-quit cannot restore full HP
+    save = recordMidBattleHpSync(save, 65, 8);
+    expect(save.activeRun!.hp).toBe(65);
+    expect(save.meta.starCoins).toBe(startCoins + 8);
+    const migratedMidWave = migrateSave(save);
+    expect(migratedMidWave?.activeRun?.hp).toBe(65);
+    expect(migratedMidWave?.meta.unlockedCreatures).toContain('slime_drop');
+
+    // 3. Clearing Wave 1 advances stage checkpoint to 2 and banks Wave 1 coins
+    save = recordWaveCheckpoint(save, {
+      nextStage: 2,
+      hp: 75,
+      rankLevel: 2,
+      rankEnergy: 120,
+      tableBondStacks: 1,
+      waveCoinsEarned: wave1Coins,
+      chestBonusCoins: 8,
+      wavesCleared: 1,
+      activeBallCount: 1,
+    });
+    expect(save.activeRun!.stage).toBe(2);
+    expect(save.activeRun!.hp).toBe(75);
+    expect(save.activeRun!.rankLevel).toBe(2);
+    expect(save.activeRun!.stagesCleared).toBe(1);
+    expect(save.meta.starCoins).toBe(startCoins + wave1Coins + 8);
+
+    // Round-trip save migration preserves checkpoint state and seenHints
+    save = markHintSeen(save, 'curse-tile');
+    const migratedCheckpoint = migrateSave(save);
+    expect(migratedCheckpoint?.activeRun?.stage).toBe(2);
+    expect(migratedCheckpoint?.activeRun?.tableWaveCoins).toBe(wave1Coins);
+    expect(migratedCheckpoint?.activeRun?.tableChestCoins).toBe(8);
+    expect(migratedCheckpoint?.activeRun?.tableCapturedIds).toEqual(['slime_drop', 'slime_drop']);
+    expect(migratedCheckpoint?.meta.seenHints).toEqual(['curse-tile']);
+
+    // 4. Branch A: Defeat after Wave 1 keeps caught creature, candies, and banked coins
+    const flushedDefeat = flushUnbankedTableCoins(save, wave1Coins, 12);
+    expect(flushedDefeat.meta.starCoins).toBe(startCoins + wave1Coins + 12);
+    const afterDefeat = finishRunAsDefeatOrAbandon(flushedDefeat);
+    expect(afterDefeat.activeRun).toBeNull();
+    expect(afterDefeat.meta.unlockedCreatures).toContain('slime_drop');
+    expect(afterDefeat.meta.candies.slime_drop).toBe(DUPLICATE_CAPTURE_CANDIES);
+    expect(afterDefeat.meta.starCoins).toBe(startCoins + wave1Coins + 12);
+
+    // 5. Branch B: Continuing through Wave 2 & Boss clear produces exact total with ZERO double-counting
+    save = recordWaveCheckpoint(save, {
+      nextStage: 3,
+      hp: 85,
+      rankLevel: 3,
+      rankEnergy: 260,
+      tableBondStacks: 1,
+      waveCoinsEarned: wave1Coins + wave2Coins,
+      chestBonusCoins: 8,
+      wavesCleared: 2,
+      activeBallCount: 2,
+    });
+    expect(save.activeRun!.stage).toBe(3);
+    expect(save.activeRun!.carryMultiball).toBe(true);
+
+    const cleared = resolveStageCleared(save, {
+      endingHp: 80,
+      capturedIds: ['slime_drop', 'slime_drop'],
+      waveCoinsEarned: wave1Coins + wave2Coins,
+      chestBonusCoins: 8,
+      clearedStage: 3,
+      wavesCleared: 3,
+      rankLevel: 3,
+      rankEnergy: 260,
+    });
+
+    // Compare against a clean single-shot clear with identical inputs -> meta coins, candies, waves must match exactly
+    const baselineStart = startNewRun(createInitialSaveWithStarter('ember_fox'), 202604);
+    const baseline = resolveStageCleared(baselineStart, {
+      endingHp: 80,
+      capturedIds: ['slime_drop', 'slime_drop'],
+      waveCoinsEarned: wave1Coins + wave2Coins,
+      chestBonusCoins: 8,
+      clearedStage: 3,
+      wavesCleared: 3,
+      rankLevel: 3,
+      rankEnergy: 260,
+    });
+
+    expect(cleared.meta.starCoins).toBe(baseline.meta.starCoins);
+    expect(cleared.meta.candies.slime_drop).toBe(baseline.meta.candies.slime_drop);
+    expect(cleared.activeRun!.coinsEarned).toBe(baseline.activeRun!.coinsEarned);
+    expect(cleared.activeRun!.stagesCleared).toBe(3);
+    expect(cleared.activeRun!.capturedInRun).toEqual(['slime_drop', 'slime_drop']);
+    expect(cleared.activeRun!.pendingStageRest!.coinsEarned).toBe(
+      baseline.activeRun!.pendingStageRest!.coinsEarned,
+    );
+    expect(cleared.activeRun!.pendingStageRest!.newUnlocks).toContain('slime_drop');
+    expect(cleared.activeRun!.pendingStageRest!.coinsEarned).toBeGreaterThanOrEqual(
+      wave1Coins + wave2Coins + wave3Coins + 8,
+    );
+
+    // Advancing to Table 2 resets per-table checkpoint accumulators cleanly
+    const advanced = completeStageRestAndAdvance(cleared, {
+      chosenRelicId: cleared.activeRun!.pendingStageRest!.relicChoices[0] ?? null,
+      campAction: { kind: 'heal' },
+    });
+    expect(advanced.save.activeRun?.tableNumber).toBe(2);
+    expect(advanced.save.activeRun?.stage).toBe(1);
+    expect(advanced.save.activeRun?.tableBankedCoins).toBeUndefined();
+    expect(advanced.save.activeRun?.tableCapturedIds).toBeUndefined();
   });
 });

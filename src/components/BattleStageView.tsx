@@ -11,6 +11,7 @@ import {
   PinballCanvas,
   type PinballCanvasHandle,
   type RoomFinishedOutcome,
+  type WaveCheckpointEvent,
 } from './PinballCanvas';
 
 export interface BattleStageViewProps {
@@ -20,6 +21,7 @@ export interface BattleStageViewProps {
   cameraMode: CameraMode;
   showPerfOverlay: boolean;
   enableBeginnerToasts: boolean;
+  seenHints?: readonly string[];
   seed: number;
   roomKey: string;
   roomLabel?: string;
@@ -33,6 +35,10 @@ export interface BattleStageViewProps {
   onStageBoxChange: (box: StageBox) => void;
   onHudUpdate: (hud: RoomHudSnapshot) => void;
   onPerfUpdate: (perf: PerfSnapshot) => void;
+  onHintSeen?: (hintKey: string) => void;
+  onCreatureCaptured?: (creatureId: string) => void;
+  onWaveCheckpoint?: (checkpoint: WaveCheckpointEvent) => void;
+  onHpDropped?: (hp: number, chestBonusCoins: number) => void;
   onRoomFinished: (outcome: RoomFinishedOutcome) => void;
   onSelectTableHeight: (height: TableHeightOption) => void;
   onToggleAutoFlipperBot: (enabled: boolean) => void;
@@ -49,6 +55,7 @@ export function BattleStageView({
   cameraMode,
   showPerfOverlay,
   enableBeginnerToasts,
+  seenHints,
   seed,
   roomKey,
   roomLabel,
@@ -62,6 +69,10 @@ export function BattleStageView({
   onStageBoxChange,
   onHudUpdate,
   onPerfUpdate,
+  onHintSeen,
+  onCreatureCaptured,
+  onWaveCheckpoint,
+  onHpDropped,
   onRoomFinished,
   onSelectTableHeight,
   onToggleAutoFlipperBot,
@@ -129,6 +140,7 @@ export function BattleStageView({
         cameraMode={cameraMode}
         showPerfOverlay={showPerfOverlay}
         enableBeginnerToasts={enableBeginnerToasts}
+        seenHints={seenHints}
         seed={seed}
         roomKey={roomKey}
         roomLabel={roomLabel}
@@ -142,6 +154,10 @@ export function BattleStageView({
         onStageBoxChange={onStageBoxChange}
         onHudUpdate={onHudUpdate}
         onPerfUpdate={onPerfUpdate}
+        onHintSeen={onHintSeen}
+        onCreatureCaptured={onCreatureCaptured}
+        onWaveCheckpoint={onWaveCheckpoint}
+        onHpDropped={onHpDropped}
         onRoomFinished={onRoomFinished}
         onSelectTableHeight={onSelectTableHeight}
         onToggleAutoFlipperBot={onToggleAutoFlipperBot}

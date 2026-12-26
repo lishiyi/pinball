@@ -321,6 +321,10 @@ export interface RoomBattleConfig {
   readonly floor?: number;
   readonly step?: number;
   readonly variantIndex?: number;
+  readonly tableVariantBase?: number;
+  readonly initialWaveCoinsEarned?: number;
+  readonly initialChestBonusCoins?: number;
+  readonly initialWavesCleared?: number;
   readonly squadIds?: readonly string[];
   readonly skillLevels?: Readonly<Record<string, number>>;
   readonly relicIds?: readonly string[];
@@ -1014,8 +1018,11 @@ export function createRoomSimulation(
 
   const continuousWaves =
     mode === 'dungeon' && (options?.stage !== undefined || options?.roomType === undefined);
-  const tableVariantBase = options?.variantIndex ?? seed;
+  const tableVariantBase = options?.tableVariantBase ?? options?.variantIndex ?? seed;
   const initialWaveIndex = (stage - 1) as 0 | 1 | 2;
+  const initialWaveCoinsEarned = Math.max(0, Math.floor(options?.initialWaveCoinsEarned ?? 0));
+  const initialChestBonusCoins = Math.max(0, Math.floor(options?.initialChestBonusCoins ?? 0));
+  const initialWavesCleared = Math.max(0, Math.floor(options?.initialWavesCleared ?? 0));
 
   return {
     mode,
@@ -1028,8 +1035,8 @@ export function createRoomSimulation(
     waveTransitionTimer: 0,
     waveBannerText: '',
     pendingWaveSpawns: [],
-    waveCoinsEarned: 0,
-    wavesCleared: 0,
+    waveCoinsEarned: initialWaveCoinsEarned,
+    wavesCleared: initialWavesCleared,
     roomType,
     floor,
     roomsClearedThisRun: options?.roomsClearedThisRun ?? Math.max(0, stage - 1),
@@ -1130,7 +1137,7 @@ export function createRoomSimulation(
     maxHp,
     damageTaken: 0,
     damageBySource: createDamageBySourceStats(),
-    chestBonusCoins: 0,
+    chestBonusCoins: initialChestBonusCoins,
     campHoleHealedThisStage: false,
     teamDamageFlashSeq: 0,
     lastDamageAmount: 0,
@@ -2711,7 +2718,7 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
       // Clear enemy curse traps from the cleared wave while keeping balls, motes, and table mechanics live
       clearCurseTiles(sim);
 
-      // Wave-clear sustain: base +5 HP (0.5❤) only; heart_sustain heals strictly once on full table clear
+      // Wave-clear sustain: base +10 HP (1❤ via WAVE_CLEAR_HEAL_HP); heart_sustain heals strictly once on full table clear
       const totalWaveHeal = roundToHalfHeart(WAVE_CLEAR_HEAL_HP, 0);
       const beforeHp = sim.hp;
       if (totalWaveHeal > 0) {
@@ -2800,6 +2807,22 @@ function checkRoomOrWaveCleared(sim: RoomSimulation): void {
       sim.wave,
     );
   }
+}
+
+/**
+ * Debug-only helper (gated behind ?debug=1) that defeats remaining enemies of the current wave
+ * and runs the genuine wave-clear transition & event emission.
+ */
+export function clearCurrentWaveForDebug(sim: RoomSimulation): boolean {
+  if (sim.mode !== 'dungeon' || sim.status !== 'playing') return false;
+  if (!sim.continuousWaves || sim.waveIndex >= WAVES_PER_TABLE - 1) return false;
+  for (const e of sim.enemies) {
+    e.alive = false;
+    e.hp = 0;
+    e.collider.active = false;
+  }
+  checkRoomOrWaveCleared(sim);
+  return true;
 }
 
 function triggerChestBreakBonus(sim: RoomSimulation, chest: SimEnemy, fromUlt = false): void {

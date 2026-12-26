@@ -7,10 +7,11 @@ import type {
   PerfSnapshot,
   PinballCanvasHandle,
   RoomFinishedOutcome,
+  WaveCheckpointEvent,
 } from './components/PinballCanvas';
 import type { RunSummaryInfo } from './components/RunResultView';
 import { UpdateBanner } from './components/UpdateBanner';
-import { formatHeartsValue, HP_PER_HEART } from './data/biomes';
+import { formatHeartsValue, HP_PER_HEART, type TableStageNumber } from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
 import type { StarterId } from './data/creatures';
 import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraConfig';
@@ -30,7 +31,12 @@ import {
   createInitialSaveWithStarter,
   evolveCreature,
   finishRunAsDefeatOrAbandon,
+  flushUnbankedTableCoins,
+  markHintSeen,
   markTutorialSeen,
+  recordMidBattleCapture,
+  recordMidBattleHpSync,
+  recordWaveCheckpoint,
   rerollStageRelics,
   resolveStageCleared,
   startNewRun,
@@ -234,13 +240,30 @@ export function App() {
   const controlMode: ControlMode = save?.meta.settings.controlMode ?? 'dual';
 
   const [saveWriteError, setSaveWriteError] = useState(false);
+  const [battleEntryStage, setBattleEntryStage] = useState<TableStageNumber>(1);
+  const saveRef = useRef<SaveData | null>(null);
+  saveRef.current = save;
 
   const commitSave = useCallback((next: SaveData) => {
+    saveRef.current = next;
     setSave(next);
     void saveManager.save(next).then((ok) => {
       setSaveWriteError(!ok);
     });
   }, []);
+
+  const updateSave = useCallback(
+    (updater: (current: SaveData) => SaveData): SaveData | null => {
+      const current = saveRef.current;
+      if (!current) return null;
+      const next = updater(current);
+      if (next !== current) {
+        commitSave(next);
+      }
+      return next;
+    },
+    [commitSave],
+  );
 
   // Boot: asynchronously load v2 save with corrupt/incompatible auto-backup detection
   useEffect(() => {
@@ -249,10 +272,12 @@ export function App() {
       if (!active) return;
       setSaveLoadIssue(issue);
       if (!loaded?.meta.starterPicked) {
+        saveRef.current = null;
         setSave(null);
         setPhase('starter');
         return;
       }
+      saveRef.current = loaded;
       setSave(loaded);
       if (loaded.activeRun?.pendingStageRest) {
         setPhase('reward');
@@ -312,11 +337,17 @@ export function App() {
       return undefined;
     }
     const run = save.activeRun;
+    const tableVariantBase = run.runSeed + 31;
+    const variantIndex = run.stage === 1 ? tableVariantBase : tableVariantBase + run.stage * 31;
     return {
       mode: 'dungeon',
       tableNumber: run.tableNumber,
       stage: run.stage,
-      variantIndex: run.runSeed + run.stage * 31,
+      variantIndex,
+      tableVariantBase,
+      initialWaveCoinsEarned: run.tableWaveCoins ?? 0,
+      initialChestBonusCoins: run.tableChestCoins ?? 0,
+      initialWavesCleared: run.tableWavesClearedCount ?? Math.max(0, run.stage - 1),
       squadIds: run.squad,
       skillLevels: run.skillLevels,
       relicIds: run.relicIds,
@@ -333,21 +364,19 @@ export function App() {
     };
   }, [quickSandboxBattle, save]);
 
+  const activeRunSeed = save?.activeRun?.runSeed ?? null;
+  const activeRunTable = save?.activeRun?.tableNumber ?? null;
+
   const roomKey = useMemo(() => {
     if (quickSandboxBattle) return `sandbox-${seed}`;
-    if (!save?.activeRun) return 'idle';
-    return `${save.activeRun.runSeed}-t${save.activeRun.tableNumber}-s${save.activeRun.stage}`;
-  }, [quickSandboxBattle, save, seed]);
+    if (activeRunSeed === null || activeRunTable === null) return 'idle';
+    return `${activeRunSeed}-t${activeRunTable}-entry${battleEntryStage}`;
+  }, [activeRunSeed, activeRunTable, battleEntryStage, quickSandboxBattle, seed]);
 
   const roomSeed = useMemo(() => {
-    if (quickSandboxBattle || !save?.activeRun) return seed;
-    return deriveStageSeed(
-      save.activeRun.runSeed,
-      save.activeRun.tableNumber,
-      save.activeRun.stage,
-      'encounter',
-    );
-  }, [quickSandboxBattle, save, seed]);
+    if (quickSandboxBattle || activeRunSeed === null || activeRunTable === null) return seed;
+    return deriveStageSeed(activeRunSeed, activeRunTable, battleEntryStage, 'encounter');
+  }, [activeRunSeed, activeRunTable, battleEntryStage, quickSandboxBattle, seed]);
 
   const isPaused =
     isLandscapeBlocked ||
@@ -511,32 +540,61 @@ export function App() {
   }, [commitSave, save]);
 
   const handleEnterActiveTable = useCallback(() => {
-    if (!save?.activeRun) return;
+    const current = saveRef.current;
+    if (!current?.activeRun) return;
     setQuickSandboxBattle(false);
     setManualPause(false);
+    setBattleEntryStage(current.activeRun.stage);
     lastDamageSeqRef.current = 0;
-    if (!save.meta.tutorialSeen) {
+    if (!current.meta.tutorialSeen) {
       setGuideFirstVisit(true);
       setGuideOpen(true);
     }
     setPhase('battle');
-  }, [save]);
+  }, []);
 
   const handleCloseGuide = useCallback(() => {
     setGuideOpen(false);
     setGuideFirstVisit(false);
-    if (save && !save.meta.tutorialSeen) {
-      commitSave(markTutorialSeen(save));
-    }
-  }, [commitSave, save]);
+    updateSave((cur) => (cur.meta.tutorialSeen ? cur : markTutorialSeen(cur)));
+  }, [updateSave]);
+
+  const handleHintSeen = useCallback(
+    (hintKey: string) => {
+      updateSave((cur) => markHintSeen(cur, hintKey));
+    },
+    [updateSave],
+  );
+
+  const handleCreatureCaptured = useCallback(
+    (creatureId: string) => {
+      updateSave((cur) => recordMidBattleCapture(cur, creatureId));
+    },
+    [updateSave],
+  );
+
+  const handleWaveCheckpoint = useCallback(
+    (checkpoint: WaveCheckpointEvent) => {
+      updateSave((cur) => recordWaveCheckpoint(cur, checkpoint));
+    },
+    [updateSave],
+  );
+
+  const handleHpDropped = useCallback(
+    (hp: number, chestBonusCoins: number) => {
+      updateSave((cur) => recordMidBattleHpSync(cur, hp, chestBonusCoins));
+    },
+    [updateSave],
+  );
 
   const handleRoomFinished = useCallback(
     (outcome: RoomFinishedOutcome) => {
-      if (!save?.activeRun) return;
-      const run = save.activeRun;
+      const current = saveRef.current;
+      if (!current?.activeRun) return;
+      const run = current.activeRun;
       if (outcome.status === 'victory') {
         audioEngine.playStinger('victory', run.tableNumber);
-        const next = resolveStageCleared(save, {
+        const next = resolveStageCleared(current, {
           endingHp: outcome.hp,
           capturedIds: outcome.capturedIds,
           chestBonusCoins: outcome.chestBonusCoins,
@@ -572,33 +630,40 @@ export function App() {
         }
       } else {
         audioEngine.playStinger('defeat', run.tableNumber);
+        const flushed = flushUnbankedTableCoins(
+          current,
+          outcome.waveCoinsEarned,
+          outcome.chestBonusCoins,
+        );
+        const finalRun = flushed.activeRun ?? run;
         setRunSummary({
           victory: false,
-          tableNumber: run.tableNumber,
-          stagesCleared: run.stagesCleared,
-          coinsEarned: run.coinsEarned,
-          capturedIds: run.capturedInRun,
-          bossBabiesUnlocked: run.bossBabiesUnlockedInRun ?? [],
+          tableNumber: finalRun.tableNumber,
+          stagesCleared: finalRun.stagesCleared,
+          coinsEarned: finalRun.coinsEarned,
+          capturedIds: finalRun.capturedInRun,
+          bossBabiesUnlocked: finalRun.bossBabiesUnlockedInRun ?? [],
         });
-        commitSave(finishRunAsDefeatOrAbandon(save));
+        commitSave(finishRunAsDefeatOrAbandon(flushed));
         setPhase('result');
       }
     },
-    [commitSave, save],
+    [commitSave],
   );
 
   const handleClaimStageRest = useCallback(
     (chosenRelicId: string | null, campAction: CampSupplyAction | null) => {
-      const run = save?.activeRun;
+      const current = saveRef.current;
+      const run = current?.activeRun;
       const pending = run?.pendingStageRest;
-      if (!save || !run || !pending) return;
+      if (!current || !run || !pending) return;
 
       const {
         save: next,
         runCompleted,
         campSummary,
         hatchedCreatureId,
-      } = completeStageRestAndAdvance(save, {
+      } = completeStageRestAndAdvance(current, {
         chosenRelicId,
         campAction,
       });
@@ -631,33 +696,39 @@ export function App() {
         setPhase('map');
       } else {
         setManualPause(false);
+        if (next.activeRun) {
+          setBattleEntryStage(next.activeRun.stage);
+        }
         setPhase('battle');
       }
     },
-    [commitSave, save],
+    [commitSave],
   );
 
   const handleToggleControlMode = useCallback(() => {
-    if (!save) return;
-    const nextMode: ControlMode = controlMode === 'dual' ? 'one-hand' : 'dual';
-    commitSave({
-      ...save,
-      meta: {
-        ...save.meta,
-        settings: { ...save.meta.settings, controlMode: nextMode },
-      },
+    updateSave((cur) => {
+      const nextMode: ControlMode = cur.meta.settings.controlMode === 'dual' ? 'one-hand' : 'dual';
+      return {
+        ...cur,
+        meta: {
+          ...cur.meta,
+          settings: { ...cur.meta.settings, controlMode: nextMode },
+        },
+      };
     });
-  }, [commitSave, controlMode, save]);
+  }, [updateSave]);
 
   const handleAbandonRun = useCallback(() => {
     setManualPause(false);
     setGuideOpen(false);
-    if (quickSandboxBattle || !save?.activeRun) {
+    const current = saveRef.current;
+    if (quickSandboxBattle || !current?.activeRun) {
       setQuickSandboxBattle(false);
-      setPhase(save?.meta.starterPicked ? 'home' : 'starter');
+      setPhase(current?.meta.starterPicked ? 'home' : 'starter');
       return;
     }
-    const run = save.activeRun;
+    const flushed = flushUnbankedTableCoins(current, hud.waveCoinsEarned, hud.chestBonusCoins);
+    const run = flushed.activeRun ?? current.activeRun;
     setRunSummary({
       victory: false,
       tableNumber: run.tableNumber,
@@ -666,9 +737,9 @@ export function App() {
       capturedIds: run.capturedInRun,
       bossBabiesUnlocked: run.bossBabiesUnlockedInRun ?? [],
     });
-    commitSave(finishRunAsDefeatOrAbandon(save));
+    commitSave(finishRunAsDefeatOrAbandon(flushed));
     setPhase('result');
-  }, [commitSave, quickSandboxBattle, save]);
+  }, [commitSave, hud.chestBonusCoins, hud.waveCoinsEarned, quickSandboxBattle]);
 
   const handleRerollSeed = useCallback(() => {
     setSeed((prev) => ((prev * 1664525 + 1013904223) >>> 0) % 99999);
@@ -786,6 +857,9 @@ export function App() {
       completeRoomForDebug: (capturedIds) => {
         canvasHandleRef.current?.forceRoomClearForDebug(capturedIds);
       },
+      captureCreatureForDebug: (creatureId) =>
+        canvasHandleRef.current?.captureCreatureForDebug(creatureId) ?? null,
+      clearCurrentWaveForDebug: () => canvasHandleRef.current?.clearCurrentWaveForDebug() ?? false,
       grantRankEnergyForDebug: (amount) => {
         canvasHandleRef.current?.grantRankEnergyForDebug(amount);
       },
@@ -1080,7 +1154,8 @@ export function App() {
               tableHeight={tableHeight}
               cameraMode={cameraMode}
               showPerfOverlay={showPerfOverlay}
-              enableBeginnerToasts={!quickSandboxBattle && (save?.meta.totalRuns ?? 1) <= 2}
+              enableBeginnerToasts={!quickSandboxBattle}
+              seenHints={save?.meta.seenHints}
               seed={roomSeed}
               roomKey={roomKey}
               roomLabel={
@@ -1098,6 +1173,10 @@ export function App() {
               onStageBoxChange={setStageBox}
               onHudUpdate={setHud}
               onPerfUpdate={setPerfMetrics}
+              onHintSeen={handleHintSeen}
+              onCreatureCaptured={handleCreatureCaptured}
+              onWaveCheckpoint={handleWaveCheckpoint}
+              onHpDropped={handleHpDropped}
               onRoomFinished={handleRoomFinished}
               onSelectTableHeight={(h) => setDebugHeightOverride(h)}
               onToggleAutoFlipperBot={setAutoFlipperBot}

@@ -14,6 +14,7 @@ import type {
   SimEnemy,
   SimPickupMote,
 } from '../tableSimulation';
+import { drawGimmickTag } from './dungeonGimmickRenderer';
 import {
   computeBallVelocityStretch,
   computeBumperJellyScale,
@@ -1668,6 +1669,15 @@ export function renderCampHole(
   ctx.textBaseline = 'middle';
   ctx.fillText('🔥', 0, 1);
   ctx.restore();
+
+  drawGimmickTag(
+    ctx,
+    x,
+    y + radius + 8.5,
+    dimmed ? '上射' : '回血',
+    dimmed ? 'muted' : 'loot',
+    '#ff9f43',
+  );
 }
 
 export function renderMyceliumRing(
@@ -1784,8 +1794,12 @@ export function renderMyceliumRing(
   ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.75)';
   ctx.fillText(icon, 0, -4);
   ctx.font = 'bold 8px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#fff5d4' : 'rgba(255, 248, 236, 0.68)';
-  ctx.fillText(theme === 'vortex' ? `传送 ${charge}/${maxCharge}` : `${charge}/${maxCharge}`, 0, 9);
+  ctx.fillStyle = charge > 0 ? '#fff5d4' : 'rgba(255, 248, 236, 0.78)';
+  ctx.fillText(
+    theme === 'vortex' ? `传送 ${charge}/${maxCharge}` : `充能 ${charge}/${maxCharge}`,
+    0,
+    9,
+  );
 
   ctx.restore();
 }

@@ -126,6 +126,8 @@ export interface PinballDebugActions {
   nudgeTable?: () => boolean;
   startQuickBattle?: () => void;
   completeRoomForDebug?: (capturedIds?: string[]) => void;
+  captureCreatureForDebug?: (creatureId?: string) => string | null;
+  clearCurrentWaveForDebug?: () => boolean;
   grantRankEnergyForDebug?: (amount: number) => void;
   triggerMultiballForDebug?: () => void;
 }

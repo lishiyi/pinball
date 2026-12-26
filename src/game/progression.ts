@@ -91,6 +91,20 @@ export function markTutorialSeen(save: SaveData): SaveData {
   };
 }
 
+export function markHintSeen(save: SaveData, hintKey: string): SaveData {
+  if (!hintKey || hintKey.length > 32) return save;
+  const existing = save.meta.seenHints ?? [];
+  if (existing.includes(hintKey)) return save;
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      seenHints: [...existing, hintKey].slice(0, 32),
+    },
+  };
+}
+
 function pickStartingRelics(runSeed: number, campLevels: CampLevels): string[] {
   const mode = getCampStartingRelicMode(campLevels);
   if (mode === 'none') return [];
@@ -399,11 +413,228 @@ export interface StageClearInput {
   readonly activeBallCount?: number;
 }
 
+export interface WaveCheckpointInput {
+  readonly nextStage: TableStageNumber;
+  readonly hp: number;
+  readonly rankLevel: number;
+  readonly rankEnergy: number;
+  readonly tableBondStacks: number;
+  readonly waveCoinsEarned: number;
+  readonly chestBonusCoins: number;
+  readonly wavesCleared: number;
+  readonly activeBallCount?: number;
+}
+
+/**
+ * Immediately commits a mid-battle creature capture to meta Pokedex/candies and activeRun squad/bond
+ * so defeat, abandon, or iOS background termination never loses a caught creature.
+ */
+export function recordMidBattleCapture(save: SaveData, creatureId: string): SaveData {
+  const run = save.activeRun;
+  if (!run || run.pendingStageRest || !creatureId) return save;
+
+  const unlocked = new Set(save.meta.unlockedCreatures);
+  const candies: Record<string, number> = { ...save.meta.candies };
+  const tableNewUnlocks = [...(run.tableNewUnlocks ?? [])];
+  const tableCandiesEarned: Record<string, number> = { ...(run.tableCandiesEarned ?? {}) };
+  const squad = [...run.squad];
+  const skillLevels: Record<string, number> = { ...run.skillLevels };
+  let tableBondStacks = Math.max(0, Math.min(MAX_TABLE_BOND_STACKS, run.tableBondStacks));
+  let tableBondStacksGained = run.tableBondStacksGained ?? 0;
+
+  if (!unlocked.has(creatureId)) {
+    unlocked.add(creatureId);
+    if (!tableNewUnlocks.includes(creatureId)) {
+      tableNewUnlocks.push(creatureId);
+    }
+  } else {
+    candies[creatureId] = (candies[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
+    tableCandiesEarned[creatureId] =
+      (tableCandiesEarned[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
+  }
+
+  if (squad.length < 3 && !squad.includes(creatureId)) {
+    squad.push(creatureId);
+    skillLevels[creatureId] = 1;
+  } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
+    tableBondStacks += 1;
+    tableBondStacksGained = Math.min(MAX_TABLE_BOND_STACKS, tableBondStacksGained + 1);
+  }
+
+  const metaSquad = [...save.meta.squad];
+  for (const id of squad) {
+    if (metaSquad.length < 3 && !metaSquad.includes(id)) {
+      metaSquad.push(id);
+    }
+  }
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      unlockedCreatures: Array.from(unlocked),
+      candies,
+      squad: metaSquad,
+    },
+    activeRun: {
+      ...run,
+      squad,
+      skillLevels,
+      tableBondStacks,
+      capturedInRun: [...run.capturedInRun, creatureId],
+      tableCapturedIds: [...(run.tableCapturedIds ?? []), creatureId],
+      tableNewUnlocks,
+      tableCandiesEarned,
+      tableBondStacksGained,
+    },
+  };
+}
+
+/**
+ * Persists a wave-clear checkpoint (next wave stage, healed HP, Rank, Bond, and banked wave/chest coins)
+ * so reloading/restarting resumes at the next wave and neither loses coins nor allows free full-table resets.
+ */
+export function recordWaveCheckpoint(save: SaveData, input: WaveCheckpointInput): SaveData {
+  const run = save.activeRun;
+  if (!run || run.pendingStageRest) return save;
+
+  const safeHp = Math.min(
+    run.maxHp,
+    roundToHalfHeart(Math.max(HP_PER_HALF_HEART, input.hp), HP_PER_HALF_HEART),
+  );
+  const nextStage = Math.max(run.stage, Math.min(3, input.nextStage)) as TableStageNumber;
+  const nextRankEnergy = Math.max(run.rankEnergy, Math.floor(input.rankEnergy));
+  const nextRankLevel = Math.max(
+    run.rankLevel,
+    Math.min(
+      MAX_RANK_LEVEL,
+      Math.floor(input.rankLevel || computeRankLevelFromEnergy(nextRankEnergy)),
+    ),
+  );
+  const nextBondStacks = Math.max(
+    run.tableBondStacks,
+    Math.min(MAX_TABLE_BOND_STACKS, Math.floor(input.tableBondStacks)),
+  );
+  const nextWaveCoins = Math.max(run.tableWaveCoins ?? 0, Math.floor(input.waveCoinsEarned));
+  const nextChestCoins = Math.max(run.tableChestCoins ?? 0, Math.floor(input.chestBonusCoins));
+  const targetRawBanked = nextWaveCoins + nextChestCoins;
+  const prevBanked = run.tableBankedCoins ?? 0;
+  const coinDelta = Math.max(0, targetRawBanked - prevBanked);
+
+  const prevWavesCounted = run.tableWavesClearedCount ?? 0;
+  const nextWavesCounted = Math.min(2, Math.max(prevWavesCounted, Math.floor(input.wavesCleared)));
+  const waveDelta = Math.max(0, nextWavesCounted - prevWavesCounted);
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      starCoins: save.meta.starCoins + coinDelta,
+    },
+    activeRun: {
+      ...run,
+      stage: nextStage,
+      hp: safeHp,
+      rankLevel: nextRankLevel,
+      rankEnergy: nextRankEnergy,
+      tableBondStacks: nextBondStacks,
+      carryMultiball: (input.activeBallCount ?? 1) >= 2,
+      coinsEarned: run.coinsEarned + coinDelta,
+      stagesCleared: run.stagesCleared + waveDelta,
+      tableBankedCoins: prevBanked + coinDelta,
+      tableWaveCoins: nextWaveCoins,
+      tableChestCoins: nextChestCoins,
+      tableWavesClearedCount: nextWavesCounted,
+    },
+  };
+}
+
+/**
+ * Persists mid-wave HP reductions (and any unbanked chest coins) so force-quitting after taking damage
+ * cannot restore pre-damage HP on reload.
+ */
+export function recordMidBattleHpSync(
+  save: SaveData,
+  hp: number,
+  chestBonusCoins?: number,
+): SaveData {
+  const run = save.activeRun;
+  if (!run || run.pendingStageRest || hp <= 0) return save;
+
+  const safeHp = Math.min(
+    run.maxHp,
+    roundToHalfHeart(Math.max(HP_PER_HALF_HEART, hp), HP_PER_HALF_HEART),
+  );
+  const nextChestCoins = Math.max(
+    run.tableChestCoins ?? 0,
+    Math.floor(chestBonusCoins ?? run.tableChestCoins ?? 0),
+  );
+  const targetRawBanked = (run.tableWaveCoins ?? 0) + nextChestCoins;
+  const prevBanked = run.tableBankedCoins ?? 0;
+  const coinDelta = Math.max(0, targetRawBanked - prevBanked);
+
+  if (safeHp >= run.hp && coinDelta === 0) return save;
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      starCoins: save.meta.starCoins + coinDelta,
+    },
+    activeRun: {
+      ...run,
+      hp: Math.min(run.hp, safeHp),
+      coinsEarned: run.coinsEarned + coinDelta,
+      tableBankedCoins: prevBanked + coinDelta,
+      tableChestCoins: nextChestCoins,
+    },
+  };
+}
+
+/**
+ * Banks any unbanked raw wave/chest coins earned during the current wave before defeat or abandon,
+ * ensuring coins collected from chests or waves are never lost when a run ends early.
+ */
+export function flushUnbankedTableCoins(
+  save: SaveData,
+  waveCoinsEarned = 0,
+  chestBonusCoins = 0,
+): SaveData {
+  const run = save.activeRun;
+  if (!run) return save;
+
+  const nextWaveCoins = Math.max(run.tableWaveCoins ?? 0, Math.floor(waveCoinsEarned));
+  const nextChestCoins = Math.max(run.tableChestCoins ?? 0, Math.floor(chestBonusCoins));
+  const targetRawBanked = nextWaveCoins + nextChestCoins;
+  const prevBanked = run.tableBankedCoins ?? 0;
+  const coinDelta = Math.max(0, targetRawBanked - prevBanked);
+  if (coinDelta === 0) return save;
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    meta: {
+      ...save.meta,
+      starCoins: save.meta.starCoins + coinDelta,
+    },
+    activeRun: {
+      ...run,
+      coinsEarned: run.coinsEarned + coinDelta,
+      tableBankedCoins: prevBanked + coinDelta,
+      tableWaveCoins: nextWaveCoins,
+      tableChestCoins: nextChestCoins,
+    },
+  };
+}
+
 /**
  * Resolves clearing a table (all 3 continuous waves ending in Boss) or a legacy single-stage checkpoint:
- * - Orthogonal meta Pokedex unlock / duplicate candies (+3)
+ * - Orthogonal meta Pokedex unlock / duplicate candies (+3), deduplicating captures already committed mid-battle
  * - Orthogonal in-run squad auto-join (< 3, no duplicate ID) OR in-table +8% bond stack (max 3)
- * - Accumulated wave coins + Boss/stage coins + chest bonus × Rank/Relic/Support coin multipliers
+ * - Accumulated wave coins + Boss/stage coins + chest bonus × Rank/Relic/Support coin multipliers (net of wave-checkpoint deposits)
  * - Base post-battle heal (+10 HP + relic extraPostBattleHeal, quantized to 5 HP)
  * - Rolls 3 Relic choices for cross-table rest whenever another table follows
  */
@@ -421,15 +652,35 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const squad = [...run.squad];
   const skillLevels: Record<string, number> = { ...run.skillLevels };
   let tableBondStacks = Math.max(0, Math.min(MAX_TABLE_BOND_STACKS, run.tableBondStacks));
-  let bondStacksGained = 0;
-  const newUnlocks: string[] = [];
-  const candiesEarned: Record<string, number> = {};
+
+  // Preserve summary items already committed mid-battle on this table, and subtract them by multiset
+  // from input.capturedIds so live captures are never double-processed while direct calls still work.
+  const alreadyProcessedCaptures = [...(run.tableCapturedIds ?? [])];
+  const skipCounts = new Map<string, number>();
+  for (const id of alreadyProcessedCaptures) {
+    skipCounts.set(id, (skipCounts.get(id) ?? 0) + 1);
+  }
+
+  let bondStacksGained = run.tableBondStacksGained ?? 0;
+  const newUnlocks: string[] = [...(run.tableNewUnlocks ?? [])];
+  const candiesEarned: Record<string, number> = { ...(run.tableCandiesEarned ?? {}) };
+  const newlyProcessedCaptures: string[] = [];
 
   for (const creatureId of input.capturedIds) {
+    const remainingSkips = skipCounts.get(creatureId) ?? 0;
+    if (remainingSkips > 0) {
+      skipCounts.set(creatureId, remainingSkips - 1);
+      continue;
+    }
+
+    newlyProcessedCaptures.push(creatureId);
+
     // 1. Out-of-run Pokedex & candies (always unlocks new Pokedex entry even if squad is full)
     if (!unlocked.has(creatureId)) {
       unlocked.add(creatureId);
-      newUnlocks.push(creatureId);
+      if (!newUnlocks.includes(creatureId)) {
+        newUnlocks.push(creatureId);
+      }
     } else {
       candies[creatureId] = (candies[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
       candiesEarned[creatureId] = (candiesEarned[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
@@ -441,9 +692,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       skillLevels[creatureId] = 1;
     } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
       tableBondStacks += 1;
-      bondStacksGained += 1;
+      bondStacksGained = Math.min(MAX_TABLE_BOND_STACKS, bondStacksGained + 1);
     }
   }
+
+  const allTableCapturedIds = [...alreadyProcessedCaptures, ...newlyProcessedCaptures];
 
   let bossFirstClearBabyId: string | null = null;
   let bossRepeatCandyId: string | null = null;
@@ -483,8 +736,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     ),
   );
 
-  const chestBonusCoins = Math.max(0, Math.floor(input.chestBonusCoins ?? 0));
-  const waveBonusCoins = Math.max(0, Math.floor(input.waveCoinsEarned ?? 0));
+  const chestBonusCoins = Math.max(
+    run.tableChestCoins ?? 0,
+    Math.floor(input.chestBonusCoins ?? 0),
+  );
+  const waveBonusCoins = Math.max(run.tableWaveCoins ?? 0, Math.floor(input.waveCoinsEarned ?? 0));
   const stageBaseCoins = (tableCfg.stageCoins[clearedStage] ?? 20) + waveBonusCoins;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
@@ -496,6 +752,8 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const coinMult = rankCoinMult * relicBonuses.coinRewardMult * supportCoinMult;
   const coinsEarned = Math.round(rawCoins * coinMult);
   const supportBonusCoins = Math.max(0, coinsEarned - coinsAfterRelic);
+  const alreadyBankedCoins = run.tableBankedCoins ?? 0;
+  const remainingCoinsDelta = Math.max(0, coinsEarned - alreadyBankedCoins);
 
   // Offer Relic 3-choice on cross-table rest (Table 1/2 clear) or legacy stage 1/2 rest; none on final table clear
   const offersRestChoices = !isTableBoss || hasNextTable;
@@ -520,7 +778,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     supportBonusCoins,
     bondStacksGained,
     hpHealed: actualHealed,
-    capturedIds: [...input.capturedIds],
+    capturedIds: allTableCapturedIds,
     newUnlocks,
     candiesEarned,
     relicChoices,
@@ -546,14 +804,16 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     bossFirstClearBabyId && !(run.bossBabiesUnlockedInRun ?? []).includes(bossFirstClearBabyId)
       ? [...(run.bossBabiesUnlockedInRun ?? []), bossFirstClearBabyId]
       : (run.bossBabiesUnlockedInRun ?? []);
-  const wavesClearedDelta = Math.max(1, Math.floor(input.wavesCleared ?? 1));
+  const alreadyCountedWaves = run.tableWavesClearedCount ?? 0;
+  const totalWavesForTable = Math.max(alreadyCountedWaves + 1, Math.floor(input.wavesCleared ?? 1));
+  const wavesClearedDelta = Math.max(1, totalWavesForTable - alreadyCountedWaves);
 
   return {
     ...save,
     updatedAt: Date.now(),
     meta: {
       ...save.meta,
-      starCoins: save.meta.starCoins + coinsEarned,
+      starCoins: save.meta.starCoins + remainingCoinsDelta,
       unlockedCreatures: Array.from(unlocked),
       candies,
       squad: metaSquad,
@@ -567,14 +827,22 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       hp: healedHp,
       squad,
       skillLevels,
-      coinsEarned: run.coinsEarned + coinsEarned,
-      capturedInRun: [...run.capturedInRun, ...input.capturedIds],
+      coinsEarned: run.coinsEarned + remainingCoinsDelta,
+      capturedInRun: [...run.capturedInRun, ...newlyProcessedCaptures],
       bossBabiesUnlockedInRun,
       stagesCleared: run.stagesCleared + wavesClearedDelta,
       rankLevel: nextRankLevel,
       rankEnergy: nextRankEnergy,
       tableBondStacks,
       carryMultiball: !isTableBoss && (input.activeBallCount ?? 1) >= 2,
+      tableBankedCoins: Math.max(alreadyBankedCoins, coinsEarned),
+      tableWaveCoins: waveBonusCoins,
+      tableChestCoins: chestBonusCoins,
+      tableCapturedIds: allTableCapturedIds,
+      tableNewUnlocks: newUnlocks,
+      tableCandiesEarned: candiesEarned,
+      tableBondStacksGained: bondStacksGained,
+      tableWavesClearedCount: totalWavesForTable,
       pendingStageRest,
     },
   };
@@ -717,6 +985,14 @@ export function completeStageRestAndAdvance(
           rankEnergy: 0,
           tableBondStacks: 0,
           carryMultiball: false,
+          tableCapturedIds: undefined,
+          tableNewUnlocks: undefined,
+          tableCandiesEarned: undefined,
+          tableBondStacksGained: undefined,
+          tableBankedCoins: undefined,
+          tableWaveCoins: undefined,
+          tableChestCoins: undefined,
+          tableWavesClearedCount: undefined,
           pendingStageRest: null,
         },
       },
@@ -745,6 +1021,14 @@ export function completeStageRestAndAdvance(
       skillLevels,
       relicIds: nextRelics,
       tableBondStacks,
+      tableCapturedIds: undefined,
+      tableNewUnlocks: undefined,
+      tableCandiesEarned: undefined,
+      tableBondStacksGained: undefined,
+      tableBankedCoins: undefined,
+      tableWaveCoins: undefined,
+      tableChestCoins: undefined,
+      tableWavesClearedCount: undefined,
       pendingStageRest: null,
     },
   };

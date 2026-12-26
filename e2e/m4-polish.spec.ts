@@ -147,6 +147,7 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       window.localStorage.setItem('pokopinball:save_v1', raw);
     }, corruptPayload);
 
+    await page.clock.install();
     await page.goto('./?debug=1');
 
     // 1. Corrupt save banner appears on starter screen & raw string is preserved in backup key
@@ -164,10 +165,12 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     await page.getByTestId('home-new-run-btn').click();
     await page.getByTestId('enter-table-1-btn').click();
     await expect(page.getByTestId('battle-guide-modal')).toBeVisible();
+    // First-visit guide must stay concise (2 quickstart cards: launch + flippers, no desktop shortcuts)
+    await expect(page.getByTestId('battle-guide-modal')).not.toContainText('空格/E');
     await page.getByTestId('battle-guide-close-btn').click();
     await expect(page.getByTestId('pinball-canvas')).toBeVisible();
 
-    // 2. Single merged opening launch hint pill (no overlapping battle-tip-toast, positioned high)
+    // 2. Single merged opening launch hint pill (no overlapping battle-tip-toast, clear of lower-center mushroom bumper)
     const openingHint = page.getByTestId('opening-launch-hint');
     await expect(openingHint).toBeVisible();
     await expect(page.getByTestId('battle-tip-toast')).toHaveCount(0);
@@ -176,8 +179,8 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     expect(canvasBox).not.toBeNull();
     expect(hintBox).not.toBeNull();
     if (canvasBox && hintBox) {
-      // Must stay well above the lower flipper/drain half of the canvas
-      expect(hintBox.y + hintBox.height).toBeLessThan(canvasBox.y + canvasBox.height * 0.45);
+      // Lower-center bumper starts around ~9.8% of canvas height (y=703 in 640..1280); keep hint cleanly above it
+      expect(hintBox.y + hintBox.height).toBeLessThan(canvasBox.y + canvasBox.height * 0.095);
     }
 
     // Launch ball and confirm opening hint fades away immediately
@@ -277,7 +280,12 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     );
     expect(pausedAfterReturn).toBe(true);
 
-    // 5. PauseModal two-step inline abandon confirmation (Cancel left, Confirm right, 400ms guard) & auto-reset on cancel/close
+    // 5. PauseModal two-step inline abandon confirmation (Cancel left, Confirm right, 400ms guard via deterministic clock) & auto-reset on cancel/close
+    const pauseNow = async () => {
+      const browserNow = await page.evaluate(() => Date.now());
+      await page.clock.pauseAt(browserNow + 50);
+    };
+    await pauseNow();
     await page.getByTestId('pause-abandon-btn').click();
     await expect(page.getByTestId('pause-abandon-confirm')).toBeVisible();
     await expect(page.getByTestId('pause-modal')).toBeVisible();
@@ -300,6 +308,7 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     // Opening confirm, resuming, and re-pausing must auto-reset confirm state
     await page.getByTestId('pause-abandon-btn').click();
     await expect(page.getByTestId('pause-abandon-confirm')).toBeVisible();
+    await page.clock.resume();
     await page.getByTestId('pause-resume-btn').click();
     await expect(page.getByTestId('pause-modal')).toBeHidden();
     await expect
@@ -308,9 +317,12 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
 
     await page.getByTestId('battle-pause-btn').click();
     await expect(page.getByTestId('pause-abandon-confirm')).toBeHidden();
+    await pauseNow();
     await page.getByTestId('pause-abandon-btn').click();
     await expect(abandonConfirmBtn).toBeDisabled();
-    await expect(abandonConfirmBtn).toBeEnabled({ timeout: 2000 });
+    await page.clock.fastForward(450);
+    await expect(abandonConfirmBtn).toBeEnabled();
+    await page.clock.resume();
     await abandonConfirmBtn.click();
     await expect(page.getByTestId('run-result-view')).toBeVisible();
   });
@@ -446,5 +458,99 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     await modeToggle.click();
     await expect(modeToggle).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('pause-resume-btn').click();
+  });
+
+  test('persists mid-battle captures and wave checkpoints across reload and abandon', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto('./?debug=1');
+    await page.getByTestId('starter-confirm-btn').click();
+    await expect(page.getByTestId('home-view')).toBeVisible();
+
+    const startCoins = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('pokopinball:save_v1');
+      return raw ? (JSON.parse(raw).meta.starCoins as number) : 0;
+    });
+
+    await page.getByTestId('home-new-run-btn').click();
+    await page.getByTestId('enter-table-1-btn').click();
+    await expect(page.getByTestId('battle-guide-modal')).toBeVisible();
+    await page.getByTestId('battle-guide-close-btn').click();
+    await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+
+    // Capture a creature mid-wave and verify immediate localStorage Pokedex persistence
+    const capturedId = await page.evaluate(() =>
+      window.__PINBALL_DEBUG__?.actions?.captureCreatureForDebug?.('slime_drop'),
+    );
+    expect(capturedId).toBe('slime_drop');
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const raw = window.localStorage.getItem('pokopinball:save_v1');
+          const parsed = raw ? JSON.parse(raw) : null;
+          return Boolean(parsed?.meta?.unlockedCreatures?.includes('slime_drop'));
+        }),
+      )
+      .toBe(true);
+
+    // Clear Wave 1 and verify wave checkpoint persists stage=2 and banks Wave 1 coins
+    const clearedWave = await page.evaluate(() =>
+      window.__PINBALL_DEBUG__?.actions?.clearCurrentWaveForDebug?.(),
+    );
+    expect(clearedWave).toBe(true);
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const raw = window.localStorage.getItem('pokopinball:save_v1');
+          const parsed = raw ? JSON.parse(raw) : null;
+          return {
+            stage: parsed?.activeRun?.stage ?? 0,
+            coins: parsed?.meta?.starCoins ?? 0,
+          };
+        }),
+      )
+      .toEqual({ stage: 2, coins: startCoins + 20 });
+
+    // Simulate iOS background kill / full page reload: must resume at Wave 2 checkpoint
+    await page.reload();
+    await expect(page.getByTestId('home-view')).toBeVisible();
+    await page.getByTestId('home-continue-btn').click();
+    await expect(page.getByTestId('expedition-view')).toBeVisible();
+    await expect(page.getByTestId('enter-table-1-btn')).toContainText('第 2/3 波');
+    await page.getByTestId('enter-table-1-btn').click();
+    await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => window.__PINBALL_DEBUG__?.getSnapshot().physics?.stage))
+      .toBe(2);
+
+    // Abandoning mid-table still preserves captured creature in Pokedex and banked wave coins
+    await page.clock.install();
+    await page.getByTestId('battle-pause-btn').click();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 50);
+    await page.getByTestId('pause-abandon-btn').click();
+    await expect(page.getByTestId('pause-confirm-abandon-btn')).toBeDisabled();
+    await page.clock.fastForward(450);
+    await expect(page.getByTestId('pause-confirm-abandon-btn')).toBeEnabled();
+    await page.clock.resume();
+    await page.getByTestId('pause-confirm-abandon-btn').click();
+    await expect(page.getByTestId('run-result-view')).toBeVisible();
+    await page.getByTestId('result-return-home-btn').click();
+    await expect(page.getByTestId('home-view')).toBeVisible();
+
+    const finalMeta = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('pokopinball:save_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return {
+        unlocked: parsed?.meta?.unlockedCreatures ?? [],
+        coins: parsed?.meta?.starCoins ?? 0,
+        activeRun: parsed?.activeRun ?? null,
+      };
+    });
+    expect(finalMeta.activeRun).toBeNull();
+    expect(finalMeta.unlocked).toContain('slime_drop');
+    expect(finalMeta.coins).toBe(startCoins + 20);
   });
 });

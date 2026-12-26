@@ -32,6 +32,68 @@ function traceRegularPolygon(
   ctx.closePath();
 }
 
+export type GimmickTagTone = 'buff' | 'loot' | 'trap' | 'trap-urgent' | 'muted';
+
+/**
+ * Draws a compact, high-contrast playfield micro-pill label beneath a table gimmick so players on
+ * small screens (e.g. iPhone SE 375x667) can immediately distinguish buffs from traps.
+ * Uses deterministic width estimation (no per-frame measureText), zero shadowBlur, zero setLineDash.
+ */
+export function drawGimmickTag(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  label: string,
+  tone: GimmickTagTone,
+  accentColor?: string,
+): void {
+  let estWidth = 8;
+  for (let i = 0; i < label.length; i += 1) {
+    estWidth += label.charCodeAt(i) > 255 ? 8.6 : 5.4;
+  }
+  const pillW = Math.max(24, Math.ceil(estWidth));
+  const pillH = 12;
+
+  let bg = 'rgba(18, 12, 28, 0.86)';
+  let border = accentColor ?? '#5bd1a4';
+  let textColor = '#f5fff8';
+
+  if (tone === 'trap-urgent') {
+    bg = 'rgba(92, 12, 32, 0.94)';
+    border = '#ff5c7c';
+    textColor = '#ffe4ea';
+  } else if (tone === 'trap') {
+    bg = 'rgba(58, 14, 72, 0.92)';
+    border = '#ff6ea8';
+    textColor = '#ffdff0';
+  } else if (tone === 'loot') {
+    bg = 'rgba(42, 24, 14, 0.9)';
+    border = accentColor ?? '#ffbe55';
+    textColor = '#fff2cc';
+  } else if (tone === 'muted') {
+    bg = 'rgba(18, 14, 28, 0.72)';
+    border = 'rgba(220, 210, 232, 0.34)';
+    textColor = 'rgba(247, 235, 212, 0.74)';
+  }
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.roundRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH, 4.5);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.lineWidth = tone === 'trap-urgent' || tone === 'trap' ? 1.2 : 0.95;
+  ctx.strokeStyle = border;
+  ctx.stroke();
+
+  ctx.font = 'bold 8.5px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = textColor;
+  ctx.fillText(label, 0, 0.5);
+  ctx.restore();
+}
+
 /**
  * Renders an embedded 3D miniature dungeon pressure plate (r=14, zero-blocking floor insert).
  * Sculpted octagonal metallic bezel + 4 dome-head rivets + recessed backlit acrylic lens +
@@ -189,6 +251,8 @@ export function renderPressurePlate(
 
   ctx.restore();
   ctx.restore();
+
+  drawGimmickTag(ctx, x, y + r + 8.5, '连弩', lit ? 'buff' : 'muted', readyColor);
 }
 
 /**
@@ -310,6 +374,8 @@ export function renderCurseTile(
     const sy = y + Math.sin(elapsedSeconds * 5) * (r - 2);
     drawCachedSparkle(ctx, glowCache, sx, sy, '#ffd166', 7, (pulse - 0.55) * 2.0);
   }
+
+  drawGimmickTag(ctx, x, y + r + 8.5, '⚠ 踩灭', urgent ? 'trap-urgent' : 'trap');
 }
 
 /**
@@ -457,6 +523,8 @@ export function renderBrazier(
   }
 
   ctx.restore();
+
+  drawGimmickTag(ctx, x, y + r + 8.5, '附魔', lit ? 'buff' : 'loot', lit ? flameOuter : '#ffbe55');
 }
 
 function drawMiniaturePadlockBadge(
@@ -639,6 +707,8 @@ export function renderDungeonChest(
   }
 
   ctx.restore();
+
+  drawGimmickTag(ctx, x, y + r + 10, `宝箱×${locks}`, 'loot', auraColor);
 }
 
 /**
@@ -812,6 +882,8 @@ export function renderSporeGeyser(
   }
 
   ctx.restore();
+
+  drawGimmickTag(ctx, x, y + r + 8.5, '喷口↑', erupting ? 'buff' : 'muted', '#5bd1a4');
 }
 
 /**
@@ -979,6 +1051,8 @@ export function renderPrismTurret(
   ctx.stroke();
 
   ctx.restore();
+
+  drawGimmickTag(ctx, x, y + r + 9, '棱柱', 'buff', '#6ec8ff');
 }
 
 /**
@@ -1148,4 +1222,6 @@ export function renderGravityWell(
   ctx.restore();
 
   ctx.restore();
+
+  drawGimmickTag(ctx, x, y + coreR + 10.5, '引力', 'buff', '#c490ff');
 }

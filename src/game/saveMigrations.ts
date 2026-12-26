@@ -104,6 +104,15 @@ export interface ActiveRunState {
   readonly waxMultiplier?: number;
   readonly campCaptureBonus?: number;
   readonly creatureStars?: Readonly<Record<string, number>>;
+  /** Mid-table checkpoint accumulators already persisted to meta/run so defeat/refresh never loses captures or wave coins. */
+  readonly tableCapturedIds?: readonly string[];
+  readonly tableNewUnlocks?: readonly string[];
+  readonly tableCandiesEarned?: Readonly<Record<string, number>>;
+  readonly tableBondStacksGained?: number;
+  readonly tableBankedCoins?: number;
+  readonly tableWaveCoins?: number;
+  readonly tableChestCoins?: number;
+  readonly tableWavesClearedCount?: number;
   readonly pendingStageRest: PendingStageRestState | null;
 }
 
@@ -117,6 +126,7 @@ export interface SaveMetaState {
   readonly bestFloor: number;
   readonly totalRuns: number;
   readonly tutorialSeen: boolean;
+  readonly seenHints?: readonly string[];
   readonly campLevels: CampLevels;
   readonly creatureStars: Readonly<Record<string, number>>;
   readonly settings: {
@@ -246,6 +256,17 @@ export function migrateSave(raw: unknown): SaveData | null {
   const settingsRaw = isObject(metaRaw.settings) ? metaRaw.settings : {};
   const controlMode: ControlMode = settingsRaw.controlMode === 'one-hand' ? 'one-hand' : 'dual';
 
+  const seenHints =
+    version >= 2 && Array.isArray(metaRaw.seenHints)
+      ? Array.from(
+          new Set(
+            metaRaw.seenHints.filter(
+              (h): h is string => typeof h === 'string' && h.length > 0 && h.length <= 32,
+            ),
+          ),
+        ).slice(0, 32)
+      : undefined;
+
   const meta: SaveMetaState = {
     starterPicked: Boolean(metaRaw.starterPicked) && unlockedCreatures.length > 0,
     starCoins: parseNonNegInt(metaRaw.starCoins, 0),
@@ -256,6 +277,7 @@ export function migrateSave(raw: unknown): SaveData | null {
     bestFloor: parseNonNegInt(metaRaw.bestFloor, 0),
     totalRuns: parseNonNegInt(metaRaw.totalRuns, 0),
     tutorialSeen: version >= 2 ? Boolean(metaRaw.tutorialSeen) : false,
+    ...(seenHints && seenHints.length > 0 ? { seenHints } : {}),
     campLevels: version >= 2 ? parseCampLevels(metaRaw.campLevels) : { ...ZERO_CAMP_LEVELS },
     creatureStars: version >= 2 ? creatureStars : {},
     settings: {
@@ -314,6 +336,44 @@ export function migrateSave(raw: unknown): SaveData | null {
         const bossBabiesUnlockedInRun = Array.isArray(run.bossBabiesUnlockedInRun)
           ? parseUniqueKnownIds(run.bossBabiesUnlockedInRun, isKnownCreatureId)
           : undefined;
+        const tableCapturedIds = Array.isArray(run.tableCapturedIds)
+          ? run.tableCapturedIds.filter(isKnownCreatureId).slice(0, 24)
+          : undefined;
+        const tableNewUnlocks = Array.isArray(run.tableNewUnlocks)
+          ? parseUniqueKnownIds(run.tableNewUnlocks, isKnownCreatureId)
+          : undefined;
+        let tableCandiesEarned: Record<string, number> | undefined;
+        if (isObject(run.tableCandiesEarned)) {
+          const parsedCandies: Record<string, number> = {};
+          for (const [k, v] of Object.entries(run.tableCandiesEarned)) {
+            if (!isKnownCreatureId(k)) continue;
+            const n = parseNonNegInt(v, 0);
+            if (n > 0) parsedCandies[k] = n;
+          }
+          if (Object.keys(parsedCandies).length > 0) {
+            tableCandiesEarned = parsedCandies;
+          }
+        }
+        const tableBondStacksGained =
+          typeof run.tableBondStacksGained === 'number'
+            ? Math.min(MAX_TABLE_BOND_STACKS, parseNonNegInt(run.tableBondStacksGained, 0))
+            : undefined;
+        const tableBankedCoins =
+          typeof run.tableBankedCoins === 'number'
+            ? parseNonNegInt(run.tableBankedCoins, 0)
+            : undefined;
+        const tableWaveCoins =
+          typeof run.tableWaveCoins === 'number'
+            ? parseNonNegInt(run.tableWaveCoins, 0)
+            : undefined;
+        const tableChestCoins =
+          typeof run.tableChestCoins === 'number'
+            ? parseNonNegInt(run.tableChestCoins, 0)
+            : undefined;
+        const tableWavesClearedCount =
+          typeof run.tableWavesClearedCount === 'number'
+            ? Math.min(3, parseNonNegInt(run.tableWavesClearedCount, 0))
+            : undefined;
 
         const normalizedMaxHp = Math.max(
           HP_PER_HEART,
@@ -348,6 +408,14 @@ export function migrateSave(raw: unknown): SaveData | null {
           ...(waxMultiplier !== undefined ? { waxMultiplier } : {}),
           ...(campCaptureBonus !== undefined ? { campCaptureBonus } : {}),
           ...(runStars !== undefined ? { creatureStars: runStars } : {}),
+          ...(tableCapturedIds && tableCapturedIds.length > 0 ? { tableCapturedIds } : {}),
+          ...(tableNewUnlocks && tableNewUnlocks.length > 0 ? { tableNewUnlocks } : {}),
+          ...(tableCandiesEarned ? { tableCandiesEarned } : {}),
+          ...(tableBondStacksGained ? { tableBondStacksGained } : {}),
+          ...(tableBankedCoins ? { tableBankedCoins } : {}),
+          ...(tableWaveCoins ? { tableWaveCoins } : {}),
+          ...(tableChestCoins ? { tableChestCoins } : {}),
+          ...(tableWavesClearedCount ? { tableWavesClearedCount } : {}),
           pendingStageRest: parsePendingStageRest(run.pendingStageRest),
         };
       }

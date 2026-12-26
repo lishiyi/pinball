@@ -17,7 +17,25 @@ interface GuideCard {
   readonly body: string;
 }
 
-function getGuideCards(tableNumber: TableNumber): readonly GuideCard[] {
+function getFirstVisitCards(tableNumber: TableNumber): readonly GuideCard[] {
+  const topIcon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
+  return [
+    {
+      icon: '🚀',
+      accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
+      title: '发球：按住蓄力或轻点发射',
+      body: `按住右侧发球槽蓄力松手（或轻点）即可发射弹珠，瞄准顶部发光 ${topIcon} 通道可触发破防加分。`,
+    },
+    {
+      icon: '🕹️',
+      accent: 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
+      title: '挡板：点左右半屏上下联动',
+      body: '点击左/右半屏同步挥动上下层挡板（单手模式点全屏）；上层跌落不扣心，其余机关首次碰到时会自动弹短提示。',
+    },
+  ];
+}
+
+function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
   const tableCfg = getExpeditionTable(tableNumber);
   const tableSpec =
     tableNumber === 2
@@ -44,7 +62,7 @@ function getGuideCards(tableNumber: TableNumber): readonly GuideCard[] {
       icon: '🎯',
       accent: 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
       title: `第 ${tableNumber} 台 · 3 波连续作战`,
-      body: `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接不中断；每清一波回 0.5❤，整台通关后进跨台营地选遗物与整备。`,
+      body: `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接；每清一波回 1❤ 并自动存档，整台通关后进跨台营地整备。`,
     },
     {
       icon: '⬆️',
@@ -56,19 +74,19 @@ function getGuideCards(tableNumber: TableNumber): readonly GuideCard[] {
       icon: '👑',
       accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
       title: '手动必杀同层生效 · 2 助战自动触发',
-      body: '底栏居中「队长必杀」满能时需手动点击（或按空格/E），仅作用于当前所在层目标并打断红圈（无目标不耗能）；助战被动同层自动触发。',
+      body: '底栏居中「队长必杀」满能时手动点击释放，仅作用于当前所在层目标并打断红圈（无目标不耗能）；助战被动同层自动触发。',
     },
     {
       icon: '✨',
       accent: 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
-      title: '本台机关 · 附魔、宝箱与陷阱反制',
-      body: `${tableSpec.mechanics} 下层无怪时充能阵转为上攻助推；踩灭诅咒阵反噬同层敌怪，撞碎 3 锁宝箱获幽灵副球或祝福。`,
+      title: '本台机关 · 增益标签与陷阱反制',
+      body: `${tableSpec.mechanics} 绿色/金色标签为增益机关，红色「⚠ 踩灭」紫色诅咒阵为敌方陷阱，滚过踩灭可反噬同层敌怪。`,
     },
     {
       icon: '❤️',
       accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
       title: '生命与捕获规则',
-      body: '单球下层漏底或同层敌怪红圈蓄满会扣心；上层怪冒粉色 💖 时撞击捕获环即可收服！',
+      body: '单球下层漏底或同层敌怪红圈蓄满会扣心；上层怪冒粉色 💖 时撞击捕获环即可收服，捕获瞬间即永久入图鉴！',
     },
   ];
 }
@@ -83,7 +101,7 @@ export function BattleGuideModal({
 
   if (!visible) return null;
 
-  const cards = getGuideCards(tableNumber);
+  const cards = isFirstVisit ? getFirstVisitCards(tableNumber) : getReferenceCards(tableNumber);
   const topIcon = tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : '★';
 
   const handleClose = () => {
@@ -123,9 +141,9 @@ export function BattleGuideModal({
           </button>
         </div>
 
-        <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5 pb-1">
+        <div className="touch-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5 pb-1">
           {cards.map((card) => (
-            <div key={card.title} className={`rounded-xl border-2 px-2.5 py-1.5 ${card.accent}`}>
+            <div key={card.title} className={`rounded-xl border-2 px-2.5 py-2 ${card.accent}`}>
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#462c49]">
                 <span className="text-sm leading-none">{card.icon}</span>
                 <span>{card.title}</span>
@@ -136,19 +154,21 @@ export function BattleGuideModal({
             </div>
           ))}
 
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 rounded-xl bg-[#f7ebd4] px-2 py-1.5 text-[10px] font-extrabold text-[#462c49]">
-            <span>❤️ 爱心生命</span>
-            <span>·</span>
-            <span>💖 捕获</span>
-            <span>·</span>
-            <span>🎯/👑 目标</span>
-            <span>·</span>
-            <span>{topIcon} 顶部通道</span>
-            <span>·</span>
-            <span>⭐ Rank双球</span>
-            <span>·</span>
-            <span>🔥 营地回血</span>
-          </div>
+          {!isFirstVisit && (
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 rounded-xl bg-[#f7ebd4] px-2 py-1.5 text-[10px] font-extrabold text-[#462c49]">
+              <span>❤️ 爱心生命</span>
+              <span>·</span>
+              <span>💖 捕获</span>
+              <span>·</span>
+              <span>🎯/👑 目标</span>
+              <span>·</span>
+              <span>{topIcon} 顶部通道</span>
+              <span>·</span>
+              <span>⭐ Rank双球</span>
+              <span>·</span>
+              <span>🔥 营地回血</span>
+            </div>
+          )}
         </div>
 
         <button
