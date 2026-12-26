@@ -790,11 +790,60 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       const braziers = layout.braziers ?? [];
       const chestSlots = layout.chestSafeSlots ?? [];
 
-      expect(plates.length).toBe(2);
-      expect(plates.some((p) => p.deck === 'upper')).toBe(true);
-      expect(plates.some((p) => p.deck === 'lower')).toBe(true);
+      expect(plates.length).toBe(1);
+      expect(plates.every((p) => p.deck === 'upper')).toBe(true);
       expect(braziers.length).toBe(3);
       expect(chestSlots.length).toBeGreaterThanOrEqual(3);
+
+      // Elevated Wireform Ramp LUT validity, lower-deck bounds & >=28u entrance/exit clearance
+      const ramps = layout.elevatedRamps ?? [];
+      expect(ramps.length).toBe(1);
+      const ramp = ramps[0]!;
+      expect(ramp.deck).toBe('lower');
+      expect(ramp.lut.length).toBeGreaterThanOrEqual(33);
+      expect(ramp.lut.length).toBeLessThanOrEqual(49);
+      expect(ramp.totalLength).toBeGreaterThan(400);
+      expect(ramp.entryWidth).toBeGreaterThanOrEqual(36);
+      expect(ramp.entryWidth).toBeLessThanOrEqual(40);
+      expect(ramp.lut[0]!.z).toBe(0);
+      expect(ramp.lut[ramp.lut.length - 1]!.z).toBe(0);
+      for (const s of ramp.lut) {
+        expect(Number.isFinite(s.x)).toBe(true);
+        expect(Number.isFinite(s.y)).toBe(true);
+        expect(Number.isFinite(s.tx)).toBe(true);
+        expect(Number.isFinite(s.ty)).toBe(true);
+        expect(s.x).toBeGreaterThan(layout.bounds.left + 12);
+        expect(s.x).toBeLessThan(layout.launchLane.dividerX - 12);
+        // Never crosses DECK_SPLIT_Y = 640 or camera switch threshold y < 604
+        expect(s.y).toBeGreaterThanOrEqual(675);
+        expect(s.y).toBeLessThanOrEqual(1140);
+        expect(s.z).toBeGreaterThanOrEqual(0);
+        expect(s.z).toBeLessThanOrEqual(1);
+      }
+      // Entrance clearance >= 28u against all bumpers, postCaps, braziers, targets, and left return rail
+      expect(ramp.entryX - 45).toBeGreaterThanOrEqual(28);
+      for (const bumper of layout.bumpers) {
+        const gap =
+          Math.hypot(ramp.entryX - bumper.x, ramp.entryY - bumper.y) -
+          ramp.entryWidth * 0.5 -
+          bumper.radius;
+        expect(
+          gap,
+          `Table ${tableNumber} ramp entrance too close to ${bumper.id}`,
+        ).toBeGreaterThanOrEqual(28);
+      }
+      for (const cap of layout.postCaps) {
+        const gap =
+          Math.hypot(ramp.entryX - cap.x, ramp.entryY - cap.y) - ramp.entryWidth * 0.5 - cap.radius;
+        expect(
+          gap,
+          `Table ${tableNumber} ramp entrance too close to ${cap.id}`,
+        ).toBeGreaterThanOrEqual(28);
+      }
+      // Exit aligns cleanly inside right inlane channel (between right slingshot x=254 & right divider x=286)
+      expect(ramp.exitX).toBeGreaterThan(254 + BALL_RADIUS);
+      expect(ramp.exitX).toBeLessThan(286 - BALL_RADIUS);
+      expect(ramp.exitDirY).toBeGreaterThan(0.8);
 
       if (tableNumber === 1) {
         expect(layout.sporeGeyser).toBeDefined();

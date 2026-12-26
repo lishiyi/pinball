@@ -1117,6 +1117,50 @@ export class AudioEngine {
     });
   }
 
+  /** Metallic wireform rail whoosh on ramp boarding; pitch climbs subtly with rampComboCount. */
+  playRampEnter(comboCount = 0): void {
+    if (!this.canPlayThrottled('ramp-enter', 75)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const stepMult = 1 + Math.min(4, Math.max(0, comboCount)) * 0.085;
+      this.scheduleSfxTone(ctx, dest, 'triangle', 320 * stepMult, 780 * stepMult, 0, 0.18, 0.2);
+      this.scheduleSfxTone(ctx, dest, 'sine', 640 * stepMult, 1320 * stepMult, 0.02, 0.16, 0.14);
+    });
+  }
+
+  /** Crisp metallic clink on half-ramp reject when entry speed falls short. */
+  playRampReject(): void {
+    if (!this.canPlayThrottled('ramp-reject', 90)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'triangle', 520, 290, 0, 0.075, 0.17);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1120, 740, 0.01, 0.055, 0.09);
+    });
+  }
+
+  /** Bright metallic completion chime (with extra harmonic sparkle on 3-chain master bonus). */
+  playRampComplete(comboCount = 1): void {
+    if (!this.canPlayThrottled('ramp-complete', 80)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const isTriple = comboCount > 0 && comboCount % 3 === 0;
+      const degrees = isTriple ? [0, 4, 7, 11] : [0, 4, 7];
+      if (isTriple) {
+        this.duckBgm(0.7, 0.14, 0.2);
+      }
+      degrees.forEach((deg, i) => {
+        const f = this.getActiveScaleFreq(deg, isTriple ? 2 : 1);
+        this.scheduleSfxTone(
+          ctx,
+          dest,
+          'sine',
+          f,
+          f * 1.03,
+          i * 0.036,
+          isTriple ? 0.22 : 0.16,
+          isTriple ? 0.2 : 0.17,
+        );
+      });
+    });
+  }
+
   private scheduleBgmWindow(): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmGain || !this.bgmRuntime || this.ctx.state !== 'running') {

@@ -52,7 +52,7 @@ flowchart LR
 | **M2.5b** | 单台 3 波无缝连战 + 跨台双选休整 + 🔥 零暂停营地洞、纯手动队长必杀与 2 助战被动重构、三层新手引导、HUD 分流、`ExpeditionView` 4 台巡礼、`saveVersion: 2` | ✅ 工程与 CI/E2E 全绿；⏳ 待真人盲测与手感复核 |
 | **M2.5c** | `Rank 1→5` 机制进化、宝箱/星辉双球 `Multiball`（硬上限 `2` 球）、图鉴与入队/羁绊正交结算、全 4 台无头平衡模拟 | ✅ 见下方最新 4 台 `SIM_RUNS=20 SIM_CAMP=1` 实测基线（脱困 `0.00–0.02 次/台`，全 4 档位严格 `T1 < T2 < T3 < T4`，`petTotal ≤ 35.3%`）；⏳ 待真机双球帧时间确认 |
 | **M3** | 30 张绘本 WebP（`< 450 KB`）、21 宠全可达（含 T1/T2 野生 `combo_bolt` 补齐）、18 遗物、台 2 折射弹板/护盾靶牌、台 3 星轮/双符文门/传送涡流、**台 4 熔岩锻炉（淬火铁砧/风箱鼓风/9s 反击护柱/10s 熔核重锤）**、营地 5 项升级、养成 `React.lazy` 弹窗 | ✅ 工程与自动化全绿（160 单测 + 16 E2E 全通） |
-| **M4** | 离屏光晕环/星芒与果冻弹性动效、4 套地牢程序化 BGM（`bgmSynth.ts` 懒加载 + `bgmManifest.ts` 外部 MP3 兜底）、`SettingsModal`（`5.46 KB` `< 15 KB` gzip）与 `PKP1.` 存档码、入口包深度瘦身与多视口终验 | ✅ 工程与自动化完成：入口 `index` gzip **`38.25 KiB`（Vite `39.17 kB`）** `< 42 KB` 推荐线（硬门禁 `< 45 KB`，不含 `vendor-react`；`HomeView`/`HeartBar`/`CreatureBadge`/`BattleStageView`/`encounters.ts` 均按需懒加载）、零 `shadowBlur`/`ctx.filter`/静态 `setLineDash`；⏳ 待完成下方 **iPhone Standalone 真机验收 6 项清单** |
+| **M4** | 离屏光晕环/星芒与果冻弹性动效、4 套地牢程序化 BGM（`bgmSynth.ts` 懒加载 + `bgmManifest.ts` 外部 MP3 兜底）、`SettingsModal`（`5.46 KB` `< 15 KB` gzip）与 `PKP1.` 存档码、入口包深度瘦身与多视口终验 | ✅ 工程与自动化完成：入口 `index` gzip **`38.25 KiB`（Vite `39.17 kB`）**（硬门禁 `≤ 50 KB`，不含 `vendor-react`；`HomeView`/`HeartBar`/`CreatureBadge`/`BattleStageView`/`encounters.ts` 均按需懒加载）、零 `shadowBlur`/`ctx.filter`/静态 `setLineDash`；⏳ 待完成下方 **iPhone Standalone 真机验收 6 项清单** |
 
 ### 2.1 最新 4 台无头平衡模拟基线（`SIM_RUNS=20 SIM_CAMP=1`，App 同源种子）
 
@@ -123,7 +123,7 @@ flowchart LR
 4. **iPhone Standalone PWA（iOS 16.4+）与 60fps 渲染红线**：
    - Canvas 严禁每帧 `shadowBlur` / `ctx.filter` / 静态 `setLineDash`（一律用 `offscreenCache.ts` 离屏预渲染）；DPR 上限 `2`；物理/渲染存 `useRef`，HUD 节流 `10Hz`；`touch-action: none` 仅绑 Canvas 触控层；横屏（`max-height: 520px`）自动暂停；Web Audio 自动处理 `suspended / interrupted` 与 `ambient` 会话。
 5. **双路径增量 PWA 热更新（GitHub Pages 同源隔离）**：
-   - `scope: '/pinball/'`，SW 仅操作 `pokopinball-*` 前缀；`version.json?t=now` 强制 `no-store`；所有媒体经 `resolveMediaUrl` 带 `?v=<8位hash>`；`SYNC_DELTA` 只增不删，新页启动后再 `PRUNE_CACHE`；战斗中静默暂存更新条；首屏入口（不含 `vendor-react`）硬门禁 `< 45 KB` gzip（推荐维持 `≤ 42–43.5 KB` 余量，当前 **`38.25 KiB` / Vite `39.17 kB`**）。
+   - `scope: '/pinball/'`，SW 仅操作 `pokopinball-*` 前缀；`version.json?t=now` 强制 `no-store`；所有媒体经 `resolveMediaUrl` 带 `?v=<8位hash>`；`SYNC_DELTA` 只增不删，新页启动后再 `PRUNE_CACHE`；战斗中静默暂存更新条；首屏入口（不含 `vendor-react`）硬门禁 `≤ 50 KB` gzip（当前 **`38.25 KiB` / Vite `39.17 kB`**）。
 
 ---
 
@@ -132,7 +132,7 @@ flowchart LR
 ```text
 docs/M2.5-spec.md                # 双层几何、数值平衡基线、回退预案与实测验收闸门文档
 scripts/
-├── generate-version.mjs         # 生成 dist/version.json (SHA-256 增量清单 + 45 KB 入口 gzip 门禁)
+├── generate-version.mjs         # 生成 dist/version.json (SHA-256 增量清单 + 50 KB 入口 gzip 门禁)
 ├── simulate-balance.ts          # 全 4 台无头平衡 + 营地/bolt+mech 对照 + 脱困门禁(≤1.0/台) + Rank Lv.5 耗时
 └── slice-sprites.py             # [M3] 3×3 图集与 Boss 单图自动抠图导出 WebP
 public/

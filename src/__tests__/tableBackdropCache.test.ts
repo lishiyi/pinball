@@ -624,4 +624,87 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       expect(calls.setLineDash ?? 0).toBe(0);
     }
   });
+
+  it('caches 4-table rampUnderLayer & rampOverLayer pairs, reuses hits, zeroes VRAM on eviction/clear, and renders elevated balls cleanly', () => {
+    const created: { width: number; height: number }[] = [];
+    const factory = vi.fn((width: number, height: number): OffscreenCanvasLike => {
+      created.push({ width, height });
+      const { ctx } = createMock2dContext();
+      return { width, height, getContext: () => ctx };
+    });
+
+    const cache = new TableBackdropCache(factory);
+    const layouts = ([1, 2, 3, 4] as const).map((t) => buildTwinDeckTableLayout(t));
+
+    // Bake Table 1 ramp layers @ DPR 2 (2 canvases: under + over)
+    const p1 = cache.getRampLayers(layouts[0]!, 2);
+    expect(p1).not.toBeNull();
+    expect(cache.getRampEntryCount()).toBe(1);
+    expect(cache.getRampMissCount()).toBe(1);
+    expect(cache.getRampHitCount()).toBe(0);
+    expect(created).toHaveLength(2);
+    expect(p1!.under.width).toBe(layouts[0]!.width * 2);
+    expect(p1!.under.height).toBe(640 * 2);
+    expect(p1!.over.width).toBe(layouts[0]!.width * 2);
+
+    // Repeat access reuses cached pair with zero new allocations
+    const p1Again = cache.getRampLayers(layouts[0]!, 2);
+    expect(p1Again).toBe(p1);
+    expect(cache.getRampHitCount()).toBe(1);
+    expect(created).toHaveLength(2);
+
+    // Bake Table 2 (fits within MAX_BACKDROP_ENTRIES = 2)
+    const p2 = cache.getRampLayers(layouts[1]!, 2);
+    expect(p2).not.toBeNull();
+    expect(cache.getRampEntryCount()).toBe(MAX_BACKDROP_ENTRIES);
+    expect(p1!.under.width).toBeGreaterThan(0);
+
+    // Bake Table 3 -> evicts Table 1 and zeroes both under & over dimensions
+    const p3 = cache.getRampLayers(layouts[2]!, 2);
+    expect(p3).not.toBeNull();
+    expect(cache.getRampEntryCount()).toBe(MAX_BACKDROP_ENTRIES);
+    expect(p1!.under.width).toBe(0);
+    expect(p1!.under.height).toBe(0);
+    expect(p1!.over.width).toBe(0);
+    expect(p1!.over.height).toBe(0);
+
+    // Bake Table 4 -> evicts Table 2 and zeroes its dimensions
+    const p4 = cache.getRampLayers(layouts[3]!, 2);
+    expect(p4).not.toBeNull();
+    expect(p2!.under.width).toBe(0);
+    expect(p2!.over.height).toBe(0);
+
+    // Render full pinball frames with an elevated ball + Ramp Surge across all 4 tables
+    const glowCache = new OffscreenGlowCache(factory);
+    for (const tbl of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const sim = createRoomSimulation(640, 8800 + tbl, { tableNumber: tbl });
+      const ramp = sim.layout.elevatedRamps![0]!;
+      const mid = ramp.lut[Math.floor(ramp.lut.length / 2)]!;
+      sim.world.ball.inLaunchLane = false;
+      sim.world.ball.atPlungerRest = false;
+      sim.world.ball.elevation = 'elevated';
+      sim.world.ball.rampZ = mid.z;
+      sim.world.ball.x = mid.x;
+      sim.world.ball.y = mid.y;
+      sim.world.ball.rampRide = { rampId: ramp.id, distance: mid.s, speed: 620 };
+      sim.rampComboCount = 2;
+      sim.rampSurgeTimer = 3.2;
+      sim.rampSurgeBonus = 0.3;
+
+      const { ctx, calls } = createMock2dContext();
+      const effects = new HudEffectsRenderer();
+      expect(() =>
+        renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache),
+      ).not.toThrow();
+      expect(calls.setLineDash ?? 0).toBe(0);
+    }
+
+    // clear() zeroes all remaining ramp canvases and resets counters
+    cache.clear();
+    expect(cache.getRampEntryCount()).toBe(0);
+    expect(p3!.under.width).toBe(0);
+    expect(p3!.over.height).toBe(0);
+    expect(p4!.under.width).toBe(0);
+    expect(p4!.over.height).toBe(0);
+  });
 });

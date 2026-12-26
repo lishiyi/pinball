@@ -1,6 +1,11 @@
 import { DRAIN_DAMAGE_HP } from '../data/biomes';
 import { createSeededRng, type SeededRng } from '../game/prng';
 import type { CombatEventBus } from './combatEvents';
+import {
+  type ElevatedRampDef,
+  type ElevatedRampSampleOut,
+  sampleElevatedRamp,
+} from './elevatedRamp';
 import type { CircleCollider, PhysicsCollider, SegmentCollider } from './mechanics/types';
 import type { FlipperGeometryConfig, TableLayout } from './tableBuilder';
 import { clamp, closestPointOnSegment } from './vector';
@@ -25,8 +30,28 @@ export const KICK_SPEED_JITTER = 0.035;
 export const KICK_ANGLE_JITTER_RAD = 0.045;
 export const BUBBLE_SHIELD_DURATION = 1.5;
 export const RESPAWN_DELAY_SECONDS = 0.6;
+export const RAMP_MIN_RIDE_SPEED = 380;
+export const RAMP_MAX_RIDE_SPEED = 960;
+export const RAMP_EXIT_COOLDOWN_SECONDS = 0.45;
+export const RAMP_REJECT_COOLDOWN_SECONDS = 0.35;
+
+const RAMP_SAMPLE_SCRATCH: ElevatedRampSampleOut = {
+  x: 0,
+  y: 0,
+  tx: 0,
+  ty: -1,
+  z: 0,
+  dzDs: 0,
+};
 
 export type ShotZone = 'root' | 'mid' | 'tip' | null;
+export type BallElevation = 'playfield' | 'elevated';
+
+export interface BallRampRideState {
+  rampId: string;
+  distance: number;
+  speed: number;
+}
 
 export interface FlipperInput {
   leftPressed: boolean;
@@ -56,6 +81,18 @@ export interface BallState {
   isGhost: boolean;
   /** Remaining lifetime in seconds for ghost balls (0 for normal balls). */
   ghostTtl: number;
+  /** Z-axis physics elevation layer ('playfield' = ground plane, 'elevated' = wireform ramp). */
+  elevation: BallElevation;
+  /** Normalized elevation above playfield (0..1) for shadow offset and Z-scale rendering. */
+  rampZ: number;
+  /** Active spline ride progress when `elevation === 'elevated'`, otherwise null. */
+  rampRide: BallRampRideState | null;
+  /** Per-ball exit cooldown preventing immediate ramp re-entry after landing. */
+  rampExitCooldown: number;
+  /** Per-ball cooldown preventing half-ramp reject spam. */
+  rampRejectCooldown: number;
+  /** Per-ball edge-detection latch while overlapping a ramp entrance mouth. */
+  rampWasInEntry: boolean;
   /** Recent active-kicker group keys used to detect high-speed infinite bounce loops. */
   loopHitKeys: string[];
   loopHitTimes: number[];
@@ -94,6 +131,12 @@ export interface PhysicsContactCallback {
   onCampHoleTrigger?: (ball: BallState, isFirstHealMode: boolean) => void;
   /** Optional 480Hz substep force hook for pure force fields (Spore Geyser, Gravity Well). */
   onSubstepForce?: (ball: BallState, dt: number) => void;
+  /** Fires when a ball boards an elevated wireform ramp at sufficient approach speed. */
+  onRampEnter?: (ball: BallState, ramp: ElevatedRampDef, approachSpeed: number) => void;
+  /** Fires when a ball climbs partially into a ramp mouth and rolls back (half-ramp reject). */
+  onRampReject?: (ball: BallState, ramp: ElevatedRampDef, approachSpeed: number) => void;
+  /** Fires when an elevated ball completes the wireform ramp and lands back on the playfield. */
+  onRampComplete?: (ball: BallState, ramp: ElevatedRampDef) => void;
 }
 
 export interface PhysicsWorldOptions {
@@ -148,6 +191,15 @@ function resetBallLoopTracker(ball: BallState): void {
   ball.rapidTrapLastTime = -999;
 }
 
+export function clearBallRampState(ball: BallState): void {
+  ball.elevation = 'playfield';
+  ball.rampZ = 0;
+  ball.rampRide = null;
+  ball.rampExitCooldown = 0;
+  ball.rampRejectCooldown = 0;
+  ball.rampWasInEntry = false;
+}
+
 function makeFlipperState(cfg: FlipperGeometryConfig): FlipperState {
   return {
     ...cfg,
@@ -180,6 +232,12 @@ export function createPhysicsWorld(
     stuckTimer: 0,
     isGhost: false,
     ghostTtl: 0,
+    elevation: 'playfield',
+    rampZ: 0,
+    rampRide: null,
+    rampExitCooldown: 0,
+    rampRejectCooldown: 0,
+    rampWasInEntry: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -260,6 +318,7 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.stuckTimer = 0;
   ball.isGhost = false;
   ball.ghostTtl = 0;
+  clearBallRampState(ball);
   resetBallLoopTracker(ball);
   world.balls = [ball];
   world.plunger.charge = 0;
@@ -317,6 +376,12 @@ export function spawnExtraBall(
     stuckTimer: 0,
     isGhost,
     ghostTtl: isGhost ? (options?.ghostTtl ?? 12) : 0,
+    elevation: 'playfield',
+    rampZ: 0,
+    rampRide: null,
+    rampExitCooldown: 0,
+    rampRejectCooldown: 0,
+    rampWasInEntry: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -351,7 +416,12 @@ export function applyTableNudge(world: PhysicsWorld, eventBus?: CombatEventBus):
 
   for (let i = 0; i < world.balls.length; i += 1) {
     const ball = world.balls[i]!;
-    if (ball.inLaunchLane || ball.respawnTimer > 0 || ball.campHoldTimer > 0) {
+    if (
+      ball.inLaunchLane ||
+      ball.respawnTimer > 0 ||
+      ball.campHoldTimer > 0 ||
+      ball.elevation === 'elevated'
+    ) {
       continue;
     }
     const inwardDir = ball.x >= layout.playfieldCenterX ? -1 : 1;
@@ -784,7 +854,14 @@ function resolveCircleCollision(
 }
 
 function resolveBallToBallCollision(a: BallState, b: BallState): void {
-  if (a.respawnTimer > 0 || b.respawnTimer > 0 || a.campHoldTimer > 0 || b.campHoldTimer > 0) {
+  if (
+    a.respawnTimer > 0 ||
+    b.respawnTimer > 0 ||
+    a.campHoldTimer > 0 ||
+    b.campHoldTimer > 0 ||
+    a.elevation === 'elevated' ||
+    b.elevation === 'elevated'
+  ) {
     return;
   }
   const dx = b.x - a.x;
@@ -1178,6 +1255,7 @@ export function stepPhysics(
   const minY = layout.bounds.top + BALL_RADIUS;
   const drainThresholdY = layout.height + BALL_RADIUS * 1.4;
   const campHole = layout.campHole;
+  const elevatedRamps = layout.elevatedRamps;
 
   for (let bIdx = 0; bIdx < world.balls.length; bIdx += 1) {
     const ball = world.balls[bIdx]!;
@@ -1204,6 +1282,7 @@ export function stepPhysics(
         ball.vx = 0;
         ball.vy = 0;
         ball.stuckTimer = 0;
+        clearBallRampState(ball);
         resetBallLoopTracker(ball);
         continue;
       }
@@ -1214,6 +1293,68 @@ export function stepPhysics(
     }
     if (ball.campHoleCooldown > 0) {
       ball.campHoleCooldown = Math.max(0, ball.campHoleCooldown - dt);
+    }
+    if (ball.rampExitCooldown > 0) {
+      ball.rampExitCooldown = Math.max(0, ball.rampExitCooldown - dt);
+    }
+    if (ball.rampRejectCooldown > 0) {
+      ball.rampRejectCooldown = Math.max(0, ball.rampRejectCooldown - dt);
+    }
+
+    // Elevated wireform ramp Z-axis runtime: completely isolated from playfield colliders & drain
+    if (ball.elevation === 'elevated' && ball.rampRide && elevatedRamps) {
+      const ride = ball.rampRide;
+      let ramp: ElevatedRampDef | undefined;
+      for (let rIdx = 0; rIdx < elevatedRamps.length; rIdx += 1) {
+        if (elevatedRamps[rIdx]!.id === ride.rampId) {
+          ramp = elevatedRamps[rIdx]!;
+          break;
+        }
+      }
+      if (!ramp) {
+        clearBallRampState(ball);
+      } else {
+        sampleElevatedRamp(ramp, ride.distance, RAMP_SAMPLE_SCRATCH);
+        // Natural elevation gradient: climbs slightly slower, descends faster, strictly clamped [380, 960]
+        const nextSpeed = Number.isFinite(ride.speed)
+          ? ride.speed - RAMP_SAMPLE_SCRATCH.dzDs * 26000 * dt
+          : RAMP_MIN_RIDE_SPEED;
+        ride.speed = clamp(nextSpeed, RAMP_MIN_RIDE_SPEED, RAMP_MAX_RIDE_SPEED);
+        ride.distance += ride.speed * dt;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+
+        if (ride.distance >= ramp.totalLength) {
+          ball.elevation = 'playfield';
+          ball.rampZ = 0;
+          ball.rampRide = null;
+          ball.rampExitCooldown = RAMP_EXIT_COOLDOWN_SECONDS;
+          ball.rampWasInEntry = false;
+          ball.x = ramp.exitX;
+          ball.y = ramp.exitY;
+          ball.vx = ramp.exitDirX * ramp.exitSpeed;
+          ball.vy = ramp.exitDirY * ramp.exitSpeed;
+          clampBallSpeed(ball);
+          if (callback?.onRampComplete) {
+            callback.onRampComplete(ball, ramp);
+          } else {
+            eventBus?.push('ramp-complete', ramp.exitX, ramp.exitY, 1, 0, ramp.id);
+          }
+        } else {
+          sampleElevatedRamp(ramp, ride.distance, RAMP_SAMPLE_SCRATCH);
+          ball.x = RAMP_SAMPLE_SCRATCH.x;
+          ball.y = RAMP_SAMPLE_SCRATCH.y;
+          ball.vx = RAMP_SAMPLE_SCRATCH.tx * ride.speed;
+          ball.vy = RAMP_SAMPLE_SCRATCH.ty * ride.speed;
+          ball.rampZ = RAMP_SAMPLE_SCRATCH.z;
+          const speed = Math.hypot(ball.vx, ball.vy);
+          if (speed > world.maxObservedSpeed) {
+            world.maxObservedSpeed = speed;
+          }
+        }
+        continue;
+      }
     }
 
     // Handle lower-right camp eject hole 0.4s hold & eject
@@ -1247,6 +1388,67 @@ export function stepPhysics(
 
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
+
+    // 480Hz edge-triggered elevated ramp entrance & half-ramp reject detection (per-ball state)
+    if (elevatedRamps && elevatedRamps.length > 0 && !ball.inLaunchLane) {
+      let anyInEntry = false;
+      let boardedRamp = false;
+      for (let rIdx = 0; rIdx < elevatedRamps.length; rIdx += 1) {
+        const ramp = elevatedRamps[rIdx]!;
+        const dx = ball.x - ramp.entryX;
+        const dy = ball.y - ramp.entryY;
+        const along = dx * ramp.entryDirX + dy * ramp.entryDirY;
+        const perp = -dx * ramp.entryDirY + dy * ramp.entryDirX;
+        if (Math.abs(perp) <= ramp.entryWidth * 0.5 && Math.abs(along) <= ramp.entryDepth * 0.5) {
+          anyInEntry = true;
+          if (!ball.rampWasInEntry && ball.rampExitCooldown <= 0) {
+            const vApproach = ball.vx * ramp.entryDirX + ball.vy * ramp.entryDirY;
+            if (vApproach >= ramp.minEntrySpeed) {
+              const initSpeed = clamp(vApproach * 0.92, 520, 980);
+              ball.elevation = 'elevated';
+              ball.rampZ = 0.02;
+              ball.rampRide = {
+                rampId: ramp.id,
+                distance: 0,
+                speed: initSpeed,
+              };
+              ball.rampWasInEntry = true;
+              ball.x = ramp.entryX;
+              ball.y = ramp.entryY;
+              ball.vx = ramp.entryDirX * initSpeed;
+              ball.vy = ramp.entryDirY * initSpeed;
+              ball.stuckTimer = 0;
+              if (ball === world.ball) world.stuckTimer = 0;
+              resetBallLoopTracker(ball);
+              if (callback?.onRampEnter) {
+                callback.onRampEnter(ball, ramp, vApproach);
+              } else {
+                eventBus?.push('ramp-enter', ramp.entryX, ramp.entryY, vApproach, 0, ramp.id);
+              }
+              boardedRamp = true;
+              break;
+            }
+            if (vApproach >= ramp.rejectMinSpeed && ball.rampRejectCooldown <= 0) {
+              const rollbackSpeed = clamp(vApproach * 0.58, 150, 240);
+              const deltaV = vApproach + rollbackSpeed;
+              ball.vx -= ramp.entryDirX * deltaV;
+              ball.vy -= ramp.entryDirY * deltaV;
+              clampBallSpeed(ball);
+              ball.rampRejectCooldown = RAMP_REJECT_COOLDOWN_SECONDS;
+              ball.rampWasInEntry = true;
+              eventBus?.push('ramp-reject', ramp.entryX, ramp.entryY, vApproach, 0, ramp.id);
+              callback?.onRampReject?.(ball, ramp, vApproach);
+            }
+          }
+        }
+      }
+      if (!anyInEntry) {
+        ball.rampWasInEntry = false;
+      }
+      if (boardedRamp) {
+        continue;
+      }
+    }
 
     // Collide with lower & upper flippers
     collideBallWithFlipper(

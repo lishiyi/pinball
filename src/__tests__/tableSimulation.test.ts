@@ -20,6 +20,7 @@ import {
   CombatPipeline,
   SKILL_MULT_HARD_CAP,
 } from '../engine/combatPipeline';
+import { spawnExtraBall } from '../engine/physics';
 import {
   MAX_ACTIVE_BALLS,
   MULTIBALL_SHIELD_SECONDS,
@@ -2638,26 +2639,34 @@ describe('M2.5b 3-stage Table 1 mechanics, capped damage, camp hole, chest, Boss
     const simEmpty = createTableSimulation(640, 9403, {
       mode: 'dungeon',
       tableNumber: 1,
-      stage: 3, // Boss on upper deck only; lower deck is empty
+      stage: 1,
       squadIds: ['ember_fox', 'shroom_calf'],
       disableBreezeNudge: true,
     });
-    const upperBoss = simEmpty.enemies.find((e) => e.isBoss)!;
-    const upperHpBefore = upperBoss.hp;
-    const lowerPlate = simEmpty.pressurePlates.find((p) => p.deck === 'lower')!;
-    const lpVis = lowerPlate.getVisualState();
+    // Clear upper-deck enemies so upper deck is empty while lower-deck enemies remain alive
+    for (const e of simEmpty.enemies) {
+      if (e.deck === 'upper') {
+        e.alive = false;
+        e.hp = 0;
+        e.collider.active = false;
+      }
+    }
+    const lowerTarget = simEmpty.enemies.find((e) => e.deck === 'lower' && e.alive)!;
+    const lowerHpBefore = lowerTarget.hp;
+    const upperPlate = simEmpty.pressurePlates.find((p) => p.deck === 'upper')!;
+    const upVis = upperPlate.getVisualState();
     simEmpty.squad[0]!.energy = 0;
     const b = simEmpty.world.ball;
     b.inLaunchLane = false;
     b.atPlungerRest = false;
-    b.x = lpVis.x;
-    b.y = lpVis.y;
+    b.x = upVis.x;
+    b.y = upVis.y;
     b.vx = 0;
     b.vy = 0;
     stepRoomFrame(simEmpty, 1 / 60, IDLE);
     simEmpty.eventBus.flush();
 
-    expect(upperBoss.hp).toBe(upperHpBefore);
+    expect(lowerTarget.hp).toBe(lowerHpBefore);
     expect(simEmpty.damageBySource.assistMechSynergy).toBe(0);
     expect(simEmpty.supportPassives[0]!.procCount).toBe(1);
     // Pressure plate empty-deck (+4) + mech_synergy empty-deck (+2) = 6 energy
@@ -3144,5 +3153,300 @@ describe('Table 4 (Magma Forge) exclusive mechanics and strict same-deck invaria
     expect(upperB.hp).toBe(5000 - expectedSplash);
     expect(sim.damageBySource.tableMechanic).toBe(tableBefore + expectedSplash);
     expect(lowerA.hp).toBe(lowerHpBefore);
+  });
+});
+
+describe('Elevated Wireform Ramp (Tables 1-4)', () => {
+  it('triggers Half-Ramp Reject on low-speed approach without boarding elevated layer', () => {
+    const sim = createTableSimulation(640, 9601, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    const ramp = sim.layout.elevatedRamps![0]!;
+    let rejects = 0;
+    let enters = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'ramp-reject') rejects += 1;
+      if (ev.kind === 'ramp-enter') enters += 1;
+    });
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = ramp.entryX - ramp.entryDirX * 14;
+    ball.y = ramp.entryY - ramp.entryDirY * 14;
+    // Approach speed 320 (within [220, 480)) -> must reject, not board
+    ball.vx = ramp.entryDirX * 320;
+    ball.vy = ramp.entryDirY * 320;
+
+    for (let f = 0; f < 6; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    expect(enters).toBe(0);
+    expect(rejects).toBe(1);
+    expect(ball.elevation).toBe('playfield');
+    expect(ball.rampRide).toBeNull();
+    // Velocity along entryDir must be reversed (pushed back down)
+    const vAlong = ball.vx * ramp.entryDirX + ball.vy * ramp.entryDirY;
+    expect(vAlong).toBeLessThan(0);
+  });
+
+  it('boards elevated layer on high-speed shot, flies over lower bumpers & enemies with zero collisions, and lands in right inlane within ~1s', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      const sim = createTableSimulation(640, 9610 + tableNumber, {
+        mode: 'dungeon',
+        tableNumber,
+        stage: 1,
+        disableBreezeNudge: true,
+      });
+      const ramp = sim.layout.elevatedRamps![0]!;
+      const midSample = ramp.lut[Math.floor(ramp.lut.length * 0.45)]!;
+
+      // Place a lower enemy directly underneath the elevated ramp spine
+      const lowerEnemy = sim.enemies.find((e) => e.deck === 'lower' && e.alive)!;
+      Object.assign(lowerEnemy, { x: midSample.x, y: midSample.y });
+      lowerEnemy.collider.x = midSample.x;
+      lowerEnemy.collider.y = midSample.y;
+      lowerEnemy.hp = 5000;
+
+      let entered = false;
+      let completed = false;
+      let bumperHits = 0;
+      let directHitsDuringFlight = 0;
+      sim.eventBus.subscribe((ev) => {
+        if (ev.kind === 'ramp-enter') entered = true;
+        if (ev.kind === 'ramp-complete') completed = true;
+        if (ev.kind === 'bumper-hit') bumperHits += 1;
+      });
+
+      const ball = sim.world.ball;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = ramp.entryX - ramp.entryDirX * 14;
+      ball.y = ramp.entryY - ramp.entryDirY * 14;
+      ball.vx = ramp.entryDirX * 720;
+      ball.vy = ramp.entryDirY * 720;
+
+      let maxZ = 0;
+      let flightSeconds = 0;
+      for (let f = 0; f < 120; f += 1) {
+        const directBefore = sim.damageBySource.ballDirect;
+        const wasElevated = ball.elevation === 'elevated';
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+        if (ball.elevation === 'elevated') {
+          flightSeconds += 1 / 60;
+          if (ball.rampZ > maxZ) maxZ = ball.rampZ;
+        }
+        if (wasElevated && ball.elevation === 'elevated') {
+          if (sim.damageBySource.ballDirect > directBefore) {
+            directHitsDuringFlight += 1;
+          }
+        }
+        if (completed) break;
+      }
+
+      expect(entered).toBe(true);
+      expect(completed).toBe(true);
+      expect(maxZ).toBeGreaterThan(0.9);
+      expect(flightSeconds).toBeGreaterThan(0.6);
+      expect(flightSeconds).toBeLessThan(1.4);
+      expect(bumperHits).toBe(0);
+      expect(directHitsDuringFlight).toBe(0);
+      expect(ball.elevation).toBe('playfield');
+      expect(ball.rampZ).toBe(0);
+      expect(ball.rampRide).toBeNull();
+      // Landed cleanly inside right inlane heading downward toward right flipper
+      expect(Math.abs(ball.x - ramp.exitX)).toBeLessThan(8);
+      expect(ball.vy).toBeGreaterThanOrEqual(260);
+    }
+  });
+
+  it('supports two balls riding the elevated ramp simultaneously without blocking each other', () => {
+    const sim = createTableSimulation(640, 9620, {
+      mode: 'dungeon',
+      tableNumber: 2,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    const ramp = sim.layout.elevatedRamps![0]!;
+    let completions = 0;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'ramp-complete') completions += 1;
+    });
+
+    const ball1 = sim.world.ball;
+    ball1.inLaunchLane = false;
+    ball1.atPlungerRest = false;
+    ball1.x = ramp.entryX - ramp.entryDirX * 14;
+    ball1.y = ramp.entryY - ramp.entryDirY * 14;
+    ball1.vx = ramp.entryDirX * 680;
+    ball1.vy = ramp.entryDirY * 680;
+
+    // Step 4 frames so ball1 boards first
+    for (let f = 0; f < 4; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+    expect(ball1.elevation).toBe('elevated');
+
+    // Spawn second ball right behind ball1 aiming into the same ramp entrance
+    const ball2 = spawnExtraBall(
+      sim.world,
+      ramp.entryX - ramp.entryDirX * 14,
+      ramp.entryY - ramp.entryDirY * 14,
+      ramp.entryDirX * 700,
+      ramp.entryDirY * 700,
+    )!;
+    expect(ball2).not.toBeNull();
+
+    let bothElevatedAtOnce = false;
+    for (let f = 0; f < 130; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      if (ball1.elevation === 'elevated' && ball2.elevation === 'elevated') {
+        bothElevatedAtOnce = true;
+      }
+      if (completions >= 2) break;
+    }
+
+    expect(bothElevatedAtOnce).toBe(true);
+    expect(completions).toBe(2);
+    expect(ball1.elevation).toBe('playfield');
+    expect(ball2.elevation).toBe('playfield');
+  });
+
+  it('accumulates Ramp Chain, boosts next ballDirect hit + charge shave via Ramp Surge, and grants 3-chain master PickupMotes & coins', () => {
+    const sim = createTableSimulation(640, 9630, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    const ramp = sim.layout.elevatedRamps![0]!;
+    for (const e of sim.enemies) e.hp = 5000;
+
+    const completeOneRide = () => {
+      const b = sim.world.ball;
+      b.inLaunchLane = false;
+      b.atPlungerRest = false;
+      b.rampExitCooldown = 0;
+      b.rampWasInEntry = false;
+      b.x = ramp.entryX - ramp.entryDirX * 14;
+      b.y = ramp.entryY - ramp.entryDirY * 14;
+      b.vx = ramp.entryDirX * 760;
+      b.vy = ramp.entryDirY * 760;
+      const startDone = sim.rampCompletions;
+      for (let f = 0; f < 120 && sim.rampCompletions === startDone; f += 1) {
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+    };
+
+    // Measure baseline direct hit damage without Ramp Surge
+    const lowerEnemy = sim.enemies.find((e) => e.deck === 'lower' && e.alive)!;
+    lowerEnemy.chargeProgress = 0.5;
+    const b = sim.world.ball;
+    b.inLaunchLane = false;
+    b.atPlungerRest = false;
+    b.x = lowerEnemy.x;
+    b.y = lowerEnemy.y + lowerEnemy.radius + b.radius - 2;
+    b.vx = 0;
+    b.vy = -520;
+    const direct0 = sim.damageBySource.ballDirect;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    const baseHitDmg = sim.damageBySource.ballDirect - direct0;
+    expect(baseHitDmg).toBeGreaterThan(0);
+
+    // Complete 3 consecutive ramp rides
+    completeOneRide();
+    expect(sim.rampComboCount).toBe(1);
+    expect(sim.rampSurgeBonus).toBeCloseTo(0.2, 5);
+    expect(sim.rampSurgeTimer).toBeGreaterThan(3.0);
+
+    completeOneRide();
+    expect(sim.rampComboCount).toBe(2);
+    expect(sim.rampSurgeBonus).toBeCloseTo(0.3, 5);
+
+    const motesBefore3 = sim.pickupMotes.length;
+    const coinsBefore3 = sim.chestBonusCoins;
+    completeOneRide();
+    expect(sim.rampComboCount).toBe(3);
+    expect(sim.rampSurgeBonus).toBeCloseTo(0.4, 5);
+    expect(sim.pickupMotes.length).toBeGreaterThanOrEqual(motesBefore3 + 2);
+    // 3rd ride awards Math.min(6, 2+3)=5 + 5 master bonus = +10 coins
+    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore3 + 10);
+
+    // Next direct hit consumes Ramp Surge (+40% ballDirect + extra 0.12 charge shave)
+    lowerEnemy.hitCooldown = 0;
+    lowerEnemy.broken = false;
+    lowerEnemy.chargeProgress = 0.5;
+    sim.combo = 0;
+    b.x = lowerEnemy.x;
+    b.y = lowerEnemy.y + lowerEnemy.radius + b.radius - 2;
+    b.vx = 0;
+    b.vy = -520;
+    const directBeforeSurge = sim.damageBySource.ballDirect;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
+    const surgeHitDmg = sim.damageBySource.ballDirect - directBeforeSurge;
+    expect(surgeHitDmg).toBeGreaterThan(baseHitDmg);
+    expect(sim.rampSurgeTimer).toBe(0);
+    expect(sim.rampSurgeBonus).toBe(0);
+    // Charge bar shaved by at least 0.12 base + 0.12 Ramp Surge = 0.24
+    expect(lowerEnemy.chargeProgress).toBeLessThan(0.3);
+  });
+
+  it('never damages upper-deck enemies when lower deck is empty, extends Ramp Surge to 4.5s, and respects 3s ult charge lock', () => {
+    const sim = createTableSimulation(640, 9640, {
+      mode: 'dungeon',
+      tableNumber: 3,
+      stage: 3, // Boss on upper deck; lower deck is empty
+      disableBreezeNudge: true,
+    });
+    const ramp = sim.layout.elevatedRamps![0]!;
+    const upperEnemies = sim.enemies.filter((e) => e.deck === 'upper' && e.alive);
+    expect(upperEnemies.length).toBeGreaterThan(0);
+    expect(sim.enemies.filter((e) => e.deck === 'lower' && e.alive).length).toBe(0);
+    const upperHpBefore = upperEnemies.map((e) => e.hp);
+
+    // Engage 3s post-ult charge lock and zero energy
+    sim.ultChargeLockTimer = 3.0;
+    sim.squad[0]!.energy = 0;
+
+    let completeEvent: { value: number; secondaryValue: number } | null = null;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'ramp-complete') {
+        completeEvent = { value: ev.value, secondaryValue: ev.secondaryValue };
+      }
+    });
+
+    const b = sim.world.ball;
+    b.inLaunchLane = false;
+    b.atPlungerRest = false;
+    b.x = ramp.entryX - ramp.entryDirX * 14;
+    b.y = ramp.entryY - ramp.entryDirY * 14;
+    b.vx = ramp.entryDirX * 760;
+    b.vy = ramp.entryDirY * 760;
+
+    for (let f = 0; f < 120 && !completeEvent; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    expect(completeEvent).not.toBeNull();
+    expect(completeEvent!.secondaryValue).toBe(0);
+    // 0 cross-deck damage to upper enemies!
+    expect(upperEnemies.map((e) => e.hp)).toEqual(upperHpBefore);
+    expect(sim.damageBySource.tableMechanic).toBe(0);
+    // Surge extended to 4.5s on empty lower deck
+    expect(sim.rampSurgeTimer).toBeGreaterThan(4.3);
+    // Leader energy stayed 0 because 3s ultChargeLockTimer was active
+    expect(sim.squad[0]!.energy).toBe(0);
   });
 });

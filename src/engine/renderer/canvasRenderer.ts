@@ -12,6 +12,11 @@ import {
   renderSporeGeyser,
 } from './dungeonGimmickRenderer';
 import {
+  renderElevatedRampOverLayer,
+  renderElevatedRampUnderLayer,
+  renderRampEntranceInserts,
+} from './elevatedRampRenderer';
+import {
   renderArcProjectile,
   renderBall,
   renderCampHole,
@@ -347,6 +352,8 @@ export function renderPinballFrame(
       (x, y, color, radius, alpha) =>
         realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
     );
+
+    renderRampEntranceInserts(ctx, layout, sim, glowCache);
   }
 
   // Animated launch-lane chevron inserts when ball is staged for launch
@@ -670,11 +677,17 @@ export function renderPinballFrame(
   if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft, sim.tableNumber);
   if (world.flippers.upperRight) renderFlipper(ctx, world.flippers.upperRight, sim.tableNumber);
 
-  // 6. Pinball(s) with per-ball chrome steel shading, real-time GI ambient reflections & Enchanted aura
+  // 6a. Playfield-level pinball(s) (BELOW elevated wireform ramp structure)
   const activeEnchantKind = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
   const isBallTempered = sim.temperedBallTimer > 0;
+  const hasRampSurge = sim.rampSurgeTimer > 0;
+  let hasElevatedBall = false;
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
+    if (b.elevation === 'elevated') {
+      hasElevatedBall = true;
+      continue;
+    }
     const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
     const ambient = realism.sampleBallAmbientLight(b.x, b.y);
     renderBall(
@@ -691,7 +704,52 @@ export function renderPinballFrame(
       isBallTempered,
       ambient.color,
       ambient.strength,
+      hasRampSurge,
     );
+  }
+
+  // 6b. Elevated wireform ramp under-layer (drop shadow, pillars, entrance arch, lower rails & clamps)
+  if (layout.elevatedRamps && layout.elevatedRamps.length > 0) {
+    if (backdropCache) {
+      backdropCache.drawRampUnderLayer(ctx, layout, clampedDpr);
+    } else {
+      renderElevatedRampUnderLayer(ctx, layout);
+    }
+  }
+
+  // 6c. Elevated pinball(s) riding the wireform ramp (Z-scaled with dynamic ground-projected shadow)
+  if (hasElevatedBall) {
+    for (let i = 0; i < world.balls.length; i += 1) {
+      const b = world.balls[i]!;
+      if (b.elevation !== 'elevated') continue;
+      const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
+      const ambient = realism.sampleBallAmbientLight(b.x, b.y);
+      renderBall(
+        ctx,
+        b,
+        trail,
+        glowCache,
+        sim.leaderColor,
+        sim.rankLevel,
+        sim.elapsedSeconds,
+        i > 0,
+        sim.tableNumber,
+        activeEnchantKind,
+        isBallTempered,
+        ambient.color,
+        ambient.strength,
+        hasRampSurge,
+      );
+    }
+  }
+
+  // 6d. Elevated wireform ramp over-layer (upper specular guard wires & exit guide hood)
+  if (layout.elevatedRamps && layout.elevatedRamps.length > 0) {
+    if (backdropCache) {
+      backdropCache.drawRampOverLayer(ctx, layout, clampedDpr);
+    } else {
+      renderElevatedRampOverLayer(ctx, layout);
+    }
   }
 
   // 7. World-space playfield particles, shockwaves & ultimate ceremony flash

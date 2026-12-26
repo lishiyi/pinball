@@ -1,4 +1,5 @@
 import type { TableNumber } from '../data/biomes';
+import { buildLowerDeckWireformRamp, type ElevatedRampDef } from './elevatedRamp';
 import type {
   BrazierMechanicConfig,
   BumperMechanicConfig,
@@ -129,6 +130,7 @@ export interface TwinDeckPresetData {
   readonly prismReflectors: readonly PrismReflectorMechanicConfig[];
   readonly starWheel?: StarWheelMechanicConfig;
   readonly runeGates: readonly RuneGateMechanicConfig[];
+  readonly elevatedRamps: readonly ElevatedRampDef[];
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -772,7 +774,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       kickSpeed: 465,
       label: '🍄',
     },
-    { id: 'bumper-lower-left', x: 116, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
+    { id: 'bumper-lower-left', x: 140, y: 780, radius: 14, kickSpeed: 450, label: '🍄' },
     { id: 'bumper-lower-right', x: 216, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
   ];
 
@@ -895,21 +897,13 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
   ];
 
-  // Zero-blocking embedded dungeon stone pressure plates (1 upper, 1 lower; 6s cooldown)
+  // Zero-blocking embedded dungeon stone pressure plate (upper deck only; lower deck replaced by Elevated Wireform Ramp)
   const pressurePlates: PressurePlateMechanicConfig[] = [
     {
       id: 'pressure-plate-upper',
       deck: 'upper',
       x: 118,
       y: 488,
-      radius: 14,
-      cooldownSeconds: 6,
-    },
-    {
-      id: 'pressure-plate-lower',
-      deck: 'lower',
-      x: 218,
-      y: 1020,
       radius: 14,
       cooldownSeconds: 6,
     },
@@ -1067,6 +1061,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     guardPost,
     prismReflectors: [],
     runeGates: [],
+    elevatedRamps: [buildLowerDeckWireformRamp(1)],
     metrics,
   };
 }
@@ -1087,6 +1082,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     id: 'candy_crystal_mine',
     name: '糖果水晶矿洞',
     tableNumber: 2,
+    elevatedRamps: [buildLowerDeckWireformRamp(2)],
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1107,7 +1103,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
       { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 530, label: '💎' },
       { id: 'bumper-lower-center', x: cx, y: 714, radius: 15, kickSpeed: 490, label: '💎' },
-      { id: 'bumper-lower-left', x: 114, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
+      { id: 'bumper-lower-left', x: 140, y: 776, radius: 14, kickSpeed: 480, label: '💎' },
       { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
     ],
     braziers: [
@@ -1201,6 +1197,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     id: 'starlight_ruins',
     name: '星光古堡遗迹',
     tableNumber: 3,
+    elevatedRamps: [buildLowerDeckWireformRamp(3)],
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1220,7 +1217,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
       { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
       { id: 'bumper-lower-center', x: cx, y: 722, radius: 15, kickSpeed: 480, label: '✦' },
-      { id: 'bumper-lower-left', x: 112, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
+      { id: 'bumper-lower-left', x: 140, y: 782, radius: 14, kickSpeed: 465, label: '✦' },
       { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
     ],
     sporeGeyser: undefined,
@@ -1286,7 +1283,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
  * Builds Table 4 (熔岩锻炉 / Magma Forge) 360x1280 twin-deck preset:
  * - Top 3 flame rollover channels (🔥)
  * - Upper Quenching Forge Anvil at open center axis (166, 392, r=14, 0.25s cooldown)
- * - Staggered lower forged-iron bumper triad ((106,764 r=14), (226,764 r=14), (166,836 r=13))
+ * - Staggered lower forged-iron bumper triad ((142,752 r=14), (226,764 r=14), (166,826 r=13))
  * - Lower 3-charge Furnace Bellows center pad (166, 945) + 9s counter-firing scorching Guard Post
  * - Verified zero-overlap, >=28u clearance safe slots for dynamic Sealed Dungeon Chest & Curse Tiles
  */
@@ -1299,6 +1296,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     id: 'magma_forge',
     name: '熔岩锻炉',
     tableNumber: 4,
+    elevatedRamps: [buildLowerDeckWireformRamp(4)],
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1318,7 +1316,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
       { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
       { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 500, label: '🔥' },
-      { id: 'bumper-lower-left', x: 106, y: 764, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-lower-left', x: 142, y: 752, radius: 14, kickSpeed: 480, label: '⚒' },
       { id: 'bumper-lower-right', x: 226, y: 764, radius: 14, kickSpeed: 480, label: '⚒' },
       { id: 'bumper-lower-center', x: cx, y: 826, radius: 13, kickSpeed: 470, label: '⚒' },
     ],

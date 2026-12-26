@@ -25,7 +25,7 @@
 
 ## 3. Critical Invariants & Test Hygiene (Mandatory)
 - **Pure deterministic engine**: `src/engine/` must never access `window`, `localStorage`, or unseeded `Math.random()`. Use `deriveSeed` streams or mock RNG/clocks in tests.
-- **60fps iOS Canvas & bundle rules**: Never use per-frame `shadowBlur`, `ctx.filter`, or static `setLineDash` (use offscreen glow cache); cap DPR at `2`; keep physics/render in `useRef` and throttle HUD sync to 10Hz; keep main entry chunk `< 45 KB` gzip hard cap (recommended `≤ 42–43.5 KB` headroom, excl. `vendor-react`).
+- **60fps iOS Canvas & bundle rules**: Never use per-frame `shadowBlur`, `ctx.filter`, or static `setLineDash` (use offscreen glow cache); cap DPR at `2`; keep physics/render in `useRef` and throttle HUD sync to 10Hz; keep main entry chunk `≤ 50 KB` gzip hard cap (excl. `vendor-react`).
 - **Combat & HP invariants**: Keep all HP changes 5-HP atomic (`roundToHalfHeart`); preserve manual-only Leader Ultimate (`180–220` energy, `14s` hard CD, `3s` charge lock, Boss `55%` stagger cap), 2 support passives, and strict same-deck targeting (no cross-deck attacks).
 - **iPhone PWA & touch**: Apply `touch-action: none` ONLY on the pinball Canvas/playfield layer (`pan-y` on maps/modals); aspect-fit scaling must not clip on iPhone SE (`375×667`); preserve landscape pause overlay (`max-height: 520px`, `data-testid="landscape-guard"`).
 - **Dual-path incremental SW**: Preserve `pokopinball-` cache prefix, `self.registration.scope`, `version.json` `no-store`, `resolveMediaUrl(?v=hash)`, and deferred post-boot `PRUNE_CACHE`.

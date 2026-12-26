@@ -63,6 +63,7 @@ export interface DamageContext {
   readonly enchantBreakCritBonus?: number;
   readonly temperedBonus?: number;
   readonly moltenVulnBonus?: number;
+  readonly rampSurgeBonus?: number;
   readonly source?: DamageSource;
 }
 
@@ -237,6 +238,9 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.moltenVulnBonus && ctx.moltenVulnBonus > 0) {
       modifierMult *= 1 + ctx.moltenVulnBonus;
+    }
+    if (!ctx.isSkill && ctx.rampSurgeBonus && ctx.rampSurgeBonus > 0) {
+      modifierMult *= 1 + ctx.rampSurgeBonus;
     }
 
     const raw = ctx.isSkill

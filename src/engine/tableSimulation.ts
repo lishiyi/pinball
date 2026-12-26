@@ -77,6 +77,7 @@ import {
   getSquadBaseAttack,
   recordDamageBySource,
 } from './combatPipeline';
+import type { ElevatedRampDef } from './elevatedRamp';
 import {
   type BrazierMechanic,
   type CaptureRingMechanic,
@@ -101,6 +102,8 @@ import type { CircleCollider, PhysicsCollider, TableMechanic } from './mechanics
 import {
   advancePhysicsFrame,
   applyTableNudge,
+  type BallState,
+  clearBallRampState,
   createPhysicsWorld,
   type FlipperInput,
   grantBottomShield,
@@ -580,6 +583,11 @@ export interface RoomSimulation extends BotTimerState {
   bellowsBoostTimer: number;
   guardPostCounterCooldown: number;
   moltenHammerHitCount: number;
+  rampComboCount: number;
+  rampComboTimer: number;
+  rampSurgeTimer: number;
+  rampSurgeBonus: number;
+  rampCompletions: number;
   dungeonChest: SimDungeonChest | null;
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;
@@ -1097,6 +1105,11 @@ export function createRoomSimulation(
     bellowsBoostTimer: 0,
     guardPostCounterCooldown: 0,
     moltenHammerHitCount: 0,
+    rampComboCount: 0,
+    rampComboTimer: 0,
+    rampSurgeTimer: 0,
+    rampSurgeBonus: 0,
+    rampCompletions: 0,
     dungeonChest: null,
     dungeonChestSpawnedThisStage: false,
     dungeonChestSpawnDelay: 3.0,
@@ -1830,6 +1843,9 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   if (sim.world.balls.length > 0) {
     sim.world.ball = sim.world.balls[0]!;
   }
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    clearBallRampState(sim.world.balls[i]!);
+  }
 
   sim.arcProjectiles.length = 0;
   sim.resonanceWaves.length = 0;
@@ -1841,6 +1857,10 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   sim.bellowsBoostTimer = 0;
   sim.guardPostCounterCooldown = 0;
   sim.moltenHammerHitCount = 0;
+  sim.rampComboCount = 0;
+  sim.rampComboTimer = 0;
+  sim.rampSurgeTimer = 0;
+  sim.rampSurgeBonus = 0;
   for (const enemy of sim.enemies) {
     enemy.moltenVulnerableTimer = 0;
   }
@@ -2670,6 +2690,120 @@ function pushBallsOutOfSpawnedEnemies(sim: RoomSimulation, newEnemies: readonly 
   }
 }
 
+function pushSingleBallOutOfAliveEnemies(sim: RoomSimulation, ball: BallState): void {
+  const minX = sim.layout.bounds.left + 12;
+  const maxX = sim.layout.launchLane.dividerX - 12;
+  const minY = sim.layout.bounds.top + 12;
+  const maxY = sim.layout.worldHeight - 40;
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let j = 0; j < sim.enemies.length; j += 1) {
+      const e = sim.enemies[j]!;
+      if (!e.alive) continue;
+      const minDist = e.radius + ball.radius + 6;
+      const dx = ball.x - e.x;
+      const dy = ball.y - e.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < minDist) {
+        let nx = dist > 1e-4 ? dx / dist : 0;
+        let ny = dist > 1e-4 ? dy / dist : 1;
+        if (!Number.isFinite(nx) || !Number.isFinite(ny) || (nx === 0 && ny === 0)) {
+          nx = 0;
+          ny = 1;
+        }
+        ball.x = clamp(e.x + nx * minDist, minX, maxX);
+        ball.y = clamp(e.y + ny * minDist, minY, maxY);
+        const radialVel = ball.vx * nx + ball.vy * ny;
+        if (!Number.isFinite(radialVel) || radialVel < 260) {
+          const pushBoost = Number.isFinite(radialVel) ? 260 - radialVel : 260;
+          ball.vx = (Number.isFinite(ball.vx) ? ball.vx : 0) + nx * pushBoost;
+          ball.vy = (Number.isFinite(ball.vy) ? ball.vy : 0) + ny * pushBoost;
+          const spd = Math.hypot(ball.vx, ball.vy);
+          if (spd > MAX_BALL_SPEED) {
+            const s = MAX_BALL_SPEED / spd;
+            ball.vx *= s;
+            ball.vy *= s;
+          }
+        }
+      }
+    }
+  }
+}
+
+function clearSingleBallTrail(sim: RoomSimulation, ball: BallState): void {
+  const trail = sim.ballTrails.get(ball.id);
+  if (trail) trail.length = 0;
+  if (ball === sim.world.ball) {
+    sim.ballTrail.length = 0;
+  }
+}
+
+function handleElevatedRampComplete(
+  sim: RoomSimulation,
+  ball: BallState,
+  ramp: ElevatedRampDef,
+): void {
+  pushSingleBallOutOfAliveEnemies(sim, ball);
+  clearSingleBallTrail(sim, ball);
+
+  if (sim.status !== 'playing') {
+    sim.eventBus.push('ramp-complete', ramp.exitX, ramp.exitY, 1, 0, ramp.id);
+    return;
+  }
+
+  sim.rampCompletions += 1;
+  sim.rampComboCount += 1;
+  sim.rampComboTimer = 6.5;
+
+  addCombo(sim, 2, { deck: 'lower' });
+  sim.totalHits += 1;
+  sim.chestBonusCoins += Math.min(6, 2 + sim.rampComboCount);
+  addSquadEnergy(sim, 4);
+  triggerMechSynergyPassives(sim, ramp.exitX, ramp.exitY);
+
+  const surgeBonus = sim.rampComboCount >= 3 ? 0.4 : sim.rampComboCount === 2 ? 0.3 : 0.2;
+  sim.rampSurgeBonus = Math.max(sim.rampSurgeBonus, surgeBonus);
+  sim.rampSurgeTimer = Math.max(sim.rampSurgeTimer, 3.5);
+
+  // Strict same-deck pulse: ONLY target alive lower-deck enemies; never attack upper deck!
+  const lowerTarget = findPriorityAliveEnemy(sim, 'lower');
+  if (lowerTarget) {
+    const pulseDmg = Math.max(1, Math.round(sim.baseAtk * 0.55));
+    spawnArcProjectile(
+      sim,
+      ramp.exitX,
+      ramp.exitY,
+      lowerTarget.x,
+      lowerTarget.y,
+      getDefaultArcStyle(sim.tableNumber),
+      0.24,
+    );
+    applyEnemyDamage(sim, lowerTarget, pulseDmg, false, DMG_TABLE);
+  } else {
+    // Empty lower deck -> extend Ramp Surge to 4.5s to empower upward rail assault
+    sim.rampSurgeTimer = Math.max(sim.rampSurgeTimer, 4.5);
+  }
+
+  // 3-chain Ramp Master bonus: 2 safe lower-deck PickupMotes + 5 bonus coins
+  if (sim.rampComboCount % 3 === 0) {
+    const safeSlot = sim.layout.curseSafeSlots?.lower[0] ?? {
+      x: sim.layout.playfieldCenterX,
+      y: 1008,
+    };
+    spawnTreasureMotes(sim, safeSlot.x, safeSlot.y, 2, 24);
+    sim.chestBonusCoins += 5;
+  }
+
+  sim.eventBus.push(
+    'ramp-complete',
+    ramp.exitX,
+    ramp.exitY,
+    sim.rampComboCount,
+    lowerTarget ? 1 : 0,
+    ramp.id,
+  );
+}
+
 function pruneOverlappingEchoBumpers(sim: RoomSimulation, newEnemies: readonly SimEnemy[]): void {
   for (let i = sim.echoBumpers.length - 1; i >= 0; i -= 1) {
     const echo = sim.echoBumpers[i]!;
@@ -3467,6 +3601,20 @@ export function stepRoomFrame(
             addSquadEnergy(sim, CAMP_HOLE_REPEAT_ENERGY);
           }
         },
+        onRampEnter: (ball, ramp, approachSpeed) => {
+          clearSingleBallTrail(sim, ball);
+          sim.eventBus.push(
+            'ramp-enter',
+            ramp.entryX,
+            ramp.entryY,
+            approachSpeed,
+            sim.rampComboCount,
+            ramp.id,
+          );
+        },
+        onRampComplete: (ball, ramp) => {
+          handleElevatedRampComplete(sim, ball, ramp);
+        },
         onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
           if (sim.status !== 'playing') return;
           const hitDeck = deckFromY(hitBall.y);
@@ -4247,10 +4395,17 @@ export function stepRoomFrame(
             if (hadTemperedBall) {
               sim.temperedBallTimer = 0;
             }
+            const hadRampSurge = sim.rampSurgeTimer > 0 && sim.rampSurgeBonus > 0;
+            const appliedRampSurgeBonus = hadRampSurge ? sim.rampSurgeBonus : 0;
+            if (hadRampSurge) {
+              sim.rampSurgeTimer = 0;
+              sim.rampSurgeBonus = 0;
+            }
             const staggerAmount =
               (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) *
                 (1 + sim.supportBreakPowerBonus) +
-              (hadTemperedBall ? 0.15 : 0);
+              (hadTemperedBall ? 0.15 : 0) +
+              (hadRampSurge ? 0.12 : 0);
             const highSpeedBreak = impactSpeed >= 1080;
             interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
 
@@ -4277,6 +4432,7 @@ export function stepRoomFrame(
               enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
               temperedBonus: hadTemperedBall ? 0.2 : 0,
               moltenVulnBonus: hasMoltenVuln ? 0.25 : 0,
+              rampSurgeBonus: appliedRampSurgeBonus,
             });
 
             applyEnemyDamage(
@@ -4287,6 +4443,7 @@ export function stepRoomFrame(
                 breakdown.elementMult > 1 ||
                 enemy.broken ||
                 hadTemperedBall ||
+                hadRampSurge ||
                 hasMoltenVuln,
               'ballDirect',
             );
@@ -4450,6 +4607,18 @@ export function stepRoomFrame(
   if (sim.guardPostCounterCooldown > 0) {
     sim.guardPostCounterCooldown = Math.max(0, sim.guardPostCounterCooldown - simDt);
   }
+  if (sim.rampComboTimer > 0 && sim.waveTransitionTimer <= 0) {
+    sim.rampComboTimer = Math.max(0, sim.rampComboTimer - simDt);
+    if (sim.rampComboTimer === 0) {
+      sim.rampComboCount = 0;
+    }
+  }
+  if (sim.rampSurgeTimer > 0) {
+    sim.rampSurgeTimer = Math.max(0, sim.rampSurgeTimer - simDt);
+    if (sim.rampSurgeTimer === 0) {
+      sim.rampSurgeBonus = 0;
+    }
+  }
   for (let i = 0; i < sim.supportPassives.length; i += 1) {
     const p = sim.supportPassives[i]!;
     if (p.cooldownTimer > 0) {
@@ -4578,7 +4747,7 @@ export function stepRoomFrame(
 
   // Track upward return rail climbs -> trigger Break Arc when exiting to upper deck
   for (const b of sim.world.balls) {
-    if (b.respawnTimer > 0 || b.inLaunchLane) {
+    if (b.respawnTimer > 0 || b.inLaunchLane || b.elevation === 'elevated') {
       sim.ballInReturnRailIds.delete(b.id);
       continue;
     }
@@ -4588,6 +4757,8 @@ export function stepRoomFrame(
         sim.railBoostTimer = 0;
       } else if (sim.bellowsBoostTimer > 0 && b.vy > -780) {
         b.vy = Math.max(-780, b.vy - 120 * simDt * 60);
+      } else if (sim.rampSurgeTimer > 0 && b.vy > -760) {
+        b.vy = Math.max(-760, b.vy - 95 * simDt * 60);
       }
       sim.ballInReturnRailIds.add(b.id);
     } else if (sim.ballInReturnRailIds.has(b.id) && b.y < 512) {

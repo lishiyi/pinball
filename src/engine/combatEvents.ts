@@ -65,7 +65,10 @@ export type CombatEventKind =
   | 'gravity-well-pulse'
   | 'forge-anvil-hit'
   | 'forge-anvil-slam'
-  | 'guard-post-counter';
+  | 'guard-post-counter'
+  | 'ramp-enter'
+  | 'ramp-reject'
+  | 'ramp-complete';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

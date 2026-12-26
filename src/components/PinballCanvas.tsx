@@ -383,6 +383,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playPressurePlateTrigger();
             showToastOnce.current('pressure-plate', zhCN.m25b.toastPressurePlate);
             break;
+          case 'ramp-enter':
+            audioEngine.playRampEnter(Math.round(event.secondaryValue));
+            break;
+          case 'ramp-reject':
+            audioEngine.playRampReject();
+            break;
+          case 'ramp-complete':
+            audioEngine.playRampComplete(Math.round(event.value));
+            break;
           case 'curse-tile-spawn':
             showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
             break;

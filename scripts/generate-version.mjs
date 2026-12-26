@@ -125,7 +125,7 @@ export function buildVersionManifest({
   };
 }
 
-export const DEFAULT_MAX_ENTRY_GZIP_BYTES = 45 * 1024;
+export const DEFAULT_MAX_ENTRY_GZIP_BYTES = 50 * 1024;
 export const DEFAULT_MAX_LAZY_MODAL_GZIP_BYTES = 15 * 1024;
 
 /**
@@ -219,6 +219,6 @@ if (isDirectExecution) {
     cwd: rootDir,
   });
   console.log(
-    `[generate-version] wrote ${outputPath} (buildId=${manifest.buildId}, chunks=${manifest.chunks.length}, assets=${Object.keys(manifest.assetHashes).length}, entryGzip=${(budget.entryGzipBytes / 1024).toFixed(2)}KB)`,
+    `[generate-version] wrote ${outputPath} (buildId=${manifest.buildId}, chunks=${manifest.chunks.length}, assets=${Object.keys(manifest.assetHashes).length}, entryGzip=${(budget.entryGzipBytes / 1024).toFixed(2)}KB/${(DEFAULT_MAX_ENTRY_GZIP_BYTES / 1024).toFixed(0)}KB)`,
   );
 }

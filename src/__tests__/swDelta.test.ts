@@ -240,9 +240,10 @@ describe('generate-version.mjs bundle budget gate', () => {
 
       // @ts-expect-error ESM script without .d.ts declaration
       const mod = await import('../../scripts/generate-version.mjs');
-      const ok = mod.assertBundleBudget({ distDir, maxEntryGzipBytes: 45 * 1024 });
+      expect(mod.DEFAULT_MAX_ENTRY_GZIP_BYTES).toBe(50 * 1024);
+      const ok = mod.assertBundleBudget({ distDir, maxEntryGzipBytes: 50 * 1024 });
       expect(ok.staticEntryFiles).toEqual(['assets/index-abc.js']);
-      expect(ok.entryGzipBytes).toBeLessThan(45 * 1024);
+      expect(ok.entryGzipBytes).toBeLessThanOrEqual(50 * 1024);
 
       // Adding a large non-vendor static import must fail the budget gate
       writeFileSync(

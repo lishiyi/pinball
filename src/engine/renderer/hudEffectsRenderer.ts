@@ -862,6 +862,55 @@ export class HudEffectsRenderer {
         );
         break;
       }
+      case 'ramp-enter': {
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#e8c56b'
+              : tableNumber === 4
+                ? '#ff9248'
+                : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, 10, color, 155);
+        this.spawnRing(event.x, event.y, 10, 34, color, 0.28, 2.2);
+        break;
+      }
+      case 'ramp-reject': {
+        this.spawnBurst(event.x, event.y, 5, '#d8dee9', 95);
+        break;
+      }
+      case 'ramp-complete': {
+        const chain = Math.max(1, Math.round(event.value));
+        const hadLowerEnemy = event.secondaryValue > 0;
+        const isTriple = chain % 3 === 0;
+        const color = isTriple
+          ? '#ffd166'
+          : tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#d6a4ff'
+              : tableNumber === 4
+                ? '#ff9248'
+                : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, isTriple ? 18 : 12, color, isTriple ? 225 : 175);
+        this.spawnRing(event.x, event.y, 10, isTriple ? 62 : 44, color, 0.36, isTriple ? 3.2 : 2.4);
+        const label = isTriple
+          ? '⚡ 高架三连！'
+          : !hadLowerEnemy
+            ? '✨ 高架蓄势 · 冲上层！'
+            : chain > 1
+              ? `⚡ 高架连击 ×${chain}`
+              : '✨ 高架势能！';
+        this.spawnText(
+          event.x - 16,
+          event.y - 20,
+          label,
+          color,
+          isTriple ? 1.15 : 0.96,
+          isTriple ? 1.05 : 0.85,
+        );
+        break;
+      }
       case 'curse-tile-spawn': {
         this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
         this.spawnText(event.x, event.y - 18, '☠ 诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);

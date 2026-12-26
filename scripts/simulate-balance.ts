@@ -27,6 +27,7 @@ interface TableMetricBucket {
   rankMaxTimesSec: number[];
   totalDamageTaken: number;
   totalBreezeNudges: number;
+  totalRampCompletions: number;
   damageBySource: DamageBySourceStats;
 }
 
@@ -37,6 +38,7 @@ interface ProfileStats {
   totalCaptures: number;
   totalDamageTaken: number;
   totalBreezeNudges: number;
+  totalRampCompletions: number;
   totalBondStacks: number;
   totalMultiballs: number;
   totalUltCasts: number;
@@ -82,6 +84,7 @@ function makeTableBucket(): TableMetricBucket {
     rankMaxTimesSec: [],
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
+    totalRampCompletions: 0,
     damageBySource: makeEmptyDamageStats(),
   };
 }
@@ -117,6 +120,7 @@ function simulateFullRun(
   let totalDurationSec = 0;
   let totalDamageTaken = 0;
   let totalBreezeNudges = 0;
+  let totalRampCompletions = 0;
   let totalMultiballs = 0;
   let totalUltCasts = 0;
   let finalRankLevel = 1;
@@ -133,6 +137,7 @@ function simulateFullRun(
   };
   const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableRamps: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const totalDamageBySource = makeEmptyDamageStats();
@@ -232,9 +237,11 @@ function simulateFullRun(
     totalDurationSec += sim.elapsedSeconds;
     totalDamageTaken += sim.damageTaken;
     totalBreezeNudges += sim.world.breezeCount;
+    totalRampCompletions += sim.rampCompletions;
     perTableDuration[tbl] += sim.elapsedSeconds;
     perTableDamage[tbl] += sim.damageTaken;
     perTableNudges[tbl] += sim.world.breezeCount;
+    perTableRamps[tbl] += sim.rampCompletions;
     addDamageStats(totalDamageBySource, sim.damageBySource);
     addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
     finalRankLevel = sim.rankLevel;
@@ -297,6 +304,7 @@ function simulateFullRun(
     totalDurationSec,
     totalDamageTaken,
     totalBreezeNudges,
+    totalRampCompletions,
     totalMultiballs,
     totalUltCasts,
     finalRankLevel,
@@ -308,6 +316,7 @@ function simulateFullRun(
     perTableRankMaxTimeSec,
     perTableDamage,
     perTableNudges,
+    perTableRamps,
     perTableEntered,
     perTableCleared,
   };
@@ -343,6 +352,7 @@ function runBatch(
     totalCaptures: 0,
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
+    totalRampCompletions: 0,
     totalBondStacks: 0,
     totalMultiballs: 0,
     totalUltCasts: 0,
@@ -365,6 +375,7 @@ function runBatch(
     stats.totalCaptures += res.totalCaptures;
     stats.totalDamageTaken += res.totalDamageTaken;
     stats.totalBreezeNudges += res.totalBreezeNudges;
+    stats.totalRampCompletions += res.totalRampCompletions;
     stats.totalBondStacks += res.finalBondStacks;
     stats.totalMultiballs += res.totalMultiballs;
     stats.totalUltCasts += res.totalUltCasts;
@@ -392,6 +403,7 @@ function runBatch(
         }
         b.totalDamageTaken += res.perTableDamage[tbl];
         b.totalBreezeNudges += res.perTableNudges[tbl];
+        b.totalRampCompletions += res.perTableRamps[tbl];
       }
     }
   }
@@ -427,6 +439,8 @@ function printBatch(label: string, s: ProfileStats): void {
   const totalTableEntries = ALL_TABLES.reduce((acc, tbl) => acc + s.perTable[tbl].entries, 0);
   const avgUltCastsPerTable =
     totalTableEntries > 0 ? (s.totalUltCasts / totalTableEntries).toFixed(2) : '0.00';
+  const avgRampsPerTable =
+    totalTableEntries > 0 ? (s.totalRampCompletions / totalTableEntries).toFixed(2) : '0.00';
   const avgUltIntervalSec =
     s.totalUltCasts > 0 ? (s.totalElapsedSec / s.totalUltCasts).toFixed(1) : '--';
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
@@ -436,15 +450,16 @@ function printBatch(label: string, s: ProfileStats): void {
     const tClear = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(0) : '0';
     const tMed = (median(b.durationsSec) / 60).toFixed(2);
     const tNudge = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
+    const tRamp = b.entries > 0 ? (b.totalRampCompletions / b.entries).toFixed(1) : '0.0';
     const tUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
     const tUltInt = b.totalUltCasts > 0 ? (b.totalElapsedSec / b.totalUltCasts).toFixed(1) : '--';
     const tRank5 =
       b.rankMaxTimesSec.length > 0 ? (average(b.rankMaxTimesSec) / 60).toFixed(2) : '--';
-    return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/r5:${tRank5}m`;
+    return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/ramp${tRamp}/r5:${tRank5}m`;
   }).join(' | ');
 
   console.log(
-    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | med=${medMin}m | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
+    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | med=${medMin}m | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | ramp=${avgRampsPerTable}/tbl | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
   console.log(`  ${formatDamageShareLine('DMG ALL', s.damageBySource)}`);
   for (const tbl of ALL_TABLES) {

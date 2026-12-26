@@ -1258,11 +1258,15 @@ export function renderBall(
   tempered = false,
   ambientLightColor: string | null = null,
   ambientLightStrength = 0,
+  hasRampSurge = false,
 ): void {
   if (ball.respawnTimer > 0) return;
 
   const theme = getTableArtTheme(tableNumber);
   const isGhost = ball.isGhost;
+  const isElevated = ball.elevation === 'elevated';
+  const z = isElevated ? Math.max(0, Math.min(1, ball.rampZ)) : 0;
+  const zScale = isElevated ? 1 + 0.18 * z : 1;
   const isPrismatic = rankLevel >= 5;
   const isUpgradedTrail = rankLevel >= 2;
   const enchantColor =
@@ -1303,18 +1307,38 @@ export function renderBall(
           ? i % 2 === 1
             ? theme.accentBright
             : enchantColor
-          : isPrismatic
-            ? PRISMATIC_TRAIL_COLORS[
-                (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
-              ]!
-            : isUpgradedTrail && i % 2 === 1
-              ? '#ffe49e'
-              : ballCoreColor;
+          : isElevated || hasRampSurge
+            ? i % 2 === 1
+              ? theme.accentBright
+              : theme.accent
+            : isPrismatic
+              ? PRISMATIC_TRAIL_COLORS[
+                  (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
+                ]!
+              : isUpgradedTrail && i % 2 === 1
+                ? '#ffe49e'
+                : ballCoreColor;
 
       const widthBoost =
-        enchantColor !== null ? 1.38 : isPrismatic ? 1.35 : isUpgradedTrail ? 1.18 : 0.96;
+        enchantColor !== null
+          ? 1.38
+          : isElevated
+            ? 1.24 * zScale
+            : isPrismatic
+              ? 1.35
+              : isUpgradedTrail
+                ? 1.18
+                : 0.96;
       const alphaBoost =
-        enchantColor !== null ? 0.56 : isPrismatic ? 0.5 : isUpgradedTrail ? 0.38 : 0.26;
+        enchantColor !== null
+          ? 0.56
+          : isElevated
+            ? 0.46
+            : isPrismatic
+              ? 0.5
+              : isUpgradedTrail
+                ? 0.38
+                : 0.26;
       const width = ball.radius * (0.28 + frac * widthBoost);
       const alpha = frac * frac * alphaBoost;
 
@@ -1344,23 +1368,32 @@ export function renderBall(
     glowCache,
     ball.x,
     ball.y,
-    enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor),
-    ball.radius * (enchantColor ? 2.85 : isPrismatic ? 2.65 : 2.1),
-    enchantColor ? 0.62 : isPrismatic ? 0.55 : 0.36,
+    enchantColor ?? (hasRampSurge ? theme.accentBright : isPrismatic ? '#ffbe55' : ballCoreColor),
+    ball.radius * zScale * (enchantColor ? 2.85 : isPrismatic || hasRampSurge ? 2.55 : 2.1),
+    enchantColor ? 0.62 : isPrismatic ? 0.55 : hasRampSurge ? 0.48 : 0.36,
   );
-  if (enchantColor || isPrismatic || isExtraBall || isGhost) {
+  if (enchantColor || isPrismatic || isExtraBall || isGhost || hasRampSurge) {
     drawRingGlow(
       ctx,
       glowCache,
       ball.x,
       ball.y,
-      enchantColor ?? (isGhost ? theme.accent : isPrismatic ? '#ffbe55' : '#6ec8ff'),
-      ball.radius + (enchantColor ? 5 : 4),
+      enchantColor ??
+        (hasRampSurge
+          ? theme.accentBright
+          : isGhost
+            ? theme.accent
+            : isPrismatic
+              ? '#ffbe55'
+              : '#6ec8ff'),
+      ball.radius * zScale + (enchantColor ? 5 : 4),
       enchantColor
         ? 0.6 + Math.sin(elapsedSeconds * 12) * 0.16
-        : isPrismatic
-          ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
-          : 0.42,
+        : hasRampSurge
+          ? 0.46 + Math.sin(elapsedSeconds * 11) * 0.14
+          : isPrismatic
+            ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
+            : 0.42,
       enchantColor ? 2.2 : 1.8,
     );
   }
@@ -1377,11 +1410,35 @@ export function renderBall(
     );
   }
 
-  // 2. Contact elliptical shadow at (x + 3, y + 4.5)
+  // 2. Contact elliptical shadow (dynamically projected & softened when elevated on wireform ramp)
   ctx.save();
   ctx.beginPath();
-  ctx.ellipse(ball.x + 3, ball.y + 4.5, ball.radius * 0.98, ball.radius * 0.84, 0, 0, Math.PI * 2);
-  ctx.fillStyle = isGhost ? 'rgba(0, 0, 0, 0.22)' : 'rgba(0, 0, 0, 0.44)';
+  if (isElevated) {
+    const shadowOffX = 4 + z * 10;
+    const shadowOffY = 6 + z * 14;
+    const shadowAlpha = (isGhost ? 0.18 : 0.34) * (1 - 0.52 * z);
+    ctx.ellipse(
+      ball.x + shadowOffX,
+      ball.y + shadowOffY,
+      ball.radius * (1.02 + 0.26 * z),
+      ball.radius * (0.86 + 0.22 * z),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
+  } else {
+    ctx.ellipse(
+      ball.x + 3,
+      ball.y + 4.5,
+      ball.radius * 0.98,
+      ball.radius * 0.84,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fillStyle = isGhost ? 'rgba(0, 0, 0, 0.22)' : 'rgba(0, 0, 0, 0.44)';
+  }
   ctx.fill();
   ctx.restore();
 
@@ -1390,6 +1447,25 @@ export function renderBall(
 
   ctx.save();
   ctx.translate(ball.x, ball.y);
+  if (isElevated) {
+    ctx.scale(zScale, zScale);
+  }
+
+  if (hasRampSurge && !isElevated) {
+    // Restrained flowing Ramp Surge outer ring (twin sweeping arcs, zero setLineDash)
+    const surgeSpin = elapsedSeconds * 5.2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.72);
+    for (let i = 0; i < 2; i += 1) {
+      const a0 = surgeSpin + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 3.8, a0, a0 + 1.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   if (ball.bubbleShieldTimer > 0) {
     ctx.beginPath();

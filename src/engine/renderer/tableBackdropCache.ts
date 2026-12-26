@@ -1,6 +1,7 @@
 import { DECK_SPLIT_Y } from '../cameraController';
 import type { SegmentCollider } from '../mechanics/types';
 import type { TableLayout } from '../tableBuilder';
+import { renderElevatedRampOverLayer, renderElevatedRampUnderLayer } from './elevatedRampRenderer';
 import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
 import {
   drawMetalRivet,
@@ -1404,12 +1405,22 @@ export function renderStaticTableBackdrop(
  * Accepts an injected CanvasFactory (browser: HTML canvas factory; engine default:
  * OffscreenCanvas if available, otherwise gracefully degrades to direct rendering).
  */
+export interface RampLayerPair {
+  readonly under: OffscreenCanvasLike;
+  readonly over: OffscreenCanvasLike;
+  readonly offsetY: number;
+  readonly height: number;
+}
+
 export class TableBackdropCache {
   private readonly cache = new Map<string, OffscreenCanvasLike>();
+  private readonly rampCache = new Map<string, RampLayerPair>();
   private readonly createCanvas: CanvasFactory;
   private readonly microTextures: MicroTextureCache;
   private hits = 0;
   private misses = 0;
+  private rampHits = 0;
+  private rampMisses = 0;
   private lastKey = '';
 
   constructor(createCanvas?: CanvasFactory, createPatternCanvas?: CanvasFactory) {
@@ -1427,6 +1438,12 @@ export class TableBackdropCache {
   static buildKey(layout: TableLayout, dpr: number): string {
     const qDpr = clampBackdropDpr(dpr);
     return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}`;
+  }
+
+  static buildRampKey(layout: TableLayout, dpr: number): string {
+    const qDpr = clampBackdropDpr(dpr);
+    const rampCount = layout.elevatedRamps?.length ?? 0;
+    return `ramp|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|r${rampCount}`;
   }
 
   getBackdrop(layout: TableLayout, dpr: number): OffscreenCanvasLike | null {
@@ -1467,6 +1484,71 @@ export class TableBackdropCache {
   }
 
   /**
+   * Returns (or bakes) the cached transparent `rampUnderLayer` and `rampOverLayer` pair
+   * for the table's elevated wireform ramps, strictly bounded by MAX_BACKDROP_ENTRIES
+   * with zero-dimension VRAM cleanup on eviction.
+   */
+  getRampLayers(layout: TableLayout, dpr: number): RampLayerPair | null {
+    if (!layout.elevatedRamps || layout.elevatedRamps.length === 0) return null;
+
+    const qDpr = clampBackdropDpr(dpr);
+    const key = TableBackdropCache.buildRampKey(layout, qDpr);
+    const existing = this.rampCache.get(key);
+    if (existing) {
+      this.rampHits += 1;
+      return existing;
+    }
+
+    this.rampMisses += 1;
+    const offsetY = layout.isTwinDeck ? DECK_SPLIT_Y : 0;
+    const regionH = Math.max(1, layout.worldHeight - offsetY);
+    const pixelW = Math.max(1, Math.round(layout.width * qDpr));
+    const pixelH = Math.max(1, Math.round(regionH * qDpr));
+
+    const under = this.createCanvas(pixelW, pixelH);
+    const over = this.createCanvas(pixelW, pixelH);
+    if (!under || !over) {
+      if (under) releaseCanvasMemory(under);
+      if (over) releaseCanvasMemory(over);
+      return null;
+    }
+
+    const underCtx = under.getContext('2d') as CanvasRenderingContext2D | null;
+    const overCtx = over.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!underCtx || !overCtx) {
+      releaseCanvasMemory(under);
+      releaseCanvasMemory(over);
+      return null;
+    }
+
+    underCtx.save();
+    underCtx.setTransform(qDpr, 0, 0, qDpr, 0, -offsetY * qDpr);
+    renderElevatedRampUnderLayer(underCtx, layout);
+    underCtx.restore();
+
+    overCtx.save();
+    overCtx.setTransform(qDpr, 0, 0, qDpr, 0, -offsetY * qDpr);
+    renderElevatedRampOverLayer(overCtx, layout);
+    overCtx.restore();
+
+    if (this.rampCache.size >= MAX_BACKDROP_ENTRIES) {
+      const oldestKey = this.rampCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const evicted = this.rampCache.get(oldestKey);
+        this.rampCache.delete(oldestKey);
+        if (evicted) {
+          releaseCanvasMemory(evicted.under);
+          releaseCanvasMemory(evicted.over);
+        }
+      }
+    }
+
+    const pair: RampLayerPair = { under, over, offsetY, height: regionH };
+    this.rampCache.set(key, pair);
+    return pair;
+  }
+
+  /**
    * Draws the cached static backdrop into the world-space target context,
    * or falls back to direct rendering if offscreen canvas allocation is unavailable.
    */
@@ -1477,6 +1559,28 @@ export class TableBackdropCache {
       return true;
     }
     renderStaticTableBackdrop(ctx, layout, this.microTextures);
+    return false;
+  }
+
+  drawRampUnderLayer(ctx: CanvasRenderingContext2D, layout: TableLayout, dpr: number): boolean {
+    if (!layout.elevatedRamps || layout.elevatedRamps.length === 0) return false;
+    const pair = this.getRampLayers(layout, dpr);
+    if (pair) {
+      ctx.drawImage(pair.under as CanvasImageSource, 0, pair.offsetY, layout.width, pair.height);
+      return true;
+    }
+    renderElevatedRampUnderLayer(ctx, layout);
+    return false;
+  }
+
+  drawRampOverLayer(ctx: CanvasRenderingContext2D, layout: TableLayout, dpr: number): boolean {
+    if (!layout.elevatedRamps || layout.elevatedRamps.length === 0) return false;
+    const pair = this.getRampLayers(layout, dpr);
+    if (pair) {
+      ctx.drawImage(pair.over as CanvasImageSource, 0, pair.offsetY, layout.width, pair.height);
+      return true;
+    }
+    renderElevatedRampOverLayer(ctx, layout);
     return false;
   }
 
@@ -1492,6 +1596,18 @@ export class TableBackdropCache {
     return this.misses;
   }
 
+  getRampEntryCount(): number {
+    return this.rampCache.size;
+  }
+
+  getRampHitCount(): number {
+    return this.rampHits;
+  }
+
+  getRampMissCount(): number {
+    return this.rampMisses;
+  }
+
   getLastKey(): string {
     return this.lastKey;
   }
@@ -1501,9 +1617,16 @@ export class TableBackdropCache {
       releaseCanvasMemory(canvas);
     }
     this.cache.clear();
+    for (const pair of this.rampCache.values()) {
+      releaseCanvasMemory(pair.under);
+      releaseCanvasMemory(pair.over);
+    }
+    this.rampCache.clear();
     this.microTextures.clear();
     this.hits = 0;
     this.misses = 0;
+    this.rampHits = 0;
+    this.rampMisses = 0;
     this.lastKey = '';
   }
 }

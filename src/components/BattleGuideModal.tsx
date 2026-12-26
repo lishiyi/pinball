@@ -80,7 +80,7 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
       icon: '⬆️',
       accent: 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
       title: '双层舞台 · 上层跌落不扣血',
-      body: `上下层挡板联动，上层漏球安全落回下层不扣心；射入左右${tableSpec.railDesc}即可重返上层并破防。`,
+      body: `上下层挡板联动，上层漏球安全落回下层不扣心；射入左右${tableSpec.railDesc}即可重返上层并破防。瞄准下层高架滑道坡口高速冲桥，凌空越障回喂挡板并获得高架势能。`,
     },
     {
       icon: '👑',
