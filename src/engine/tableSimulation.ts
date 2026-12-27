@@ -70,3 +70,4 @@ export {
   setRoomCameraConfig,
   triggerTableNudge,
 } from './simulation/waveLifecycle';
+export type { DiverterDef, DiverterMode, DiverterState } from './upperDiverter';

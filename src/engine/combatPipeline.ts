@@ -64,6 +64,7 @@ export interface DamageContext {
   readonly temperedBonus?: number;
   readonly moltenVulnBonus?: number;
   readonly rampSurgeBonus?: number;
+  readonly divertedStrikeBonus?: number;
   readonly source?: DamageSource;
 }
 
@@ -241,6 +242,9 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.rampSurgeBonus && ctx.rampSurgeBonus > 0) {
       modifierMult *= 1 + ctx.rampSurgeBonus;
+    }
+    if (!ctx.isSkill && ctx.divertedStrikeBonus && ctx.divertedStrikeBonus > 0) {
+      modifierMult *= 1 + ctx.divertedStrikeBonus;
     }
 
     const raw = ctx.isSkill

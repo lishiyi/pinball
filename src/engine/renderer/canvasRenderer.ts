@@ -43,6 +43,7 @@ import {
   renderSlingshot,
   renderSpinner,
   renderStarWheel,
+  renderUpperDiverterDynamic,
   renderWaveSummonIndicator,
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
@@ -691,10 +692,23 @@ export function renderPinballFrame(
     );
   }
 
+  // 6a2. Upper Arch Mechanical Diverter dynamic 3D blade & dual-route arrow inserts
+  if (layout.diverter && sim.diverter) {
+    renderUpperDiverterDynamic(
+      ctx,
+      layout.diverter,
+      sim.diverter,
+      sim.elapsedSeconds,
+      sim.tableNumber,
+      glowCache,
+    );
+  }
+
   // 6b. Playfield-level pinball(s) (BELOW elevated wireform ramp structure)
   const activeEnchantKind = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
   const isBallTempered = sim.temperedBallTimer > 0;
   const hasRampSurge = sim.rampSurgeTimer > 0 || sim.vaultSurgeTimer > 0;
+  const hasDivertedStrike = sim.divertedStrikeTimer > 0;
   let hasElevatedBall = false;
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
@@ -729,6 +743,7 @@ export function renderPinballFrame(
         ambient.color,
         ambient.strength,
         hasRampSurge,
+        hasDivertedStrike,
       );
       ctx.restore();
       continue;
@@ -748,6 +763,7 @@ export function renderPinballFrame(
       ambient.color,
       ambient.strength,
       hasRampSurge,
+      hasDivertedStrike,
     );
   }
 

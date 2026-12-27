@@ -59,6 +59,8 @@ import {
 import {
   checkRoomOrWaveCleared,
   clearSingleBallTrail,
+  handleDiverterFrontDeflect,
+  handleDiverterOrbitPass,
   handleElevatedRampComplete,
   handleVaultBallSaved,
   handleVaultCaptureComplete,
@@ -69,7 +71,9 @@ import {
   respawnWave,
   rotateRollovers,
   spawnNextContinuousWave,
+  stepDiverterFrame,
   triggerReturnRailArc,
+  trySafeSwitchDiverter,
 } from './waveLifecycle';
 
 /**
@@ -201,6 +205,14 @@ export function stepRoomFrame(
   sim.world.enemyExtraHitRadius =
     sim.ballEnchantTimer > 0 && sim.ballEnchantKind === 'starfall' ? 3 : 0;
 
+  if (sim.diverter) {
+    const preDt = Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, 1 / 20) : 0;
+    if (sim.diverter.flutterTimer > 0) {
+      sim.diverter.flutterTimer = Math.max(0, sim.diverter.flutterTimer - preDt);
+    }
+    trySafeSwitchDiverter(sim);
+  }
+
   const { mechanicByColliderId } = sim;
   const prevDrainCount = sim.world.drainCount;
 
@@ -263,6 +275,12 @@ export function stepRoomFrame(
         },
         onVaultBallSaved: (ball, vault) => {
           handleVaultBallSaved(sim, ball, vault);
+        },
+        onDiverterOrbitPass: (_ball, diverter) => {
+          handleDiverterOrbitPass(sim, diverter);
+        },
+        onDiverterFrontDeflect: (_ball, diverter, contactX, contactY) => {
+          handleDiverterFrontDeflect(sim, diverter, contactX, contactY);
         },
         onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
           if (sim.status !== 'playing') return;
@@ -367,6 +385,13 @@ export function stepRoomFrame(
       sim.vaultSurgeBonus = 0;
     }
   }
+  if (sim.divertedStrikeTimer > 0) {
+    sim.divertedStrikeTimer = Math.max(0, sim.divertedStrikeTimer - simDt);
+    if (sim.divertedStrikeTimer === 0) {
+      sim.divertedStrikeBoost = 0;
+    }
+  }
+  stepDiverterFrame(sim, simDt);
   if (sim.rampEntryFlashTimer > 0) {
     sim.rampEntryFlashTimer = Math.max(0, sim.rampEntryFlashTimer - simDt);
   }

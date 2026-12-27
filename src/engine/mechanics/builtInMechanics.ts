@@ -1184,6 +1184,13 @@ export class RuneGateMechanic implements TableMechanic {
     this.lit = false;
   }
 
+  forceLight(): boolean {
+    if (this.lit) return false;
+    this.lit = true;
+    this.pulse = 1;
+    return true;
+  }
+
   update(dt: number): void {
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt * 3.5);

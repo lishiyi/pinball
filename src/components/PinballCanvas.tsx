@@ -416,6 +416,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'vault-ball-saved':
             audioEngine.playPlungerLaunch();
             break;
+          case 'diverter-switch':
+            audioEngine.playDiverterSwitch(event.value > 0);
+            break;
+          case 'diverter-deflect':
+            audioEngine.playDiverterDeflect();
+            break;
           case 'curse-tile-spawn':
             showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
             break;

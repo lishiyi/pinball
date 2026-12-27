@@ -1017,6 +1017,42 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 8, '#d8dee9', 110);
         break;
       }
+      case 'diverter-open': {
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#d6a4ff'
+              : tableNumber === 4
+                ? '#ff9248'
+                : '#ffbe55';
+        this.spawnBurst(event.x, event.y, 12, color, 175);
+        this.spawnRing(event.x, event.y, 8, 42, color, 0.32, 2.6);
+        this.spawnText(
+          Math.max(96, event.x + 48),
+          Math.max(44, event.y - 8),
+          '🔀 分流闸开 · 冲上轨破招！',
+          color,
+          1.0,
+          1.05,
+        );
+        break;
+      }
+      case 'diverter-deflect': {
+        const isFull = event.value >= 40;
+        const color = isFull ? '#ffd166' : '#6ec8ff';
+        this.spawnBurst(event.x, event.y, isFull ? 18 : 13, color, isFull ? 220 : 185);
+        this.spawnRing(event.x, event.y, 8, isFull ? 54 : 42, color, 0.34, isFull ? 3.0 : 2.5);
+        this.spawnText(
+          Math.max(96, event.x + 42),
+          Math.max(54, event.y + 8),
+          '⚡ 切轨破甲俯冲！',
+          color,
+          isFull ? 1.12 : 1.02,
+          1.0,
+        );
+        break;
+      }
       case 'curse-tile-spawn': {
         this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
         this.spawnText(event.x, event.y - 18, '☠ 诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);

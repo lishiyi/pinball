@@ -6,6 +6,7 @@ import {
   selectCaptureTarget,
 } from '../captureSystem';
 import { getRankDmgMultiplier, MAX_RANK_LEVEL } from '../rankSystem';
+import { DIVERTER_BOSS_EXTRA_STAGGER } from '../upperDiverter';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
@@ -349,11 +350,19 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.vaultSurgeTimer = 0;
       sim.vaultSurgeBonus = 0;
     }
+    const hadDivertedStrike =
+      enemy.deck === 'upper' && sim.divertedStrikeTimer > 0 && sim.divertedStrikeBoost > 0;
+    const appliedDivertedStrikeBonus = hadDivertedStrike ? sim.divertedStrikeBoost : 0;
+    if (hadDivertedStrike) {
+      sim.divertedStrikeTimer = 0;
+      sim.divertedStrikeBoost = 0;
+    }
     const staggerAmount =
       (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) * (1 + sim.supportBreakPowerBonus) +
       (hadTemperedBall ? 0.15 : 0) +
-      (hadRampSurge ? 0.12 : 0);
-    const highSpeedBreak = impactSpeed >= 1080;
+      (hadRampSurge ? 0.12 : 0) +
+      (hadDivertedStrike && enemy.isBoss ? DIVERTER_BOSS_EXTRA_STAGGER : 0);
+    const highSpeedBreak = impactSpeed >= 1080 || (hadDivertedStrike && !enemy.isBoss);
     interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
 
     const activeEnchant = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
@@ -379,6 +388,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       temperedBonus: hadTemperedBall ? 0.2 : 0,
       moltenVulnBonus: hasMoltenVuln ? 0.25 : 0,
       rampSurgeBonus: appliedRampSurgeBonus + appliedVaultSurgeBonus,
+      divertedStrikeBonus: appliedDivertedStrikeBonus,
     });
 
     applyEnemyDamage(
@@ -391,6 +401,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hadTemperedBall ||
         hadRampSurge ||
         hadVaultSurge ||
+        hadDivertedStrike ||
         hasMoltenVuln,
       'ballDirect',
     );

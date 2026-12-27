@@ -78,7 +78,10 @@ export type CombatEventKind =
   | 'vault-multiball'
   | 'vault-jackpot'
   | 'vault-ball-saved'
-  | 'vault-reset';
+  | 'vault-reset'
+  | 'diverter-switch'
+  | 'diverter-open'
+  | 'diverter-deflect';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

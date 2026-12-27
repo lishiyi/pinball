@@ -31,6 +31,7 @@ import {
   TWIN_DECK_WORLD_HEIGHT,
   type TwinDeckGeometryMetrics,
 } from './tablePresets';
+import type { DiverterDef } from './upperDiverter';
 import type { Vec2 } from './vector';
 
 export const TABLE_WIDTH = 360;
@@ -123,6 +124,7 @@ export interface TableLayout {
   readonly runeGates?: readonly RuneGateMechanicConfig[];
   readonly elevatedRamps?: readonly ElevatedRampDef[];
   readonly lockVault?: LockVaultDef;
+  readonly diverter?: DiverterDef;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
   readonly metrics?: TwinDeckGeometryMetrics;
@@ -283,6 +285,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     runeGates: preset.runeGates,
     elevatedRamps: preset.elevatedRamps,
     lockVault: preset.lockVault,
+    diverter: preset.diverter,
     enemyAnchors,
     archPoints: preset.archPoints,
     metrics: preset.metrics,

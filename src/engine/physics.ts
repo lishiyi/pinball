@@ -25,6 +25,17 @@ import {
 } from './lockVault';
 import type { CircleCollider, PhysicsCollider, SegmentCollider } from './mechanics/types';
 import type { FlipperGeometryConfig, TableLayout } from './tableBuilder';
+import {
+  createDiverterState,
+  DIVERTER_BALL_COOLDOWN,
+  DIVERTER_FLUTTER_SECONDS,
+  DIVERTER_MAX_EXIT_SPEED,
+  DIVERTER_MIN_EXIT_SPEED,
+  type DiverterDef,
+  type DiverterState,
+  getDiverterBladeTip,
+  getDiverterFrontNormal,
+} from './upperDiverter';
 import { clamp, closestPointOnSegment } from './vector';
 
 export const SUB_DT = 1 / 480;
@@ -192,6 +203,15 @@ export interface PhysicsContactCallback {
   onVaultBallEjected?: (ball: BallState, vault: LockVaultDef) => void;
   /** Fires when the 5s multiball ball saver auto-plunges a replacement ball after a drain. */
   onVaultBallSaved?: (ball: BallState, vault: LockVaultDef) => void;
+  /** Fires on 480Hz sensor edge when an active playfield ball passes the upper arch orbit sensor. */
+  onDiverterOrbitPass?: (ball: BallState, diverter: DiverterDef) => void;
+  /** Fires on 480Hz front-face collision when the extended diverter cleanly deflects a ball. */
+  onDiverterFrontDeflect?: (
+    ball: BallState,
+    diverter: DiverterDef,
+    contactX: number,
+    contactY: number,
+  ) => void;
 }
 
 export interface PhysicsWorldOptions {
@@ -220,6 +240,7 @@ export interface PhysicsWorld {
   disableBreezeNudge: boolean;
   campHoleInstantEject: boolean;
   vaultState: VaultState | null;
+  diverterState: DiverterState | null;
   accumulator: number;
   tickIndex: number;
   elapsedTime: number;
@@ -347,6 +368,7 @@ export function createPhysicsWorld(
     disableBreezeNudge: options?.disableBreezeNudge ?? false,
     campHoleInstantEject: false,
     vaultState: layout.lockVault ? createVaultState() : null,
+    diverterState: layout.diverter ? createDiverterState() : null,
     accumulator: 0,
     tickIndex: 0,
     elapsedTime: 0,
@@ -1472,10 +1494,26 @@ export function stepPhysics(
   const elevatedRamps = layout.elevatedRamps;
   const lockVault = layout.lockVault;
   const vaultState = world.vaultState;
+  const diverter = layout.diverter;
+  const diverterState = world.diverterState;
+
+  if (diverterState) {
+    for (const [ballId, cd] of diverterState.ballCooldowns) {
+      const next = cd - dt;
+      if (next <= 0) {
+        diverterState.ballCooldowns.delete(ballId);
+      } else {
+        diverterState.ballCooldowns.set(ballId, next);
+      }
+    }
+  }
 
   for (let bIdx = 0; bIdx < world.balls.length; bIdx += 1) {
     const ball = world.balls[bIdx]!;
-    if (ball.respawnTimer > 0) continue;
+    if (ball.respawnTimer > 0) {
+      diverterState?.sensorInsideBallIds.delete(ball.id);
+      continue;
+    }
 
     // Ghost ball expiration: vanish cleanly with zero HP penalty
     if (ball.isGhost) {
@@ -1787,6 +1825,65 @@ export function stepPhysics(
       for (let i = 0; i < layout.walls.length; i += 1) {
         resolveSegmentCollision(ball, layout.walls[i]!, cb);
       }
+      // Upper Arch Mechanical Diverter blade (active only in 'divert' state on playfield; backside one-way pass-through)
+      if (
+        pass === 0 &&
+        diverter &&
+        diverterState &&
+        diverterState.activeState === 'divert' &&
+        !ball.inLaunchLane
+      ) {
+        const bladeTip = getDiverterBladeTip(diverter, diverter.divertAngle);
+        const closest = closestPointOnSegment(
+          ball.x,
+          ball.y,
+          diverter.pivot.x,
+          diverter.pivot.y,
+          bladeTip.x,
+          bladeTip.y,
+        );
+        if (closest.distSq < ball.radius * ball.radius) {
+          const nFront = getDiverterFrontNormal(diverter, diverter.divertAngle);
+          const side = (ball.x - closest.x) * nFront.x + (ball.y - closest.y) * nFront.y;
+          const vnFront = ball.vx * nFront.x + ball.vy * nFront.y;
+          if (side >= -3 && vnFront < -15) {
+            ball.x = closest.x + nFront.x * (ball.radius + 0.8);
+            ball.y = closest.y + nFront.y * (ball.radius + 0.8);
+            const inSpeed = Math.hypot(ball.vx, ball.vy);
+            const specVx = ball.vx - 2 * vnFront * nFront.x;
+            const specVy = ball.vy - 2 * vnFront * nFront.y;
+            const specLen = Math.hypot(specVx, specVy) || 1;
+            let outX = diverter.divertExitDir.x * 0.85 + (specVx / specLen) * 0.15;
+            let outY = diverter.divertExitDir.y * 0.85 + (specVy / specLen) * 0.15;
+            const outLen = Math.hypot(outX, outY) || 1;
+            outX /= outLen;
+            outY /= outLen;
+            if (outX * nFront.x + outY * nFront.y < 0.35) {
+              outX = diverter.divertExitDir.x;
+              outY = diverter.divertExitDir.y;
+            }
+            const targetSpeed = clamp(
+              Math.max(inSpeed, 620),
+              DIVERTER_MIN_EXIT_SPEED,
+              DIVERTER_MAX_EXIT_SPEED,
+            );
+            ball.vx = outX * targetSpeed;
+            ball.vy = outY * targetSpeed;
+            ball.stuckTimer = 0;
+            if ((diverterState.ballCooldowns.get(ball.id) ?? 0) <= 0) {
+              diverterState.ballCooldowns.set(ball.id, DIVERTER_BALL_COOLDOWN);
+              diverterState.desiredState = 'orbit';
+              callback?.onDiverterFrontDeflect?.(ball, diverter, closest.x, closest.y);
+            }
+          } else {
+            // Backside one-way pass-through: skip solid collision, trigger subtle 0.08s flutter
+            diverterState.flutterTimer = Math.max(
+              diverterState.flutterTimer,
+              DIVERTER_FLUTTER_SECONDS,
+            );
+          }
+        }
+      }
       // Lock Vault housing walls, 3 dynamic drop targets, and closed inner iron gate
       if (lockVault && vaultState && !ball.inLaunchLane) {
         for (let i = 0; i < lockVault.housingWalls.length; i += 1) {
@@ -1884,6 +1981,29 @@ export function stepPhysics(
           recordKickerHit(world, ball, col.id, col.tag);
         }
       }
+    }
+
+    // 480Hz per-ball edge detection for Upper Arch Diverter outer orbit sensor
+    if (diverter && diverterState && !ball.inLaunchLane) {
+      const odx = ball.x - diverter.orbitSensor.x;
+      const ody = ball.y - diverter.orbitSensor.y;
+      const triggerR = diverter.orbitSensor.r + ball.radius;
+      if (odx * odx + ody * ody <= triggerR * triggerR) {
+        if (!diverterState.sensorInsideBallIds.has(ball.id)) {
+          diverterState.sensorInsideBallIds.add(ball.id);
+          if (
+            diverterState.activeState === 'orbit' &&
+            (diverterState.ballCooldowns.get(ball.id) ?? 0) <= 0
+          ) {
+            diverterState.ballCooldowns.set(ball.id, DIVERTER_BALL_COOLDOWN);
+            callback?.onDiverterOrbitPass?.(ball, diverter);
+          }
+        }
+      } else {
+        diverterState.sensorInsideBallIds.delete(ball.id);
+      }
+    } else if (diverterState) {
+      diverterState.sensorInsideBallIds.delete(ball.id);
     }
 
     // Check entry into open Lock Vault magnetic scoop

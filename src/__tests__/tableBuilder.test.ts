@@ -22,6 +22,7 @@ import {
 } from '../engine/physics';
 import { buildTwinDeckTableLayout, TABLE_WIDTH, WORLD_HEIGHT } from '../engine/tableBuilder';
 import { createRoomSimulation, getRoomHudSnapshot, stepRoomFrame } from '../engine/tableSimulation';
+import { getDiverterBladeTip } from '../engine/upperDiverter';
 import { createSeededRng } from '../game/prng';
 
 const IDLE_INPUT: FlipperInput = {
@@ -1301,16 +1302,24 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
 
   it('enforces zero shadowBlur, zero ctx.filter, and zero setLineDash across src/engine/renderer/', () => {
     const rendererDir = join(process.cwd(), 'src', 'engine', 'renderer');
-    const files = readdirSync(rendererDir).filter((f) => f.endsWith('.ts'));
-    expect(files.length).toBeGreaterThan(0);
+    const entitiesDir = join(rendererDir, 'entities');
+    const filePaths = [
+      ...readdirSync(rendererDir)
+        .filter((f) => f.endsWith('.ts'))
+        .map((f) => ({ name: f, full: join(rendererDir, f) })),
+      ...readdirSync(entitiesDir)
+        .filter((f) => f.endsWith('.ts'))
+        .map((f) => ({ name: `entities/${f}`, full: join(entitiesDir, f) })),
+    ];
+    expect(filePaths.length).toBeGreaterThan(0);
 
-    for (const file of files) {
-      const source = readFileSync(join(rendererDir, file), 'utf8');
+    for (const file of filePaths) {
+      const source = readFileSync(file.full, 'utf8');
       // Strip comments before checking API usage
       const codeOnly = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-      expect(codeOnly, `${file} must not use shadowBlur`).not.toMatch(/\.shadowBlur\b/);
-      expect(codeOnly, `${file} must not use ctx.filter`).not.toMatch(/\.filter\s*=/);
-      expect(codeOnly, `${file} must not use setLineDash`).not.toMatch(/\.setLineDash\s*\(/);
+      expect(codeOnly, `${file.name} must not use shadowBlur`).not.toMatch(/\.shadowBlur\b/);
+      expect(codeOnly, `${file.name} must not use ctx.filter`).not.toMatch(/\.filter\s*=/);
+      expect(codeOnly, `${file.name} must not use setLineDash`).not.toMatch(/\.setLineDash\s*\(/);
     }
   });
 
@@ -1394,6 +1403,91 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
         expect(kb.kickSpeed).toBeGreaterThanOrEqual(960);
         expect(kb.kickSpeed).toBeLessThanOrEqual(1040);
       }
+    }
+  });
+
+  it('anchors upper arch mechanical diverter with >= 28u clearance, zero static overlap, and zero Boss overhead compression across all 4 tables', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const dv = layout.diverter;
+      expect(dv, `Table ${tableNumber} missing upper arch diverter`).toBeDefined();
+      if (!dv) continue;
+
+      expect(dv.length).toBeGreaterThanOrEqual(30);
+      expect(dv.length).toBeLessThanOrEqual(36);
+      expect(Math.abs(dv.frontNormalSign)).toBe(1);
+      expect(Math.hypot(dv.divertExitDir.x, dv.divertExitDir.y)).toBeCloseTo(1, 3);
+      const swingDeg = ((dv.divertAngle - dv.orbitAngle) * 180) / Math.PI;
+      expect(swingDeg).toBeGreaterThanOrEqual(38);
+      expect(swingDeg).toBeLessThanOrEqual(44);
+
+      const orbitTip = getDiverterBladeTip(dv, dv.orbitAngle);
+      const divertTip = getDiverterBladeTip(dv, dv.divertAngle);
+      const states = [
+        { name: 'orbit', tip: orbitTip },
+        { name: 'divert', tip: divertTip },
+      ] as const;
+
+      for (const st of states) {
+        // Must stay inside legal upper-deck playfield bounds and clear of Boss overhead corridor (x=140..192, y=85..118)
+        expect(dv.pivot.x).toBeGreaterThan(layout.bounds.left);
+        expect(st.tip.x).toBeLessThan(112 - 28); // >= 28u left of top-lane-divider-0 (x=112)
+        expect(st.tip.y).toBeGreaterThan(layout.bounds.top);
+
+        // Zero static overlap & >= 28u channel clearance to top-lane-divider-0 (x=112, y=54..82, cap r=3)
+        let minDivGap = Number.POSITIVE_INFINITY;
+        for (let i = 0; i <= 16; i += 1) {
+          const t = i / 16;
+          const bx = dv.pivot.x + (st.tip.x - dv.pivot.x) * t;
+          const by = dv.pivot.y + (st.tip.y - dv.pivot.y) * t;
+          const d = pointToSegmentDist(bx, by, 112, 54, 112, 82) - 3;
+          if (d < minDivGap) minDivGap = d;
+        }
+        expect(
+          minDivGap,
+          `Table ${tableNumber} diverter (${st.name}) too close to top-lane-divider-0`,
+        ).toBeGreaterThanOrEqual(28);
+
+        // Zero static overlap with Boss (166,144 r=26), Wave 2 Elite (166,146 r=22), Capture Ring, upper bumpers, braziers, rune gates
+        const obstacles: { name: string; x: number; y: number; r: number }[] = [
+          { name: 'boss', x: 166, y: 144, r: 26 },
+          { name: 'elite', x: 166, y: 146, r: 22 },
+          {
+            name: 'captureRing',
+            x: layout.captureRing.x,
+            y: layout.captureRing.y,
+            r: layout.captureRing.radius,
+          },
+          ...layout.bumpers
+            .filter((b) => b.y < 640)
+            .map((b) => ({ name: b.id, x: b.x, y: b.y, r: b.radius })),
+          ...(layout.braziers ?? [])
+            .filter((b) => b.y < 640)
+            .map((b) => ({ name: b.id, x: b.x, y: b.y, r: b.radius })),
+          ...(layout.runeGates ?? []).map((g) => ({ name: g.id, x: g.x, y: g.y, r: g.radius })),
+        ];
+        for (const obs of obstacles) {
+          const gap =
+            pointToSegmentDist(obs.x, obs.y, dv.pivot.x, dv.pivot.y, st.tip.x, st.tip.y) - obs.r;
+          expect(
+            gap,
+            `Table ${tableNumber} diverter (${st.name}) overlaps ${obs.name}`,
+          ).toBeGreaterThanOrEqual(28);
+        }
+
+        // Zero overlap with Table 2 prism reflectors
+        for (const pr of layout.prismReflectors ?? []) {
+          for (const pt of [pr.p0, pr.p1, pr.p2]) {
+            const gap = pointToSegmentDist(pt.x, pt.y, dv.pivot.x, dv.pivot.y, st.tip.x, st.tip.y);
+            expect(gap).toBeGreaterThanOrEqual(28);
+          }
+        }
+      }
+
+      // Orbit sensor sits cleanly inside upper arch corridor and clear of top-lane-divider-0
+      expect(
+        pointToSegmentDist(dv.orbitSensor.x, dv.orbitSensor.y, 112, 54, 112, 82) - 3,
+      ).toBeGreaterThanOrEqual(28);
     }
   });
 });

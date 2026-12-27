@@ -2,6 +2,7 @@ import { DECK_SPLIT_Y } from '../cameraController';
 import type { SegmentCollider } from '../mechanics/types';
 import type { TableLayout } from '../tableBuilder';
 import { renderElevatedRampOverLayer, renderElevatedRampUnderLayer } from './elevatedRampRenderer';
+import { renderUpperDiverterStatic } from './entities/upperDiverterRenderer';
 import { renderLockVaultStatic } from './lockVaultRenderer';
 import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
 import {
@@ -1454,6 +1455,11 @@ export function renderStaticTableBackdrop(
   // 7b. Drop-Target Gate & Ball Lock Vault static cellar, slide tracks, portal & 2-slot tube
   if (layout.lockVault) {
     renderLockVaultStatic(ctx, layout.lockVault, layout.tableNumber);
+  }
+
+  // 7c. Upper Arch Mechanical Diverter static recessed swing track, stop pins & hinge pedestal
+  if (layout.diverter) {
+    renderUpperDiverterStatic(ctx, layout.diverter, layout.tableNumber);
   }
 
   // 8. Four-layer 3D static walls & dome-head metallic post caps

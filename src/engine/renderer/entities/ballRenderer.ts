@@ -26,6 +26,7 @@ export function renderBall(
   ambientLightColor: string | null = null,
   ambientLightStrength = 0,
   hasRampSurge = false,
+  hasDivertedStrike = false,
 ): void {
   if (ball.respawnTimer > 0) return;
 
@@ -135,33 +136,46 @@ export function renderBall(
     glowCache,
     ball.x,
     ball.y,
-    enchantColor ?? (hasRampSurge ? theme.accentBright : isPrismatic ? '#ffbe55' : ballCoreColor),
-    ball.radius * zScale * (enchantColor ? 2.85 : isPrismatic || hasRampSurge ? 2.55 : 2.1),
-    enchantColor ? 0.62 : isPrismatic ? 0.55 : hasRampSurge ? 0.48 : 0.36,
+    enchantColor ??
+      (hasDivertedStrike
+        ? '#ffd166'
+        : hasRampSurge
+          ? theme.accentBright
+          : isPrismatic
+            ? '#ffbe55'
+            : ballCoreColor),
+    ball.radius *
+      zScale *
+      (enchantColor ? 2.85 : isPrismatic || hasRampSurge || hasDivertedStrike ? 2.5 : 2.1),
+    enchantColor ? 0.62 : isPrismatic ? 0.55 : hasRampSurge || hasDivertedStrike ? 0.46 : 0.36,
   );
-  if (enchantColor || isPrismatic || isExtraBall || isGhost || hasRampSurge) {
+  if (enchantColor || isPrismatic || isExtraBall || isGhost || hasRampSurge || hasDivertedStrike) {
     drawRingGlow(
       ctx,
       glowCache,
       ball.x,
       ball.y,
       enchantColor ??
-        (hasRampSurge
-          ? theme.accentBright
-          : isGhost
-            ? theme.accent
-            : isPrismatic
-              ? '#ffbe55'
-              : '#6ec8ff'),
-      ball.radius * zScale + (enchantColor ? 5 : 4),
+        (hasDivertedStrike
+          ? '#ffe082'
+          : hasRampSurge
+            ? theme.accentBright
+            : isGhost
+              ? theme.accent
+              : isPrismatic
+                ? '#ffbe55'
+                : '#6ec8ff'),
+      ball.radius * zScale + (enchantColor ? 5 : 4.2),
       enchantColor
         ? 0.6 + Math.sin(elapsedSeconds * 12) * 0.16
-        : hasRampSurge
-          ? 0.46 + Math.sin(elapsedSeconds * 11) * 0.14
-          : isPrismatic
-            ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
-            : 0.42,
-      enchantColor ? 2.2 : 1.8,
+        : hasDivertedStrike
+          ? 0.44 + Math.sin(elapsedSeconds * 13) * 0.14
+          : hasRampSurge
+            ? 0.46 + Math.sin(elapsedSeconds * 11) * 0.14
+            : isPrismatic
+              ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
+              : 0.42,
+      enchantColor ? 2.2 : 1.7,
     );
   }
   if ((rankLevel >= 3 || enchantColor !== null) && trail.length >= 2) {

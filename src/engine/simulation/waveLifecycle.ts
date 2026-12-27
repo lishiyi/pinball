@@ -24,6 +24,18 @@ import {
   RANK_KICKBACK_ARC_LEVEL,
   RANK_RAIL_ARC_DAMAGE_MULT,
 } from '../rankSystem';
+import {
+  canSafelySwitchDiverter,
+  DIVERTER_BLADE_ANIM_SECONDS,
+  DIVERTER_BOSS_CHARGE_THRESHOLD,
+  DIVERTER_BOSS_TRIGGER_COOLDOWN,
+  DIVERTER_STRIKE_BASE_BOOST,
+  DIVERTER_STRIKE_DURATION,
+  DIVERTER_STRIKE_EMPTY_DECK_DURATION,
+  DIVERTER_STRIKE_FULL_CHARGE_BOOST,
+  type DiverterDef,
+  resetDiverterState,
+} from '../upperDiverter';
 import { clamp } from '../vector';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
@@ -32,7 +44,9 @@ import {
   addTableRankEnergy,
   deckFromY,
   getDefaultArcStyle,
+  requestDiverterOpen,
   spawnArcProjectile,
+  spawnResonanceWave,
   triggerMechSynergyPassives,
 } from './coreHelpers';
 import { buildEnemyFromStageSpawn } from './createRoomSimulation';
@@ -575,6 +589,9 @@ export function resetRoomBall(sim: RoomSimulation): void {
   if (sim.vaultState) {
     resetVaultState(sim.vaultState);
   }
+  if (sim.diverter) {
+    resetDiverterState(sim.diverter);
+  }
   if (hadUnopenedChest) {
     sim.dungeonChestSpawnedThisStage = false;
   }
@@ -648,6 +665,158 @@ export function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number):
   const side: 'left' | 'right' = x < sim.layout.playfieldCenterX ? 'left' : 'right';
   if (sim.status === 'playing' && sim.elapsedSeconds - sim.lastSpinnerTriggerTime[side] > 1.2) {
     handleOrbitCrossShot(sim, side, x, y);
+  }
+}
+
+export function trySafeSwitchDiverter(sim: RoomSimulation): boolean {
+  const diverter = sim.diverter;
+  const def = sim.layout.diverter;
+  if (!diverter || !def) return false;
+  if (diverter.activeState === diverter.desiredState) return false;
+  if (!canSafelySwitchDiverter(def, sim.world.balls)) return false;
+
+  diverter.activeState = diverter.desiredState;
+  sim.eventBus.push(
+    'diverter-switch',
+    def.pivot.x,
+    def.pivot.y,
+    diverter.activeState === 'divert' ? 1 : 0,
+    diverter.charge,
+    def.id,
+  );
+  return true;
+}
+
+export function handleDiverterOrbitPass(sim: RoomSimulation, _diverter: DiverterDef): void {
+  if (sim.status !== 'playing' || !sim.diverter) return;
+  addCombo(sim, 1, { deck: 'upper' });
+  sim.totalHits += 1;
+  sim.chestBonusCoins += 2;
+  addSquadEnergy(sim, 2);
+  sim.diverter.charge = Math.min(2, sim.diverter.charge + 1);
+  if (sim.diverter.charge >= 2) {
+    requestDiverterOpen(sim, 0);
+  }
+}
+
+export function handleDiverterFrontDeflect(
+  sim: RoomSimulation,
+  diverter: DiverterDef,
+  contactX: number,
+  contactY: number,
+): void {
+  if (sim.status !== 'playing' || !sim.diverter) return;
+  const wasFullCharge = sim.diverter.charge >= 2;
+  sim.diverter.charge = 0;
+  sim.diverter.activeTimer = 0;
+  sim.diverter.desiredState = 'orbit';
+
+  addCombo(sim, 3, { deck: 'upper' });
+  sim.totalHits += 1;
+  sim.chestBonusCoins += 5;
+  addSquadEnergy(sim, 4);
+  triggerMechSynergyPassives(sim, contactX, contactY);
+
+  const hasUpperEnemy = sim.enemies.some((e) => e.alive && e.deck === 'upper');
+  sim.divertedStrikeBoost = wasFullCharge
+    ? DIVERTER_STRIKE_FULL_CHARGE_BOOST
+    : DIVERTER_STRIKE_BASE_BOOST;
+  sim.divertedStrikeTimer = hasUpperEnemy
+    ? DIVERTER_STRIKE_DURATION
+    : DIVERTER_STRIKE_EMPTY_DECK_DURATION;
+
+  // Lightweight 4-table themed micro-synergy (strictly upper-deck only, zero cross-deck damage)
+  if (sim.tableNumber === 1) {
+    spawnTreasureMotes(sim, 126, 134, 2, 22);
+  } else if (sim.tableNumber === 2) {
+    spawnResonanceWave(sim, contactX, contactY, 145, '#6ec8ff', '#ff99c8', 0.3);
+    if (hasUpperEnemy) {
+      const microDmg = Math.max(1, Math.round(sim.baseAtk * 0.35));
+      for (let i = 0; i < sim.enemies.length; i += 1) {
+        const e = sim.enemies[i]!;
+        if (!e.alive || e.deck !== 'upper') continue;
+        applyEnemyDamage(sim, e, microDmg, false, DMG_TABLE);
+      }
+    }
+  } else if (sim.tableNumber === 3) {
+    const unlitGate = sim.runeGates.find((g) => !g.isLit());
+    if (unlitGate?.forceLight()) {
+      const vis = unlitGate.getVisualState();
+      const litCount = sim.runeGates.filter((g) => g.isLit()).length;
+      sim.eventBus.push(
+        'rollover-lit',
+        vis.x,
+        vis.y,
+        litCount,
+        sim.runeGates.length || 2,
+        unlitGate.id,
+      );
+    } else {
+      sim.chestBonusCoins += 3;
+    }
+  } else if (sim.tableNumber === 4) {
+    if (sim.forgeAnvil && sim.forgeAnvilHeat < 2) {
+      sim.forgeAnvilHeat = (sim.forgeAnvilHeat + 1) as 1 | 2;
+      sim.forgeAnvil.setHeat(sim.forgeAnvilHeat);
+    }
+    sim.temperedBallTimer = Math.max(sim.temperedBallTimer, 2.5);
+  }
+
+  sim.eventBus.push(
+    'diverter-deflect',
+    contactX,
+    contactY,
+    wasFullCharge ? 40 : 30,
+    hasUpperEnemy ? 1 : 0,
+    diverter.id,
+  );
+}
+
+export function stepDiverterFrame(sim: RoomSimulation, simDt: number): void {
+  const dv = sim.diverter;
+  if (!dv) return;
+  if (dv.bossTriggerCooldown > 0) {
+    dv.bossTriggerCooldown = Math.max(0, dv.bossTriggerCooldown - simDt);
+  }
+  if (
+    sim.waveTransitionTimer <= 0 &&
+    (dv.activeState === 'divert' || dv.desiredState === 'divert') &&
+    dv.activeTimer > 0
+  ) {
+    dv.activeTimer = Math.max(0, dv.activeTimer - simDt);
+    if (dv.activeTimer === 0 && dv.desiredState === 'divert') {
+      dv.desiredState = 'orbit';
+    }
+  }
+  if (
+    sim.status === 'playing' &&
+    sim.waveTransitionTimer <= 0 &&
+    dv.activeState === 'orbit' &&
+    dv.desiredState === 'orbit' &&
+    dv.bossTriggerCooldown <= 0
+  ) {
+    for (let i = 0; i < sim.enemies.length; i += 1) {
+      const e = sim.enemies[i]!;
+      if (
+        e.alive &&
+        e.deck === 'upper' &&
+        (e.isElite || e.isBoss) &&
+        !e.broken &&
+        e.chargeProgress >= DIVERTER_BOSS_CHARGE_THRESHOLD
+      ) {
+        dv.bossTriggerCooldown = DIVERTER_BOSS_TRIGGER_COOLDOWN;
+        requestDiverterOpen(sim, 2);
+        break;
+      }
+    }
+  }
+  trySafeSwitchDiverter(sim);
+  const targetAnim = dv.activeState === 'divert' ? 1 : 0;
+  const animStep = simDt / DIVERTER_BLADE_ANIM_SECONDS;
+  if (dv.bladeAnim < targetAnim) {
+    dv.bladeAnim = Math.min(targetAnim, dv.bladeAnim + animStep);
+  } else if (dv.bladeAnim > targetAnim) {
+    dv.bladeAnim = Math.max(targetAnim, dv.bladeAnim - animStep);
   }
 }
 

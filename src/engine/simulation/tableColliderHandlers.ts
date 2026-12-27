@@ -20,6 +20,7 @@ import {
   deckFromY,
   getDefaultArcStyle,
   getTableThemeRippleColors,
+  requestDiverterOpen,
   spawnArcProjectile,
   spawnResonanceWave,
   triggerMechSynergyPassives,
@@ -336,6 +337,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         sim.chestBonusCoins += 1;
       }
       sim.eventBus.push('rollover-all-lit', sim.layout.playfieldCenterX, 108, 20, 0, 'rollovers');
+      requestDiverterOpen(sim, 1);
       tryArmKickback(sim, 'auto');
       triggerMechSynergyPassives(sim, sim.layout.playfieldCenterX, 108);
       for (const r of sim.rollovers) r.resetLit();

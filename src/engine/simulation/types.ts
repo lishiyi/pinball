@@ -40,6 +40,7 @@ import type {
 import type { CircleCollider, TableMechanic } from '../mechanics/types';
 import type { PhysicsWorld, ShotZone } from '../physics';
 import type { TableLayout } from '../tableBuilder';
+import type { DiverterState } from '../upperDiverter';
 
 export type { BotSkillProfile } from '../autoFlipperBot';
 export type { DamageBySourceStats, DamageSource } from '../combatPipeline';
@@ -506,6 +507,9 @@ export interface RoomSimulation extends BotTimerState {
   vaultState: VaultState | null;
   vaultSurgeTimer: number;
   vaultSurgeBonus: number;
+  readonly diverter: DiverterState | null;
+  divertedStrikeTimer: number;
+  divertedStrikeBoost: number;
   dungeonChest: SimDungeonChest | null;
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;

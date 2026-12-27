@@ -24,6 +24,7 @@ import {
   MULTIBALL_SHIELD_SECONDS,
   RANK_MAX_DMG_LEVEL,
 } from '../rankSystem';
+import { DIVERTER_ACTIVE_DURATION } from '../upperDiverter';
 import { clamp } from '../vector';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import { findPriorityAliveEnemy } from './echoAndShots';
@@ -556,5 +557,25 @@ export function applyTeamDamage(sim: RoomSimulation, amount: number): void {
   if (sim.hp <= 0) {
     sim.status = 'defeat';
     sim.eventBus.push('room-failed', sim.layout.playfieldCenterX, sim.layout.height * 0.5, 0);
+  }
+}
+
+export function requestDiverterOpen(sim: RoomSimulation, reasonCode: 0 | 1 | 2): void {
+  const diverter = sim.diverter;
+  const def = sim.layout.diverter;
+  if (!diverter || !def) return;
+  if (diverter.activeState !== 'orbit') return;
+  const wasAlreadyDesired = diverter.desiredState === 'divert';
+  diverter.desiredState = 'divert';
+  diverter.activeTimer = DIVERTER_ACTIVE_DURATION;
+  if (!wasAlreadyDesired) {
+    sim.eventBus.push(
+      'diverter-open',
+      def.pivot.x,
+      def.pivot.y,
+      diverter.charge,
+      reasonCode,
+      def.id,
+    );
   }
 }

@@ -32,3 +32,7 @@ export {
   renderRuneGate,
   renderStarWheel,
 } from './entities/mechanicEffectsRenderer';
+export {
+  renderUpperDiverterDynamic,
+  renderUpperDiverterStatic,
+} from './entities/upperDiverterRenderer';

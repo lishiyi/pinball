@@ -1240,6 +1240,26 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp mechanical solenoid clack when the upper arch diverter blade toggles state. */
+  playDiverterSwitch(toDivert = true): void {
+    if (!this.canPlayThrottled('diverter-switch', 70)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const f0 = toDivert ? 320 : 250;
+      const f1 = toDivert ? 760 : 520;
+      this.scheduleSfxTone(ctx, dest, 'square', f0, f1, 0, 0.036, 0.14);
+      this.scheduleSfxTone(ctx, dest, 'triangle', f1 * 1.15, f0 * 0.85, 0.012, 0.052, 0.16);
+    });
+  }
+
+  /** Crisp high-speed metallic refraction ring when a ball dives off the extended diverter blade. */
+  playDiverterDeflect(): void {
+    if (!this.canPlayThrottled('diverter-deflect', 90)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'triangle', 1040, 1480, 0, 0.075, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1620, 2120, 0.014, 0.12, 0.14);
+    });
+  }
+
   private scheduleBgmWindow(): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmGain || !this.bgmRuntime || this.ctx.state !== 'running') {

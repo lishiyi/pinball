@@ -1,0 +1,345 @@
+import type { TableNumber } from '../../../data/biomes';
+import {
+  DIVERTER_FLUTTER_SECONDS,
+  type DiverterDef,
+  type DiverterState,
+} from '../../upperDiverter';
+import type { OffscreenGlowCache } from '../offscreenCache';
+import { drawPlayfieldInsert, getTableArtTheme, hexToRgba } from '../playfieldInserts';
+
+interface DiverterMetalPalette {
+  readonly dark: string;
+  readonly mid: string;
+  readonly light: string;
+  readonly rim: string;
+  readonly ledOn: string;
+  readonly ledOff: string;
+  readonly orbitColor: string;
+  readonly divertColor: string;
+}
+
+function getDiverterPalette(tableNumber: TableNumber): DiverterMetalPalette {
+  if (tableNumber === 2) {
+    // Table 2: Titanium silver
+    return {
+      dark: '#3b4a5e',
+      mid: '#8ea3bc',
+      light: '#e2eefb',
+      rim: '#1d2736',
+      ledOn: '#6ec8ff',
+      ledOff: '#27384d',
+      orbitColor: '#7fd8ff',
+      divertColor: '#ff7eb6',
+    };
+  }
+  if (tableNumber === 3) {
+    // Table 3: Gilded brass
+    return {
+      dark: '#574018',
+      mid: '#c69d46',
+      light: '#fff0b8',
+      rim: '#2d1f0a',
+      ledOn: '#d6a4ff',
+      ledOff: '#3b2b4a',
+      orbitColor: '#c9a6ff',
+      divertColor: '#ffd166',
+    };
+  }
+  if (tableNumber === 4) {
+    // Table 4: Carbon steel
+    return {
+      dark: '#262b33',
+      mid: '#5a6372',
+      light: '#b8c3d4',
+      rim: '#12151a',
+      ledOn: '#ff9248',
+      ledOff: '#3d2418',
+      orbitColor: '#ffb35c',
+      divertColor: '#ff5d47',
+    };
+  }
+  // Table 1: Antique bronze
+  return {
+    dark: '#4a3119',
+    mid: '#9e7242',
+    light: '#f3d29b',
+    rim: '#26170b',
+    ledOn: '#5bd1a4',
+    ledOff: '#233b30',
+    orbitColor: '#5bd1a4',
+    divertColor: '#ffbe55',
+  };
+}
+
+/**
+ * Static offscreen-baked mounting slot, curved metal swing track, hinge pedestal,
+ * and end-stop pins for the Upper Arch Mechanical Diverter.
+ * Zero shadowBlur / ctx.filter / setLineDash.
+ */
+export function renderUpperDiverterStatic(
+  ctx: CanvasRenderingContext2D,
+  def: DiverterDef,
+  tableNumber: TableNumber,
+): void {
+  const pal = getDiverterPalette(tableNumber);
+  const { pivot, length, orbitAngle, divertAngle } = def;
+  const trackR = length * 0.78;
+  const startA = Math.min(orbitAngle, divertAngle);
+  const endA = Math.max(orbitAngle, divertAngle);
+
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  // 1. Curved recessed metallic swing groove (dark trough + lower-right catch-light rim)
+  ctx.beginPath();
+  ctx.arc(pivot.x, pivot.y, trackR, startA, endA);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.56)';
+  ctx.lineWidth = 6.2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(pivot.x + 0.6, pivot.y + 0.8, trackR, startA, endA);
+  ctx.strokeStyle = 'rgba(255, 248, 232, 0.22)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(pivot.x, pivot.y, trackR, startA, endA);
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+
+  // 2. Twin metallic stop pins at orbit & divert swing limits
+  const stopAngles = [orbitAngle - 0.14, divertAngle + 0.16];
+  for (let i = 0; i < stopAngles.length; i += 1) {
+    const a = stopAngles[i]!;
+    const px = pivot.x + Math.cos(a) * (trackR + 1.5);
+    const py = pivot.y + Math.sin(a) * (trackR + 1.5);
+    ctx.beginPath();
+    ctx.arc(px + 1, py + 1.4, 2.7, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fill();
+
+    const pinGrad = ctx.createRadialGradient(px - 0.9, py - 0.9, 0.3, px, py, 2.6);
+    pinGrad.addColorStop(0, pal.light);
+    pinGrad.addColorStop(0.55, pal.mid);
+    pinGrad.addColorStop(1, pal.dark);
+    ctx.beginPath();
+    ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = pinGrad;
+    ctx.fill();
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+
+  // 3. Recessed circular hinge mounting base at pivot
+  ctx.beginPath();
+  ctx.arc(pivot.x + 1.2, pivot.y + 1.8, 7.6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+  ctx.fill();
+
+  const baseGrad = ctx.createLinearGradient(pivot.x - 6, pivot.y - 6, pivot.x + 6, pivot.y + 6);
+  baseGrad.addColorStop(0, pal.light);
+  baseGrad.addColorStop(0.45, pal.mid);
+  baseGrad.addColorStop(1, pal.dark);
+  ctx.beginPath();
+  ctx.arc(pivot.x, pivot.y, 7.2, 0, Math.PI * 2);
+  ctx.fillStyle = baseGrad;
+  ctx.fill();
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Dynamic Upper Arch Mechanical Diverter renderer:
+ * - Embedded dual-route playfield arrow inserts (outer orbit + inner dive chase glow)
+ * - 3D beveled metallic blade animated via bladeAnim + backside flutterTimer
+ * - Pivot dome cap & status LED
+ * Zero shadowBlur / ctx.filter / setLineDash.
+ */
+export function renderUpperDiverterDynamic(
+  ctx: CanvasRenderingContext2D,
+  def: DiverterDef,
+  state: DiverterState,
+  elapsedSeconds: number,
+  tableNumber: TableNumber,
+  glowCache: OffscreenGlowCache,
+): void {
+  const pal = getDiverterPalette(tableNumber);
+  const theme = getTableArtTheme(tableNumber);
+  const { pivot, length, orbitAngle, divertAngle, orbitSensor, divertExitDir } = def;
+  const isDivert = state.activeState === 'divert';
+  const isDivertArmed = isDivert || state.desiredState === 'divert';
+
+  // 1. Dual-route recessed arrow inserts on the playfield surface
+  // 1a. Outer orbit arrow insert (near orbitSensor, aligned along upper arch)
+  const orbitArrowX = orbitSensor.x + 11;
+  const orbitArrowY = orbitSensor.y - 4;
+  const orbitLit = !isDivert;
+  ctx.save();
+  ctx.translate(orbitArrowX, orbitArrowY);
+  // drawPlayfieldInsert 'chevron' points UP (-PI/2), rotate so it points along arch (-28 deg)
+  ctx.rotate(Math.PI * 0.5 - 0.49);
+  drawPlayfieldInsert(ctx, {
+    x: 0,
+    y: 0,
+    radius: 5.4,
+    color: pal.orbitColor,
+    lit: orbitLit,
+    intensity: orbitLit ? 0.78 + 0.16 * Math.sin(elapsedSeconds * 4.5) : 0.14,
+    shape: 'chevron',
+  });
+  ctx.restore();
+
+  // Two micro charge pips next to outer orbit arrow (0/2 -> 1/2 -> 2/2)
+  for (let i = 0; i < 2; i += 1) {
+    const pipLit = state.charge > i || isDivertArmed;
+    const px = orbitSensor.x - 10 + i * 7.5;
+    const py = orbitSensor.y + 8 - i * 4.2;
+    drawPlayfieldInsert(ctx, {
+      x: px,
+      y: py,
+      radius: 2.6,
+      color: isDivertArmed ? pal.divertColor : pal.orbitColor,
+      lit: pipLit,
+      intensity: pipLit ? 0.92 : 0.12,
+      shape: 'circle',
+    });
+  }
+
+  // 1b. Inner dive arrow insert along divertExitDir (chase pulse when divert active/armed)
+  const diveArrowX = pivot.x + divertExitDir.x * 46;
+  const diveArrowY = pivot.y + divertExitDir.y * 46;
+  const diveAngle = Math.atan2(divertExitDir.y, divertExitDir.x);
+  const chasePulse = isDivertArmed ? 0.62 + 0.38 * Math.sin(elapsedSeconds * 11) : 0.1;
+
+  if (isDivertArmed) {
+    const chaseGlow = glowCache.getGlowSprite(pal.divertColor, 18, 0.65);
+    if (chaseGlow) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.24 + chasePulse * 0.28;
+      ctx.drawImage(chaseGlow as CanvasImageSource, diveArrowX - 18, diveArrowY - 18, 36, 36);
+      ctx.restore();
+    }
+  }
+
+  ctx.save();
+  ctx.translate(diveArrowX, diveArrowY);
+  ctx.rotate(diveAngle + Math.PI * 0.5);
+  drawPlayfieldInsert(ctx, {
+    x: 0,
+    y: 0,
+    radius: 6.2,
+    color: pal.divertColor,
+    lit: isDivertArmed,
+    intensity: chasePulse,
+    shape: 'chevron',
+  });
+  ctx.restore();
+
+  // 2. 3D beveled metallic diverter blade
+  const animT = Math.max(0, Math.min(1, state.bladeAnim));
+  const eased = 1 - (1 - animT) * (1 - animT);
+  const flutterFrac =
+    state.flutterTimer > 0 ? Math.min(1, state.flutterTimer / DIVERTER_FLUTTER_SECONDS) : 0;
+  const flutterOffset =
+    flutterFrac > 0 ? Math.sin(state.flutterTimer * 185) * 0.13 * flutterFrac : 0;
+  const angle = orbitAngle + (divertAngle - orbitAngle) * eased + flutterOffset;
+
+  const baseHalfW = 4.2;
+  const tipHalfW = 2.4;
+
+  ctx.save();
+  ctx.translate(pivot.x, pivot.y);
+
+  // 2a. Bottom-right contact drop shadow (unified 35 deg top-left lighting)
+  ctx.save();
+  ctx.translate(2.2, 3.2);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(0, -baseHalfW);
+  ctx.lineTo(length, -tipHalfW);
+  ctx.arc(length, 0, tipHalfW, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.lineTo(0, baseHalfW);
+  ctx.arc(0, 0, baseHalfW, Math.PI * 0.5, -Math.PI * 0.5);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.fill();
+  ctx.restore();
+
+  // 2b. Blade body with dark metallic rim & brushed directional bevel
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(0, -baseHalfW);
+  ctx.lineTo(length, -tipHalfW);
+  ctx.arc(length, 0, tipHalfW, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.lineTo(0, baseHalfW);
+  ctx.arc(0, 0, baseHalfW, Math.PI * 0.5, -Math.PI * 0.5);
+  ctx.closePath();
+
+  const bladeGrad = ctx.createLinearGradient(0, -baseHalfW, 0, baseHalfW);
+  bladeGrad.addColorStop(0, pal.light);
+  bladeGrad.addColorStop(0.38, pal.mid);
+  bladeGrad.addColorStop(0.78, pal.dark);
+  bladeGrad.addColorStop(1, pal.rim);
+  ctx.fillStyle = bladeGrad;
+  ctx.fill();
+
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  // 1px top-left bright specular bevel edge along the blade spine
+  ctx.beginPath();
+  ctx.moveTo(3, -baseHalfW + 1.2);
+  ctx.lineTo(length - 1.5, -tipHalfW + 0.9);
+  ctx.strokeStyle = 'rgba(255, 252, 242, 0.78)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Active energy accent strip along blade face when extended in divert mode
+  if (isDivert) {
+    ctx.beginPath();
+    ctx.moveTo(7, baseHalfW - 1.3);
+    ctx.lineTo(length - 2, tipHalfW - 0.9);
+    ctx.strokeStyle = hexToRgba(pal.ledOn, 0.82);
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2c. Domed hinge bolt cap & micro status LED at pivot
+  const capGrad = ctx.createRadialGradient(-1.6, -1.6, 0.5, 0, 0, 5.2);
+  capGrad.addColorStop(0, pal.light);
+  capGrad.addColorStop(0.55, pal.mid);
+  capGrad.addColorStop(1, pal.dark);
+  ctx.beginPath();
+  ctx.arc(0, 0, 5.1, 0, Math.PI * 2);
+  ctx.fillStyle = capGrad;
+  ctx.fill();
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Micro LED dot centered in bolt cap
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.1, 0, Math.PI * 2);
+  ctx.fillStyle = isDivertArmed ? pal.ledOn : pal.ledOff;
+  ctx.fill();
+  if (isDivertArmed) {
+    const ledGlow = glowCache.getGlowSprite(theme.accentBright, 10, 0.7);
+    if (ledGlow) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.5 + 0.25 * Math.sin(elapsedSeconds * 10);
+      ctx.drawImage(ledGlow as CanvasImageSource, -10, -10, 20, 20);
+    }
+  }
+
+  ctx.restore();
+}

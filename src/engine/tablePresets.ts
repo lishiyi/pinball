@@ -22,7 +22,10 @@ import type {
   StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { SegmentCollider } from './mechanics/types';
+import { buildUpperArchDiverter, type DiverterDef } from './upperDiverter';
 import type { Vec2 } from './vector';
+
+export type { DiverterDef };
 
 export const TWIN_DECK_WIDTH = 360;
 export const TWIN_DECK_WORLD_HEIGHT = 1280;
@@ -133,6 +136,7 @@ export interface TwinDeckPresetData {
   readonly runeGates: readonly RuneGateMechanicConfig[];
   readonly elevatedRamps: readonly ElevatedRampDef[];
   readonly lockVault: LockVaultDef;
+  readonly diverter: DiverterDef;
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -1069,6 +1073,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     runeGates: [],
     elevatedRamps: [buildLowerDeckWireformRamp(1)],
     lockVault: buildLowerDeckLockVault(1),
+    diverter: buildUpperArchDiverter(1),
     metrics,
   };
 }
@@ -1091,6 +1096,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     tableNumber: 2,
     elevatedRamps: [buildLowerDeckWireformRamp(2)],
     lockVault: buildLowerDeckLockVault(2),
+    diverter: buildUpperArchDiverter(2),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1203,6 +1209,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     tableNumber: 3,
     elevatedRamps: [buildLowerDeckWireformRamp(3)],
     lockVault: buildLowerDeckLockVault(3),
+    diverter: buildUpperArchDiverter(3),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1302,6 +1309,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     tableNumber: 4,
     elevatedRamps: [buildLowerDeckWireformRamp(4)],
     lockVault: buildLowerDeckLockVault(4),
+    diverter: buildUpperArchDiverter(4),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
