@@ -656,4 +656,129 @@ describe('Elevated Wireform Ramp (Tables 1-4)', () => {
     // Leader energy stayed 0 because 3s ultChargeLockTimer was active
     expect(sim.squad[0]!.energy).toBe(0);
   });
+
+  it('boards the elevated ramp in one unobstructed shot from a genuine 480Hz right-flipper sweet-spot swing (and left-flipper straight-up swing) across all 4 tables, even with center guard post raised', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      // 1. Right-flipper cross-table sweet-spot one-shot (flipper starts at restAngle, zero ball velocity)
+      const simRight = createTableSimulation(640, 9700 + tableNumber, {
+        mode: 'dungeon',
+        tableNumber,
+        stage: 3, // Boss on upper deck -> unobstructed lower deck
+        disableBreezeNudge: true,
+      });
+      // Raise the center guard post to verify even an active guard post does not block the corridor
+      simRight.guardPost?.activate(8);
+      const ramp = simRight.layout.elevatedRamps![0]!;
+      const ball = simRight.world.ball;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = 198;
+      ball.y = 1208;
+      ball.vx = 0;
+      ball.vy = 0;
+
+      let enteredAtSec = -1;
+      let completedAtSec = -1;
+      let obstacleHits = 0;
+      let sawElevated = false;
+      simRight.eventBus.subscribe((ev) => {
+        if (ev.kind === 'ramp-enter' && enteredAtSec < 0) enteredAtSec = elapsed;
+        if (ev.kind === 'ramp-complete' && completedAtSec < 0) completedAtSec = elapsed;
+        if (
+          ev.kind === 'bumper-hit' ||
+          ev.kind === 'slingshot-hit' ||
+          ev.kind === 'guard-post-counter' ||
+          ev.kind === 'target-hit'
+        ) {
+          obstacleHits += 1;
+        }
+      });
+
+      let elapsed = 0;
+      for (let f = 0; f < 110; f += 1) {
+        elapsed = (f + 1) / 60;
+        stepRoomFrame(simRight, 1 / 60, {
+          leftPressed: false,
+          rightPressed: true,
+          plungerHeld: false,
+        });
+        simRight.eventBus.flush();
+        if (ball.elevation === 'elevated') sawElevated = true;
+        if (completedAtSec >= 0) break;
+      }
+
+      expect(sawElevated, `Table ${tableNumber} right-flipper shot failed to elevate`).toBe(true);
+      expect(
+        enteredAtSec,
+        `Table ${tableNumber} right-flipper shot did not enter within 1s`,
+      ).toBeGreaterThan(0);
+      expect(enteredAtSec).toBeLessThanOrEqual(1.0);
+      expect(
+        obstacleHits,
+        `Table ${tableNumber} right-flipper shot hit an obstacle before ramp`,
+      ).toBe(0);
+      expect(completedAtSec).toBeGreaterThan(enteredAtSec);
+      const rideSec = completedAtSec - enteredAtSec;
+      expect(rideSec).toBeGreaterThanOrEqual(0.45);
+      expect(rideSec).toBeLessThanOrEqual(0.7);
+      // Clean return into left inlane heading straight onto left flipper
+      expect(ball.elevation).toBe('playfield');
+      expect(Math.abs(ball.x - ramp.exitX)).toBeLessThan(8);
+      expect(ball.vy).toBeGreaterThanOrEqual(260);
+
+      // 2. Left-flipper mid-blade straight-up one-shot also boards cleanly via dot >= 0.45 cone
+      const simLeft = createTableSimulation(640, 9750 + tableNumber, {
+        mode: 'dungeon',
+        tableNumber,
+        stage: 3,
+        disableBreezeNudge: true,
+      });
+      simLeft.guardPost?.activate(8);
+      const lBall = simLeft.world.ball;
+      lBall.inLaunchLane = false;
+      lBall.atPlungerRest = false;
+      lBall.x = 136;
+      lBall.y = 1198;
+      lBall.vx = 0;
+      lBall.vy = 0;
+
+      let leftEnteredSec = -1;
+      let leftCompletedSec = -1;
+      let leftObstacleHits = 0;
+      simLeft.eventBus.subscribe((ev) => {
+        if (ev.kind === 'ramp-enter' && leftEnteredSec < 0) leftEnteredSec = lElapsed;
+        if (ev.kind === 'ramp-complete' && leftCompletedSec < 0) leftCompletedSec = lElapsed;
+        if (
+          ev.kind === 'bumper-hit' ||
+          ev.kind === 'slingshot-hit' ||
+          ev.kind === 'guard-post-counter' ||
+          ev.kind === 'target-hit'
+        ) {
+          leftObstacleHits += 1;
+        }
+      });
+
+      let lElapsed = 0;
+      for (let f = 0; f < 110; f += 1) {
+        lElapsed = (f + 1) / 60;
+        stepRoomFrame(simLeft, 1 / 60, {
+          leftPressed: true,
+          rightPressed: false,
+          plungerHeld: false,
+        });
+        simLeft.eventBus.flush();
+        if (leftCompletedSec >= 0) break;
+      }
+
+      expect(
+        leftEnteredSec,
+        `Table ${tableNumber} left-flipper shot failed to board`,
+      ).toBeGreaterThan(0);
+      expect(leftEnteredSec).toBeLessThanOrEqual(1.0);
+      expect(leftObstacleHits).toBe(0);
+      expect(leftCompletedSec).toBeGreaterThan(leftEnteredSec);
+      expect(Math.abs(lBall.x - ramp.exitX)).toBeLessThan(8);
+      expect(lBall.vy).toBeGreaterThanOrEqual(260);
+    }
+  });
 });

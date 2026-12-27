@@ -128,8 +128,8 @@ export function buildTable1StageEncounter(
       },
       {
         creatureId: lLeft,
-        x: 106,
-        y: 902,
+        x: 92,
+        y: 910,
         deck: 'lower',
         radius: 18,
         maxHp: 210,
@@ -282,8 +282,8 @@ export function buildTable2StageEncounter(
       },
       {
         creatureId: lLeft,
-        x: 106,
-        y: 902,
+        x: 92,
+        y: 910,
         deck: 'lower',
         radius: 18,
         maxHp: 400,
@@ -435,8 +435,8 @@ export function buildTable3StageEncounter(
       },
       {
         creatureId: lLeft,
-        x: 106,
-        y: 902,
+        x: 92,
+        y: 910,
         deck: 'lower',
         radius: 18,
         maxHp: 550,
@@ -592,8 +592,8 @@ export function buildTable4StageEncounter(
       },
       {
         creatureId: lLeft,
-        x: 106,
-        y: 902,
+        x: 92,
+        y: 910,
         deck: 'lower',
         radius: 19,
         maxHp: 640,

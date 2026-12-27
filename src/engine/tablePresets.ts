@@ -656,11 +656,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
   );
 
-  // Rounded rubber posts on divider tips & upward rail mouth deflectors
+  // Rounded rubber posts on divider tips & right upward rail mouth deflector
+  // (left deflector removed to open an unobstructed right-flipper golden corridor to the elevated ramp)
   postCaps.push(
     { id: 'post-left-rail-mouth', x: leftRailInnerX, y: railBottomY, radius: 2, kickSpeed: 0 },
     { id: 'post-right-rail-mouth', x: rightRailInnerX, y: railBottomY, radius: 2, kickSpeed: 0 },
-    { id: 'post-lower-deflect-left', x: 82, y: 854, radius: 6, kickSpeed: 280 },
     { id: 'post-lower-deflect-right', x: 250, y: 854, radius: 6, kickSpeed: 280 },
     { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
     { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
@@ -768,14 +768,13 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
     {
       id: 'bumper-lower-center',
-      x: playfieldCenterX,
+      x: 182,
       y: 718,
       radius: 15,
       kickSpeed: 465,
       label: '🍄',
     },
-    { id: 'bumper-lower-left', x: 140, y: 780, radius: 14, kickSpeed: 450, label: '🍄' },
-    { id: 'bumper-lower-right', x: 216, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
+    { id: 'bumper-lower-right', x: 226, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
   ];
 
   const slingshots: SlingshotMechanicConfig[] = [
@@ -933,7 +932,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   const chestSafeSlots: Vec2[] = [
     { x: playfieldCenterX, y: 856 },
     { x: playfieldCenterX, y: 412 },
-    { x: playfieldCenterX, y: 1126 },
+    { x: playfieldCenterX, y: 1068 },
   ];
 
   const curseSafeSlots = {
@@ -944,7 +943,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     ],
     lower: [
       { x: playfieldCenterX, y: 856 },
-      { x: playfieldCenterX, y: 1126 },
+      { x: playfieldCenterX, y: 1068 },
       { x: playfieldCenterX, y: 1008 },
     ],
   };
@@ -971,10 +970,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   };
 
   // Timed center guard mushroom post raised for 8s when either target bank is cleared
+  // Positioned at y=1158 directly above center drain gap so raised post never blocks ramp cross-shots
   const guardPost: GuardPostMechanicConfig = {
     id: 'center-guard-post',
     x: playfieldCenterX,
-    y: 1058,
+    y: 1158,
     radius: 7,
     kickSpeed: 280,
     durationSeconds: 8,
@@ -1102,9 +1102,8 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
       { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
       { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 530, label: '💎' },
-      { id: 'bumper-lower-center', x: cx, y: 714, radius: 15, kickSpeed: 490, label: '💎' },
-      { id: 'bumper-lower-left', x: 140, y: 776, radius: 14, kickSpeed: 480, label: '💎' },
-      { id: 'bumper-lower-right', x: 218, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
+      { id: 'bumper-lower-center', x: 184, y: 714, radius: 15, kickSpeed: 490, label: '💎' },
+      { id: 'bumper-lower-right', x: 228, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
     ],
     braziers: [
       { id: 'brazier-upper-outer', x: 270, y: 154, radius: 12, cooldownSeconds: 0.25 },
@@ -1125,7 +1124,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     chestSafeSlots: [
       { x: cx, y: 856 },
       { x: 114, y: 1022 },
-      { x: cx, y: 1126 },
+      { x: cx, y: 1068 },
     ],
     curseSafeSlots: {
       upper: [
@@ -1136,7 +1135,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       lower: [
         { x: 114, y: 1022 },
         { x: cx, y: 856 },
-        { x: cx, y: 1126 },
+        { x: cx, y: 1068 },
       ],
     },
     prismReflectors: [
@@ -1216,9 +1215,8 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     bumpers: [
       { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
       { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
-      { id: 'bumper-lower-center', x: cx, y: 722, radius: 15, kickSpeed: 480, label: '✦' },
-      { id: 'bumper-lower-left', x: 140, y: 782, radius: 14, kickSpeed: 465, label: '✦' },
-      { id: 'bumper-lower-right', x: 220, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
+      { id: 'bumper-lower-center', x: 182, y: 722, radius: 15, kickSpeed: 480, label: '✦' },
+      { id: 'bumper-lower-right', x: 228, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
     ],
     sporeGeyser: undefined,
     gravityWell: {
@@ -1234,7 +1232,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     chestSafeSlots: [
       { x: cx, y: 856 },
       { x: 114, y: 1022 },
-      { x: cx, y: 1126 },
+      { x: cx, y: 1068 },
     ],
     curseSafeSlots: {
       upper: [
@@ -1245,7 +1243,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       lower: [
         { x: 114, y: 1022 },
         { x: cx, y: 856 },
-        { x: cx, y: 1126 },
+        { x: cx, y: 1068 },
       ],
     },
     starWheel: {
@@ -1283,7 +1281,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
  * Builds Table 4 (熔岩锻炉 / Magma Forge) 360x1280 twin-deck preset:
  * - Top 3 flame rollover channels (🔥)
  * - Upper Quenching Forge Anvil at open center axis (166, 392, r=14, 0.25s cooldown)
- * - Staggered lower forged-iron bumper triad ((142,752 r=14), (226,764 r=14), (166,826 r=13))
+ * - Staggered center-right lower forged-iron bumper pair ((184,728 r=14), (228,788 r=14)) keeping the left-center ramp corridor wide open
  * - Lower 3-charge Furnace Bellows center pad (166, 945) + 9s counter-firing scorching Guard Post
  * - Verified zero-overlap, >=28u clearance safe slots for dynamic Sealed Dungeon Chest & Curse Tiles
  */
@@ -1316,9 +1314,8 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
       { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
       { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 500, label: '🔥' },
-      { id: 'bumper-lower-left', x: 142, y: 752, radius: 14, kickSpeed: 480, label: '⚒' },
-      { id: 'bumper-lower-right', x: 226, y: 764, radius: 14, kickSpeed: 480, label: '⚒' },
-      { id: 'bumper-lower-center', x: cx, y: 826, radius: 13, kickSpeed: 470, label: '⚒' },
+      { id: 'bumper-lower-center', x: 184, y: 728, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-lower-right', x: 228, y: 788, radius: 14, kickSpeed: 480, label: '⚒' },
     ],
     sporeGeyser: undefined,
     forgeAnvil: {
@@ -1332,7 +1329,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     chestSafeSlots: [
       { x: cx, y: 896 },
       { x: 114, y: 1022 },
-      { x: cx, y: 1126 },
+      { x: cx, y: 1068 },
     ],
     curseSafeSlots: {
       upper: [
@@ -1343,7 +1340,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
       lower: [
         { x: 114, y: 1022 },
         { x: cx, y: 896 },
-        { x: cx, y: 1126 },
+        { x: cx, y: 1068 },
       ],
     },
     myceliumRing: {

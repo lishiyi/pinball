@@ -537,8 +537,8 @@ describe('TableSimulation: Tables 2-3 mechanics, Echo Bumper, Spinner, Overdrive
     }
   });
 
-  it('does not falsely trigger anti-loop escape during rapid lower 3-mushroom bumper chains, while still rescuing true dead-end loops', () => {
-    // 1. High-frequency lower 3-bumper chain (12 hits in ~2.4s) must NOT trigger forced loop escape
+  it('does not falsely trigger anti-loop escape during rapid lower 2-mushroom bumper chains, while still rescuing true dead-end loops', () => {
+    // 1. High-frequency lower 2-bumper chain (12 hits in ~2.4s) must NOT trigger forced loop escape
     const bumperSim = createTableSimulation(640, 9301, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -546,7 +546,7 @@ describe('TableSimulation: Tables 2-3 mechanics, Echo Bumper, Spinner, Overdrive
     });
     bumperSim.enemies.length = 0;
     const lowerBumpers = bumperSim.layout.bumpers.filter((b) => b.id.startsWith('bumper-lower-'));
-    expect(lowerBumpers).toHaveLength(3);
+    expect(lowerBumpers).toHaveLength(2);
 
     let bumperHitCount = 0;
     bumperSim.eventBus.subscribe((ev) => {

@@ -45,6 +45,33 @@ function pointToSegmentDist(
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
+function segmentToSegmentDist(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): number {
+  const ccw = (p1x: number, p1y: number, p2x: number, p2y: number, p3x: number, p3y: number) =>
+    (p3y - p1y) * (p2x - p1x) - (p2y - p1y) * (p3x - p1x);
+  const d1 = ccw(ax, ay, bx, by, cx, cy);
+  const d2 = ccw(ax, ay, bx, by, dx, dy);
+  const d3 = ccw(cx, cy, dx, dy, ax, ay);
+  const d4 = ccw(cx, cy, dx, dy, bx, by);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return 0;
+  }
+  return Math.min(
+    pointToSegmentDist(ax, ay, cx, cy, dx, dy),
+    pointToSegmentDist(bx, by, cx, cy, dx, dy),
+    pointToSegmentDist(cx, cy, ax, ay, bx, by),
+    pointToSegmentDist(dx, dy, ax, ay, bx, by),
+  );
+}
+
 describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables 1-3)', () => {
   it('enforces >= 28u narrow channel clearance and 40-52u upper center drain opening across all 3 tables', () => {
     for (const tableNumber of [1, 2, 3] as const) {
@@ -139,8 +166,10 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
       expect(layout.myceliumRing).toBeDefined();
       expect(layout.guardPost).toBeDefined();
       expect(layout.bumpers.some((b) => b.id === 'bumper-lower-center')).toBe(true);
+      expect(layout.bumpers.some((b) => b.id === 'bumper-lower-left')).toBe(false);
       const deflectors = layout.postCaps.filter((c) => c.id.startsWith('post-lower-deflect-'));
-      expect(deflectors.length).toBe(2);
+      expect(deflectors.length).toBe(1);
+      expect(deflectors[0]!.id).toBe('post-lower-deflect-right');
       for (const def of deflectors) {
         const railWallX = def.x < layout.playfieldCenterX ? 45 : 287;
         expect(Math.abs(def.x - railWallX) - def.radius).toBeGreaterThanOrEqual(30);
@@ -816,8 +845,12 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       const nominalFlightSeconds = ramp.totalLength / nominalRideSpeed;
       expect(nominalFlightSeconds).toBeGreaterThanOrEqual(0.45);
       expect(nominalFlightSeconds).toBeLessThanOrEqual(0.7);
-      expect(ramp.entryWidth).toBeGreaterThanOrEqual(46);
-      expect(ramp.entryWidth).toBeLessThanOrEqual(52);
+      expect(ramp.entryWidth).toBeGreaterThanOrEqual(48);
+      expect(ramp.entryWidth).toBeLessThanOrEqual(54);
+      expect(ramp.entryX).toBeGreaterThanOrEqual(104);
+      expect(ramp.entryX).toBeLessThanOrEqual(120);
+      expect(ramp.entryY).toBeGreaterThanOrEqual(795);
+      expect(ramp.entryY).toBeLessThanOrEqual(835);
       expect(ramp.guideArrows.length).toBe(3);
       expect(ramp.lut[0]!.z).toBe(0);
       expect(ramp.lut[ramp.lut.length - 1]!.z).toBe(0);
@@ -831,8 +864,8 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
         expect(s.x).toBeLessThan(layout.launchLane.dividerX - 12);
         // Never crosses center axis (playfieldCenterX) — stays tucked on left vertical band
         expect(s.x).toBeLessThan(layout.playfieldCenterX - 30);
-        // Never crosses DECK_SPLIT_Y = 640 or camera switch threshold y < 604
-        expect(s.y).toBeGreaterThanOrEqual(675);
+        // Never crosses DECK_SPLIT_Y = 640 or camera switch threshold y < 604 (stays >= 685)
+        expect(s.y).toBeGreaterThanOrEqual(685);
         expect(s.y).toBeLessThanOrEqual(1140);
         expect(s.z).toBeGreaterThanOrEqual(0);
         expect(s.z).toBeLessThanOrEqual(1);
@@ -883,6 +916,89 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
           gap,
           `Table ${tableNumber} ramp entrance too close to ${cap.id}`,
         ).toBeGreaterThanOrEqual(28);
+      }
+
+      // Unobstructed golden shooting corridor: segment from right flipper sweet spot
+      // (contactFrac = 0.58 at mid-sweep strike pose) to ramp entrance center must keep >= 16u
+      // clear radius (ball radius 11u + 5u safety margin) from EVERY lower-deck static collider
+      // including bumpers, deflector posts, walls, slingshots, and the raised center guard post.
+      const rf = layout.flippers.right;
+      const strikeAngle = rf.restAngle + 0.22;
+      const sDirX = Math.cos(strikeAngle);
+      const sDirY = Math.sin(strikeAngle);
+      const sUpNx = -sDirY;
+      const sUpNy = sDirX;
+      const sweetX = rf.pivot.x + sDirX * (0.58 * rf.length) + sUpNx * (BALL_RADIUS + rf.radius);
+      const sweetY = rf.pivot.y + sDirY * (0.58 * rf.length) + sUpNy * (BALL_RADIUS + rf.radius);
+      const CORRIDOR_MIN_RADIUS = 16;
+
+      for (const bumper of layout.bumpers) {
+        if (bumper.y < 640) continue;
+        const clear =
+          pointToSegmentDist(bumper.x, bumper.y, sweetX, sweetY, ramp.entryX, ramp.entryY) -
+          bumper.radius;
+        expect(
+          clear,
+          `Table ${tableNumber} ${bumper.id} encroaches on right-flipper ramp shot corridor`,
+        ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+      }
+      for (const cap of layout.postCaps) {
+        if (cap.y < 640) continue;
+        const clear =
+          pointToSegmentDist(cap.x, cap.y, sweetX, sweetY, ramp.entryX, ramp.entryY) - cap.radius;
+        expect(
+          clear,
+          `Table ${tableNumber} ${cap.id} encroaches on right-flipper ramp shot corridor`,
+        ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+      }
+      if (layout.guardPost) {
+        const gp = layout.guardPost;
+        const clear =
+          pointToSegmentDist(gp.x, gp.y, sweetX, sweetY, ramp.entryX, ramp.entryY) - gp.radius;
+        expect(
+          clear,
+          `Table ${tableNumber} ${gp.id} encroaches on right-flipper ramp shot corridor`,
+        ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+      }
+      for (const wall of layout.walls) {
+        if (Math.max(wall.ay, wall.by) < 640) continue;
+        const clear = segmentToSegmentDist(
+          wall.ax,
+          wall.ay,
+          wall.bx,
+          wall.by,
+          sweetX,
+          sweetY,
+          ramp.entryX,
+          ramp.entryY,
+        );
+        expect(
+          clear,
+          `Table ${tableNumber} wall ${wall.id} encroaches on right-flipper ramp shot corridor`,
+        ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+      }
+      for (const sling of layout.slingshots) {
+        const edges = [
+          [sling.p0, sling.p1],
+          [sling.p1, sling.p2],
+          [sling.p2, sling.p0],
+        ] as const;
+        for (const [a, b] of edges) {
+          const clear = segmentToSegmentDist(
+            a.x,
+            a.y,
+            b.x,
+            b.y,
+            sweetX,
+            sweetY,
+            ramp.entryX,
+            ramp.entryY,
+          );
+          expect(
+            clear,
+            `Table ${tableNumber} ${sling.id} encroaches on right-flipper ramp shot corridor`,
+          ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+        }
       }
       // Exit aligns cleanly inside left inlane channel (between left divider x=46 & left slingshot x=78)
       expect(ramp.exitX).toBeGreaterThan(46 + BALL_RADIUS);

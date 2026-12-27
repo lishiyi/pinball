@@ -296,40 +296,39 @@ export const RAMP_GANTRY_ARC_DISTANCE = 20;
 
 /**
  * Builds the compact single-side lower-deck Elevated Wireform Ramp for Tables 1–4.
- * - Tucked strictly inside the left lower vertical band (x ≈ 37..74, y ≈ 758..1094),
- *   so it NEVER crosses the center axis (x = 166) or approaches the lower-right campHole
- *   (268, 956), leaving the center-right lower playfield open for dungeon gimmicks.
- * - Entrance sits at (74, 784) aligned with mid-upper right-flipper cross-shots
- *   (entryDir (-0.33, -0.944), width 46u on Tables 1–3 and 48u on Table 4, maintaining
- *   >= 29u clearance from left return rail, all lower bumpers, and deflector posts).
- * - Lifts smoothly to peak z = 1.0 over the left flank, then drops cleanly into the
- *   left inlane center (62, 1094) feeding straight onto the left flipper without clipping
- *   the left slingshot tip.
+ * - Entrance sits in the open left-center golden shooting zone at (112, 828) aligned with
+ *   right-flipper sweet-spot cross-shots (entryDir (-0.31, -0.951), ~18.1° upper-left,
+ *   width 50u on Tables 1–3 and 52u on Table 4) while also accepting straight-up left-flipper
+ *   shots through the dot >= 0.45 cone.
+ * - Curves through a compact left-flank horseshoe arch (y >= 789, well below DECK_SPLIT_Y = 640
+ *   and camera-switch y = 604) staying strictly left of center (x <= 112) and >= 184u clear of
+ *   the lower-right campHole (268, 956), then feeds smoothly into the left inlane center
+ *   (62, 1094) directly onto the left flipper without clipping the left slingshot tip.
  */
 export function buildLowerDeckWireformRamp(tableNumber: TableNumber): ElevatedRampDef {
   // Subtle per-table mid-arc & entrance-width tuning while preserving >= 28u clearances
-  const midLeftX = tableNumber === 4 ? 39 : 37;
-  const midCurveX = tableNumber === 4 ? 44 : 42;
-  const entryWidth = tableNumber === 4 ? 48 : 46;
+  const midLeftX = tableNumber === 4 ? 46 : 45;
+  const midCurveX = tableNumber === 4 ? 54 : 53;
+  const entryWidth = tableNumber === 4 ? 52 : 50;
   return buildElevatedRampDef({
     id: 'lower-wireform-ramp',
     controlPoints: [
-      { x: 74, y: 784, z: 0.0 },
-      { x: 62, y: 760, z: 0.54 },
-      { x: 43, y: 774, z: 1.0 },
-      { x: midLeftX, y: 848, z: 1.0 },
-      { x: midCurveX, y: 946, z: 0.74 },
-      { x: 55, y: 1034, z: 0.28 },
+      { x: 112, y: 828, z: 0.0 },
+      { x: 100, y: 794, z: 0.44 },
+      { x: 70, y: 792, z: 0.92 },
+      { x: midLeftX, y: 836, z: 1.0 },
+      { x: midLeftX, y: 928, z: 0.76 },
+      { x: midCurveX, y: 1020, z: 0.28 },
       { x: 62, y: 1094, z: 0.0 },
     ],
-    entryDirX: -0.33,
-    entryDirY: -0.944,
+    entryDirX: -0.31,
+    entryDirY: -0.951,
     entryWidth,
     entryDepth: 24,
     exitDirX: 0,
     exitDirY: 1,
     exitSpeed: 325,
-    minEntrySpeed: 400,
+    minEntrySpeed: 385,
     rejectMinSpeed: 185,
     lutSegments: 40,
   });
