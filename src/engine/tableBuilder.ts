@@ -1,6 +1,7 @@
 import type { TableNumber } from '../data/biomes';
 import type { TableHeightOption } from '../game/debugProbe';
 import type { ElevatedRampDef } from './elevatedRamp';
+import type { LockVaultDef } from './lockVault';
 import type {
   BrazierMechanicConfig,
   BumperMechanicConfig,
@@ -121,6 +122,7 @@ export interface TableLayout {
   readonly starWheel?: StarWheelMechanicConfig;
   readonly runeGates?: readonly RuneGateMechanicConfig[];
   readonly elevatedRamps?: readonly ElevatedRampDef[];
+  readonly lockVault?: LockVaultDef;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
   readonly metrics?: TwinDeckGeometryMetrics;
@@ -280,6 +282,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     starWheel: preset.starWheel,
     runeGates: preset.runeGates,
     elevatedRamps: preset.elevatedRamps,
+    lockVault: preset.lockVault,
     enemyAnchors,
     archPoints: preset.archPoints,
     metrics: preset.metrics,

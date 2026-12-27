@@ -911,6 +911,88 @@ export class HudEffectsRenderer {
         );
         break;
       }
+      case 'vault-target-hit': {
+        const color =
+          tableNumber === 2
+            ? '#6ec8ff'
+            : tableNumber === 3
+              ? '#cfa3ff'
+              : tableNumber === 4
+                ? '#ff9d47'
+                : '#5bd1a4';
+        this.spawnBurst(event.x, event.y, 10, color, 165);
+        this.spawnRing(event.x, event.y, 6, 26, color, 0.24, 2.2);
+        break;
+      }
+      case 'vault-gate-hit': {
+        this.spawnBurst(event.x, event.y, 6, '#e2e8f0', 120);
+        break;
+      }
+      case 'vault-gate-open': {
+        this.spawnBurst(event.x, event.y, 18, '#ffd166', 220);
+        this.spawnRing(event.x, event.y, 10, 56, '#ffd166', 0.36, 3.0);
+        this.spawnText(
+          event.x - 14,
+          event.y - 24,
+          '🔓 密室门开 · 进坑锁球！',
+          '#ffe699',
+          1.05,
+          1.1,
+        );
+        break;
+      }
+      case 'vault-lock': {
+        this.spawnBurst(event.x, event.y, 16, '#6ec8ff', 200);
+        this.spawnRing(event.x, event.y, 10, 48, '#6ec8ff', 0.34, 2.8);
+        this.spawnText(
+          event.x - 16,
+          event.y - 22,
+          '🔒 锁球 1/2 · 补发新球！',
+          '#aee6ff',
+          1.06,
+          1.15,
+        );
+        break;
+      }
+      case 'vault-multiball': {
+        this.triggerShake(4.5, 0.3);
+        this.spawnBurst(event.x, event.y, 24, '#ffbe55', 260);
+        this.spawnRing(event.x, event.y, 12, 72, '#ff8c2e', 0.42, 3.6);
+        this.spawnRing(event.x, event.y, 8, 48, '#fff2b2', 0.3, 2.6);
+        this.spawnText(
+          event.x - 18,
+          event.y - 26,
+          '🔥 密室开闸 · 双球狂潮！',
+          '#ffdf85',
+          1.18,
+          1.35,
+        );
+        break;
+      }
+      case 'vault-jackpot': {
+        const hitLower = event.secondaryValue > 0;
+        const color = hitLower ? '#ffd166' : '#8ef0ff';
+        this.spawnBurst(event.x, event.y, 18, color, 220);
+        this.spawnRing(event.x, event.y, 10, 54, color, 0.35, 3.0);
+        this.spawnText(
+          event.x - 16,
+          event.y - 22,
+          hitLower ? '💰 密室赏金！' : '⚡ 密室赏金 · 冲上层！',
+          color,
+          1.1,
+          1.05,
+        );
+        break;
+      }
+      case 'vault-ball-saved': {
+        this.spawnRing(event.x, event.y, 10, 44, '#6ec8ff', 0.34, 2.6);
+        this.spawnText(event.x - 42, event.y - 24, '🛡️ 护球重发！', '#9be4ff', 1.08, 1.05);
+        break;
+      }
+      case 'vault-reset': {
+        this.spawnBurst(event.x, event.y, 8, '#d8dee9', 110);
+        break;
+      }
       case 'curse-tile-spawn': {
         this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
         this.spawnText(event.x, event.y - 18, '☠ 诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);

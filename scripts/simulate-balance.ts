@@ -28,6 +28,8 @@ interface TableMetricBucket {
   totalDamageTaken: number;
   totalBreezeNudges: number;
   totalRampCompletions: number;
+  totalVaultGateClears: number;
+  totalVaultMultiballs: number;
   damageBySource: DamageBySourceStats;
 }
 
@@ -39,6 +41,8 @@ interface ProfileStats {
   totalDamageTaken: number;
   totalBreezeNudges: number;
   totalRampCompletions: number;
+  totalVaultGateClears: number;
+  totalVaultMultiballs: number;
   totalBondStacks: number;
   totalMultiballs: number;
   totalUltCasts: number;
@@ -85,6 +89,8 @@ function makeTableBucket(): TableMetricBucket {
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
     totalRampCompletions: 0,
+    totalVaultGateClears: 0,
+    totalVaultMultiballs: 0,
     damageBySource: makeEmptyDamageStats(),
   };
 }
@@ -121,6 +127,8 @@ function simulateFullRun(
   let totalDamageTaken = 0;
   let totalBreezeNudges = 0;
   let totalRampCompletions = 0;
+  let totalVaultGateClears = 0;
+  let totalVaultMultiballs = 0;
   let totalMultiballs = 0;
   let totalUltCasts = 0;
   let finalRankLevel = 1;
@@ -138,6 +146,8 @@ function simulateFullRun(
   const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableRamps: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableVaultGates: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableVaultMultiballs: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const totalDamageBySource = makeEmptyDamageStats();
@@ -234,14 +244,20 @@ function simulateFullRun(
       }
     }
 
+    const vGates = sim.vaultState?.gateClearsCount ?? 0;
+    const vMbs = sim.vaultState?.multiballTriggersCount ?? 0;
     totalDurationSec += sim.elapsedSeconds;
     totalDamageTaken += sim.damageTaken;
     totalBreezeNudges += sim.world.breezeCount;
     totalRampCompletions += sim.rampCompletions;
+    totalVaultGateClears += vGates;
+    totalVaultMultiballs += vMbs;
     perTableDuration[tbl] += sim.elapsedSeconds;
     perTableDamage[tbl] += sim.damageTaken;
     perTableNudges[tbl] += sim.world.breezeCount;
     perTableRamps[tbl] += sim.rampCompletions;
+    perTableVaultGates[tbl] += vGates;
+    perTableVaultMultiballs[tbl] += vMbs;
     addDamageStats(totalDamageBySource, sim.damageBySource);
     addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
     finalRankLevel = sim.rankLevel;
@@ -305,6 +321,8 @@ function simulateFullRun(
     totalDamageTaken,
     totalBreezeNudges,
     totalRampCompletions,
+    totalVaultGateClears,
+    totalVaultMultiballs,
     totalMultiballs,
     totalUltCasts,
     finalRankLevel,
@@ -317,6 +335,8 @@ function simulateFullRun(
     perTableDamage,
     perTableNudges,
     perTableRamps,
+    perTableVaultGates,
+    perTableVaultMultiballs,
     perTableEntered,
     perTableCleared,
   };
@@ -353,6 +373,8 @@ function runBatch(
     totalDamageTaken: 0,
     totalBreezeNudges: 0,
     totalRampCompletions: 0,
+    totalVaultGateClears: 0,
+    totalVaultMultiballs: 0,
     totalBondStacks: 0,
     totalMultiballs: 0,
     totalUltCasts: 0,
@@ -376,6 +398,8 @@ function runBatch(
     stats.totalDamageTaken += res.totalDamageTaken;
     stats.totalBreezeNudges += res.totalBreezeNudges;
     stats.totalRampCompletions += res.totalRampCompletions;
+    stats.totalVaultGateClears += res.totalVaultGateClears;
+    stats.totalVaultMultiballs += res.totalVaultMultiballs;
     stats.totalBondStacks += res.finalBondStacks;
     stats.totalMultiballs += res.totalMultiballs;
     stats.totalUltCasts += res.totalUltCasts;
@@ -404,6 +428,8 @@ function runBatch(
         b.totalDamageTaken += res.perTableDamage[tbl];
         b.totalBreezeNudges += res.perTableNudges[tbl];
         b.totalRampCompletions += res.perTableRamps[tbl];
+        b.totalVaultGateClears += res.perTableVaultGates[tbl];
+        b.totalVaultMultiballs += res.perTableVaultMultiballs[tbl];
       }
     }
   }
@@ -451,11 +477,13 @@ function printBatch(label: string, s: ProfileStats): void {
     const tMed = (median(b.durationsSec) / 60).toFixed(2);
     const tNudge = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
     const tRamp = b.entries > 0 ? (b.totalRampCompletions / b.entries).toFixed(1) : '0.0';
+    const tGate = b.entries > 0 ? (b.totalVaultGateClears / b.entries).toFixed(1) : '0.0';
+    const tVmb = b.entries > 0 ? (b.totalVaultMultiballs / b.entries).toFixed(1) : '0.0';
     const tUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
     const tUltInt = b.totalUltCasts > 0 ? (b.totalElapsedSec / b.totalUltCasts).toFixed(1) : '--';
     const tRank5 =
       b.rankMaxTimesSec.length > 0 ? (average(b.rankMaxTimesSec) / 60).toFixed(2) : '--';
-    return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/ramp${tRamp}/r5:${tRank5}m`;
+    return `T${tbl}:${tClear}%/${tMed}m/u${tUlt}(${tUltInt}s)/n${tNudge}/ramp${tRamp}/vg${tGate}/vmb${tVmb}/r5:${tRank5}m`;
   }).join(' | ');
 
   console.log(

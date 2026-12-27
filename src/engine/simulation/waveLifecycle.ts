@@ -11,6 +11,12 @@ import { buildTableStageEncounter } from '../../data/encounters';
 import type { TableHeightOption } from '../../game/debugProbe';
 import { type CameraMode, updateCameraState } from '../cameraController';
 import type { ElevatedRampDef } from '../elevatedRamp';
+import {
+  type LockVaultDef,
+  resetVaultState,
+  VAULT_BALL_SAVER_SECONDS,
+  type VaultCaptureMode,
+} from '../lockVault';
 import { applyTableNudge, type BallState, MAX_BALL_SPEED, resetBallToLaunchLane } from '../physics';
 import {
   getRankDmgMultiplier,
@@ -201,6 +207,137 @@ export function handleElevatedRampComplete(
     lowerTarget ? 1 : 0,
     ramp.id,
   );
+}
+
+export function handleVaultTargetHit(
+  sim: RoomSimulation,
+  vault: LockVaultDef,
+  targetIndex: 0 | 1 | 2,
+  allCleared: boolean,
+): void {
+  const target = vault.dropTargets[targetIndex];
+  const vaultState = sim.vaultState;
+  const remainingUp = vaultState
+    ? (vaultState.targetsUp[0] ? 1 : 0) +
+      (vaultState.targetsUp[1] ? 1 : 0) +
+      (vaultState.targetsUp[2] ? 1 : 0)
+    : 0;
+
+  if (sim.status !== 'playing') {
+    sim.eventBus.push(
+      'vault-target-hit',
+      target.cx,
+      target.cy,
+      targetIndex,
+      remainingUp,
+      target.id,
+    );
+    return;
+  }
+
+  addCombo(sim, 1, { deck: 'lower' });
+  sim.totalHits += 1;
+  sim.chestBonusCoins += 2;
+  addSquadEnergy(sim, 2);
+  sim.eventBus.push('vault-target-hit', target.cx, target.cy, targetIndex, remainingUp, target.id);
+
+  if (allCleared) {
+    addCombo(sim, 3, { deck: 'lower' });
+    sim.chestBonusCoins += 5;
+    addSquadEnergy(sim, 4);
+    triggerMechSynergyPassives(sim, vault.center.x, vault.center.y);
+    sim.eventBus.push(
+      'vault-gate-open',
+      vault.center.x,
+      vault.center.y,
+      vaultState?.lockedCount ?? 0,
+      0,
+      vault.id,
+    );
+  }
+}
+
+export function handleVaultGateHit(
+  sim: RoomSimulation,
+  ball: BallState,
+  vault: LockVaultDef,
+): void {
+  sim.eventBus.push('vault-gate-hit', ball.x, ball.y, 0, 0, vault.id);
+}
+
+export function handleVaultCaptureComplete(
+  sim: RoomSimulation,
+  vault: LockVaultDef,
+  mode: VaultCaptureMode,
+  ball: BallState | null,
+): void {
+  if (ball) {
+    pushSingleBallOutOfAliveEnemies(sim, ball);
+    clearSingleBallTrail(sim, ball);
+  }
+
+  if (sim.status !== 'playing') return;
+
+  if (mode === 'lock1') {
+    sim.chestBonusCoins += 3;
+    addSquadEnergy(sim, 4);
+    sim.eventBus.push('vault-lock', vault.scoopPos.x, vault.scoopPos.y, 1, 2, vault.id);
+    return;
+  }
+
+  if (mode === 'multiball_start') {
+    sim.eventBus.push(
+      'vault-multiball',
+      vault.scoopPos.x,
+      vault.scoopPos.y,
+      2,
+      VAULT_BALL_SAVER_SECONDS,
+      vault.id,
+    );
+    return;
+  }
+
+  // Multiball Vault Jackpot: strict same-deck targeting (never hits upper deck!)
+  addCombo(sim, 5, { deck: 'lower' });
+  sim.totalHits += 1;
+  sim.chestBonusCoins += 6;
+  addSquadEnergy(sim, 4);
+  triggerMechSynergyPassives(sim, vault.scoopPos.x, vault.scoopPos.y);
+
+  const firstLower = findPriorityAliveEnemy(sim, 'lower');
+  if (firstLower) {
+    const shotDmg = Math.max(1, Math.round(sim.baseAtk * 0.65));
+    let totalDmg = 0;
+    for (let s = 0; s < 2; s += 1) {
+      const target = findPriorityAliveEnemy(sim, 'lower');
+      if (!target) break;
+      spawnArcProjectile(
+        sim,
+        vault.scoopPos.x,
+        vault.scoopPos.y,
+        target.x,
+        target.y,
+        getDefaultArcStyle(sim.tableNumber),
+        0.22 + s * 0.06,
+      );
+      applyEnemyDamage(sim, target, shotDmg, false, DMG_TABLE);
+      totalDmg += shotDmg;
+    }
+    sim.eventBus.push('vault-jackpot', vault.scoopPos.x, vault.scoopPos.y, totalDmg, 1, vault.id);
+  } else {
+    // Lower deck empty: 100% forbidden to attack upper deck; grant 3.5s Vault Surge (+25% ballDirect + rail boost)
+    sim.vaultSurgeTimer = Math.max(sim.vaultSurgeTimer, 3.5);
+    sim.vaultSurgeBonus = Math.max(sim.vaultSurgeBonus, 0.25);
+    sim.eventBus.push('vault-jackpot', vault.scoopPos.x, vault.scoopPos.y, 0, 0, vault.id);
+  }
+}
+
+export function handleVaultBallSaved(
+  sim: RoomSimulation,
+  ball: BallState,
+  vault: LockVaultDef,
+): void {
+  sim.eventBus.push('vault-ball-saved', ball.x, ball.y, 1, 0, vault.id);
 }
 
 export function pruneOverlappingEchoBumpers(
@@ -433,6 +570,9 @@ export function respawnWave(sim: RoomSimulation): void {
 export function resetRoomBall(sim: RoomSimulation): void {
   const hadUnopenedChest = sim.dungeonChest !== null;
   clearDynamicAftermath(sim);
+  if (sim.vaultState) {
+    resetVaultState(sim.vaultState);
+  }
   if (hadUnopenedChest) {
     sim.dungeonChestSpawnedThisStage = false;
   }

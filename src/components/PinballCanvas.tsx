@@ -392,6 +392,27 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'ramp-complete':
             audioEngine.playRampComplete(Math.round(event.value));
             break;
+          case 'vault-target-hit':
+            audioEngine.playVaultTargetDrop(Math.round(event.secondaryValue));
+            break;
+          case 'vault-gate-hit':
+            audioEngine.playVaultGateClang();
+            break;
+          case 'vault-gate-open':
+            audioEngine.playVaultGateOpen();
+            break;
+          case 'vault-lock':
+            audioEngine.playVaultLock(Math.round(event.value));
+            break;
+          case 'vault-multiball':
+            audioEngine.playVaultMultiball();
+            break;
+          case 'vault-jackpot':
+            audioEngine.playRampComplete(3);
+            break;
+          case 'vault-ball-saved':
+            audioEngine.playPlungerLaunch();
+            break;
           case 'curse-tile-spawn':
             showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
             break;

@@ -1161,6 +1161,72 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp mechanical drop-target clack; pitch steps higher as targets clear (2 -> 1 -> 0). */
+  playVaultTargetDrop(remainingUp = 2): void {
+    if (!this.canPlayThrottled('vault-target-drop', 55)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const step = Math.max(0, Math.min(2, 2 - remainingUp));
+      const baseFreq = 560 + step * 145;
+      this.scheduleSfxTone(ctx, dest, 'triangle', baseFreq * 1.35, baseFreq * 0.62, 0, 0.068, 0.2);
+      this.scheduleSfxTone(ctx, dest, 'sine', baseFreq * 0.9, baseFreq * 0.45, 0.018, 0.075, 0.14);
+    });
+  }
+
+  /** Light metallic clink when rebounding off the closed inner iron gate. */
+  playVaultGateClang(): void {
+    if (!this.canPlayThrottled('vault-gate-clang', 85)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'triangle', 840, 620, 0, 0.065, 0.15);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1420, 1180, 0.008, 0.055, 0.09);
+    });
+  }
+
+  /** Heavy sliding iron gate rumble + chime when all 3 vault targets clear. */
+  playVaultGateOpen(): void {
+    if (!this.canPlayThrottled('vault-gate-open', 140)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'sawtooth', 120, 195, 0, 0.24, 0.14);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 260, 420, 0.05, 0.22, 0.18);
+      const f = this.getActiveScaleFreq(7, 1);
+      this.scheduleSfxTone(ctx, dest, 'sine', f, f * 1.04, 0.14, 0.2, 0.18);
+    });
+  }
+
+  /** Magnetic vault capture & solid mechanical latch into the ball storage slot. */
+  playVaultLock(slotNumber = 1): void {
+    if (!this.canPlayThrottled('vault-lock', 120)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const pitchBoost = slotNumber >= 2 ? 1.18 : 1;
+      this.scheduleSfxTone(ctx, dest, 'sine', 280 * pitchBoost, 640 * pitchBoost, 0, 0.16, 0.18);
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'triangle',
+        860 * pitchBoost,
+        520 * pitchBoost,
+        0.11,
+        0.08,
+        0.2,
+      );
+      const f = this.getActiveScaleFreq(slotNumber >= 2 ? 7 : 4, 1);
+      this.scheduleSfxTone(ctx, dest, 'sine', f, f * 1.02, 0.15, 0.18, 0.17);
+    });
+  }
+
+  /** Triumphant dual-horn multiball launch fanfare with gentle BGM ducking. */
+  playVaultMultiball(): void {
+    if (!this.canPlayThrottled('vault-multiball', 220)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.duckBgm(0.65, 0.16, 0.28);
+      const degrees = [0, 4, 7, 11, 14];
+      degrees.forEach((deg, i) => {
+        const f = this.getActiveScaleFreq(deg, 1);
+        this.scheduleSfxTone(ctx, dest, 'sawtooth', f * 0.5, f * 0.505, i * 0.048, 0.22, 0.11);
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.03, i * 0.048, 0.24, 0.19);
+      });
+    });
+  }
+
   private scheduleBgmWindow(): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmGain || !this.bgmRuntime || this.ctx.state !== 'running') {

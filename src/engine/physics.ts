@@ -6,6 +6,23 @@ import {
   type ElevatedRampSampleOut,
   sampleElevatedRamp,
 } from './elevatedRamp';
+import {
+  createVaultState,
+  isPointInsideVaultCavity,
+  type LockVaultDef,
+  pointToVaultSegmentDist,
+  VAULT_BALL_SAVER_SECONDS,
+  VAULT_EJECT_STAGGER_SECONDS,
+  VAULT_EXIT_COOLDOWN_JACKPOT,
+  VAULT_EXIT_COOLDOWN_MULTIBALL,
+  VAULT_JACKPOT_HOLD_SECONDS,
+  VAULT_LOCK1_HOLD_SECONDS,
+  VAULT_MAX_ACTIVE_BALLS,
+  VAULT_MULTIBALL_HOLD_SECONDS,
+  VAULT_RESET_SAFE_CLEARANCE,
+  type VaultCaptureMode,
+  type VaultState,
+} from './lockVault';
 import type { CircleCollider, PhysicsCollider, SegmentCollider } from './mechanics/types';
 import type { FlipperGeometryConfig, TableLayout } from './tableBuilder';
 import { clamp, closestPointOnSegment } from './vector';
@@ -98,6 +115,14 @@ export interface BallState {
   rampRejectCooldown: number;
   /** Per-ball edge-detection latch while overlapping a ramp entrance mouth. */
   rampWasInEntry: boolean;
+  /** Per-ball cooldown preventing immediate Lock Vault re-capture after ejection. */
+  vaultExitCooldown: number;
+  /** Per-ball 480Hz edge cooldown for Lock Vault drop targets. */
+  vaultTargetCooldown: number;
+  /** Per-ball 480Hz edge cooldown for closed Lock Vault inner gate clang feedback. */
+  vaultGateCooldown: number;
+  /** True while held inside the Lock Vault scoop animation. */
+  vaultCaptured: boolean;
   /** Recent active-kicker group keys used to detect high-speed infinite bounce loops. */
   loopHitKeys: string[];
   loopHitTimes: number[];
@@ -142,6 +167,27 @@ export interface PhysicsContactCallback {
   onRampReject?: (ball: BallState, ramp: ElevatedRampDef, approachSpeed: number) => void;
   /** Fires when an elevated ball completes the wireform ramp and lands back on the playfield. */
   onRampComplete?: (ball: BallState, ramp: ElevatedRampDef) => void;
+  /** Fires when a ball drops one of the 3 Lock Vault drop targets. */
+  onVaultTargetHit?: (
+    ball: BallState,
+    vault: LockVaultDef,
+    targetIndex: 0 | 1 | 2,
+    allCleared: boolean,
+  ) => void;
+  /** Fires when a ball rebounds off the closed inner iron gate behind the drop targets. */
+  onVaultGateHit?: (ball: BallState, vault: LockVaultDef) => void;
+  /** Fires when a ball enters the open Lock Vault scoop and starts its capture hold. */
+  onVaultScoopCapture?: (ball: BallState, vault: LockVaultDef, mode: VaultCaptureMode) => void;
+  /** Fires when a Lock Vault capture hold completes (lock1, multiball_start, or jackpot). */
+  onVaultCaptureComplete?: (
+    vault: LockVaultDef,
+    mode: VaultCaptureMode,
+    ball: BallState | null,
+  ) => void;
+  /** Fires when a staggered locked ball ejects from the Lock Vault scoop. */
+  onVaultBallEjected?: (ball: BallState, vault: LockVaultDef) => void;
+  /** Fires when the 5s multiball ball saver auto-plunges a replacement ball after a drain. */
+  onVaultBallSaved?: (ball: BallState, vault: LockVaultDef) => void;
 }
 
 export interface PhysicsWorldOptions {
@@ -169,6 +215,7 @@ export interface PhysicsWorld {
   enemyExtraHitRadius: number;
   disableBreezeNudge: boolean;
   campHoleInstantEject: boolean;
+  vaultState: VaultState | null;
   accumulator: number;
   tickIndex: number;
   elapsedTime: number;
@@ -243,6 +290,10 @@ export function createPhysicsWorld(
     rampExitCooldown: 0,
     rampRejectCooldown: 0,
     rampWasInEntry: false,
+    vaultExitCooldown: 0,
+    vaultTargetCooldown: 0,
+    vaultGateCooldown: 0,
+    vaultCaptured: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -291,6 +342,7 @@ export function createPhysicsWorld(
     enemyExtraHitRadius: 0,
     disableBreezeNudge: options?.disableBreezeNudge ?? false,
     campHoleInstantEject: false,
+    vaultState: layout.lockVault ? createVaultState() : null,
     accumulator: 0,
     tickIndex: 0,
     elapsedTime: 0,
@@ -323,6 +375,10 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.stuckTimer = 0;
   ball.isGhost = false;
   ball.ghostTtl = 0;
+  ball.vaultExitCooldown = 0;
+  ball.vaultTargetCooldown = 0;
+  ball.vaultGateCooldown = 0;
+  ball.vaultCaptured = false;
   clearBallRampState(ball);
   resetBallLoopTracker(ball);
   world.balls = [ball];
@@ -344,8 +400,79 @@ export function grantBottomShield(world: PhysicsWorld, durationSeconds: number):
 }
 
 /**
+ * Spawns a new primary pinball in the launch lane and immediately executes a smooth
+ * Auto-Plunge into the main playfield (used by Lock Vault LOCK 1/2 & 5s ball saver).
+ * Enforces the global VAULT_MAX_ACTIVE_BALLS (3) hard cap.
+ */
+export function autoPlungeBallFromLaunchLane(
+  world: PhysicsWorld,
+  eventBus?: CombatEventBus,
+  shieldSeconds = BUBBLE_SHIELD_DURATION,
+): BallState | null {
+  if (world.balls.length >= VAULT_MAX_ACTIVE_BALLS) {
+    const ghostIdx = world.balls.findIndex((b) => b.isGhost);
+    if (ghostIdx >= 0) {
+      world.balls.splice(ghostIdx, 1);
+      if (world.balls.length > 0) world.ball = world.balls[0]!;
+    } else {
+      return null;
+    }
+  }
+  const { launchLane, isTwinDeck } = world.layout;
+  const launchSpeed = isTwinDeck
+    ? 1120 + world.rng.range(-18, 18)
+    : 1100 + world.rng.range(-18, 22);
+  const fresh: BallState = {
+    id: world.nextBallId,
+    x: launchLane.centerX,
+    y: launchLane.restY,
+    vx: 0,
+    vy: -launchSpeed,
+    radius: BALL_RADIUS,
+    inLaunchLane: true,
+    atPlungerRest: false,
+    respawnTimer: 0,
+    bubbleShieldTimer: shieldSeconds,
+    campHoldTimer: 0,
+    campHoleCooldown: 0,
+    stuckTimer: 0,
+    isGhost: false,
+    ghostTtl: 0,
+    elevation: 'playfield',
+    rampZ: 0,
+    rampRide: null,
+    rampExitCooldown: 0,
+    rampRejectCooldown: 0,
+    rampWasInEntry: false,
+    vaultExitCooldown: 0,
+    vaultTargetCooldown: 0,
+    vaultGateCooldown: 0,
+    vaultCaptured: false,
+    loopHitKeys: [],
+    loopHitTimes: [],
+    loopHitXs: [],
+    loopHitYs: [],
+    loopHitIsBumper: [],
+    loopLastHitTime: -999,
+    rapidTrapCount: 0,
+    rapidTrapLastX: 0,
+    rapidTrapLastY: 0,
+    rapidTrapLastTime: -999,
+  };
+  world.nextBallId += 1;
+  clampBallSpeed(fresh);
+  world.balls.push(fresh);
+  world.ball = world.balls[0]!;
+  world.plunger.charge = 0;
+  world.plunger.wasHeld = false;
+  world.plunger.lastLaunchSpeed = launchSpeed;
+  eventBus?.push('ball-launched', fresh.x, fresh.y, launchSpeed);
+  return fresh;
+}
+
+/**
  * Spawns an extra pinball directly onto the playfield (never entering the launch lane),
- * strictly enforcing the global MAX_ACTIVE_BALLS (2) hard cap.
+ * enforcing `options.maxBalls` (default 2 for chest/rank5; capped at VAULT_MAX_ACTIVE_BALLS = 3).
  */
 export function spawnExtraBall(
   world: PhysicsWorld,
@@ -354,16 +481,22 @@ export function spawnExtraBall(
   vx: number,
   vy: number,
   shieldSeconds = 0,
-  options?: { readonly isGhost?: boolean; readonly ghostTtl?: number },
+  options?: {
+    readonly isGhost?: boolean;
+    readonly ghostTtl?: number;
+    readonly maxBalls?: number;
+    readonly vaultExitCooldown?: number;
+  },
 ): BallState | null {
-  if (world.balls.length >= 2) {
+  const cap = Math.min(VAULT_MAX_ACTIVE_BALLS, Math.max(1, options?.maxBalls ?? 2));
+  if (world.balls.length >= cap) {
     if (shieldSeconds > 0) {
       grantBottomShield(world, shieldSeconds);
     }
     return null;
   }
 
-  const inheritedShield = Math.max(world.ball.bubbleShieldTimer, shieldSeconds);
+  const inheritedShield = Math.max(world.ball?.bubbleShieldTimer ?? 0, shieldSeconds);
   const isGhost = options?.isGhost ?? false;
   const extra: BallState = {
     id: world.nextBallId,
@@ -387,6 +520,10 @@ export function spawnExtraBall(
     rampExitCooldown: 0,
     rampRejectCooldown: 0,
     rampWasInEntry: false,
+    vaultExitCooldown: options?.vaultExitCooldown ?? 0,
+    vaultTargetCooldown: 0,
+    vaultGateCooldown: 0,
+    vaultCaptured: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -401,6 +538,7 @@ export function spawnExtraBall(
   world.nextBallId += 1;
   clampBallSpeed(extra);
   world.balls.push(extra);
+  world.ball = world.balls[0]!;
   if (inheritedShield > 0) {
     grantBottomShield(world, inheritedShield);
   }
@@ -864,6 +1002,8 @@ function resolveBallToBallCollision(a: BallState, b: BallState): void {
     b.respawnTimer > 0 ||
     a.campHoldTimer > 0 ||
     b.campHoldTimer > 0 ||
+    a.vaultCaptured ||
+    b.vaultCaptured ||
     a.elevation === 'elevated' ||
     b.elevation === 'elevated'
   ) {
@@ -1261,6 +1401,8 @@ export function stepPhysics(
   const drainThresholdY = layout.height + BALL_RADIUS * 1.4;
   const campHole = layout.campHole;
   const elevatedRamps = layout.elevatedRamps;
+  const lockVault = layout.lockVault;
+  const vaultState = world.vaultState;
 
   for (let bIdx = 0; bIdx < world.balls.length; bIdx += 1) {
     const ball = world.balls[bIdx]!;
@@ -1304,6 +1446,15 @@ export function stepPhysics(
     }
     if (ball.rampRejectCooldown > 0) {
       ball.rampRejectCooldown = Math.max(0, ball.rampRejectCooldown - dt);
+    }
+    if (ball.vaultExitCooldown > 0) {
+      ball.vaultExitCooldown = Math.max(0, ball.vaultExitCooldown - dt);
+    }
+    if (ball.vaultTargetCooldown > 0) {
+      ball.vaultTargetCooldown = Math.max(0, ball.vaultTargetCooldown - dt);
+    }
+    if (ball.vaultGateCooldown > 0) {
+      ball.vaultGateCooldown = Math.max(0, ball.vaultGateCooldown - dt);
     }
 
     // Elevated wireform ramp Z-axis runtime: completely isolated from playfield colliders & drain
@@ -1371,6 +1522,24 @@ export function stepPhysics(
       }
     }
 
+    // Lock Vault scoop magnetic capture hold (pulls ball smoothly into scoop center)
+    if (ball.vaultCaptured) {
+      const cap = vaultState?.capturingBall;
+      if (lockVault && cap && cap.ballId === ball.id) {
+        const progress = clamp(1 - cap.timer / Math.max(1e-4, cap.duration), 0, 1);
+        const easeOut = 1 - (1 - progress) * (1 - progress);
+        ball.x = cap.startX + (lockVault.scoopPos.x - cap.startX) * easeOut;
+        ball.y = cap.startY + (lockVault.scoopPos.y - cap.startY) * easeOut;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        continue;
+      }
+      ball.vaultCaptured = false;
+    }
+
     // Handle lower-right camp eject hole 0.4s hold & eject
     if (ball.campHoldTimer > 0 && campHole) {
       ball.campHoldTimer = Math.max(0, ball.campHoldTimer - dt);
@@ -1395,6 +1564,24 @@ export function stepPhysics(
     ball.vy += GRAVITY * gravityScale * dt;
     if (!ball.inLaunchLane && callback?.onSubstepForce) {
       callback.onSubstepForce(ball, dt);
+    }
+    // Gentle magnetic funnel inside open Lock Vault cavity toward scoop center
+    if (
+      lockVault &&
+      vaultState?.gateOpen &&
+      !vaultState.capturingBall &&
+      !ball.inLaunchLane &&
+      ball.vaultExitCooldown <= 0 &&
+      isPointInsideVaultCavity(lockVault, ball.x, ball.y)
+    ) {
+      const sdx = lockVault.scoopPos.x - ball.x;
+      const sdy = lockVault.scoopPos.y - ball.y;
+      const sDist = Math.hypot(sdx, sdy);
+      if (sDist > 1e-4) {
+        const pull = 1650 * dt;
+        ball.vx += (sdx / sDist) * pull;
+        ball.vy += (sdy / sDist) * pull;
+      }
     }
     ball.vx *= drag;
     ball.vy *= drag;
@@ -1531,6 +1718,73 @@ export function stepPhysics(
       for (let i = 0; i < layout.walls.length; i += 1) {
         resolveSegmentCollision(ball, layout.walls[i]!, cb);
       }
+      // Lock Vault housing walls, 3 dynamic drop targets, and closed inner iron gate
+      if (lockVault && vaultState && !ball.inLaunchLane) {
+        for (let i = 0; i < lockVault.housingWalls.length; i += 1) {
+          resolveSegmentCollision(ball, lockVault.housingWalls[i]!, cb);
+        }
+        if (ball.vaultExitCooldown <= 0) {
+          for (let t = 0; t < 3; t += 1) {
+            const idx = t as 0 | 1 | 2;
+            if (!vaultState.targetsUp[idx]) continue;
+            const target = lockVault.dropTargets[idx];
+            if (resolveSegmentCollision(ball, target.collider, undefined, kickerRng)) {
+              if (pass === 0 && ball.vaultTargetCooldown <= 0) {
+                vaultState.targetsUp[idx] = false;
+                vaultState.targetHitFlash[idx] = 1;
+                ball.vaultTargetCooldown = 0.05;
+                recordKickerHit(world, ball, target.id, 'target');
+                const allCleared =
+                  !vaultState.targetsUp[0] && !vaultState.targetsUp[1] && !vaultState.targetsUp[2];
+                if (allCleared) {
+                  vaultState.gateOpen = true;
+                  vaultState.gateClearsCount += 1;
+                }
+                if (callback?.onVaultTargetHit) {
+                  callback.onVaultTargetHit(ball, lockVault, idx, allCleared);
+                } else {
+                  const remainingUp =
+                    (vaultState.targetsUp[0] ? 1 : 0) +
+                    (vaultState.targetsUp[1] ? 1 : 0) +
+                    (vaultState.targetsUp[2] ? 1 : 0);
+                  eventBus?.push(
+                    'vault-target-hit',
+                    target.cx,
+                    target.cy,
+                    idx,
+                    remainingUp,
+                    target.id,
+                  );
+                  if (allCleared) {
+                    eventBus?.push(
+                      'vault-gate-open',
+                      lockVault.center.x,
+                      lockVault.center.y,
+                      vaultState.lockedCount,
+                      0,
+                      lockVault.id,
+                    );
+                  }
+                }
+              }
+            }
+          }
+          if (!vaultState.gateOpen) {
+            if (resolveSegmentCollision(ball, lockVault.gateSegment, undefined, kickerRng)) {
+              if (pass === 0 && ball.vaultGateCooldown <= 0) {
+                ball.vaultGateCooldown = 0.14;
+                vaultState.gateHitFlash = 1;
+                recordKickerHit(world, ball, lockVault.gateSegment.id, 'wall');
+                if (callback?.onVaultGateHit) {
+                  callback.onVaultGateHit(ball, lockVault);
+                } else {
+                  eventBus?.push('vault-gate-hit', ball.x, ball.y, 0, 0, lockVault.id);
+                }
+              }
+            }
+          }
+        }
+      }
       for (let i = 0; i < layout.postCaps.length; i += 1) {
         const cap = layout.postCaps[i]!;
         if (
@@ -1560,6 +1814,47 @@ export function stepPhysics(
         if (hit && pass === 0 && !col.isSensor && (col.kickSpeed ?? 0) > 0) {
           recordKickerHit(world, ball, col.id, col.tag);
         }
+      }
+    }
+
+    // Check entry into open Lock Vault magnetic scoop
+    if (
+      lockVault &&
+      vaultState?.gateOpen &&
+      !vaultState.capturingBall &&
+      !ball.inLaunchLane &&
+      ball.vaultExitCooldown <= 0
+    ) {
+      const vdx = ball.x - lockVault.scoopPos.x;
+      const vdy = ball.y - lockVault.scoopPos.y;
+      if (vdx * vdx + vdy * vdy <= lockVault.scoopRadius * lockVault.scoopRadius) {
+        const mode: VaultCaptureMode = vaultState.multiballActive
+          ? 'jackpot'
+          : vaultState.lockedCount === 0
+            ? 'lock1'
+            : 'multiball_start';
+        const duration =
+          mode === 'jackpot'
+            ? VAULT_JACKPOT_HOLD_SECONDS
+            : mode === 'lock1'
+              ? VAULT_LOCK1_HOLD_SECONDS
+              : VAULT_MULTIBALL_HOLD_SECONDS;
+        vaultState.capturingBall = {
+          ballId: ball.id,
+          timer: duration,
+          duration,
+          startX: ball.x,
+          startY: ball.y,
+          mode,
+        };
+        ball.vaultCaptured = true;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        callback?.onVaultScoopCapture?.(ball, lockVault, mode);
+        continue;
       }
     }
 
@@ -1617,33 +1912,86 @@ export function stepPhysics(
     }
 
     // Bottom bubble shield save & drain check
-    // M2.5c Multiball rule: while >=2 balls are in play, draining one ball destroys it cleanly
-    // (no respawn, 0 HP penalty, does NOT consume bottom shield / bubble_charm, keeps Combo intact).
-    // Ghost balls NEVER incur HP penalty even if draining as the sole remaining ball.
-    if (!ball.inLaunchLane && world.balls.length > 1) {
-      if (ball.y > drainThresholdY) {
+    // Multiball & Vault Ball-Saver rules:
+    // - While >= 1 other primary ball remains (on playfield, captured in vault, or pending ejection),
+    //   draining one ball destroys it with ZERO HP penalty.
+    // - During active 5s Vault Ball Saver, if primary count drops < 2, auto-plunge a replacement ball!
+    // - Ghost balls NEVER incur HP penalty even if draining as the sole remaining ball.
+    if (!ball.inLaunchLane && ball.y > drainThresholdY) {
+      let livePrimary = 0;
+      for (let k = 0; k < world.balls.length; k += 1) {
+        const kb = world.balls[k]!;
+        if (!kb.isGhost && kb.respawnTimer <= 0) livePrimary += 1;
+      }
+      const pendingVault = vaultState ? vaultState.pendingEjectCount : 0;
+      const remainingPrimary = (ball.isGhost ? livePrimary : livePrimary - 1) + pendingVault;
+      const saverActive = Boolean(lockVault && vaultState && vaultState.ballSaverTimer > 0);
+
+      if (ball.isGhost) {
+        if (world.balls.length > 1) {
+          const carryShield = ball.bubbleShieldTimer;
+          world.balls.splice(bIdx, 1);
+          bIdx -= 1;
+          world.ball = world.balls[0]!;
+          if (carryShield > 0) {
+            grantBottomShield(world, carryShield);
+          }
+          continue;
+        }
+        ball.isGhost = false;
+        ball.ghostTtl = 0;
+        ball.respawnTimer = RESPAWN_DELAY_SECONDS;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        continue;
+      }
+
+      if (remainingPrimary >= 1 || saverActive || world.balls.length > 1) {
         const carryShield = ball.bubbleShieldTimer;
         world.balls.splice(bIdx, 1);
         bIdx -= 1;
-        world.ball = world.balls[0]!;
-        if (carryShield > 0) {
-          grantBottomShield(world, carryShield);
+        if (saverActive && lockVault && remainingPrimary < 2) {
+          const saved = autoPlungeBallFromLaunchLane(world, eventBus);
+          if (saved) {
+            if (callback?.onVaultBallSaved) {
+              callback.onVaultBallSaved(saved, lockVault);
+            } else {
+              eventBus?.push('vault-ball-saved', saved.x, saved.y, 1, 0, lockVault.id);
+            }
+          }
+        }
+        if (world.balls.length > 0) {
+          world.ball = world.balls[0]!;
+          if (carryShield > 0) {
+            grantBottomShield(world, carryShield);
+          }
+        } else {
+          // Safety fallback: never leave world.balls empty
+          autoPlungeBallFromLaunchLane(world, eventBus);
         }
         continue;
       }
-    } else if (!ball.inLaunchLane && ball.isGhost && ball.y > drainThresholdY) {
-      // Ghost ball draining alone: vanish & respawn normal ball with ZERO HP/drain penalty
-      ball.isGhost = false;
-      ball.ghostTtl = 0;
+
+      // Sole remaining primary ball draining outside ball saver -> standard -10 HP penalty
+      world.drainCount += 1;
       ball.respawnTimer = RESPAWN_DELAY_SECONDS;
       ball.vx = 0;
       ball.vy = 0;
       ball.stuckTimer = 0;
       world.stuckTimer = 0;
       resetBallLoopTracker(ball);
+      eventBus?.push('ball-drained', ball.x, layout.height - 8, DRAIN_DAMAGE_HP);
       continue;
-    } else if (
+    }
+
+    // Bottom bubble shield bounce (only when sole ball approaches drain line)
+    if (
       !ball.inLaunchLane &&
+      world.balls.length === 1 &&
+      !ball.isGhost &&
       ball.y > layout.height - 16 &&
       ball.bubbleShieldTimer > 0 &&
       ball.vy > 0
@@ -1655,16 +2003,6 @@ export function stepPhysics(
       ball.bubbleShieldTimer = 0;
       resetBallLoopTracker(ball);
       eventBus?.push('bubble-saved', ball.x, ball.y, 1);
-    } else if (!ball.inLaunchLane && ball.y > drainThresholdY) {
-      world.drainCount += 1;
-      ball.respawnTimer = RESPAWN_DELAY_SECONDS;
-      ball.vx = 0;
-      ball.vy = 0;
-      ball.stuckTimer = 0;
-      world.stuckTimer = 0;
-      resetBallLoopTracker(ball);
-      eventBus?.push('ball-drained', ball.x, layout.height - 8, DRAIN_DAMAGE_HP);
-      continue;
     }
 
     // Anti-stuck 2.5s breeze nudge (skipped when disableBreezeNudge is true or actively cradling)
@@ -1698,6 +2036,240 @@ export function stepPhysics(
       ball.stuckTimer = 0;
       if (ball === world.ball) world.stuckTimer = 0;
       checkAndBreakBallLoop(world, ball, isActivelyCradling, eventBus);
+    }
+  }
+
+  // Advance Lock Vault animations, capture timers, staggered multiball ejects & safe target reset
+  if (lockVault && vaultState) {
+    for (let t = 0; t < 3; t += 1) {
+      const idx = t as 0 | 1 | 2;
+      const targetAnim = vaultState.targetsUp[idx] ? 1 : 0;
+      const curAnim = vaultState.targetDropAnim[idx];
+      if (curAnim < targetAnim) {
+        vaultState.targetDropAnim[idx] = Math.min(1, curAnim + dt * 9.0);
+      } else if (curAnim > targetAnim) {
+        vaultState.targetDropAnim[idx] = Math.max(0, curAnim - dt * 9.0);
+      }
+      if (vaultState.targetHitFlash[idx] > 0) {
+        vaultState.targetHitFlash[idx] = Math.max(0, vaultState.targetHitFlash[idx] - dt * 5.0);
+      }
+    }
+    const gateGoal = vaultState.gateOpen ? 1 : 0;
+    if (vaultState.gateOpenAnim < gateGoal) {
+      vaultState.gateOpenAnim = Math.min(1, vaultState.gateOpenAnim + dt * 5.5);
+    } else if (vaultState.gateOpenAnim > gateGoal) {
+      vaultState.gateOpenAnim = Math.max(0, vaultState.gateOpenAnim - dt * 5.5);
+    }
+    if (vaultState.gateHitFlash > 0) {
+      vaultState.gateHitFlash = Math.max(0, vaultState.gateHitFlash - dt * 5.0);
+    }
+    if (vaultState.ballSaverTimer > 0) {
+      vaultState.ballSaverTimer = Math.max(0, vaultState.ballSaverTimer - dt);
+    }
+
+    if (vaultState.capturingBall) {
+      const cap = vaultState.capturingBall;
+      cap.timer = Math.max(0, cap.timer - dt);
+      if (cap.timer === 0) {
+        const capIdx = world.balls.findIndex((b) => b.id === cap.ballId);
+        const capBall = capIdx >= 0 ? world.balls[capIdx]! : null;
+        const mode = cap.mode;
+        vaultState.capturingBall = null;
+
+        if (mode === 'lock1') {
+          vaultState.lockedCount = 1;
+          if (capBall && capIdx >= 0) {
+            capBall.vaultCaptured = false;
+            const carryShield = capBall.bubbleShieldTimer;
+            world.balls.splice(capIdx, 1);
+            const hasLivePrimary = world.balls.some((b) => !b.isGhost && b.respawnTimer <= 0);
+            if (!hasLivePrimary) {
+              autoPlungeBallFromLaunchLane(
+                world,
+                eventBus,
+                Math.max(BUBBLE_SHIELD_DURATION, carryShield),
+              );
+            }
+          }
+          if (world.balls.length > 0) {
+            world.ball = world.balls[0]!;
+          }
+          if (callback?.onVaultCaptureComplete) {
+            callback.onVaultCaptureComplete(lockVault, 'lock1', capBall);
+          } else {
+            eventBus?.push(
+              'vault-lock',
+              lockVault.scoopPos.x,
+              lockVault.scoopPos.y,
+              1,
+              2,
+              lockVault.id,
+            );
+          }
+        } else if (mode === 'multiball_start') {
+          vaultState.multiballActive = true;
+          vaultState.multiballTriggersCount += 1;
+          vaultState.ballSaverTimer = VAULT_BALL_SAVER_SECONDS;
+          vaultState.pendingEjectCount = 1;
+          vaultState.ejectDelayTimer = VAULT_EJECT_STAGGER_SECONDS;
+          vaultState.lockedCount = 1;
+          if (capBall) {
+            const jitter = world.rng.range(-0.045, 0.045);
+            const cosJ = Math.cos(jitter);
+            const sinJ = Math.sin(jitter);
+            const ex = lockVault.ejectDir.x * cosJ - lockVault.ejectDir.y * sinJ;
+            const ey = lockVault.ejectDir.x * sinJ + lockVault.ejectDir.y * cosJ;
+            const spd = lockVault.ejectSpeed + world.rng.range(-18, 18);
+            capBall.x = lockVault.scoopPos.x;
+            capBall.y = lockVault.scoopPos.y;
+            capBall.vx = ex * spd;
+            capBall.vy = ey * spd;
+            clampBallSpeed(capBall);
+            capBall.vaultCaptured = false;
+            capBall.vaultExitCooldown = VAULT_EXIT_COOLDOWN_MULTIBALL;
+            capBall.inLaunchLane = false;
+            capBall.atPlungerRest = false;
+            capBall.stuckTimer = 0;
+            resetBallLoopTracker(capBall);
+          }
+          if (callback?.onVaultCaptureComplete) {
+            callback.onVaultCaptureComplete(lockVault, 'multiball_start', capBall);
+          } else {
+            eventBus?.push(
+              'vault-multiball',
+              lockVault.scoopPos.x,
+              lockVault.scoopPos.y,
+              2,
+              VAULT_BALL_SAVER_SECONDS,
+              lockVault.id,
+            );
+          }
+        } else {
+          vaultState.jackpotCount += 1;
+          if (capBall) {
+            const jitter = world.rng.range(-0.055, 0.055);
+            const cosJ = Math.cos(jitter);
+            const sinJ = Math.sin(jitter);
+            const ex = lockVault.ejectDir.x * cosJ - lockVault.ejectDir.y * sinJ;
+            const ey = lockVault.ejectDir.x * sinJ + lockVault.ejectDir.y * cosJ;
+            const spd = lockVault.ejectSpeed * 1.04 + world.rng.range(-18, 18);
+            capBall.x = lockVault.scoopPos.x;
+            capBall.y = lockVault.scoopPos.y;
+            capBall.vx = ex * spd;
+            capBall.vy = ey * spd;
+            clampBallSpeed(capBall);
+            capBall.vaultCaptured = false;
+            capBall.vaultExitCooldown = VAULT_EXIT_COOLDOWN_JACKPOT;
+            capBall.inLaunchLane = false;
+            capBall.atPlungerRest = false;
+            capBall.stuckTimer = 0;
+            resetBallLoopTracker(capBall);
+          }
+          if (callback?.onVaultCaptureComplete) {
+            callback.onVaultCaptureComplete(lockVault, 'jackpot', capBall);
+          } else {
+            eventBus?.push(
+              'vault-jackpot',
+              lockVault.scoopPos.x,
+              lockVault.scoopPos.y,
+              0,
+              0,
+              lockVault.id,
+            );
+          }
+        }
+      }
+    }
+
+    if (vaultState.pendingEjectCount > 0) {
+      vaultState.ejectDelayTimer = Math.max(0, vaultState.ejectDelayTimer - dt);
+      if (vaultState.ejectDelayTimer === 0) {
+        vaultState.pendingEjectCount -= 1;
+        vaultState.lockedCount = Math.max(0, vaultState.lockedCount - 1) as 0 | 1 | 2;
+        if (world.balls.length >= VAULT_MAX_ACTIVE_BALLS) {
+          const ghostIdx = world.balls.findIndex((b) => b.isGhost);
+          if (ghostIdx >= 0) {
+            world.balls.splice(ghostIdx, 1);
+          }
+        }
+        const jitter = world.rng.range(-0.06, 0.06);
+        const cosJ = Math.cos(jitter);
+        const sinJ = Math.sin(jitter);
+        const ex = lockVault.ejectDir.x * cosJ - lockVault.ejectDir.y * sinJ;
+        const ey = lockVault.ejectDir.x * sinJ + lockVault.ejectDir.y * cosJ;
+        const spd = lockVault.ejectSpeed + world.rng.range(-18, 18);
+        const ejected = spawnExtraBall(
+          world,
+          lockVault.scoopPos.x,
+          lockVault.scoopPos.y,
+          ex * spd,
+          ey * spd,
+          0,
+          {
+            maxBalls: VAULT_MAX_ACTIVE_BALLS,
+            vaultExitCooldown: VAULT_EXIT_COOLDOWN_MULTIBALL,
+          },
+        );
+        if (ejected) {
+          callback?.onVaultBallEjected?.(ejected, lockVault);
+        }
+      }
+    }
+
+    let livePrimaryAfter = 0;
+    for (let k = 0; k < world.balls.length; k += 1) {
+      const kb = world.balls[k]!;
+      if (!kb.isGhost && kb.respawnTimer <= 0) livePrimaryAfter += 1;
+    }
+    if (
+      vaultState.multiballActive &&
+      vaultState.ballSaverTimer <= 0 &&
+      vaultState.pendingEjectCount === 0 &&
+      !vaultState.capturingBall &&
+      livePrimaryAfter <= 1
+    ) {
+      vaultState.multiballActive = false;
+      vaultState.pendingReset = true;
+    }
+
+    if (
+      vaultState.pendingReset &&
+      !vaultState.capturingBall &&
+      vaultState.pendingEjectCount === 0
+    ) {
+      let allClear = true;
+      for (let k = 0; k < world.balls.length; k += 1) {
+        const kb = world.balls[k]!;
+        if (kb.respawnTimer > 0 || kb.elevation === 'elevated') continue;
+        if (isPointInsideVaultCavity(lockVault, kb.x, kb.y)) {
+          allClear = false;
+          break;
+        }
+        const segDist = pointToVaultSegmentDist(
+          kb.x,
+          kb.y,
+          lockVault.bankLeft.x,
+          lockVault.bankLeft.y,
+          lockVault.bankRight.x,
+          lockVault.bankRight.y,
+        );
+        const scoopDist = Math.hypot(kb.x - lockVault.scoopPos.x, kb.y - lockVault.scoopPos.y);
+        if (
+          segDist <= VAULT_RESET_SAFE_CLEARANCE ||
+          scoopDist <= lockVault.scoopRadius + kb.radius + 8
+        ) {
+          allClear = false;
+          break;
+        }
+      }
+      if (allClear) {
+        vaultState.targetsUp[0] = true;
+        vaultState.targetsUp[1] = true;
+        vaultState.targetsUp[2] = true;
+        vaultState.gateOpen = false;
+        vaultState.pendingReset = false;
+        eventBus?.push('vault-reset', lockVault.center.x, lockVault.center.y, 0, 0, lockVault.id);
+      }
     }
   }
 

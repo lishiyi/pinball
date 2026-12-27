@@ -185,6 +185,10 @@ const INITIAL_HUD: RoomHudSnapshot = {
   litBraziers: 0,
   totalBraziers: 3,
   hasGhostBall: false,
+  vaultLockedCount: 0,
+  vaultGateOpen: false,
+  vaultMultiballActive: false,
+  vaultBallSaverTimer: 0,
 };
 
 export function App() {
@@ -403,12 +407,13 @@ export function App() {
     (hud.waveIndex === 2 ||
       (hud.bossHpRatio !== null && hud.bossHpRatio > 0) ||
       ((battleConfig?.stage === 3 || hud.stage === 3) && hud.bossHpRatio === null));
+  const isMultiballBgm = hud.ballCount > 1 || hud.vaultMultiballActive;
   const activeBattleIntensity: BgmIntensity =
     phase !== 'battle'
       ? 'normal'
-      : isBossPhase && hud.ballCount > 1
+      : isBossPhase && isMultiballBgm
         ? 'boss_multiball'
-        : hud.ballCount > 1
+        : isMultiballBgm
           ? 'multiball'
           : isBossPhase
             ? 'boss'

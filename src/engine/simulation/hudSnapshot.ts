@@ -177,5 +177,13 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     litBraziers: sim.braziers.filter((b) => b.isLit()).length,
     totalBraziers: sim.braziers.length,
     hasGhostBall: sim.world.balls.some((b) => b.isGhost),
+    vaultLockedCount: sim.vaultState?.lockedCount ?? 0,
+    vaultGateOpen: sim.vaultState?.gateOpen ?? false,
+    vaultMultiballActive: Boolean(
+      sim.vaultState &&
+        (sim.vaultState.multiballActive ||
+          sim.vaultState.capturingBall?.mode === 'multiball_start'),
+    ),
+    vaultBallSaverTimer: Number((sim.vaultState?.ballSaverTimer ?? 0).toFixed(2)),
   };
 }

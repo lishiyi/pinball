@@ -53,7 +53,12 @@ import {
   checkRoomOrWaveCleared,
   clearSingleBallTrail,
   handleElevatedRampComplete,
+  handleVaultBallSaved,
+  handleVaultCaptureComplete,
+  handleVaultGateHit,
+  handleVaultTargetHit,
   isInReturnRailZone,
+  pushSingleBallOutOfAliveEnemies,
   respawnWave,
   rotateRollovers,
   spawnNextContinuousWave,
@@ -178,6 +183,22 @@ export function stepRoomFrame(
         onRampComplete: (ball, ramp) => {
           handleElevatedRampComplete(sim, ball, ramp);
         },
+        onVaultTargetHit: (_ball, vault, targetIndex, allCleared) => {
+          handleVaultTargetHit(sim, vault, targetIndex, allCleared);
+        },
+        onVaultGateHit: (ball, vault) => {
+          handleVaultGateHit(sim, ball, vault);
+        },
+        onVaultCaptureComplete: (vault, mode, ball) => {
+          handleVaultCaptureComplete(sim, vault, mode, ball);
+        },
+        onVaultBallEjected: (ball) => {
+          pushSingleBallOutOfAliveEnemies(sim, ball);
+          clearSingleBallTrail(sim, ball);
+        },
+        onVaultBallSaved: (ball, vault) => {
+          handleVaultBallSaved(sim, ball, vault);
+        },
         onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
           if (sim.status !== 'playing') return;
           const hitDeck = deckFromY(hitBall.y);
@@ -273,6 +294,12 @@ export function stepRoomFrame(
     sim.rampSurgeTimer = Math.max(0, sim.rampSurgeTimer - simDt);
     if (sim.rampSurgeTimer === 0) {
       sim.rampSurgeBonus = 0;
+    }
+  }
+  if (sim.vaultSurgeTimer > 0) {
+    sim.vaultSurgeTimer = Math.max(0, sim.vaultSurgeTimer - simDt);
+    if (sim.vaultSurgeTimer === 0) {
+      sim.vaultSurgeBonus = 0;
     }
   }
   if (sim.rampEntryFlashTimer > 0) {
@@ -416,7 +443,7 @@ export function stepRoomFrame(
         sim.railBoostTimer = 0;
       } else if (sim.bellowsBoostTimer > 0 && b.vy > -780) {
         b.vy = Math.max(-780, b.vy - 120 * simDt * 60);
-      } else if (sim.rampSurgeTimer > 0 && b.vy > -760) {
+      } else if ((sim.rampSurgeTimer > 0 || sim.vaultSurgeTimer > 0) && b.vy > -760) {
         b.vy = Math.max(-760, b.vy - 95 * simDt * 60);
       }
       sim.ballInReturnRailIds.add(b.id);
@@ -662,7 +689,8 @@ export function stepRoomFrame(
         !active.broken &&
         active.freezeTimer <= 0 &&
         activeBallDecks.has(active.deck) &&
-        active.captureShakeTimer <= 0
+        active.captureShakeTimer <= 0 &&
+        !sim.vaultState?.capturingBall
       ) {
         const prevCharge = active.chargeProgress;
         active.chargeProgress += simDt / active.chargeDuration;

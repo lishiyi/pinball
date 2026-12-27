@@ -46,6 +46,7 @@ import {
   renderWaveSummonIndicator,
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
+import { renderLockVaultDynamic, renderVaultBallSaverBadge } from './lockVaultRenderer';
 import type { OffscreenGlowCache } from './offscreenCache';
 import { drawPlayfieldInsert, getTableArtTheme } from './playfieldInserts';
 import { renderOverpassLayer, renderPlayfieldGlassGlare } from './realismEffects';
@@ -678,10 +679,22 @@ export function renderPinballFrame(
   if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft, sim.tableNumber);
   if (world.flippers.upperRight) renderFlipper(ctx, world.flippers.upperRight, sim.tableNumber);
 
-  // 6a. Playfield-level pinball(s) (BELOW elevated wireform ramp structure)
+  // 6a. Lock Vault dynamic 3D drop targets, sliding iron gate, scoop glow & stored chrome balls
+  if (layout.lockVault && sim.vaultState) {
+    renderLockVaultDynamic(
+      ctx,
+      layout.lockVault,
+      sim.vaultState,
+      sim.elapsedSeconds,
+      sim.tableNumber,
+      glowCache,
+    );
+  }
+
+  // 6b. Playfield-level pinball(s) (BELOW elevated wireform ramp structure)
   const activeEnchantKind = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
   const isBallTempered = sim.temperedBallTimer > 0;
-  const hasRampSurge = sim.rampSurgeTimer > 0;
+  const hasRampSurge = sim.rampSurgeTimer > 0 || sim.vaultSurgeTimer > 0;
   let hasElevatedBall = false;
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
@@ -691,6 +704,35 @@ export function renderPinballFrame(
     }
     const trail = sim.ballTrails.get(b.id) ?? (i === 0 ? sim.ballTrail : []);
     const ambient = realism.sampleBallAmbientLight(b.x, b.y);
+    const cap = sim.vaultState?.capturingBall;
+    const isCapturingThis = Boolean(b.vaultCaptured && cap && cap.ballId === b.id);
+    if (isCapturingThis && cap) {
+      const progress = Math.max(0, Math.min(1, 1 - cap.timer / Math.max(1e-4, cap.duration)));
+      const shrink = 1 - progress * (cap.mode === 'lock1' ? 0.45 : 0.25);
+      ctx.save();
+      ctx.globalAlpha = cap.mode === 'lock1' ? Math.max(0.2, 1 - progress * 0.7) : 1;
+      ctx.translate(b.x, b.y);
+      ctx.scale(shrink, shrink);
+      ctx.translate(-b.x, -b.y);
+      renderBall(
+        ctx,
+        b,
+        [],
+        glowCache,
+        sim.leaderColor,
+        sim.rankLevel,
+        sim.elapsedSeconds,
+        i > 0,
+        sim.tableNumber,
+        activeEnchantKind,
+        isBallTempered,
+        ambient.color,
+        ambient.strength,
+        hasRampSurge,
+      );
+      ctx.restore();
+      continue;
+    }
     renderBall(
       ctx,
       b,
@@ -709,7 +751,7 @@ export function renderPinballFrame(
     );
   }
 
-  // 6b. Elevated wireform ramp under-layer (drop shadow, pillars, entrance arch, lower rails & clamps)
+  // 6c. Elevated wireform ramp under-layer (drop shadow, pillars, entrance arch, lower rails & clamps)
   if (layout.elevatedRamps && layout.elevatedRamps.length > 0) {
     if (backdropCache) {
       backdropCache.drawRampUnderLayer(ctx, layout, clampedDpr);
@@ -718,7 +760,7 @@ export function renderPinballFrame(
     }
   }
 
-  // 6c. Elevated pinball(s) riding the wireform ramp (Z-scaled with dynamic ground-projected shadow)
+  // 6d. Elevated pinball(s) riding the wireform ramp (Z-scaled with dynamic ground-projected shadow)
   if (hasElevatedBall) {
     for (let i = 0; i < world.balls.length; i += 1) {
       const b = world.balls[i]!;
@@ -744,7 +786,7 @@ export function renderPinballFrame(
     }
   }
 
-  // 6d. Elevated wireform ramp over-layer (upper specular guard wires, 3D entrance gantry & exit hood)
+  // 6e. Elevated wireform ramp over-layer (upper specular guard wires, 3D entrance gantry & exit hood)
   if (layout.elevatedRamps && layout.elevatedRamps.length > 0) {
     if (backdropCache) {
       backdropCache.drawRampOverLayer(ctx, layout, clampedDpr);
@@ -776,6 +818,7 @@ export function renderPinballFrame(
   if (layout.isTwinDeck) {
     renderMiniDeckBar(ctx, sim);
     renderCrossDeckWarnings(ctx, sim);
+    renderVaultBallSaverBadge(ctx, sim.vaultState, layout.width, sim.elapsedSeconds);
   }
   effects.renderScreenOverlay(ctx, sim);
 

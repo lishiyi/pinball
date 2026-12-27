@@ -168,12 +168,7 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
       expect(layout.bumpers.some((b) => b.id === 'bumper-lower-center')).toBe(true);
       expect(layout.bumpers.some((b) => b.id === 'bumper-lower-left')).toBe(false);
       const deflectors = layout.postCaps.filter((c) => c.id.startsWith('post-lower-deflect-'));
-      expect(deflectors.length).toBe(1);
-      expect(deflectors[0]!.id).toBe('post-lower-deflect-right');
-      for (const def of deflectors) {
-        const railWallX = def.x < layout.playfieldCenterX ? 45 : 287;
-        expect(Math.abs(def.x - railWallX) - def.radius).toBeGreaterThanOrEqual(30);
-      }
+      expect(deflectors.length).toBe(0);
       const leftTargets = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
       const rightTargets = layout.dropTargets.filter((t) => t.bank === 'right');
       const upperLeftTargets = layout.dropTargets.filter((t) => t.bank === 'upper-left');
@@ -1004,6 +999,170 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       expect(ramp.exitX).toBeGreaterThan(46 + BALL_RADIUS);
       expect(ramp.exitX).toBeLessThan(78 - BALL_RADIUS);
       expect(ramp.exitDirY).toBeGreaterThan(0.8);
+
+      // Lock Vault geometry, clearances, zero campHole occlusion & unobstructed left-flipper corridor
+      const vault = layout.lockVault;
+      expect(vault, `Table ${tableNumber} missing lockVault`).toBeDefined();
+      if (vault) {
+        expect(vault.deck).toBe('lower');
+        expect(vault.dropTargets.length).toBe(3);
+        expect(vault.storageSlots.length).toBe(2);
+        expect(vault.scoopRadius).toBeGreaterThanOrEqual(18);
+        expect(vault.scoopRadius).toBeLessThanOrEqual(20);
+        // Vault stays strictly on lower-right half, zero conflict with left elevated ramp
+        expect(vault.bankLeft.x).toBeGreaterThan(layout.playfieldCenterX + 30);
+        expect(vault.center.x).toBeGreaterThanOrEqual(225);
+        expect(vault.center.x).toBeLessThanOrEqual(292);
+        expect(vault.center.y).toBeGreaterThanOrEqual(745);
+        expect(vault.center.y).toBeLessThanOrEqual(855);
+        for (const t of vault.dropTargets) {
+          expect(t.length).toBeGreaterThanOrEqual(20);
+          expect(t.length).toBeLessThanOrEqual(22);
+          expect(t.ax).toBeGreaterThan(layout.bounds.left + 12);
+          expect(t.bx).toBeLessThanOrEqual(287);
+        }
+        // Storage slots tucked strictly left of right return rail wall (x <= 286)
+        for (const slot of vault.storageSlots) {
+          expect(slot.x).toBeLessThanOrEqual(286);
+          expect(slot.y).toBeGreaterThan(680);
+          expect(slot.y).toBeLessThan(836);
+        }
+        // Right return rail mouth (287, 836) remains >= 28u clear from target bank right corner
+        expect(
+          Math.hypot(287 - vault.bankRight.x, 836 - vault.bankRight.y) - 2,
+        ).toBeGreaterThanOrEqual(28);
+        // Hard zero-occlusion constraint against campHole (>= campHole.radius + 24u)
+        if (layout.campHole) {
+          const minCampClearance = layout.campHole.radius + 24;
+          const vaultPts = [
+            vault.center,
+            vault.bankLeft,
+            vault.bankRight,
+            vault.scoopPos,
+            ...vault.storageSlots,
+            ...vault.cavityPolygon,
+          ];
+          for (const pt of vaultPts) {
+            expect(
+              Math.hypot(pt.x - layout.campHole.x, pt.y - layout.campHole.y),
+              `Table ${tableNumber} lockVault encroaches on campHole`,
+            ).toBeGreaterThanOrEqual(minCampClearance);
+          }
+        }
+        // Clearance >= 28u against all bumpers and elevated ramp entrance
+        for (const bumper of layout.bumpers) {
+          if (bumper.y < 640) continue;
+          const tDist =
+            pointToSegmentDist(
+              bumper.x,
+              bumper.y,
+              vault.bankLeft.x,
+              vault.bankLeft.y,
+              vault.bankRight.x,
+              vault.bankRight.y,
+            ) - bumper.radius;
+          expect(
+            tDist,
+            `Table ${tableNumber} ${bumper.id} too close to vault drop targets`,
+          ).toBeGreaterThanOrEqual(28);
+          for (const hw of vault.housingWalls) {
+            const hwDist =
+              pointToSegmentDist(bumper.x, bumper.y, hw.ax, hw.ay, hw.bx, hw.by) - bumper.radius;
+            expect(
+              hwDist,
+              `Table ${tableNumber} ${bumper.id} too close to ${hw.id}`,
+            ).toBeGreaterThanOrEqual(28);
+          }
+        }
+        // Unobstructed left-flipper golden shooting corridor: segment from left flipper sweet spot
+        // (contactFrac = 0.58 at mid-sweep strike pose) to vault drop-target center must keep >= 16u
+        // clear radius from EVERY lower-deck static collider (bumpers, postCaps, guardPost, walls, slingshots).
+        const lf = layout.flippers.left;
+        const lStrikeAngle = lf.restAngle - 0.22;
+        const lDirX = Math.cos(lStrikeAngle);
+        const lDirY = Math.sin(lStrikeAngle);
+        const lUpNx = lDirY;
+        const lUpNy = -lDirX;
+        const lSweetX = lf.pivot.x + lDirX * (0.58 * lf.length) + lUpNx * (BALL_RADIUS + lf.radius);
+        const lSweetY = lf.pivot.y + lDirY * (0.58 * lf.length) + lUpNy * (BALL_RADIUS + lf.radius);
+
+        for (const bumper of layout.bumpers) {
+          if (bumper.y < 640) continue;
+          const clear =
+            pointToSegmentDist(
+              bumper.x,
+              bumper.y,
+              lSweetX,
+              lSweetY,
+              vault.center.x,
+              vault.center.y,
+            ) - bumper.radius;
+          expect(
+            clear,
+            `Table ${tableNumber} ${bumper.id} encroaches on left-flipper vault shot corridor`,
+          ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+        }
+        for (const cap of layout.postCaps) {
+          if (cap.y < 640) continue;
+          const clear =
+            pointToSegmentDist(cap.x, cap.y, lSweetX, lSweetY, vault.center.x, vault.center.y) -
+            cap.radius;
+          expect(
+            clear,
+            `Table ${tableNumber} ${cap.id} encroaches on left-flipper vault shot corridor`,
+          ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+        }
+        if (layout.guardPost) {
+          const gp = layout.guardPost;
+          const clear =
+            pointToSegmentDist(gp.x, gp.y, lSweetX, lSweetY, vault.center.x, vault.center.y) -
+            gp.radius;
+          expect(
+            clear,
+            `Table ${tableNumber} ${gp.id} encroaches on left-flipper vault shot corridor`,
+          ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+        }
+        for (const wall of layout.walls) {
+          if (Math.max(wall.ay, wall.by) < 640) continue;
+          const clear = segmentToSegmentDist(
+            wall.ax,
+            wall.ay,
+            wall.bx,
+            wall.by,
+            lSweetX,
+            lSweetY,
+            vault.center.x,
+            vault.center.y,
+          );
+          expect(
+            clear,
+            `Table ${tableNumber} wall ${wall.id} encroaches on left-flipper vault shot corridor`,
+          ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+        }
+        for (const sling of layout.slingshots) {
+          const edges = [
+            [sling.p0, sling.p1],
+            [sling.p1, sling.p2],
+            [sling.p2, sling.p0],
+          ] as const;
+          for (const [a, b] of edges) {
+            const clear = segmentToSegmentDist(
+              a.x,
+              a.y,
+              b.x,
+              b.y,
+              lSweetX,
+              lSweetY,
+              vault.center.x,
+              vault.center.y,
+            );
+            expect(
+              clear,
+              `Table ${tableNumber} ${sling.id} encroaches on left-flipper vault shot corridor`,
+            ).toBeGreaterThanOrEqual(CORRIDOR_MIN_RADIUS);
+          }
+        }
+      }
 
       if (tableNumber === 1) {
         expect(layout.sporeGeyser).toBeDefined();

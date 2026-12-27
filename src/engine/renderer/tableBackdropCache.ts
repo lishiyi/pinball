@@ -2,6 +2,7 @@ import { DECK_SPLIT_Y } from '../cameraController';
 import type { SegmentCollider } from '../mechanics/types';
 import type { TableLayout } from '../tableBuilder';
 import { renderElevatedRampOverLayer, renderElevatedRampUnderLayer } from './elevatedRampRenderer';
+import { renderLockVaultStatic } from './lockVaultRenderer';
 import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
 import {
   drawMetalRivet,
@@ -1395,6 +1396,11 @@ export function renderStaticTableBackdrop(
 
   // 7. Bottom beveled cabinet apron & grooved launch lane ruler
   drawApronAndLaunchLane(ctx, layout, theme);
+
+  // 7b. Drop-Target Gate & Ball Lock Vault static cellar, slide tracks, portal & 2-slot tube
+  if (layout.lockVault) {
+    renderLockVaultStatic(ctx, layout.lockVault, layout.tableNumber);
+  }
 
   // 8. Four-layer 3D static walls & dome-head metallic post caps
   drawFourLayerStaticWalls(ctx, layout, theme);

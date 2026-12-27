@@ -1,5 +1,6 @@
 import type { TableNumber } from '../data/biomes';
 import { buildLowerDeckWireformRamp, type ElevatedRampDef } from './elevatedRamp';
+import { buildLowerDeckLockVault, type LockVaultDef } from './lockVault';
 import type {
   BrazierMechanicConfig,
   BumperMechanicConfig,
@@ -131,6 +132,7 @@ export interface TwinDeckPresetData {
   readonly starWheel?: StarWheelMechanicConfig;
   readonly runeGates: readonly RuneGateMechanicConfig[];
   readonly elevatedRamps: readonly ElevatedRampDef[];
+  readonly lockVault: LockVaultDef;
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -656,12 +658,11 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
   );
 
-  // Rounded rubber posts on divider tips & right upward rail mouth deflector
-  // (left deflector removed to open an unobstructed right-flipper golden corridor to the elevated ramp)
+  // Rounded rubber posts on divider tips & rail mouths
+  // (left & right lower deflectors removed to open symmetrical golden corridors to the elevated ramp and lock vault)
   postCaps.push(
     { id: 'post-left-rail-mouth', x: leftRailInnerX, y: railBottomY, radius: 2, kickSpeed: 0 },
     { id: 'post-right-rail-mouth', x: rightRailInnerX, y: railBottomY, radius: 2, kickSpeed: 0 },
-    { id: 'post-lower-deflect-right', x: 250, y: 854, radius: 6, kickSpeed: 280 },
     { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
     { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
   );
@@ -768,13 +769,13 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     },
     {
       id: 'bumper-lower-center',
-      x: 182,
-      y: 718,
-      radius: 15,
+      x: 138,
+      y: 720,
+      radius: 14,
       kickSpeed: 465,
       label: '🍄',
     },
-    { id: 'bumper-lower-right', x: 226, y: 778, radius: 14, kickSpeed: 450, label: '🍄' },
+    { id: 'bumper-lower-right', x: 196, y: 684, radius: 14, kickSpeed: 455, label: '🍄' },
   ];
 
   const slingshots: SlingshotMechanicConfig[] = [
@@ -1062,6 +1063,7 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     prismReflectors: [],
     runeGates: [],
     elevatedRamps: [buildLowerDeckWireformRamp(1)],
+    lockVault: buildLowerDeckLockVault(1),
     metrics,
   };
 }
@@ -1083,6 +1085,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     name: '糖果水晶矿洞',
     tableNumber: 2,
     elevatedRamps: [buildLowerDeckWireformRamp(2)],
+    lockVault: buildLowerDeckLockVault(2),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1102,8 +1105,8 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
       { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
       { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 530, label: '💎' },
-      { id: 'bumper-lower-center', x: 184, y: 714, radius: 15, kickSpeed: 490, label: '💎' },
-      { id: 'bumper-lower-right', x: 228, y: 774, radius: 14, kickSpeed: 480, label: '💎' },
+      { id: 'bumper-lower-center', x: 138, y: 718, radius: 14, kickSpeed: 490, label: '💎' },
+      { id: 'bumper-lower-right', x: 196, y: 682, radius: 14, kickSpeed: 480, label: '💎' },
     ],
     braziers: [
       { id: 'brazier-upper-outer', x: 270, y: 154, radius: 12, cooldownSeconds: 0.25 },
@@ -1173,9 +1176,6 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       durationSeconds: 10,
       kickSpeed: 300,
     },
-    postCaps: base.postCaps.map((p) =>
-      p.id.startsWith('post-lower-deflect-') ? { ...p, kickSpeed: 280 } : p,
-    ),
   };
 }
 
@@ -1197,6 +1197,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     name: '星光古堡遗迹',
     tableNumber: 3,
     elevatedRamps: [buildLowerDeckWireformRamp(3)],
+    lockVault: buildLowerDeckLockVault(3),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1215,8 +1216,8 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     bumpers: [
       { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
       { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '✦' },
-      { id: 'bumper-lower-center', x: 182, y: 722, radius: 15, kickSpeed: 480, label: '✦' },
-      { id: 'bumper-lower-right', x: 228, y: 780, radius: 14, kickSpeed: 465, label: '✦' },
+      { id: 'bumper-lower-center', x: 138, y: 722, radius: 14, kickSpeed: 480, label: '✦' },
+      { id: 'bumper-lower-right', x: 196, y: 686, radius: 14, kickSpeed: 465, label: '✦' },
     ],
     sporeGeyser: undefined,
     gravityWell: {
@@ -1295,6 +1296,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     name: '熔岩锻炉',
     tableNumber: 4,
     elevatedRamps: [buildLowerDeckWireformRamp(4)],
+    lockVault: buildLowerDeckLockVault(4),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1314,8 +1316,8 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
       { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
       { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
       { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 500, label: '🔥' },
-      { id: 'bumper-lower-center', x: 184, y: 728, radius: 14, kickSpeed: 480, label: '⚒' },
-      { id: 'bumper-lower-right', x: 228, y: 788, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-lower-center', x: 138, y: 724, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-lower-right', x: 196, y: 688, radius: 14, kickSpeed: 480, label: '⚒' },
     ],
     sporeGeyser: undefined,
     forgeAnvil: {

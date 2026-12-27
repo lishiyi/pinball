@@ -343,6 +343,12 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.rampSurgeTimer = 0;
       sim.rampSurgeBonus = 0;
     }
+    const hadVaultSurge = sim.vaultSurgeTimer > 0 && sim.vaultSurgeBonus > 0;
+    const appliedVaultSurgeBonus = hadVaultSurge ? sim.vaultSurgeBonus : 0;
+    if (hadVaultSurge) {
+      sim.vaultSurgeTimer = 0;
+      sim.vaultSurgeBonus = 0;
+    }
     const staggerAmount =
       (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) * (1 + sim.supportBreakPowerBonus) +
       (hadTemperedBall ? 0.15 : 0) +
@@ -372,7 +378,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
       temperedBonus: hadTemperedBall ? 0.2 : 0,
       moltenVulnBonus: hasMoltenVuln ? 0.25 : 0,
-      rampSurgeBonus: appliedRampSurgeBonus,
+      rampSurgeBonus: appliedRampSurgeBonus + appliedVaultSurgeBonus,
     });
 
     applyEnemyDamage(
@@ -384,6 +390,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         enemy.broken ||
         hadTemperedBall ||
         hadRampSurge ||
+        hadVaultSurge ||
         hasMoltenVuln,
       'ballDirect',
     );

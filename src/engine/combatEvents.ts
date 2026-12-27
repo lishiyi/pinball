@@ -68,7 +68,15 @@ export type CombatEventKind =
   | 'guard-post-counter'
   | 'ramp-enter'
   | 'ramp-reject'
-  | 'ramp-complete';
+  | 'ramp-complete'
+  | 'vault-target-hit'
+  | 'vault-gate-hit'
+  | 'vault-gate-open'
+  | 'vault-lock'
+  | 'vault-multiball'
+  | 'vault-jackpot'
+  | 'vault-ball-saved'
+  | 'vault-reset';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

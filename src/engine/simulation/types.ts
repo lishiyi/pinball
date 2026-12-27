@@ -17,6 +17,7 @@ import type { BotSkillProfile, BotTimerState } from '../autoFlipperBot';
 import type { ActiveDeck, CameraMode, CameraState } from '../cameraController';
 import type { CombatEventBus } from '../combatEvents';
 import type { CombatPipeline, DamageBySourceStats, DamageSource } from '../combatPipeline';
+import type { VaultState } from '../lockVault';
 import type {
   BrazierMechanic,
   CaptureRingMechanic,
@@ -330,6 +331,10 @@ export interface RoomHudSnapshot {
   litBraziers: number;
   totalBraziers: number;
   hasGhostBall: boolean;
+  vaultLockedCount: 0 | 1 | 2;
+  vaultGateOpen: boolean;
+  vaultMultiballActive: boolean;
+  vaultBallSaverTimer: number;
 }
 
 export type BallEnchantKind = 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer';
@@ -493,6 +498,9 @@ export interface RoomSimulation extends BotTimerState {
   rampCompletions: number;
   /** Brief ~220ms flash timer for the twin gantry pillar LEDs on successful ramp entry. */
   rampEntryFlashTimer: number;
+  vaultState: VaultState | null;
+  vaultSurgeTimer: number;
+  vaultSurgeBonus: number;
   dungeonChest: SimDungeonChest | null;
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;

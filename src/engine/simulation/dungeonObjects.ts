@@ -143,7 +143,14 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
     sim.world.ball = sim.world.balls[0]!;
   }
   for (let i = 0; i < sim.world.balls.length; i += 1) {
-    clearBallRampState(sim.world.balls[i]!);
+    const b = sim.world.balls[i]!;
+    clearBallRampState(b);
+    b.vaultCaptured = false;
+  }
+  if (sim.vaultState) {
+    sim.vaultState.capturingBall = null;
+    sim.vaultState.pendingEjectCount = 0;
+    sim.vaultState.ejectDelayTimer = 0;
   }
 
   sim.arcProjectiles.length = 0;
@@ -161,6 +168,8 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   sim.rampSurgeTimer = 0;
   sim.rampSurgeBonus = 0;
   sim.rampEntryFlashTimer = 0;
+  sim.vaultSurgeTimer = 0;
+  sim.vaultSurgeBonus = 0;
   for (const enemy of sim.enemies) {
     enemy.moltenVulnerableTimer = 0;
   }
