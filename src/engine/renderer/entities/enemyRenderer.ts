@@ -4,13 +4,17 @@ import type { CaptureRingMechanic } from '../../mechanics/builtInMechanics';
 import type { ActiveCaptureProjectile, SimEnemy } from '../../tableSimulation';
 import { computeJellyScale } from '../jellyMotion';
 import {
+  drawAdditiveGlow,
   drawCachedGlow as drawGlow,
   drawCachedRingGlow as drawRingGlow,
   type OffscreenGlowCache,
 } from '../offscreenCache';
 import {
+  drawBeveledMetalBase,
   drawPlayfieldInsert,
   drawRecessedWell,
+  drawRotatingRuneSegments,
+  drawSolidProgressArc,
   getTableArtTheme,
   hexToRgba,
   SHADOW_OFFSET_X,
@@ -33,28 +37,38 @@ export function renderCaptureRing(
   const theme = getTableArtTheme(tableNumber);
   const ready = ring.isReady();
   const cdFrac = ring.getCooldownFraction();
-  const bob = ready ? 1 + Math.sin(elapsedSeconds * 7.5) * 0.05 : 1;
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 7.2);
+  const bob = ready ? 1 + (pulse - 0.5) * 0.08 : 1;
   const r = vis.radius * bob;
 
-  drawGlow(
+  drawAdditiveGlow(
     ctx,
     glowCache,
     vis.x,
     vis.y,
     '#ff7eb6',
-    r * 2.35,
-    ready ? 0.54 + Math.sin(elapsedSeconds * 7.5) * 0.14 : 0.24,
+    r * 2.3,
+    ready ? 0.34 + pulse * 0.16 : 0.16,
   );
 
-  // Recessed capture socket with soft rotating rose-pink light swirl
+  // 1. Embedded metallic beveled collar socket with 4 countersunk rivets
+  drawBeveledMetalBase(ctx, vis.x, vis.y, r + 1.8, theme, {
+    rivetCount: 4,
+    rivetRadius: 1.35,
+    rivetOffset: r + 1.1,
+    lit: ready,
+    outerLip: 2.0,
+  });
+
+  // 2. Recessed capture well with soft rotating rose-pink light swirl
   drawRecessedWell(ctx, {
     x: vis.x,
     y: vis.y,
-    radius: r,
+    radius: r - 0.5,
     rimLight: ready ? '#ffc2de' : theme.metalLight,
     rimDark: ready ? '#9c3668' : theme.metalDark,
     glowColor: '#ff7eb6',
-    glowAlpha: ready ? 0.85 : 0.35,
+    glowAlpha: ready ? 0.86 : 0.32,
     swirlAngle: elapsedSeconds * (ready ? 1.8 : 0.6),
     swirlArms: 3,
   });
@@ -62,33 +76,61 @@ export function renderCaptureRing(
   ctx.save();
   ctx.translate(vis.x, vis.y);
 
-  // Embedded translucent backlit lens overlay
+  // 3. Backlit circular acrylic capture lens
   drawPlayfieldInsert(ctx, {
     x: 0,
     y: 0,
     radius: r * 0.72,
     color: '#ff7eb6',
     lit: ready,
-    intensity: ready ? 0.88 : 0.22,
+    intensity: ready ? 0.82 + pulse * 0.14 : 0.2,
     shape: 'circle',
   });
 
-  // Cooldown recovery arc (solid gleaming gold progress band)
-  if (cdFrac > 0) {
+  // 4. Four inward beveled metallic capture-claw jaws gripping the lens perimeter
+  for (let i = 0; i < 4; i += 1) {
+    ctx.save();
+    ctx.rotate(Math.PI * 0.25 + i * Math.PI * 0.5);
     ctx.beginPath();
-    ctx.arc(0, 0, r + 4.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - cdFrac));
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#ffbe55';
+    ctx.moveTo(r + 0.6, -2.6);
+    ctx.lineTo(r * 0.64, -1.2);
+    ctx.lineTo(r * 0.64, 1.2);
+    ctx.lineTo(r + 0.6, 2.6);
+    ctx.closePath();
+    ctx.fillStyle = ready ? theme.metalHighlight : theme.metalMid;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12, 8, 18, 0.78)';
+    ctx.lineWidth = 0.75;
     ctx.stroke();
+    ctx.restore();
   }
 
-  // Heart emblem
-  ctx.fillStyle = ready ? '#fff8ec' : 'rgba(255, 248, 236, 0.58)';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('💖', 0, 1);
+  // Cooldown recovery solid arc
+  if (cdFrac > 0) {
+    drawSolidProgressArc(ctx, 0, 0, r + 4.2, 1 - cdFrac, '#ffbe55', 2.4);
+  }
+
+  // 5. Sculpted vector faceted crystal heart emblem (replaces raw OS emoji)
+  ctx.save();
+  const hs = ready ? 1.0 : 0.86;
+  ctx.scale(hs, hs);
+  ctx.beginPath();
+  ctx.moveTo(0, 4.8);
+  ctx.bezierCurveTo(-5.8, 1.2, -6.2, -4.4, -2.7, -4.6);
+  ctx.bezierCurveTo(-0.8, -4.7, 0, -2.8, 0, -2.2);
+  ctx.bezierCurveTo(0, -2.8, 0.8, -4.7, 2.7, -4.6);
+  ctx.bezierCurveTo(6.2, -4.4, 5.8, 1.2, 0, 4.8);
+  ctx.closePath();
+  const heartGrad = ctx.createRadialGradient(-1.5, -2.2, 0.5, 0, 0, 6);
+  heartGrad.addColorStop(0, '#fff9fb');
+  heartGrad.addColorStop(0.45, ready ? '#ff85ba' : '#a86485');
+  heartGrad.addColorStop(1, ready ? '#b82564' : '#4a2038');
+  ctx.fillStyle = heartGrad;
+  ctx.fill();
+  ctx.strokeStyle = ready ? '#ffe4f0' : 'rgba(255, 224, 240, 0.45)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ctx.restore();
 
   ctx.restore();
 }
@@ -597,7 +639,7 @@ export function renderWaveSummonIndicator(
   const progress = 1 - Math.max(0, Math.min(1, remainingRatio));
   const pulse = 0.55 + 0.45 * Math.sin(elapsedSeconds * 10);
   const color = spawn.isBoss
-    ? '#ff7b6b'
+    ? '#ff5c6c'
     : spawn.isElite
       ? '#ffbe55'
       : tableNumber === 2
@@ -609,30 +651,63 @@ export function renderWaveSummonIndicator(
             : '#5bd1a4';
 
   const baseR = spawn.radius + 4;
-  const convergingR = baseR * (1.75 - progress * 0.78);
-  const alpha = Math.min(0.88, 0.3 + progress * 0.55);
+  const convergingR = baseR * (1.72 - progress * 0.72);
+  const alpha = Math.min(0.9, 0.32 + progress * 0.56);
 
-  drawGlow(ctx, glowCache, spawn.x, spawn.y, color, baseR * 1.45, alpha * 0.32);
+  drawAdditiveGlow(ctx, glowCache, spawn.x, spawn.y, color, baseR * 1.45, alpha * 0.28);
 
   ctx.save();
-  // Soft ground fill
+  // Dark high-contrast backing disc so summon runes read cleanly on any table surface
   ctx.beginPath();
-  ctx.arc(spawn.x, spawn.y, baseR * 0.92, 0, Math.PI * 2);
-  ctx.fillStyle = hexToRgba(color, alpha * 0.16);
+  ctx.arc(spawn.x, spawn.y, baseR + 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(10, 8, 16, ${(alpha * 0.45).toFixed(3)})`;
   ctx.fill();
 
-  // Inner steady halo
+  // Soft tinted summon pool
   ctx.beginPath();
-  ctx.arc(spawn.x, spawn.y, baseR, 0, Math.PI * 2);
-  ctx.strokeStyle = hexToRgba(color, alpha * (0.62 + pulse * 0.3));
-  ctx.lineWidth = spawn.isBoss ? 2.8 : 2.0;
-  ctx.stroke();
+  ctx.arc(spawn.x, spawn.y, baseR * 0.9, 0, Math.PI * 2);
+  ctx.fillStyle = hexToRgba(color, alpha * 0.2);
+  ctx.fill();
 
-  // Converging summon telegraph ring
+  // Inner rotating 4-segment solid rune ring
+  drawRotatingRuneSegments(
+    ctx,
+    spawn.x,
+    spawn.y,
+    baseR,
+    4,
+    elapsedSeconds * 1.9,
+    0.58,
+    hexToRgba(color, alpha * (0.68 + pulse * 0.28)),
+    spawn.isBoss ? 2.6 : 1.9,
+    '#fff6dc',
+    spawn.isBoss ? 1.9 : 1.4,
+  );
+
+  // Outer counter-rotating converging solid rune-arc ring (zero setLineDash)
+  drawRotatingRuneSegments(
+    ctx,
+    spawn.x,
+    spawn.y,
+    convergingR,
+    6,
+    -elapsedSeconds * 2.6,
+    0.46,
+    hexToRgba('#fff5dc', alpha * 0.72),
+    1.55,
+  );
+
+  // Center diamond spawn reticle crest
+  ctx.translate(spawn.x, spawn.y);
+  ctx.rotate(elapsedSeconds * 1.2);
+  const cr = 4.2 + pulse * 1.4;
   ctx.beginPath();
-  ctx.arc(spawn.x, spawn.y, convergingR, 0, Math.PI * 2);
-  ctx.strokeStyle = hexToRgba('#fff8ec', alpha * 0.55);
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  ctx.moveTo(0, -cr);
+  ctx.lineTo(cr, 0);
+  ctx.lineTo(0, cr);
+  ctx.lineTo(-cr, 0);
+  ctx.closePath();
+  ctx.fillStyle = hexToRgba('#fff8e6', alpha * 0.85);
+  ctx.fill();
   ctx.restore();
 }

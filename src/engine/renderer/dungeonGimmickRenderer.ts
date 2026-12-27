@@ -3,39 +3,29 @@ import type { MechanicVisualState } from '../mechanics/types';
 import type { SimCurseTile, SimDungeonChest } from '../tableSimulation';
 import { computeBumperJellyScale } from './jellyMotion';
 import {
+  drawAdditiveGlow,
   drawCachedGlow,
   drawCachedRingGlow,
   drawCachedSparkle,
   type OffscreenGlowCache,
 } from './offscreenCache';
 import {
+  drawBeveledMetalBase,
   drawContactShadowEllipse,
   drawMetalRivet,
   drawPlayfieldInsert,
   drawRecessedWell,
+  drawRotatingRuneSegments,
+  drawSolidProgressArc,
   getTableArtTheme,
   hexToRgba,
+  LIGHT_DIR_X,
+  LIGHT_DIR_Y,
   SHADOW_COLOR,
   SHADOW_OFFSET_X,
   SHADOW_OFFSET_Y,
+  traceRegularPolygon,
 } from './playfieldInserts';
-
-function traceRegularPolygon(
-  ctx: CanvasRenderingContext2D,
-  sides: number,
-  radius: number,
-  rotationOffset = 0,
-): void {
-  ctx.beginPath();
-  for (let i = 0; i < sides; i += 1) {
-    const a = rotationOffset + (i * Math.PI * 2) / sides;
-    const px = Math.cos(a) * radius;
-    const py = Math.sin(a) * radius;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-}
 
 export type GimmickTagTone = 'buff' | 'loot' | 'trap' | 'trap-urgent' | 'muted';
 
@@ -100,9 +90,10 @@ export function drawGimmickTag(
 }
 
 /**
- * Renders an embedded 3D miniature dungeon pressure plate (r=14, zero-blocking floor insert).
- * Sculpted octagonal metallic bezel + 4 dome-head rivets + recessed backlit acrylic lens +
- * carved crossbow-bolt trap crest + dark recharge track. Zero shadowBlur, zero setLineDash.
+ * Renders an embedded 3D miniature dungeon stone pressure plate (r=14, zero-blocking floor insert).
+ * Beveled metallic socket + 4 rivets + recessed seam backlight + sculpted dungeon stone slab
+ * that physically depresses 1.5-2u when triggered + carved crossbow relief + solid cooldown arc.
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderPressurePlate(
   ctx: CanvasRenderingContext2D,
@@ -110,160 +101,183 @@ export function renderPressurePlate(
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber,
+  smoothedGlow?: number,
 ): void {
   const theme = getTableArtTheme(tableNumber);
   const { x, y, radius: r, lit, pulse } = vis;
   const cdFrac = vis.remainingFraction ?? 0;
   const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.4 + (vis.deck === 'upper' ? 0 : 1.7));
   const readyColor = theme.accent;
+  const glowLevel =
+    smoothedGlow !== undefined
+      ? Math.max(smoothedGlow, pulse)
+      : lit
+        ? 0.55 + breathe * 0.35 + pulse * 0.4
+        : pulse;
 
-  if (lit || pulse > 0.05) {
-    drawCachedGlow(
+  // Ready seam light bleed or trigger flash via additive glow cache
+  if (glowLevel > 0.05) {
+    drawAdditiveGlow(
       ctx,
       glowCache,
       x,
       y,
-      readyColor,
-      r * 2.15,
-      lit ? 0.22 + breathe * 0.14 + pulse * 0.34 : pulse * 0.42,
+      pulse > 0.15 ? theme.accentBright : readyColor,
+      r * (2.05 + pulse * 0.55),
+      Math.min(0.65, (lit ? 0.2 + breathe * 0.14 : 0) + pulse * 0.48),
     );
   }
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Lower-right subtle catch-light so octagonal socket feels milled into the wood/stone board
-  ctx.save();
-  ctx.translate(0.8, 1.1);
-  traceRegularPolygon(ctx, 8, r + 2.8, Math.PI / 8);
-  ctx.strokeStyle = 'rgba(255, 250, 236, 0.16)';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-  ctx.restore();
-
-  // Deep recessed octagonal socket
-  traceRegularPolygon(ctx, 8, r + 2.5, Math.PI / 8);
-  ctx.fillStyle = 'rgba(10, 8, 18, 0.86)';
-  ctx.fill();
-
-  // Beveled table-themed metallic frame (antique bronze / titanium / gilded brass)
-  const depressScale = lit ? 1 + pulse * 0.06 : 0.96;
-  ctx.save();
-  ctx.scale(depressScale, depressScale);
-
-  const frameGrad = ctx.createLinearGradient(-r, -r, r, r);
-  frameGrad.addColorStop(0, lit ? theme.metalHighlight : theme.metalLight);
-  frameGrad.addColorStop(0.45, lit ? theme.metalLight : theme.metalMid);
-  frameGrad.addColorStop(0.85, theme.metalDark);
-  frameGrad.addColorStop(1, theme.metalShadow);
-  traceRegularPolygon(ctx, 8, r + 1.1, Math.PI / 8);
-  ctx.fillStyle = frameGrad;
-  ctx.fill();
-  ctx.lineWidth = 1.0;
-  ctx.strokeStyle = 'rgba(12, 8, 18, 0.72)';
-  ctx.stroke();
-
-  // 4 miniature dome-head rivets at diagonal corners
-  const rivetDist = r - 1.3;
-  for (let i = 0; i < 4; i += 1) {
-    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-    drawMetalRivet(
-      ctx,
-      Math.cos(a) * rivetDist,
-      Math.sin(a) * rivetDist,
-      1.65,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
-  }
-
-  ctx.restore();
-
-  // Recessed backlit circular acrylic lens inside the metallic frame
-  const lensR = r - 3.6;
-  drawPlayfieldInsert(ctx, {
-    x: 0,
-    y: 0,
-    radius: lensR,
-    color: readyColor,
-    lit,
-    intensity: lit ? 0.62 + breathe * 0.24 + pulse * 0.25 : 0.08,
-    shape: 'circle',
+  // 1. Recessed beveled metallic octagonal housing + 4 countersunk rivets
+  drawBeveledMetalBase(ctx, 0, 0, r, theme, {
+    sides: 8,
+    rotation: Math.PI / 8,
+    rivetCount: 4,
+    rivetRadius: 1.55,
+    rivetOffset: r - 1.1,
+    lit: lit || pulse > 0.15,
+    outerLip: 2.5,
   });
 
-  // Recessed dark recharge ring track + active glowing rim / cooldown progress arc
-  const trackR = r - 2.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, trackR, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(8, 6, 16, 0.68)';
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.lineWidth = 1.65;
-  ctx.lineCap = 'round';
-  if (lit) {
-    ctx.arc(0, 0, trackR, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.66 + breathe * 0.24);
-  } else {
-    const progress = Math.max(0.02, 1 - cdFrac);
-    ctx.arc(0, 0, trackR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * progress);
-    ctx.strokeStyle = hexToRgba(theme.secondary, 0.82);
-  }
-  ctx.stroke();
-
-  // Sculpted dungeon crossbow-trap emblem (replaces generic arrow icon)
-  ctx.save();
-  ctx.globalAlpha = lit ? 0.94 : 0.36;
-  const inkDark = 'rgba(18, 12, 26, 0.72)';
-  const emblemFill = lit ? '#221428' : 'rgba(235, 228, 215, 0.62)';
-
-  // Crossbow prod (curved bow arms)
-  ctx.strokeStyle = emblemFill;
-  ctx.lineWidth = 1.75;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-5.2, 0.6);
-  ctx.quadraticCurveTo(0, -3.6, 5.2, 0.6);
-  ctx.stroke();
-
-  // Bowstring drawn back to notch
-  ctx.lineWidth = 1.05;
-  ctx.strokeStyle = lit ? inkDark : 'rgba(220, 214, 200, 0.42)';
-  ctx.beginPath();
-  ctx.moveTo(-4.8, 0.8);
-  ctx.lineTo(0, 3.3);
-  ctx.lineTo(4.8, 0.8);
-  ctx.stroke();
-
-  // Bolt shaft + broadhead arrowhead
-  ctx.strokeStyle = emblemFill;
-  ctx.lineWidth = 1.65;
-  ctx.beginPath();
-  ctx.moveTo(0, -4.6);
-  ctx.lineTo(0, 4.9);
-  ctx.stroke();
-
-  ctx.fillStyle = emblemFill;
-  ctx.beginPath();
-  ctx.moveTo(0, -6.2);
-  ctx.lineTo(2.9, -2.2);
-  ctx.lineTo(0, -3.1);
-  ctx.lineTo(-2.9, -2.2);
-  ctx.closePath();
+  // 2. Dark recessed seam cavity under the stone slab
+  const cavityR = r - 2.3;
+  traceRegularPolygon(ctx, 8, cavityR, Math.PI / 8);
+  ctx.fillStyle = '#0c0913';
   ctx.fill();
 
-  ctx.restore();
+  // Seam breathing backlight when ready / crisp flash when triggered
+  if (lit || pulse > 0.08) {
+    traceRegularPolygon(ctx, 8, cavityR - 0.3, Math.PI / 8);
+    ctx.strokeStyle = hexToRgba(
+      pulse > 0.18 ? theme.accentBright : readyColor,
+      Math.min(0.95, (lit ? 0.42 + breathe * 0.34 : 0) + pulse * 0.72),
+    );
+    ctx.lineWidth = 2.1 + pulse * 1.1;
+    ctx.stroke();
+  }
+
+  // 3. Physical sculpted dungeon stone slab (depresses 1.7u when triggered/cooling)
+  const depressY = !lit ? 1.7 : pulse > 0.05 ? Math.min(2.0, pulse * 2.1) : 0;
+  const slabR = r - 3.6;
+  const stoneTop =
+    tableNumber === 2
+      ? '#6e849c'
+      : tableNumber === 3
+        ? '#645480'
+        : tableNumber === 4
+          ? '#525660'
+          : '#5a6b5e';
+  const stoneMid =
+    tableNumber === 2
+      ? '#3e536b'
+      : tableNumber === 3
+        ? '#3c2e54'
+        : tableNumber === 4
+          ? '#32363f'
+          : '#38463c';
+  const stoneBot =
+    tableNumber === 2
+      ? '#213042'
+      : tableNumber === 3
+        ? '#201630'
+        : tableNumber === 4
+          ? '#1a1c22'
+          : '#1e2721';
+
+  ctx.save();
+  ctx.translate(0, depressY);
+
+  // Lower-right inner slab depth lip (visible while raised; collapses as slab depresses)
+  if (depressY < 1.3) {
+    ctx.save();
+    ctx.translate(0.9, 1.3 - depressY * 0.65);
+    traceRegularPolygon(ctx, 8, slabR, Math.PI / 8);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Stone slab bevel body
+  const slabGrad = ctx.createLinearGradient(-slabR, -slabR, slabR, slabR);
+  slabGrad.addColorStop(0, lit ? stoneTop : stoneMid);
+  slabGrad.addColorStop(0.55, stoneMid);
+  slabGrad.addColorStop(1, stoneBot);
+  traceRegularPolygon(ctx, 8, slabR, Math.PI / 8);
+  ctx.fillStyle = slabGrad;
+  ctx.fill();
+  ctx.lineWidth = 0.95;
+  ctx.strokeStyle = 'rgba(8, 6, 14, 0.8)';
+  ctx.stroke();
+
+  // Top-left 1px bright stone chamfer ridge & bottom-right recessed inner shadow
+  ctx.beginPath();
+  ctx.arc(0, 0, slabR - 1.0, Math.PI * 0.96, Math.PI * 1.56);
+  ctx.strokeStyle = lit ? 'rgba(255, 250, 238, 0.45)' : 'rgba(255, 250, 238, 0.18)';
+  ctx.lineWidth = 1.1;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Engraved recessed crossbow-bolt relief on the stone face
+  ctx.save();
+  const reliefGlow = lit ? 0.72 + breathe * 0.25 : 0.24;
+  const grooveCol = 'rgba(10, 7, 16, 0.78)';
+  const runeCol = lit
+    ? hexToRgba(pulse > 0.2 ? theme.accentBright : readyColor, reliefGlow)
+    : 'rgba(198, 194, 210, 0.34)';
+
+  // Carved shadow groove slightly offset up-left for recessed chisel depth
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = grooveCol;
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  ctx.moveTo(-4.8, 0.5);
+  ctx.quadraticCurveTo(0, -3.2, 4.8, 0.5);
+  ctx.moveTo(0, -4.4);
+  ctx.lineTo(0, 4.5);
+  ctx.stroke();
+
+  // Luminous inlaid rune / bolt crest inside groove
+  ctx.strokeStyle = runeCol;
+  ctx.lineWidth = 1.35;
+  ctx.beginPath();
+  ctx.moveTo(-4.6, 0.7);
+  ctx.quadraticCurveTo(0, -2.9, 4.6, 0.7);
+  ctx.moveTo(0, -4.1);
+  ctx.lineTo(0, 4.4);
+  ctx.stroke();
+
+  // Chiseled arrowhead point
+  ctx.fillStyle = runeCol;
+  ctx.beginPath();
+  ctx.moveTo(0, -5.8);
+  ctx.lineTo(2.6, -2.1);
+  ctx.lineTo(0, -2.9);
+  ctx.lineTo(-2.6, -2.1);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 
-  drawGimmickTag(ctx, x, y + r + 8.5, '连弩', lit ? 'buff' : 'muted', readyColor);
+  ctx.restore();
+
+  // 4. Cooldown solid sector/arc recharge ring around recessed seam
+  if (!lit) {
+    const progress = Math.max(0.02, 1 - cdFrac);
+    drawSolidProgressArc(ctx, 0, 0, r - 2.3, progress, hexToRgba(theme.secondary, 0.88), 1.8);
+  }
+
+  ctx.restore();
+
+  drawGimmickTag(ctx, x, y + r + 8.5, '压板', lit ? 'buff' : 'muted', readyColor);
 }
 
 /**
- * Renders an active enemy-cast Curse Tile (r=22 pure sensor) as a recessed obsidian arcane magic seal
- * with engraved counter-rotating hexagram runes, orbiting crystal beads, countdown ring, and glowing core sigil.
- * Zero shadowBlur, zero setLineDash.
+ * Renders an active enemy-cast Curse Tile (r=22 pure sensor) as a multi-layered engraved danger
+ * magic seal with an anti-collision charcoal outer ring (crisp contrast even on Table 4 basalt),
+ * rotating serrated rune teeth, crisp solid countdown arc (2s critical pulse), and core hazard crest.
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderCurseTile(
   ctx: CanvasRenderingContext2D,
@@ -273,114 +287,138 @@ export function renderCurseTile(
 ): void {
   if (tile.dispelled) return;
   const { x, y, radius: r } = tile;
-  const frac = Math.max(0, Math.min(1, tile.ttl / tile.maxTtl));
-  const urgent = frac < 0.35;
-  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (urgent ? 13 : 5.5));
-  const ringColor = urgent ? '#ff4d6d' : '#c066ff';
-  const coreColor = urgent ? '#ffd166' : '#f0c8ff';
-  const deepTint = urgent ? 'rgba(92, 14, 38, 0.78)' : 'rgba(54, 16, 82, 0.76)';
+  const frac = Math.max(0, Math.min(1, tile.ttl / Math.max(0.001, tile.maxTtl)));
+  const urgent = tile.ttl <= 2.0 || frac < 0.28;
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (urgent ? 15.5 : 5.2));
+  const dangerRed = '#ff3b5c';
+  const runeColor = urgent ? '#ff4d6d' : '#d268ff';
+  const highlightCol = urgent ? '#ffd6df' : '#f2d4ff';
 
-  drawCachedGlow(ctx, glowCache, x, y, ringColor, r * 1.95, 0.28 + pulse * 0.26);
+  // Restrained additive danger-red bloom (never muddies nearby crimson/orange elements)
+  drawAdditiveGlow(
+    ctx,
+    glowCache,
+    x,
+    y,
+    dangerRed,
+    r * (urgent ? 1.85 : 1.55),
+    urgent ? 0.24 + pulse * 0.22 : 0.14 + pulse * 0.1,
+  );
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Recessed outer dark stone-seal bezel lip
+  // 1. Anti-collision deep charcoal outer backing ring (guarantees instant pop on Table 4 molten floor)
   ctx.beginPath();
-  ctx.arc(0, 0, r + 2.4, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10, 6, 18, 0.78)';
+  ctx.arc(0, 0, r + 4.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8, 6, 12, 0.88)';
   ctx.fill();
 
-  // Deep obsidian arcane pool fill
-  const fillGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 2, 0, 0, r);
-  fillGrad.addColorStop(0, deepTint);
-  fillGrad.addColorStop(0.65, 'rgba(30, 10, 48, 0.68)');
-  fillGrad.addColorStop(1, 'rgba(14, 6, 26, 0.36)');
+  // Deep obsidian recessed seal basin
+  const poolGrad = ctx.createRadialGradient(-r * 0.18, -r * 0.18, 2, 0, 0, r);
+  poolGrad.addColorStop(0, urgent ? 'rgba(104, 12, 34, 0.86)' : 'rgba(58, 14, 84, 0.82)');
+  poolGrad.addColorStop(0.66, 'rgba(24, 8, 36, 0.82)');
+  poolGrad.addColorStop(1, 'rgba(10, 6, 16, 0.72)');
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = fillGrad;
+  ctx.arc(0, 0, r + 0.8, 0, Math.PI * 2);
+  ctx.fillStyle = poolGrad;
   ctx.fill();
 
-  // Engraved subtle inner hexagram (two counter-rotating sacred rune triangles)
-  const rot = elapsedSeconds * (urgent ? 2.1 : 0.85);
+  // 2. Rotating mid-layer geometric serrated sawtooth rune ring (pure solid paths, zero setLineDash)
+  const rot = elapsedSeconds * (urgent ? 2.2 : 0.85);
   ctx.save();
   ctx.rotate(rot);
-  ctx.strokeStyle = hexToRgba(ringColor, 0.42 + pulse * 0.22);
-  ctx.lineWidth = 1.25;
-  traceRegularPolygon(ctx, 3, r - 5.2, -Math.PI / 2);
-  ctx.stroke();
-  traceRegularPolygon(ctx, 3, r - 5.2, Math.PI / 2);
-  ctx.stroke();
-  ctx.restore();
-
-  // Counter-rotating 6-segment arcane glyph rim + orbiting rune beads (solid arcs, zero setLineDash)
-  ctx.save();
-  ctx.rotate(-rot * 0.75);
-  ctx.strokeStyle = hexToRgba(ringColor, 0.72 + pulse * 0.24);
-  ctx.lineWidth = 1.9;
-  ctx.lineCap = 'round';
-  const glyphR = r - 4.2;
-  for (let i = 0; i < 6; i += 1) {
-    const a0 = (i * Math.PI) / 3 + 0.14;
-    ctx.beginPath();
-    ctx.arc(0, 0, glyphR, a0, a0 + Math.PI / 3 - 0.34);
-    ctx.stroke();
-
-    const bx = Math.cos(a0 - 0.08) * glyphR;
-    const by = Math.sin(a0 - 0.08) * glyphR;
-    ctx.beginPath();
-    ctx.arc(bx, by, urgent ? 1.9 : 1.5, 0, Math.PI * 2);
-    ctx.fillStyle = coreColor;
-    ctx.fill();
+  const toothCount = 12;
+  const innerToothR = r - 6.8;
+  const outerToothR = r - 3.6;
+  ctx.beginPath();
+  for (let i = 0; i < toothCount; i += 1) {
+    const a0 = (i * Math.PI * 2) / toothCount;
+    const aMid = a0 + Math.PI / toothCount;
+    ctx.moveTo(Math.cos(a0) * innerToothR, Math.sin(a0) * innerToothR);
+    ctx.lineTo(Math.cos(aMid) * outerToothR, Math.sin(aMid) * outerToothR);
   }
-  ctx.restore();
-
-  // Recessed dark countdown track + crisp outer countdown sweep arc
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 0.4, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(8, 4, 14, 0.72)';
-  ctx.lineWidth = 3.4;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 0.4, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
-  ctx.strokeStyle = urgent ? '#ff6b81' : coreColor;
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = hexToRgba(runeColor, 0.56 + pulse * 0.26);
+  ctx.lineWidth = 1.35;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Central backlit arcane curse-eye medallion
+  // Inner carved arcane hexagram
+  ctx.strokeStyle = hexToRgba(runeColor, 0.36 + pulse * 0.2);
+  ctx.lineWidth = 1.05;
+  traceRegularPolygon(ctx, 3, r - 7.4, -Math.PI / 2);
+  ctx.stroke();
+  traceRegularPolygon(ctx, 3, r - 7.4, Math.PI / 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Counter-rotating 6-segment solid rune arc rim + rune beads
+  drawRotatingRuneSegments(
+    ctx,
+    0,
+    0,
+    r - 2.6,
+    6,
+    -rot * 0.72,
+    0.58,
+    hexToRgba(runeColor, 0.74 + pulse * 0.22),
+    1.75,
+    highlightCol,
+    urgent ? 1.8 : 1.35,
+  );
+
+  // 3. Smooth solid outer countdown arc (micro-pulses in final 2s)
+  drawSolidProgressArc(
+    ctx,
+    0,
+    0,
+    r + 1.4,
+    frac,
+    urgent ? '#ff4d6d' : highlightCol,
+    urgent ? 2.4 + pulse * 0.55 : 2.2,
+    'rgba(10, 5, 16, 0.85)',
+    3.6,
+  );
+
+  // 4. Core sharp diamond hazard emblem + arcane eye crest
+  const coreScale = urgent ? 1 + pulse * 0.1 : 1;
+  ctx.save();
+  ctx.scale(coreScale, coreScale);
   drawPlayfieldInsert(ctx, {
     x: 0,
     y: 0,
-    radius: 7.4,
-    color: ringColor,
+    radius: 7.2,
+    color: urgent ? dangerRed : runeColor,
     lit: true,
-    intensity: 0.58 + pulse * 0.36,
+    intensity: 0.62 + pulse * 0.34,
     shape: 'diamond',
   });
 
-  // Glowing arcane iris slit inside core diamond
-  ctx.fillStyle = urgent ? '#3a0616' : '#24083b';
+  // Sharp inner hazard diamond / vertical slit sigil
+  ctx.fillStyle = urgent ? '#2c0410' : '#1f0633';
   ctx.beginPath();
-  ctx.ellipse(0, 0, urgent ? 2.4 : 1.7, 4.2, 0, 0, Math.PI * 2);
+  ctx.moveTo(0, -4.4);
+  ctx.lineTo(2.1, 0);
+  ctx.lineTo(0, 4.4);
+  ctx.lineTo(-2.1, 0);
+  ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#fff9f0';
+  ctx.fillStyle = '#fff9f2';
   ctx.beginPath();
-  ctx.arc(-0.9, -1.4, 1.05, 0, Math.PI * 2);
+  ctx.arc(-0.85, -1.35, 1.0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
   ctx.restore();
 
-  // Urgent warning sparkle bursts on outer rim
-  if (urgent && pulse > 0.55) {
-    const sx = x + Math.cos(elapsedSeconds * 5) * (r - 2);
-    const sy = y + Math.sin(elapsedSeconds * 5) * (r - 2);
-    drawCachedSparkle(ctx, glowCache, sx, sy, '#ffd166', 7, (pulse - 0.55) * 2.0);
+  if (urgent && pulse > 0.52) {
+    const sx = x + Math.cos(elapsedSeconds * 5.6) * (r - 1.5);
+    const sy = y + Math.sin(elapsedSeconds * 5.6) * (r - 1.5);
+    drawCachedSparkle(ctx, glowCache, sx, sy, '#ffd166', 7, (pulse - 0.52) * 2.0);
   }
 
-  drawGimmickTag(ctx, x, y + r + 8.5, '⚠ 踩灭', urgent ? 'trap-urgent' : 'trap');
+  drawGimmickTag(ctx, x, y + r + 9, '⚠ 踩灭', urgent ? 'trap-urgent' : 'trap');
 }
 
 /**
@@ -394,6 +432,7 @@ export function renderBrazier(
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber,
+  smoothedGlow?: number,
 ): void {
   const theme = getTableArtTheme(tableNumber);
   const { x, y, radius: r, lit, pulse } = vis;
@@ -414,43 +453,37 @@ export function renderBrazier(
           ? '#ffd166'
           : '#b8ff7a';
   const flameInner = '#fffdf0';
+  const glowLvl = smoothedGlow !== undefined ? Math.max(smoothedGlow, pulse) : lit ? 0.85 : pulse;
 
-  if (lit) {
+  if (lit || glowLvl > 0.06) {
     const flicker = 0.5 + 0.5 * Math.sin(elapsedSeconds * 10.5 + x * 0.13);
-    drawCachedGlow(
+    drawAdditiveGlow(
       ctx,
       glowCache,
       x,
-      y - 1.5,
+      y - 1.2,
       flameOuter,
-      r * 2.65,
-      0.38 + flicker * 0.2 + pulse * 0.26,
+      r * (2.45 + pulse * 0.6),
+      Math.min(0.75, (0.28 + flicker * 0.16 + pulse * 0.32) * Math.max(0.25, glowLvl)),
     );
   }
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Subtle recessed seat shadow into playfield
+  // Bottom-right contact shadow under cauldron bowl
   ctx.beginPath();
-  ctx.ellipse(1.2, 2.0, r + 2.4, r + 1.8, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+  ctx.ellipse(1.6, 2.5, r + 2.5, r + 1.9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
   ctx.fill();
 
-  // 4 forged corner claw prongs around the brazier bowl
+  // 4 forged corner claw rivets (antique bronze on Table 4)
+  const rLight = tableNumber === 4 ? '#d97736' : lit ? theme.metalHighlight : theme.metalLight;
+  const rDark = tableNumber === 4 ? '#5c2a12' : theme.metalDark;
+  const rHi = tableNumber === 4 ? '#ffd166' : theme.metalHighlight;
   for (let i = 0; i < 4; i += 1) {
     const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-    const cx = Math.cos(a) * (r + 1.2);
-    const cy = Math.sin(a) * (r + 1.2);
-    drawMetalRivet(
-      ctx,
-      cx,
-      cy,
-      2.3,
-      lit ? theme.metalHighlight : theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
+    drawMetalRivet(ctx, Math.cos(a) * (r + 1.3), Math.sin(a) * (r + 1.3), 2.1, rLight, rDark, rHi);
   }
 
   // Deep recessed cauldron basin using shared RecessedWell lighting
@@ -461,22 +494,33 @@ export function renderBrazier(
     rimLight: lit ? theme.metalHighlight : theme.metalLight,
     rimDark: theme.metalDark,
     glowColor: flameOuter,
-    glowAlpha: lit ? 0.72 : 0.14,
+    glowAlpha: lit ? 0.74 : 0.12 + glowLvl * 0.32,
     swirlAngle: elapsedSeconds * (lit ? 1.8 : 0.35),
     swirlArms: lit ? 3 : 0,
   });
 
-  // Glowing charcoal cinder stones inside pit
+  // 4 carved metal vent cutouts along cardinal rim (hollowed brazier craft)
+  ctx.strokeStyle = lit ? hexToRgba(flameMid, 0.65) : 'rgba(8, 6, 12, 0.78)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 0.55, a - 0.22, a + 0.22);
+    ctx.stroke();
+  }
+
+  // Dark gray charcoal cinder bed + inner shadow embers
   const coals = [
-    { cx: -3.2, cy: 2.2, rx: 2.4, ry: 1.7 },
-    { cx: 2.8, cy: 2.5, rx: 2.2, ry: 1.6 },
-    { cx: 0.2, cy: 3.6, rx: 2.6, ry: 1.5 },
+    { cx: -3.2, cy: 2.2, rx: 2.5, ry: 1.7 },
+    { cx: 2.9, cy: 2.4, rx: 2.3, ry: 1.6 },
+    { cx: 0.1, cy: 3.5, rx: 2.7, ry: 1.5 },
   ];
   for (let i = 0; i < coals.length; i += 1) {
     const c = coals[i]!;
     ctx.beginPath();
     ctx.ellipse(c.cx, c.cy, c.rx, c.ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = lit ? hexToRgba(flameOuter, 0.65) : '#2a2230';
+    ctx.fillStyle = lit ? hexToRgba(flameOuter, 0.7) : '#2e2b34';
     ctx.fill();
   }
 
@@ -484,13 +528,13 @@ export function renderBrazier(
     const sway = Math.sin(elapsedSeconds * 11.5 + x * 0.2) * 2.1;
     const sway2 = Math.cos(elapsedSeconds * 15.2 + y * 0.2) * 1.2;
     const stretch = 1 + Math.sin(elapsedSeconds * 14 + y * 0.1) * 0.12;
-    const flameH = (r + 3.2) * stretch;
+    const flameH = (r + 3.4) * stretch;
 
-    // Outer organic curved storybook flame silhouette
+    // Layer 1: Outer swaying gradient flame
     ctx.beginPath();
     ctx.moveTo(0, 4.6);
-    ctx.bezierCurveTo(r * 0.76, 4.0, r * 0.68, -2.5, sway * 0.85, -flameH);
-    ctx.bezierCurveTo(-r * 0.68, -2.5, -r * 0.76, 4.0, 0, 4.6);
+    ctx.bezierCurveTo(r * 0.78, 4.0, r * 0.68, -2.5, sway * 0.85, -flameH);
+    ctx.bezierCurveTo(-r * 0.68, -2.5, -r * 0.78, 4.0, 0, 4.6);
     ctx.closePath();
     const outerGrad = ctx.createLinearGradient(0, -flameH, 0, 4.6);
     outerGrad.addColorStop(0, flameMid);
@@ -499,7 +543,7 @@ export function renderBrazier(
     ctx.fillStyle = outerGrad;
     ctx.fill();
 
-    // Mid luminous flame tongue
+    // Layer 2: Bright mid flame tongue
     ctx.beginPath();
     ctx.moveTo(0, 3.8);
     ctx.bezierCurveTo(r * 0.48, 3.0, r * 0.42, -1.6, sway * 0.55 + sway2 * 0.4, -flameH * 0.72);
@@ -508,7 +552,7 @@ export function renderBrazier(
     ctx.fillStyle = flameMid;
     ctx.fill();
 
-    // Hot cream-white inner teardrop core
+    // Layer 3: White-hot inner teardrop core
     ctx.beginPath();
     ctx.moveTo(0, 3.1);
     ctx.bezierCurveTo(r * 0.26, 2.5, r * 0.22, -0.5, sway * 0.3, -flameH * 0.42);
@@ -517,7 +561,7 @@ export function renderBrazier(
     ctx.fillStyle = flameInner;
     ctx.fill();
 
-    // Two gentle rising ember motes above the flame
+    // Rising ember motes
     for (let i = 0; i < 2; i += 1) {
       const cycle = (elapsedSeconds * 1.65 + i * 0.52 + x * 0.01) % 1;
       const ex = Math.sin(cycle * Math.PI * 2 + i * 2.1) * 3.8;
@@ -529,16 +573,21 @@ export function renderBrazier(
       ctx.fill();
     }
   } else {
-    // Unlit dormant brazier: crisp recessed diamond ember lens ready to be kindled
+    // Dormant brazier: dim recessed ember lens with smooth incandescent afterglow
     drawPlayfieldInsert(ctx, {
       x: 0,
       y: 0,
       radius: 4.8,
       color: flameOuter,
       lit: false,
-      intensity: 0.22,
+      intensity: Math.max(0.18, glowLvl * 0.75),
       shape: 'diamond',
     });
+  }
+
+  // Brief ignition flash ring when lit or when 3-brazier enchant triggers
+  if (pulse > 0.14) {
+    drawCachedRingGlow(ctx, glowCache, 0, 0, flameMid, r + 3 + pulse * 7, pulse * 0.75, 2.0);
   }
 
   ctx.restore();
@@ -546,67 +595,49 @@ export function renderBrazier(
   drawGimmickTag(ctx, x, y + r + 8.5, '附魔', lit ? 'buff' : 'loot', lit ? flameOuter : '#ffbe55');
 }
 
-function drawMiniaturePadlockBadge(
+function drawChainSegment(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  locked: boolean,
-  accentColor: string,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  linkColor: string,
+  hiColor: string,
 ): void {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dist = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+  const steps = Math.max(3, Math.floor(dist / 5.2));
   ctx.save();
-  ctx.translate(x, y);
-
-  // Dark contrast halo backing so tiny padlocks pop crisply over any table backdrop
+  ctx.translate(ax, ay);
+  ctx.rotate(angle);
+  // Dark chain contact shadow
+  ctx.strokeStyle = 'rgba(10, 6, 14, 0.72)';
+  ctx.lineWidth = 3.1;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(0, 0.5, 4.9, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(14, 10, 22, 0.84)';
-  ctx.fill();
+  ctx.moveTo(0, 0.9);
+  ctx.lineTo(dist, 0.9);
+  ctx.stroke();
 
-  if (locked) {
-    // Metallic U-shackle arch
+  // Interlocking solid oval chain links (zero setLineDash)
+  for (let i = 0; i <= steps; i += 1) {
+    const lx = (dist * i) / steps;
     ctx.beginPath();
-    ctx.arc(0, -1.6, 2.1, Math.PI, 0);
-    ctx.strokeStyle = '#fff5d4';
-    ctx.lineWidth = 1.45;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Beveled golden lock body
-    const lockGrad = ctx.createLinearGradient(-3, -1, 3, 4);
-    lockGrad.addColorStop(0, '#fff3b8');
-    lockGrad.addColorStop(0.5, '#ffbe55');
-    lockGrad.addColorStop(1, '#a86214');
-    ctx.beginPath();
-    ctx.roundRect(-3.2, -1.2, 6.4, 5.1, 1.5);
-    ctx.fillStyle = lockGrad;
-    ctx.fill();
-    ctx.strokeStyle = '#4a2808';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-
-    // Glowing keyhole dot
-    ctx.beginPath();
-    ctx.arc(0, 1.3, 1.05, 0, Math.PI * 2);
-    ctx.fillStyle = accentColor;
-    ctx.fill();
-  } else {
-    // Broken/unlocked dim socket ring
-    ctx.beginPath();
-    ctx.arc(0, 0.5, 2.7, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(56, 48, 72, 0.55)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(180, 175, 200, 0.35)';
-    ctx.lineWidth = 0.9;
+    ctx.ellipse(lx, 0, 2.3, i % 2 === 0 ? 1.55 : 1.0, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = i % 2 === 0 ? hiColor : linkColor;
+    ctx.lineWidth = 1.25;
     ctx.stroke();
   }
-
   ctx.restore();
 }
 
 /**
- * Renders the breakable Sealed Dungeon Chest (r=15 solid) using table-themed Soft Storybook Sticker
- * WebP sprites (sealed_chest_t1/t2/t3.webp) with bouncy jelly hit deformation, golden sparkle aura,
- * and 3 sculpted miniature padlock seal badges above the lid. Includes a 3D miniature Canvas fallback.
+ * Renders the breakable Sealed Dungeon Chest (r=15 solid) with arched 3D iron-bound chest body,
+ * progressive golden seam light as locks break (3->2->1), and 3 visual crossed metallic chains +
+ * clasps wrapping the chest body (disappearing one by one as locks decrease, no text number needed).
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderDungeonChest(
   ctx: CanvasRenderingContext2D,
@@ -619,8 +650,9 @@ export function renderDungeonChest(
   if (!chest || chest.locks <= 0) return;
   const theme = getTableArtTheme(tableNumber);
   const { x, y, radius: r, locks, maxLocks, pulse } = chest;
-  const bob = Math.sin(elapsedSeconds * 3.8) * 1.4;
+  const bob = Math.sin(elapsedSeconds * 3.8) * 1.3;
   const jelly = computeBumperJellyScale(pulse, 0.24);
+  const brokenRatio = Math.max(0, Math.min(1, (maxLocks - locks) / Math.max(1, maxLocks)));
   const auraColor =
     tableNumber === 2
       ? '#6ec8ff'
@@ -630,10 +662,20 @@ export function renderDungeonChest(
           ? '#ff8c2e'
           : '#ffbe55';
 
-  drawCachedGlow(ctx, glowCache, x, y, auraColor, r * 2.45, 0.34 + pulse * 0.38);
+  // Progressive golden seam aura intensifies as locks break 3 -> 2 -> 1
+  drawAdditiveGlow(
+    ctx,
+    glowCache,
+    x,
+    y + bob,
+    '#ffd166',
+    r * (1.85 + brokenRatio * 0.7),
+    0.2 + brokenRatio * 0.34 + pulse * 0.35,
+  );
+  drawCachedGlow(ctx, glowCache, x, y, auraColor, r * 2.25, 0.24 + pulse * 0.32);
 
   // Ground contact shadow beneath floating/bobbing chest
-  drawContactShadowEllipse(ctx, x, y + 3, r * 1.05, r * 0.68, 0.42);
+  drawContactShadowEllipse(ctx, x, y + 3.2, r * 1.08, r * 0.7, 0.44);
 
   ctx.save();
   ctx.translate(x, y + bob);
@@ -641,86 +683,139 @@ export function renderDungeonChest(
   ctx.save();
   ctx.scale(jelly.sx, jelly.sy);
 
+  const w = r * 1.84;
+  const h = r * 1.46;
+
   if (sprite) {
-    // Crisp Soft Storybook Sticker chest sprite (matches creature & Stage-2 mimic aesthetic)
     const drawSize = r * 2.7;
     ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * 0.52, drawSize, drawSize);
-
-    // Brief warm golden hit sheen ring when struck
-    if (pulse > 0.12) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
-      ctx.strokeStyle = hexToRgba('#fff4cc', pulse * 0.82);
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-    }
   } else {
-    // High-craft 3D miniature Canvas fallback (before WebP decode or in headless tests)
-    const w = r * 1.78;
-    const h = r * 1.42;
-    const bodyGrad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
-    bodyGrad.addColorStop(
-      0,
+    // 3D iron-bound arched-lid miniature chest
+    const bodyTop =
       tableNumber === 2
-        ? '#98d6ee'
+        ? '#92d2ee'
         : tableNumber === 3
           ? '#7c6ea8'
           : tableNumber === 4
-            ? '#7d828f'
-            : '#d28945',
-    );
-    bodyGrad.addColorStop(
-      0.55,
+            ? '#686d7a'
+            : '#d28945';
+    const bodyMid =
       tableNumber === 2
-        ? '#4d8fb5'
+        ? '#4888b0'
         : tableNumber === 3
           ? '#4c3e75'
           : tableNumber === 4
-            ? '#464a54'
-            : '#8a4c21',
-    );
-    bodyGrad.addColorStop(
-      1,
+            ? '#3e424c'
+            : '#8a4c21';
+    const bodyBot =
       tableNumber === 2
-        ? '#234a6b'
+        ? '#204464'
         : tableNumber === 3
-          ? '#271e42'
+          ? '#231a3d'
           : tableNumber === 4
-            ? '#22252b'
-            : '#4a2410',
-    );
+            ? '#1d2026'
+            : '#44210d';
 
+    const bodyGrad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
+    bodyGrad.addColorStop(0, bodyTop);
+    bodyGrad.addColorStop(0.52, bodyMid);
+    bodyGrad.addColorStop(1, bodyBot);
+
+    // Arched top lid + sturdy lower box body
     ctx.beginPath();
-    ctx.roundRect(-w * 0.5, -h * 0.5, w, h, 5.5);
+    ctx.moveTo(-w * 0.5, -h * 0.14);
+    ctx.quadraticCurveTo(0, -h * 0.72, w * 0.5, -h * 0.14);
+    ctx.lineTo(w * 0.5, h * 0.42);
+    ctx.quadraticCurveTo(w * 0.5, h * 0.52, w * 0.36, h * 0.52);
+    ctx.lineTo(-w * 0.36, h * 0.52);
+    ctx.quadraticCurveTo(-w * 0.5, h * 0.52, -w * 0.5, h * 0.42);
+    ctx.closePath();
     ctx.fillStyle = bodyGrad;
     ctx.fill();
-    ctx.strokeStyle = '#fffdf7';
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-    ctx.strokeStyle = '#3b2820';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    // Metallic vertical straps
-    ctx.fillStyle = theme.metalLight;
-    ctx.fillRect(-w * 0.34, -h * 0.48, 3.2, h * 0.96);
-    ctx.fillRect(w * 0.34 - 3.2, -h * 0.48, 3.2, h * 0.96);
-
-    // Lid seam
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.48, -1.2);
-    ctx.lineTo(w * 0.48, -1.2);
-    ctx.strokeStyle = '#3b2820';
+    ctx.strokeStyle = '#1b1218';
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Front golden clasp
-    ctx.fillStyle = '#ffd56b';
+    // Metallic iron corner brackets & vertical straps
+    const strapGrad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
+    strapGrad.addColorStop(0, theme.metalHighlight);
+    strapGrad.addColorStop(0.5, theme.metalMid);
+    strapGrad.addColorStop(1, theme.metalDark);
+    ctx.fillStyle = strapGrad;
+    ctx.fillRect(-w * 0.36, -h * 0.38, 3.4, h * 0.88);
+    ctx.fillRect(w * 0.36 - 3.4, -h * 0.38, 3.4, h * 0.88);
+
+    // Top-left arched lid specular sheen
     ctx.beginPath();
-    ctx.roundRect(-3.6, -4.4, 7.2, 8.0, 2);
+    ctx.moveTo(-w * 0.4, -h * 0.22);
+    ctx.quadraticCurveTo(-w * 0.08, -h * 0.54, w * 0.28, -h * 0.3);
+    ctx.strokeStyle = 'rgba(255, 250, 236, 0.52)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Recessed corner rivets
+    const rLight = tableNumber === 4 ? '#d97736' : theme.metalLight;
+    const rDark = tableNumber === 4 ? '#5c2a12' : theme.metalDark;
+    drawMetalRivet(ctx, -w * 0.36 + 1.7, h * 0.36, 1.35, rLight, rDark);
+    drawMetalRivet(ctx, w * 0.36 - 1.7, h * 0.36, 1.35, rLight, rDark);
+  }
+
+  // Progressive glowing golden light seeping from lid seam (intensifies 3 -> 2 -> 1)
+  const seamAlpha = 0.32 + brokenRatio * 0.62 + pulse * 0.25;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.46, -1.0);
+  ctx.lineTo(w * 0.46, -1.0);
+  ctx.strokeStyle = `rgba(255, 214, 102, ${Math.min(1, seamAlpha).toFixed(3)})`;
+  ctx.lineWidth = 1.5 + brokenRatio * 1.4;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  if (brokenRatio > 0.2) {
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.34, -1.0);
+    ctx.lineTo(w * 0.34, -1.0);
+    ctx.strokeStyle = `rgba(255, 254, 240, ${(brokenRatio * 0.85).toFixed(3)})`;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+
+  // 3 physical crossed metallic chains + lock clasp (disappear one-by-one as locks drop 3 -> 2 -> 1)
+  const chainCol = tableNumber === 4 ? '#8a92a0' : theme.metalMid;
+  const chainHi = tableNumber === 4 ? '#e6d3b3' : theme.metalHighlight;
+  if (locks >= 3) {
+    // Diagonal chain #3 (top-right to bottom-left)
+    drawChainSegment(ctx, w * 0.46, -h * 0.34, -w * 0.46, h * 0.44, chainCol, chainHi);
+  }
+  if (locks >= 2) {
+    // Diagonal chain #2 (top-left to bottom-right)
+    drawChainSegment(ctx, -w * 0.46, -h * 0.34, w * 0.46, h * 0.44, chainCol, chainHi);
+  }
+  if (locks >= 1) {
+    // Central vertical binding chain #1 + golden lock clasp
+    drawChainSegment(ctx, 0, -h * 0.44, 0, h * 0.48, chainCol, chainHi);
+    const claspGrad = ctx.createLinearGradient(-4, -4, 4, 4);
+    claspGrad.addColorStop(0, '#fff5c4');
+    claspGrad.addColorStop(0.5, '#ffbe55');
+    claspGrad.addColorStop(1, '#9c5812');
+    ctx.beginPath();
+    ctx.roundRect(-3.8, -3.6, 7.6, 6.8, 1.8);
+    ctx.fillStyle = claspGrad;
     ctx.fill();
-    ctx.strokeStyle = '#5c340b';
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = '#3b1e06';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    // Keyhole slot
+    ctx.beginPath();
+    ctx.arc(0, -0.4, 1.15, 0, Math.PI * 2);
+    ctx.fillStyle = '#241208';
+    ctx.fill();
+  }
+
+  if (pulse > 0.12) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.16, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba('#fff4cc', pulse * 0.82);
+    ctx.lineWidth = 2.2;
     ctx.stroke();
   }
 
@@ -736,56 +831,49 @@ export function renderDungeonChest(
       -r * 0.65,
       '#fff4c4',
       6.5,
-      (sparkPhase - 0.35) * 1.2,
+      (sparkPhase - 0.35) * 1.25,
     );
-  }
-
-  // Sculpted miniature padlock seal badges arched cleanly above the chest lid
-  const pipSpacing = 10.2;
-  const startX = -((maxLocks - 1) * pipSpacing) * 0.5;
-  for (let i = 0; i < maxLocks; i += 1) {
-    const px = startX + i * pipSpacing;
-    const archOffset = maxLocks === 3 && i === 1 ? -2.0 : 0;
-    const py = -r * 1.46 + archOffset;
-    drawMiniaturePadlockBadge(ctx, px, py, i < locks, theme.accent);
   }
 
   ctx.restore();
 
-  drawGimmickTag(ctx, x, y + r + 10, `宝箱×${locks}`, 'loot', auraColor);
+  drawGimmickTag(ctx, x, y + r + 10, '封印宝箱', 'loot', auraColor);
 }
 
 /**
  * Renders Table 1's Spore Geyser (r=22 pure upward force field: 4s charging / 3s erupting)
- * as a recessed Mushroom Grotto antique-bronze vent well with moss tufts, rivets,
- * swelling bioluminescent spore pores, and layered emerald updraft wind ribbons when erupting.
+ * as an antique-bronze perforated metallic vent grate with scalloped mushroom-gill nozzle rim,
+ * emerald breathing glow through grate pores while charging, and smooth rising spore airflow arcs.
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderSporeGeyser(
   ctx: CanvasRenderingContext2D,
   vis: MechanicVisualState,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  smoothedGlow?: number,
 ): void {
   const theme = getTableArtTheme(1);
   const { x, y, radius: r } = vis;
   const erupting = vis.phase === 'erupting' || vis.lit;
   const prog = Math.max(0, Math.min(1, vis.phaseProgress ?? 0));
+  const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * (erupting ? 10 : 3.8));
+  const glowLvl =
+    smoothedGlow !== undefined ? Math.max(smoothedGlow, erupting ? 0.9 : prog * 0.6) : prog;
 
-  if (erupting) {
-    drawCachedGlow(
+  if (erupting || glowLvl > 0.12) {
+    drawAdditiveGlow(
       ctx,
       glowCache,
       x,
       y,
       '#5bd1a4',
-      r * 2.35,
-      0.38 + 0.16 * Math.sin(elapsedSeconds * 11),
+      r * (erupting ? 2.35 : 1.75),
+      erupting ? 0.34 + breathe * 0.16 : 0.08 + glowLvl * 0.24,
     );
-  } else if (prog > 0.55) {
-    drawCachedGlow(ctx, glowCache, x, y, '#5bd1a4', r * 1.8, (prog - 0.55) * 0.45);
   }
 
-  // Deep recessed antique-bronze grotto vent shaft
+  // Deep recessed antique-bronze vent shaft
   drawRecessedWell(ctx, {
     x,
     y,
@@ -793,136 +881,134 @@ export function renderSporeGeyser(
     rimLight: erupting ? '#f5dfb2' : theme.metalLight,
     rimDark: theme.metalDark,
     glowColor: '#5bd1a4',
-    glowAlpha: erupting ? 0.92 : 0.24 + prog * 0.34,
-    swirlAngle: elapsedSeconds * (erupting ? 2.8 : 0.6),
+    glowAlpha: erupting ? 0.9 : 0.22 + prog * 0.38,
+    swirlAngle: elapsedSeconds * (erupting ? 2.6 : 0.55),
     swirlArms: erupting ? 4 : 3,
   });
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Small sculpted moss cushions clinging to the antique bronze collar (top-left & bottom-right)
+  // Scalloped mushroom-gill nozzle ring & perforated antique-bronze vent grate bars
+  const grateR = r - 5.2;
+  ctx.save();
+  // Dark inner recess shadow under gill nozzle
+  ctx.beginPath();
+  ctx.arc(1.1, 1.5, grateR + 1.2, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(6, 12, 9, 0.52)';
+  ctx.fill();
+
+  // Crossed bronze grate bars with top-left catch highlight
+  ctx.strokeStyle = theme.metalDark;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i * Math.PI) / 3;
+    ctx.moveTo(-Math.cos(a) * grateR, -Math.sin(a) * grateR);
+    ctx.lineTo(Math.cos(a) * grateR, Math.sin(a) * grateR);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = erupting ? theme.metalHighlight : theme.metalLight;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i * Math.PI) / 3;
+    ctx.moveTo(-Math.cos(a) * (grateR - 1), -Math.sin(a) * (grateR - 1) - 0.4);
+    ctx.lineTo(Math.cos(a) * (grateR - 1), Math.sin(a) * (grateR - 1) - 0.4);
+  }
+  ctx.stroke();
+
+  // Scalloped umbrella mushroom-gill center nozzle cap
+  const capGrad = ctx.createRadialGradient(-2.2, -2.4, 0.8, 0, 0, 7.2);
+  capGrad.addColorStop(0, erupting ? '#e8fff6' : '#c9f5dc');
+  capGrad.addColorStop(0.55, erupting ? '#5bd1a4' : '#3a8c68');
+  capGrad.addColorStop(1, '#183d2e');
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+  ctx.fillStyle = capGrad;
+  ctx.fill();
+  ctx.strokeStyle = theme.metalLight;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.restore();
+
+  // 6 glowing bioluminescent grate pores around the nozzle (pulse gently during charge)
+  const poreAlpha = erupting ? 0.92 : 0.25 + prog * 0.55 + breathe * 0.16;
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i * Math.PI) / 3 + Math.PI / 6;
+    const px = Math.cos(a) * (r * 0.52);
+    const py = Math.sin(a) * (r * 0.52);
+    const pr = erupting ? 2.4 : 1.7 + prog * 0.85;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(erupting ? '#d8ffea' : '#5bd1a4', Math.min(1, poreAlpha));
+    ctx.fill();
+  }
+
+  // Moss cushions & 4 bronze dome rivets on the outer collar
   const mossSpots = [
-    { a: -2.45, rx: 4.2, ry: 2.3 },
-    { a: -2.05, rx: 3.0, ry: 1.9 },
-    { a: 0.65, rx: 3.8, ry: 2.1 },
+    { a: -2.45, rx: 4.0, ry: 2.1 },
+    { a: 0.65, rx: 3.6, ry: 2.0 },
   ];
   for (let i = 0; i < mossSpots.length; i += 1) {
     const m = mossSpots[i]!;
     ctx.save();
     ctx.rotate(m.a);
-    ctx.translate(r + 0.5, 0);
+    ctx.translate(r + 0.4, 0);
     ctx.beginPath();
     ctx.ellipse(0, 0, m.ry, m.rx, 0, 0, Math.PI * 2);
     ctx.fillStyle = erupting ? '#63c987' : '#3d7d57';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(18, 36, 24, 0.72)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
     ctx.restore();
   }
-
-  // 4 antique bronze dome-head rivets around the vent flange
   for (let i = 0; i < 4; i += 1) {
     const a = Math.PI * 0.25 + i * Math.PI * 0.5;
     drawMetalRivet(
       ctx,
       Math.cos(a) * (r + 0.8),
       Math.sin(a) * (r + 0.8),
-      1.85,
+      1.8,
       theme.metalLight,
       theme.metalDark,
       theme.metalHighlight,
     );
   }
 
-  // Recessed phase-timer ring groove + luminous progress arc
-  const trackR = r - 3.6;
-  ctx.beginPath();
-  ctx.arc(0, 0, trackR, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(8, 12, 10, 0.72)';
-  ctx.lineWidth = 3.0;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(
+  // Solid recessed phase-timer arc
+  drawSolidProgressArc(
+    ctx,
     0,
     0,
-    trackR,
-    -Math.PI * 0.5,
-    -Math.PI * 0.5 + Math.PI * 2 * (erupting ? 1 - prog : prog),
+    r - 3.3,
+    erupting ? 1 - prog : prog,
+    erupting ? '#d8ffea' : prog > 0.7 ? '#ffbe55' : '#5bd1a4',
+    2.1,
+    'rgba(8, 12, 10, 0.74)',
   );
-  ctx.strokeStyle = erupting ? '#d8ffea' : prog > 0.7 ? '#ffbe55' : '#5bd1a4';
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.stroke();
 
+  // Smooth rising translucent spore airflow arcs + floating spore motes during eruption
   if (erupting) {
-    // Layered rising airflow chevron ribbons + glowing spore puffs
+    ctx.lineCap = 'round';
     for (let i = 0; i < 3; i += 1) {
-      const cycle = (elapsedSeconds * 2.9 + i * 0.333) % 1;
-      const cy = r * 0.55 - cycle * r * 1.25;
+      const cycle = (elapsedSeconds * 2.5 + i * 0.333) % 1;
+      const laneX = (i - 1) * 7.2;
+      const baseY = r * 0.48 - cycle * r * 1.45;
       const alpha = Math.sin(cycle * Math.PI);
+      const sway = Math.sin(elapsedSeconds * 6 + i * 2.1) * 2.6;
 
-      ctx.strokeStyle = hexToRgba('#e0fff2', alpha * 0.92);
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      ctx.strokeStyle = hexToRgba('#c6ffe4', alpha * 0.78);
+      ctx.lineWidth = 1.75;
       ctx.beginPath();
-      ctx.moveTo(-7.2, cy + 4.2);
-      ctx.quadraticCurveTo(-0.5, cy - 3.2, 6.2, cy + 4.2);
+      ctx.moveTo(laneX - 2.0, baseY + 7.5);
+      ctx.quadraticCurveTo(laneX + sway, baseY + 1.5, laneX + 1.2, baseY - 6.5);
       ctx.stroke();
 
-      // Bioluminescent spore puff drifting up beside the wind ribbon
-      const sx = (i - 1) * 7.5 + Math.sin(elapsedSeconds * 7 + i * 2) * 2.2;
-      const sy = r * 0.45 - ((elapsedSeconds * 2.1 + i * 0.37) % 1) * r * 1.45;
       ctx.beginPath();
-      ctx.arc(sx, sy, 2.1, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba('#b8ffd9', alpha * 0.85);
+      ctx.arc(laneX + sway * 0.7, baseY - 3.5, 1.85, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba('#e8fff6', alpha * 0.9);
       ctx.fill();
     }
-  } else {
-    // Swelling bioluminescent mushroom spore-pores inside the recessed vent
-    const pores = [
-      { dx: -6.2, dy: -2.2, baseR: 2.3 },
-      { dx: 5.8, dy: -3.2, baseR: 2.1 },
-      { dx: 0.4, dy: 5.8, baseR: 2.5 },
-    ];
-    for (let i = 0; i < pores.length; i += 1) {
-      const p = pores[i]!;
-      const pr = p.baseR + prog * 1.65;
-      ctx.beginPath();
-      ctx.arc(p.dx, p.dy, pr + 1.1, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(6, 16, 12, 0.78)';
-      ctx.fill();
-
-      const domeGrad = ctx.createRadialGradient(
-        p.dx - pr * 0.3,
-        p.dy - pr * 0.3,
-        0.4,
-        p.dx,
-        p.dy,
-        pr,
-      );
-      domeGrad.addColorStop(0, '#e6fff5');
-      domeGrad.addColorStop(0.55, '#5bd1a4');
-      domeGrad.addColorStop(1, '#1a5c44');
-      ctx.beginPath();
-      ctx.arc(p.dx, p.dy, pr, 0, Math.PI * 2);
-      ctx.fillStyle = domeGrad;
-      ctx.fill();
-    }
-
-    // Subtle upward airflow cue chevron insert at center
-    drawPlayfieldInsert(ctx, {
-      x: 0,
-      y: -0.5,
-      radius: 4.5,
-      color: '#5bd1a4',
-      lit: prog > 0.72,
-      intensity: 0.25 + prog * 0.55,
-      shape: 'chevron',
-    });
   }
 
   ctx.restore();
@@ -939,51 +1025,56 @@ export function renderPrismTurret(
   vis: MechanicVisualState,
   glowCache: OffscreenGlowCache,
   elapsedSeconds = 0,
+  smoothedGlow?: number,
 ): void {
   const theme = getTableArtTheme(2);
   const { x, y, radius: r, pulse } = vis;
   const angle = vis.angle ?? elapsedSeconds * 0.55;
   const jelly = computeBumperJellyScale(pulse, 0.22);
   const breath = 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.1);
+  const glowLvl = smoothedGlow !== undefined ? Math.max(smoothedGlow, pulse) : pulse;
 
-  // Soft sapphire & candy-pink crystal resonance halo
-  drawCachedGlow(ctx, glowCache, x, y, '#6ec8ff', r * 2.55, 0.28 + breath * 0.1 + pulse * 0.46);
-  if (pulse > 0.1) {
-    drawCachedGlow(ctx, glowCache, x, y, '#ff99c8', r * 2.1, pulse * 0.36);
+  // Ice-blue & prismatic additive bloom (zero shadowBlur)
+  drawAdditiveGlow(
+    ctx,
+    glowCache,
+    x,
+    y,
+    '#6ec8ff',
+    r * (2.45 + glowLvl * 0.45),
+    0.22 + breath * 0.1 + glowLvl * 0.42,
+  );
+  if (pulse > 0.08) {
+    drawCachedRingGlow(ctx, glowCache, x, y, '#d8f9ff', r + 4 + pulse * 10, pulse * 0.72, 2.0);
   }
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Fixed recessed brushed-titanium crystal socket embedded in the board
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 3.2, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(14, 24, 42, 0.82)';
-  ctx.fill();
+  // 1. Brushed titanium mechanical turntable pedestal + 8 fine gear teeth
+  drawBeveledMetalBase(ctx, 0, 0, r + 1.1, theme, {
+    rivetCount: 4,
+    rivetRadius: 1.45,
+    rivetOffset: r + 0.2,
+    lit: glowLvl > 0.2,
+    outerLip: 2.3,
+  });
 
-  const pedGrad = ctx.createLinearGradient(-r, -r, r, r);
-  pedGrad.addColorStop(0, theme.metalHighlight);
-  pedGrad.addColorStop(0.5, theme.metalMid);
-  pedGrad.addColorStop(1, theme.metalShadow);
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 2.0, 0, Math.PI * 2);
-  ctx.fillStyle = pedGrad;
-  ctx.fill();
-
-  for (let i = 0; i < 4; i += 1) {
-    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-    drawMetalRivet(
-      ctx,
-      Math.cos(a) * (r + 0.5),
-      Math.sin(a) * (r + 0.5),
-      1.55,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
+  // Subtle machined turntable degree notches around pedestal perimeter
+  ctx.save();
+  ctx.rotate(angle * 0.4);
+  ctx.strokeStyle = 'rgba(229, 249, 255, 0.34)';
+  ctx.lineWidth = 1.0;
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i * Math.PI) / 4;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (r + 1.0), Math.sin(a) * (r + 1.0));
+    ctx.lineTo(Math.cos(a) * (r + 3.0), Math.sin(a) * (r + 3.0));
+    ctx.stroke();
   }
+  ctx.restore();
 
-  // Ground contact shadow beneath raised crystal pillar
+  // 2. Bottom-right contact shadow beneath raised crystal pillar
   ctx.beginPath();
   ctx.ellipse(SHADOW_OFFSET_X, SHADOW_OFFSET_Y, r * 0.96, r * 0.88, 0, 0, Math.PI * 2);
   ctx.fillStyle = SHADOW_COLOR;
@@ -991,62 +1082,53 @@ export function renderPrismTurret(
 
   ctx.scale(jelly.sx, jelly.sy);
 
-  // Slowly rotating 6-sided faceted stereoscopic crystal pillar core
+  // 3. Rotating 6-sided faceted crystal pillar with dynamic top-left 35° light reflection per facet
   ctx.save();
   ctx.rotate(angle);
 
-  const hexR = r - 0.4;
+  const hexR = r - 0.5;
   const pts: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < 6; i += 1) {
     const a = (i * Math.PI) / 3;
     pts.push({ x: Math.cos(a) * hexR, y: Math.sin(a) * hexR });
   }
 
-  // Base deep sapphire crystal body
-  ctx.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const p = pts[i]!;
-    if (i === 0) ctx.moveTo(p.x, p.y);
-    else ctx.lineTo(p.x, p.y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = '#256bb0';
-  ctx.fill();
-
-  // Individual cut facets converging at crown for stereoscopic gem depth
-  const facetColors = [
-    pulse > 0.2 ? '#ffffff' : '#d6f7ff',
-    pulse > 0.2 ? '#c4f0ff' : '#7ad6ff',
-    '#3483c9',
-    '#1b4c82',
-    '#2f73b8',
-    pulse > 0.2 ? '#ffe3f2' : '#9ee5ff',
-  ];
   for (let i = 0; i < 6; i += 1) {
     const pA = pts[i]!;
     const pB = pts[(i + 1) % 6]!;
+    const worldFacetAngle = angle + ((i + 0.5) * Math.PI) / 3;
+    const ndotl = Math.cos(worldFacetAngle) * LIGHT_DIR_X + Math.sin(worldFacetAngle) * LIGHT_DIR_Y;
+    const shade = Math.max(0, Math.min(1, 0.5 + ndotl * 0.55 + glowLvl * 0.32));
+
+    let facetColor = '#1c4d84';
+    if (shade > 0.84) facetColor = '#e8fbff';
+    else if (shade > 0.68) facetColor = '#a6ebff';
+    else if (shade > 0.5) facetColor = '#58c0f5';
+    else if (shade > 0.32) facetColor = '#2c7ec4';
+    else facetColor = '#173f73';
+
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(pA.x, pA.y);
     ctx.lineTo(pB.x, pB.y);
     ctx.closePath();
-    ctx.fillStyle = facetColors[i]!;
+    ctx.fillStyle = facetColor;
     ctx.fill();
   }
 
-  // Symmetrical prismatic dispersion ridges across the 3 crystal diagonals
-  ctx.strokeStyle = 'rgba(255, 178, 224, 0.72)';
-  ctx.lineWidth = 1.1;
+  // Prismatic dispersion diagonal ridges
+  ctx.strokeStyle = 'rgba(255, 190, 232, 0.68)';
+  ctx.lineWidth = 1.0;
   for (let i = 0; i < 3; i += 1) {
     const pA = pts[i]!;
     const pB = pts[i + 3]!;
     ctx.beginPath();
-    ctx.moveTo(pA.x * 0.85, pA.y * 0.85);
-    ctx.lineTo(pB.x * 0.85, pB.y * 0.85);
+    ctx.moveTo(pA.x * 0.86, pA.y * 0.86);
+    ctx.lineTo(pB.x * 0.86, pB.y * 0.86);
     ctx.stroke();
   }
 
-  // Crisp frosted-white facet bevel outline
+  // Frosted crystal bevel edge
   ctx.beginPath();
   for (let i = 0; i < 6; i += 1) {
     const p = pts[i]!;
@@ -1055,43 +1137,40 @@ export function renderPrismTurret(
   }
   ctx.closePath();
   ctx.strokeStyle = '#e8faff';
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.4;
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // 3 tiny orbiting crystal prism shards hovering smoothly around the pillar
+  // 3 orbiting miniature crystal shard glints
   for (let i = 0; i < 3; i += 1) {
     const orbA = (i * Math.PI * 2) / 3 + elapsedSeconds * 1.1;
-    const orbR = r + 5.2 + Math.sin(elapsedSeconds * 3.5 + i * 2) * 1.2;
-    const ox = Math.cos(orbA) * orbR;
-    const oy = Math.sin(orbA) * orbR;
+    const orbR = r + 5.2 + Math.sin(elapsedSeconds * 3.5 + i * 2) * 1.1;
     ctx.save();
-    ctx.translate(ox, oy);
+    ctx.translate(Math.cos(orbA) * orbR, Math.sin(orbA) * orbR);
     ctx.rotate(orbA + Math.PI * 0.5);
     ctx.beginPath();
     ctx.moveTo(0, -2.6);
-    ctx.lineTo(1.8, 0);
+    ctx.lineTo(1.7, 0);
     ctx.lineTo(0, 2.6);
-    ctx.lineTo(-1.8, 0);
+    ctx.lineTo(-1.7, 0);
     ctx.closePath();
     ctx.fillStyle = i % 2 === 0 ? '#d6f7ff' : '#ffd1ea';
     ctx.fill();
     ctx.restore();
   }
-
   ctx.restore();
 
-  // Center domed crystal crown gem with specular pinpoint
+  // Center luminous crystal crown core
   const gemGrad = ctx.createRadialGradient(-1.5, -1.5, 0.5, 0, 0, 5.2);
   gemGrad.addColorStop(0, '#ffffff');
-  gemGrad.addColorStop(0.5, '#b6f0ff');
-  gemGrad.addColorStop(1, '#3184cc');
+  gemGrad.addColorStop(0.48, '#b6f0ff');
+  gemGrad.addColorStop(1, '#2b78bd');
   ctx.beginPath();
-  ctx.arc(0, 0, 5.0, 0, Math.PI * 2);
+  ctx.arc(0, 0, 4.9, 0, Math.PI * 2);
   ctx.fillStyle = gemGrad;
   ctx.fill();
   ctx.strokeStyle = '#eefcff';
-  ctx.lineWidth = 1.0;
+  ctx.lineWidth = 0.95;
   ctx.stroke();
 
   ctx.restore();
@@ -1101,28 +1180,34 @@ export function renderPrismTurret(
 
 /**
  * Renders Table 3's Astral Gravity Well (outer r=56 orbital field + inner r=12 elastic repulsion core)
- * matching Table 3's gilded antique-brass astrolabe, recessed cosmic vortex well, and domed star-jewel craft.
- * Zero shadowBlur, zero setLineDash.
+ * with fine brass astrolabe graduation ring, counter-rotating solid star-arcs (zero setLineDash),
+ * deep violet-gold inner swirl, and reflective mithril star-jewel core.
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderGravityWell(
   ctx: CanvasRenderingContext2D,
   vis: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  smoothedGlow?: number,
 ): void {
   const theme = getTableArtTheme(3);
   const { x, y, radius: coreR, pulse } = vis;
   const outerR = vis.outerRadius ?? 56;
   const swirl = vis.angle ?? 0;
   const jelly = computeBumperJellyScale(pulse, 0.24);
+  const glowLvl = smoothedGlow !== undefined ? Math.max(smoothedGlow, pulse) : pulse;
 
-  drawCachedGlow(ctx, glowCache, x, y, '#c490ff', outerR * 1.0, 0.24 + pulse * 0.2);
+  drawAdditiveGlow(ctx, glowCache, x, y, '#c490ff', outerR * 0.96, 0.16 + glowLvl * 0.24);
+  if (pulse > 0.08) {
+    drawCachedRingGlow(ctx, glowCache, x, y, '#ffe599', coreR + 6 + pulse * 18, pulse * 0.72, 2.2);
+  }
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Subtle radial astral gravity warp nebula disc
+  // Deep violet-gold astral warp disc
   const wellGrad = ctx.createRadialGradient(0, 0, coreR, 0, 0, outerR);
-  wellGrad.addColorStop(0, 'rgba(196, 144, 255, 0.36)');
+  wellGrad.addColorStop(0, 'rgba(196, 144, 255, 0.38)');
   wellGrad.addColorStop(0.42, 'rgba(98, 56, 168, 0.18)');
   wellGrad.addColorStop(0.82, 'rgba(54, 30, 96, 0.08)');
   wellGrad.addColorStop(1, 'rgba(30, 16, 56, 0)');
@@ -1131,70 +1216,59 @@ export function renderGravityWell(
   ctx.fillStyle = wellGrad;
   ctx.fill();
 
-  // Faint engraved gilded-brass astrolabe degree ring + 12 celestial tick marks
+  // Brass astrolabe fine degree rim + 24 graduated ticks (pure solid strokes, zero setLineDash)
   ctx.beginPath();
-  ctx.arc(0, 0, outerR - 1.5, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(226, 192, 107, 0.22)';
+  ctx.arc(0, 0, outerR - 1.4, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(226, 192, 107, 0.28)';
   ctx.lineWidth = 1.0;
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(226, 192, 107, 0.34)';
-  ctx.lineWidth = 1.1;
-  for (let i = 0; i < 12; i += 1) {
-    const a = (i * Math.PI * 2) / 12;
-    const innerTick = i % 3 === 0 ? outerR - 6.5 : outerR - 4.2;
+  for (let i = 0; i < 24; i += 1) {
+    const a = (i * Math.PI * 2) / 24;
+    const isCard = i % 6 === 0;
+    const isMid = i % 2 === 0;
+    const innerTick = isCard ? outerR - 7.0 : isMid ? outerR - 4.6 : outerR - 3.1;
+    ctx.strokeStyle = isCard
+      ? 'rgba(255, 242, 196, 0.56)'
+      : isMid
+        ? 'rgba(226, 192, 107, 0.36)'
+        : 'rgba(226, 192, 107, 0.2)';
+    ctx.lineWidth = isCard ? 1.35 : 0.9;
     ctx.beginPath();
     ctx.moveTo(Math.cos(a) * innerTick, Math.sin(a) * innerTick);
-    ctx.lineTo(Math.cos(a) * (outerR - 1.5), Math.sin(a) * (outerR - 1.5));
+    ctx.lineTo(Math.cos(a) * (outerR - 1.4), Math.sin(a) * (outerR - 1.4));
     ctx.stroke();
   }
 
-  // Counter-rotating gilded antique-brass & starlight armillary rings with orbiting star beads
-  ctx.lineCap = 'round';
-  const rings = [
-    {
-      rr: outerR - 5.5,
-      dir: 0.9,
-      arcLen: 1.02,
-      color: 'rgba(226, 192, 107, 0.56)',
-      bead: '#fff2c4',
-      lw: 1.65,
-    },
-    {
-      rr: outerR * 0.62,
-      dir: -1.45,
-      arcLen: 0.92,
-      color: 'rgba(196, 144, 255, 0.64)',
-      bead: '#f0d8ff',
-      lw: 1.85,
-    },
-  ];
-  for (let rIdx = 0; rIdx < rings.length; rIdx += 1) {
-    const ring = rings[rIdx]!;
-    ctx.strokeStyle = ring.color;
-    ctx.lineWidth = ring.lw;
-    for (let i = 0; i < 3; i += 1) {
-      const a0 = swirl * ring.dir + (i * Math.PI * 2) / 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, ring.rr, a0, a0 + ring.arcLen);
-      ctx.stroke();
+  // Counter-rotating solid brass & starlight orbital star-arcs via shared primitive
+  drawRotatingRuneSegments(
+    ctx,
+    0,
+    0,
+    outerR - 5.8,
+    3,
+    swirl * 0.85,
+    0.48,
+    'rgba(226, 192, 107, 0.58)',
+    1.6,
+    '#fff2c4',
+    2.0,
+  );
+  drawRotatingRuneSegments(
+    ctx,
+    0,
+    0,
+    outerR * 0.62,
+    3,
+    -swirl * 1.4,
+    0.44,
+    'rgba(196, 144, 255, 0.66)',
+    1.8,
+    '#f0d8ff',
+    1.65,
+  );
 
-      // Leading starlight orbital bead
-      const leadA = a0 + ring.arcLen;
-      ctx.beginPath();
-      ctx.arc(
-        Math.cos(leadA) * ring.rr,
-        Math.sin(leadA) * ring.rr,
-        rIdx === 0 ? 2.1 : 1.7,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fillStyle = ring.bead;
-      ctx.fill();
-    }
-  }
-
-  // Recessed cosmic vortex socket anchoring the central elastic repulsion orb
+  // Recessed deep violet-gold vortex socket
   drawRecessedWell(ctx, {
     x: 0,
     y: 0,
@@ -1202,12 +1276,12 @@ export function renderGravityWell(
     rimLight: theme.metalLight,
     rimDark: theme.metalDark,
     glowColor: '#c490ff',
-    glowAlpha: 0.55 + pulse * 0.35,
+    glowAlpha: 0.58 + glowLvl * 0.35,
     swirlAngle: swirl * 1.9,
     swirlArms: 4,
   });
 
-  // Ground contact shadow beneath the raised domed astral core
+  // Contact shadow beneath raised mithril star core
   ctx.beginPath();
   ctx.ellipse(SHADOW_OFFSET_X, SHADOW_OFFSET_Y, coreR * 1.04, coreR * 0.9, 0, 0, Math.PI * 2);
   ctx.fillStyle = SHADOW_COLOR;
@@ -1215,7 +1289,7 @@ export function renderGravityWell(
 
   ctx.scale(jelly.sx, jelly.sy);
 
-  // Gilded antique-brass clamping collar (matching renderStarWheel & renderMushroomBumper)
+  // Gilded antique-brass clamping collar
   const collarGrad = ctx.createLinearGradient(-coreR, -coreR, coreR, coreR);
   collarGrad.addColorStop(0, theme.metalHighlight);
   collarGrad.addColorStop(0.5, theme.metalLight);
@@ -1228,13 +1302,13 @@ export function renderGravityWell(
   ctx.strokeStyle = 'rgba(18, 10, 32, 0.8)';
   ctx.stroke();
 
-  // 3D domed astral star-jewel core lit from top-left 35°
-  const domeR = Math.max(4, coreR - 2.2);
-  const coreGrad = ctx.createRadialGradient(-domeR * 0.32, -domeR * 0.34, 1.0, 0, 0, domeR);
-  coreGrad.addColorStop(0, '#fff9df');
-  coreGrad.addColorStop(0.36, pulse > 0.2 ? '#ffe599' : '#d2a3ff');
-  coreGrad.addColorStop(0.78, '#5a3299');
-  coreGrad.addColorStop(1, '#241046');
+  // Reflective 3D domed mithril star-core lit from top-left 35°
+  const domeR = Math.max(4, coreR - 2.1);
+  const coreGrad = ctx.createRadialGradient(-domeR * 0.32, -domeR * 0.34, 0.9, 0, 0, domeR);
+  coreGrad.addColorStop(0, '#ffffff');
+  coreGrad.addColorStop(0.32, glowLvl > 0.2 ? '#fff0bd' : '#e6d8ff');
+  coreGrad.addColorStop(0.72, '#6a46ab');
+  coreGrad.addColorStop(1, '#231044');
   ctx.beginPath();
   ctx.arc(0, 0, domeR, 0, Math.PI * 2);
   ctx.fillStyle = coreGrad;
@@ -1245,10 +1319,10 @@ export function renderGravityWell(
   ctx.arc(0, 0, domeR - 1.1, Math.PI * 1.08, Math.PI * 1.56);
   ctx.lineWidth = 1.6;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
   ctx.stroke();
 
-  // Sculpted 4-point gilded starlight emblem inside the jewel dome
+  // Sculpted 4-point gilded starlight core crest
   ctx.save();
   ctx.rotate(swirl * 0.4);
   ctx.fillStyle = '#fff6d1';
@@ -1271,8 +1345,10 @@ export function renderGravityWell(
 }
 
 /**
- * Renders Table 4's Quenching Forge Anvil (r=14 dark forged-iron base + polygonal anvil silhouette +
- * 3 recessed heat lamp slots 0..2 + molten-gold concentric glow on impact).
+ * Renders Table 4's Quenching Forge Anvil (r=14) as a 3D miniature cast-iron horned anvil:
+ * - Heavy dark basalt pedestal + beveled carbon-steel socket with 4 antique-bronze dome rivets
+ * - Sculpted Left Pointed Horn (牛角尖) + Right Flat Heel (平肩) with top-left metallic highlight & side thickness
+ * - 3 physical recessed quenching heat lamp slots on front waist (0 extinguished / 1 red-hot / 2 incandescent + sparks)
  * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderForgeAnvil(
@@ -1280,15 +1356,28 @@ export function renderForgeAnvil(
   vis: MechanicVisualState,
   glowCache: OffscreenGlowCache,
   elapsedSeconds = 0,
+  smoothedGlow?: number,
 ): void {
+  const theme = getTableArtTheme(4);
   const { x, y, radius: r, pulse } = vis;
   const heat = Math.max(0, Math.min(3, vis.charge ?? 0));
   const jelly = computeBumperJellyScale(pulse, 0.22);
-  const breath = 0.5 + 0.5 * Math.sin(elapsedSeconds * (3.2 + heat * 1.4));
+  const highFreq = 0.5 + 0.5 * Math.sin(elapsedSeconds * (heat >= 2 ? 15.5 : 4.2));
+  const glowLvl =
+    smoothedGlow !== undefined ? Math.max(smoothedGlow, pulse) : Math.min(1, heat / 2.5 + pulse);
 
-  // Warm molten-orange / gold aura scaling with anvil heat & hit pulse
-  const auraAlpha = 0.18 + heat * 0.14 + breath * 0.08 + pulse * 0.42;
-  drawCachedGlow(ctx, glowCache, x, y, '#ff8c2e', r * (2.25 + heat * 0.25), auraAlpha);
+  // Heat-scaled additive molten bloom (stage 2 strongly telegraphs "next hit detonates!")
+  if (heat > 0 || pulse > 0.06 || glowLvl > 0.08) {
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      x,
+      y,
+      heat >= 2 ? '#ff8c2e' : '#d9641e',
+      r * (2.0 + heat * 0.35 + pulse * 0.5),
+      Math.min(0.75, 0.1 + heat * 0.16 + (heat >= 2 ? highFreq * 0.2 : 0) + pulse * 0.42),
+    );
+  }
   if (pulse > 0.08 || heat >= 2) {
     drawCachedRingGlow(
       ctx,
@@ -1296,102 +1385,166 @@ export function renderForgeAnvil(
       x,
       y,
       '#ffd166',
-      r + 4 + pulse * 8,
-      Math.max(pulse * 0.72, heat >= 2 ? 0.28 + breath * 0.2 : 0),
+      r + 3.5 + pulse * 9,
+      Math.max(pulse * 0.78, heat >= 2 ? 0.24 + highFreq * 0.24 : 0),
       2.2,
     );
   }
 
-  // Contact shadow under anvil pedestal
-  drawContactShadowEllipse(ctx, x, y + 3.2, r * 1.12, r * 0.78, 0.48);
+  // Heavy basalt contact shadow (top-left 35° light -> down-right cast)
+  drawContactShadowEllipse(ctx, x, y + 3.0, r * 1.15, r * 0.84, 0.52);
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Dark recessed iron socket plate with 4 bronze corner rivets
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 3.0, 0, Math.PI * 2);
-  ctx.fillStyle = '#181a20';
+  // 1. Heavy basalt octagonal base + carbon-steel riveted mounting collar
+  drawBeveledMetalBase(ctx, 0, 0, r + 0.8, theme, {
+    sides: 8,
+    rotation: Math.PI / 8,
+    rivetCount: 4,
+    rivetRadius: 1.55,
+    rivetOffset: r - 0.3,
+    lit: heat >= 2 || pulse > 0.2,
+    outerLip: 2.6,
+  });
+
+  // Dark basalt hearth slab recessed inside the iron collar
+  traceRegularPolygon(ctx, 8, r - 1.8, Math.PI / 8);
+  const basaltGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 1, 0, 0, r - 1.5);
+  basaltGrad.addColorStop(0, '#363942');
+  basaltGrad.addColorStop(0.65, '#202228');
+  basaltGrad.addColorStop(1, '#111216');
+  ctx.fillStyle = basaltGrad;
   ctx.fill();
-  ctx.strokeStyle = '#d97736';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
 
-  const pedGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 1, 0, 0, r + 1.8);
-  pedGrad.addColorStop(0, '#5a5f6b');
-  pedGrad.addColorStop(0.6, '#323640');
-  pedGrad.addColorStop(1, '#1a1c22');
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 1.6, 0, Math.PI * 2);
-  ctx.fillStyle = pedGrad;
-  ctx.fill();
-
-  for (let i = 0; i < 4; i += 1) {
-    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * (r + 0.3), Math.sin(a) * (r + 0.3), 1.35, 0, Math.PI * 2);
-    ctx.fillStyle = '#d97736';
-    ctx.fill();
-  }
-
-  // Sculpted polygonal Forge Anvil body (scales with hit jelly)
+  // 2. Sculpted 3D Cast-Iron Horned Anvil (Left Pointed Horn + Right Flat Heel)
   ctx.save();
   ctx.scale(jelly.sx, jelly.sy);
-  const anvilGrad = ctx.createLinearGradient(-r * 0.8, -r * 0.7, r * 0.8, r * 0.8);
-  anvilGrad.addColorStop(0, heat >= 2 ? '#ffd166' : heat === 1 ? '#ffb366' : '#9ca3b2');
-  anvilGrad.addColorStop(0.45, heat >= 2 ? '#ff8c2e' : '#555b68');
-  anvilGrad.addColorStop(1, '#22252b');
 
+  // Anvil foot contact shadow on basalt slab
   ctx.beginPath();
-  ctx.moveTo(-r * 0.76, -r * 0.44);
-  ctx.lineTo(r * 0.58, -r * 0.44);
-  ctx.lineTo(r * 0.92, -r * 0.14);
-  ctx.lineTo(r * 0.42, r * 0.12);
-  ctx.lineTo(r * 0.48, r * 0.46);
-  ctx.lineTo(r * 0.68, r * 0.64);
-  ctx.lineTo(-r * 0.68, r * 0.64);
-  ctx.lineTo(-r * 0.48, r * 0.46);
-  ctx.lineTo(-r * 0.42, r * 0.12);
-  ctx.lineTo(-r * 0.84, -r * 0.14);
-  ctx.closePath();
-  ctx.fillStyle = anvilGrad;
+  ctx.ellipse(1.2, r * 0.48, r * 0.72, r * 0.26, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
   ctx.fill();
-  ctx.strokeStyle = pulse > 0.2 || heat >= 2 ? '#ffd166' : '#d97736';
-  ctx.lineWidth = 1.6;
+
+  // Lower extruded cast-iron waist & broad base foot (dark side thickness face)
+  const waistGrad = ctx.createLinearGradient(-r * 0.65, -r * 0.15, r * 0.65, r * 0.65);
+  waistGrad.addColorStop(0, '#444852');
+  waistGrad.addColorStop(0.5, '#2a2d35');
+  waistGrad.addColorStop(1, '#14161b');
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.88, -r * 0.18); // Under-tip of left horn
+  ctx.lineTo(-r * 0.44, r * 0.08); // Horn-to-waist curve
+  ctx.lineTo(-r * 0.48, r * 0.42);
+  ctx.lineTo(-r * 0.66, r * 0.6); // Left foot flange
+  ctx.lineTo(r * 0.66, r * 0.6); // Right foot flange
+  ctx.lineTo(r * 0.48, r * 0.42);
+  ctx.lineTo(r * 0.46, r * 0.06);
+  ctx.lineTo(r * 0.78, -r * 0.08); // Under right flat heel
+  ctx.lineTo(r * 0.78, -r * 0.36);
+  ctx.lineTo(-r * 0.52, -r * 0.36);
+  ctx.closePath();
+  ctx.fillStyle = waistGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#0e1014';
+  ctx.lineWidth = 1.25;
   ctx.stroke();
 
-  // Top face specular highlight stripe
+  // Top forged steel anvil face: tapered LEFT pointed horn (bick) + flat RIGHT heel
+  const faceGrad = ctx.createLinearGradient(-r * 0.9, -r * 0.55, r * 0.8, -r * 0.05);
+  if (heat >= 2) {
+    faceGrad.addColorStop(0, '#ffe3a3');
+    faceGrad.addColorStop(0.4, '#ff9838');
+    faceGrad.addColorStop(0.85, '#6b3e2e');
+    faceGrad.addColorStop(1, '#342624');
+  } else if (heat === 1) {
+    faceGrad.addColorStop(0, '#c4b8b0');
+    faceGrad.addColorStop(0.45, '#735a52');
+    faceGrad.addColorStop(1, '#30323a');
+  } else {
+    faceGrad.addColorStop(0, '#8d94a3');
+    faceGrad.addColorStop(0.48, '#4a4e57');
+    faceGrad.addColorStop(1, '#262930');
+  }
+
   ctx.beginPath();
-  ctx.moveTo(-r * 0.62, -r * 0.34);
-  ctx.lineTo(r * 0.52, -r * 0.34);
-  ctx.strokeStyle = 'rgba(255, 245, 220, 0.65)';
-  ctx.lineWidth = 1.4;
+  ctx.moveTo(-r * 0.94, -r * 0.24); // Sharp left horn tip
+  ctx.quadraticCurveTo(-r * 0.62, -r * 0.48, -r * 0.32, -r * 0.48); // Horn top curve
+  ctx.lineTo(r * 0.76, -r * 0.48); // Broad flat working face & right heel
+  ctx.lineTo(r * 0.82, -r * 0.2); // Heel chamfer end
+  ctx.lineTo(-r * 0.36, -r * 0.14); // Front face lip
+  ctx.quadraticCurveTo(-r * 0.66, -r * 0.12, -r * 0.94, -r * 0.24);
+  ctx.closePath();
+  ctx.fillStyle = faceGrad;
+  ctx.fill();
+  ctx.strokeStyle = heat >= 2 || pulse > 0.2 ? '#ffd166' : 'rgba(217, 119, 54, 0.72)';
+  ctx.lineWidth = 1.15;
+  ctx.stroke();
+
+  // Crisp 1px top-left metallic specular ridge along horn & working table
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.82, -r * 0.28);
+  ctx.quadraticCurveTo(-r * 0.56, -r * 0.43, -r * 0.3, -r * 0.43);
+  ctx.lineTo(r * 0.7, -r * 0.43);
+  ctx.strokeStyle = heat >= 2 ? 'rgba(255, 252, 232, 0.9)' : 'rgba(232, 238, 248, 0.68)';
+  ctx.lineWidth = 1.2;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // 3 recessed backlit heat lamp slots (light up 0 -> 1 -> 2, flash gold on impact)
+  // Hardy-hole square recess on right flat heel
+  ctx.fillStyle = '#121317';
+  ctx.fillRect(r * 0.42, -r * 0.36, 2.6, 2.2);
+
+  // 3. Three physical recessed quenching heat lamp slots on front anvil waist (heat 0 | 1 | 2)
   for (let i = 0; i < 3; i += 1) {
-    const sx = (i - 1) * 5.6;
-    const sy = r * 0.22;
-    const isLit = i < heat || pulse > 0.45;
+    const sx = (i - 1) * 5.2;
+    const sy = r * 0.24;
+    const isLit = i < heat || pulse > 0.42;
+
+    // Dark recessed iron slot bezel
     ctx.beginPath();
-    ctx.roundRect(sx - 2.0, sy - 1.7, 4.0, 3.4, 1.1);
-    ctx.fillStyle = isLit ? (i === 2 ? '#ffd166' : '#ff8c2e') : '#15161b';
+    ctx.roundRect(sx - 2.2, sy - 1.9, 4.4, 3.8, 1.1);
+    ctx.fillStyle = '#0e1014';
     ctx.fill();
-    ctx.strokeStyle = isLit ? '#fff4d1' : 'rgba(217, 119, 54, 0.45)';
-    ctx.lineWidth = 0.8;
+
+    // Inner quenching lamp lens
+    ctx.beginPath();
+    ctx.roundRect(sx - 1.65, sy - 1.35, 3.3, 2.7, 0.8);
+    if (isLit) {
+      ctx.fillStyle =
+        heat >= 2 ? (highFreq > 0.5 ? '#fff8d6' : '#ffd166') : i === 0 ? '#ff6a2b' : '#ff8c2e';
+    } else {
+      ctx.fillStyle = '#202229';
+    }
+    ctx.fill();
+    ctx.strokeStyle = isLit ? '#fff2c2' : 'rgba(217, 119, 54, 0.4)';
+    ctx.lineWidth = 0.65;
     ctx.stroke();
   }
-  ctx.restore();
 
+  // Stage 2 incandescent leaping sparks along anvil rim (clear "next hit detonates!" cue)
+  if (heat >= 2 || pulse > 0.25) {
+    for (let s = 0; s < 3; s += 1) {
+      const cyc = (elapsedSeconds * 2.6 + s * 0.333) % 1;
+      const sx = (s - 1) * 8.5 + Math.sin(cyc * Math.PI * 2 + s) * 2.4;
+      const sy = -r * 0.36 - cyc * 11;
+      const sa = Math.sin(cyc * Math.PI);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.45 * (1 - cyc * 0.35), 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(s === 1 ? '#fff7d6' : '#ffd166', sa * 0.95);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
   ctx.restore();
 
   drawGimmickTag(
     ctx,
     x,
     y + r + 10.5,
-    heat > 0 ? `铁砧 ${heat}/3` : '铁砧',
-    heat > 0 ? 'buff' : 'muted',
-    '#ff8c2e',
+    heat >= 2 ? '铁砧 满热!' : heat === 1 ? '铁砧 1/3' : '铁砧',
+    heat >= 2 ? 'loot' : heat > 0 ? 'buff' : 'muted',
+    heat >= 2 ? '#ffd166' : '#ff8c2e',
   );
 }

@@ -4,7 +4,7 @@ import { DECK_SPLIT_Y } from '../cameraController';
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
-import { getTableArtTheme, hexToRgba } from './playfieldInserts';
+import { drawRotatingRuneSegments, getTableArtTheme, hexToRgba } from './playfieldInserts';
 import { TableRealismState } from './realismEffects';
 
 interface ParticleSlot {
@@ -41,6 +41,7 @@ interface ShockwaveRingSlot {
   maxLife: number;
   color: string;
   lineWidth: number;
+  style: 'ring' | 'spikes' | 'rune';
 }
 
 /**
@@ -110,6 +111,7 @@ export class HudEffectsRenderer {
       maxLife: 0.28,
       color: '#ffbe55',
       lineWidth: 2.5,
+      style: 'ring' as const,
     }));
     const makeTextPool = (n: number) =>
       Array.from({ length: n }, () => ({
@@ -135,6 +137,7 @@ export class HudEffectsRenderer {
     color: string,
     duration = 0.28,
     lineWidth = 2.6,
+    style: 'ring' | 'spikes' | 'rune' = 'ring',
   ): void {
     for (let i = 0; i < this.rings.length; i += 1) {
       const slot = this.rings[i]!;
@@ -148,6 +151,7 @@ export class HudEffectsRenderer {
         slot.maxLife = duration;
         slot.color = color;
         slot.lineWidth = lineWidth;
+        slot.style = style;
         return;
       }
     }
@@ -864,18 +868,13 @@ export class HudEffectsRenderer {
         break;
       }
       case 'pressure-plate-trigger': {
-        const color =
-          tableNumber === 2
-            ? '#6ec8ff'
-            : tableNumber === 3
-              ? '#c490ff'
-              : tableNumber === 4
-                ? '#ff8c2e'
-                : '#5bd1a4';
+        const theme = getTableArtTheme(tableNumber);
+        const color = theme.accent;
         const hitCount = Math.round(event.secondaryValue);
         const dmg = Math.round(event.value);
         this.spawnBurst(event.x, event.y, 12, color, 175);
-        this.spawnRing(event.x, event.y, 10, 48, '#ffbe55', 0.34, 2.8);
+        this.spawnRing(event.x, event.y, 12, 46, color, 0.36, 2.8, 'spikes');
+        this.spawnRing(event.x, event.y, 10, 54, '#ffd166', 0.34, 2.4, 'ring');
         this.spawnText(
           event.x,
           event.y - 16,
@@ -1059,14 +1058,16 @@ export class HudEffectsRenderer {
         break;
       }
       case 'curse-tile-dispel': {
+        const theme = getTableArtTheme(tableNumber);
         const dmg = Math.round(event.value);
-        this.spawnBurst(event.x, event.y, 16, '#5bd1a4', 210);
-        this.spawnRing(event.x, event.y, 12, 54, '#e0aaff', 0.36, 3.0);
+        this.spawnBurst(event.x, event.y, 16, theme.accent, 210);
+        this.spawnRing(event.x, event.y, 12, 56, theme.accent, 0.38, 2.8, 'rune');
+        this.spawnRing(event.x, event.y, 8, 42, theme.accentBright, 0.3, 2.0, 'ring');
         this.spawnText(
           event.x,
           event.y - 18,
           dmg > 0 ? `✨ 陷阱反噬 -${dmg}` : '✨ 诅咒解除 +10能',
-          '#9effcc',
+          theme.accentBright,
           1.08,
           0.95,
         );
@@ -1185,7 +1186,8 @@ export class HudEffectsRenderer {
         const hits = Math.round(event.value);
         const lits = Math.round(event.secondaryValue);
         this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 180);
-        this.spawnRing(event.x, event.y, 10, 46, '#e5f9ff', 0.3, 2.6);
+        this.spawnRing(event.x, event.y, 10, 52, '#6ec8ff', 0.34, 2.6, 'ring');
+        this.spawnRing(event.x, event.y, 6, 36, '#e5f9ff', 0.26, 2.0, 'ring');
         if (hits > 0 || lits > 0) {
           this.spawnText(
             event.x,
@@ -1206,7 +1208,7 @@ export class HudEffectsRenderer {
       case 'forge-anvil-hit': {
         const heat = Math.round(event.value);
         const maxHeat = Math.max(3, Math.round(event.secondaryValue));
-        this.spawnBurst(event.x, event.y, 9, '#ffd166', 160);
+        this.spawnBurst(event.x, event.y, 11, '#ffd166', 175);
         this.spawnRing(event.x, event.y, 10, 38, '#ff8c2e', 0.26, 2.4);
         this.spawnText(event.x, event.y - 18, `⚒️ 余温锻打 ${heat}/${maxHeat}`, '#ffd166', 0.9, 0.7);
         break;
@@ -1215,8 +1217,10 @@ export class HudEffectsRenderer {
         const val = Math.round(event.value);
         const hits = Math.round(event.secondaryValue);
         this.skillFlash = Math.max(this.skillFlash, 0.45);
-        this.spawnBurst(event.x, event.y, 18, '#ff8c2e', 230);
-        this.spawnRing(event.x, event.y, 14, 74, '#ffd166', 0.42, 3.6);
+        this.spawnBurst(event.x, event.y, 20, '#ff8c2e', 240);
+        this.spawnRing(event.x, event.y, 14, 86, '#ff8c2e', 0.44, 3.6, 'ring');
+        this.spawnRing(event.x, event.y, 10, 62, '#ffd166', 0.36, 2.8, 'ring');
+        this.spawnRing(event.x, event.y, 6, 42, '#fff6d1', 0.26, 2.0, 'ring');
         this.spawnText(
           event.x,
           event.y - 20,
@@ -1353,21 +1357,81 @@ export class HudEffectsRenderer {
       ctx.restore();
     }
 
-    // Expanding shockwave hit-rings (zero shadowBlur)
+    // Expanding shockwave hit-rings, erupting spike volleys, and counter-rune rings (zero shadowBlur)
     for (let i = 0; i < this.rings.length; i += 1) {
       const r = this.rings[i]!;
       if (!r.active) continue;
       const progress = 1 - Math.max(0, r.life / r.maxLife);
       const eased = 1 - (1 - progress) * (1 - progress);
       const curRadius = r.startRadius + (r.endRadius - r.startRadius) * eased;
-      const alpha = (1 - progress) * 0.82;
+      const alpha = (1 - progress) * 0.84;
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, curRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = Math.max(1, r.lineWidth * (1 - progress * 0.6));
-      ctx.stroke();
+      if (r.style === 'spikes') {
+        // 6 short 3D beveled ground-spike silhouettes erupting radially around the triggered pressure plate
+        const spikeLen = (1 - progress * 0.35) * 10.5;
+        const spikeHalfW = 2.6;
+        for (let s = 0; s < 6; s += 1) {
+          const a = (s * Math.PI) / 3 + 0.25;
+          const bx = r.x + Math.cos(a) * (curRadius * 0.78);
+          const by = r.y + Math.sin(a) * (curRadius * 0.78);
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(a);
+          // Contact shadow wedge
+          ctx.fillStyle = 'rgba(8, 6, 14, 0.55)';
+          ctx.beginPath();
+          ctx.moveTo(1.2, -spikeHalfW + 1.4);
+          ctx.lineTo(spikeLen + 1.2, 1.4);
+          ctx.lineTo(1.2, spikeHalfW + 1.4);
+          ctx.closePath();
+          ctx.fill();
+          // Lit upper facet of spike
+          ctx.fillStyle = '#fff6dc';
+          ctx.beginPath();
+          ctx.moveTo(0, -spikeHalfW);
+          ctx.lineTo(spikeLen, 0);
+          ctx.lineTo(0, 0);
+          ctx.closePath();
+          ctx.fill();
+          // Shaded lower facet of spike
+          ctx.fillStyle = r.color;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(spikeLen, 0);
+          ctx.lineTo(0, spikeHalfW);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        // Accompanying crisp ground shockwave ripple
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, curRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = Math.max(1, r.lineWidth * (1 - progress * 0.6));
+        ctx.stroke();
+      } else if (r.style === 'rune') {
+        // Rotating 6-segment theme-colored counter-rune dispel wave (zero setLineDash)
+        drawRotatingRuneSegments(
+          ctx,
+          r.x,
+          r.y,
+          curRadius,
+          6,
+          progress * 2.4,
+          0.56,
+          r.color,
+          Math.max(1.2, r.lineWidth * (1 - progress * 0.45)),
+          '#fff8e6',
+          1.8 * (1 - progress * 0.5),
+        );
+      } else {
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, curRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = Math.max(1, r.lineWidth * (1 - progress * 0.6));
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

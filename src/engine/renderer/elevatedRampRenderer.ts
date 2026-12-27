@@ -70,17 +70,17 @@ export function getRampMaterialPalette(tableNumber: TableNumber): RampMaterialPa
     };
   }
   if (tableNumber === 4) {
-    // Table 4: Carbon steel dark iron / Molten orange
+    // Table 4: Carbon steel dark iron / Antique bronze rivets / Molten orange
     return {
       railDark: '#1c1f26',
-      railMid: '#687180',
-      railHighlight: '#d2dae6',
-      clampBody: '#383d47',
-      clampRim: '#ff9c54',
-      accent: '#ff823a',
+      railMid: '#4a4e57',
+      railHighlight: '#cfd6e2',
+      clampBody: '#323640',
+      clampRim: '#d97736',
+      accent: '#ff8c2e',
       accentBright: '#ffd166',
-      archFill: '#2c2f38',
-      pillarBase: '#181a20',
+      archFill: '#22252b',
+      pillarBase: '#14161b',
     };
   }
   // Table 1: Antique bronze / Emerald green

@@ -46,16 +46,16 @@ function getDiverterPalette(tableNumber: TableNumber): DiverterMetalPalette {
     };
   }
   if (tableNumber === 4) {
-    // Table 4: Carbon steel
+    // Table 4: Deep forged carbon steel + antique bronze + molten gold (zero danger-red collision)
     return {
-      dark: '#262b33',
-      mid: '#5a6372',
-      light: '#b8c3d4',
-      rim: '#12151a',
-      ledOn: '#ff9248',
-      ledOff: '#3d2418',
-      orbitColor: '#ffb35c',
-      divertColor: '#ff5d47',
+      dark: '#22252b',
+      mid: '#4a4e57',
+      light: '#9ba3b2',
+      rim: '#121317',
+      ledOn: '#ff8c2e',
+      ledOff: '#362016',
+      orbitColor: '#ff9c42',
+      divertColor: '#ffd166',
     };
   }
   // Table 1: Antique bronze

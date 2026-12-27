@@ -130,7 +130,14 @@ export function renderBall(
     ctx.restore();
   }
 
-  // Soft outer aura
+  // Soft outer aura (restrained alpha when multiple buffs stack so steel ball body stays razor crisp)
+  const buffStackCount =
+    (enchantKind ? 1 : 0) +
+    (tempered ? 1 : 0) +
+    (hasRampSurge ? 1 : 0) +
+    (hasDivertedStrike ? 1 : 0);
+  const auraRestraint = buffStackCount >= 2 ? 0.78 : 1;
+
   drawGlow(
     ctx,
     glowCache,
@@ -146,36 +153,24 @@ export function renderBall(
             : ballCoreColor),
     ball.radius *
       zScale *
-      (enchantColor ? 2.85 : isPrismatic || hasRampSurge || hasDivertedStrike ? 2.5 : 2.1),
-    enchantColor ? 0.62 : isPrismatic ? 0.55 : hasRampSurge || hasDivertedStrike ? 0.46 : 0.36,
+      (enchantColor ? 2.55 : isPrismatic || hasRampSurge || hasDivertedStrike ? 2.3 : 2.0),
+    (enchantColor ? 0.48 : isPrismatic ? 0.44 : hasRampSurge || hasDivertedStrike ? 0.38 : 0.32) *
+      auraRestraint,
   );
-  if (enchantColor || isPrismatic || isExtraBall || isGhost || hasRampSurge || hasDivertedStrike) {
+  if (enchantColor || isPrismatic || isExtraBall || isGhost) {
     drawRingGlow(
       ctx,
       glowCache,
       ball.x,
       ball.y,
-      enchantColor ??
-        (hasDivertedStrike
-          ? '#ffe082'
-          : hasRampSurge
-            ? theme.accentBright
-            : isGhost
-              ? theme.accent
-              : isPrismatic
-                ? '#ffbe55'
-                : '#6ec8ff'),
-      ball.radius * zScale + (enchantColor ? 5 : 4.2),
-      enchantColor
-        ? 0.6 + Math.sin(elapsedSeconds * 12) * 0.16
-        : hasDivertedStrike
-          ? 0.44 + Math.sin(elapsedSeconds * 13) * 0.14
-          : hasRampSurge
-            ? 0.46 + Math.sin(elapsedSeconds * 11) * 0.14
-            : isPrismatic
-              ? 0.5 + Math.sin(elapsedSeconds * 10) * 0.14
-              : 0.42,
-      enchantColor ? 2.2 : 1.7,
+      enchantColor ?? (isGhost ? theme.accent : isPrismatic ? '#ffbe55' : '#6ec8ff'),
+      ball.radius * zScale + (enchantColor ? 4.4 : 3.6),
+      (enchantColor
+        ? 0.42 + Math.sin(elapsedSeconds * 11) * 0.1
+        : isPrismatic
+          ? 0.38 + Math.sin(elapsedSeconds * 9) * 0.1
+          : 0.32) * auraRestraint,
+      enchantColor ? 1.8 : 1.5,
     );
   }
   if ((rankLevel >= 3 || enchantColor !== null) && trail.length >= 2) {
@@ -186,8 +181,8 @@ export function renderBall(
       sparkPt.x,
       sparkPt.y,
       enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor),
-      enchantColor || isPrismatic ? 8.5 : 6,
-      enchantColor || isPrismatic ? 0.82 : 0.55,
+      enchantColor || isPrismatic ? 8.0 : 5.8,
+      enchantColor || isPrismatic ? 0.72 : 0.5,
     );
   }
 
@@ -232,96 +227,126 @@ export function renderBall(
     ctx.scale(zScale, zScale);
   }
 
-  if (hasRampSurge && !isElevated) {
-    // Restrained flowing Ramp Surge outer ring (twin sweeping arcs, zero setLineDash)
-    const surgeSpin = elapsedSeconds * 5.2;
+  // Staggered concentric status rings (distinct radii + restrained alpha so chrome steel ball never muddies):
+  // Ring L1 (r + 2.3): Tempered forge-heat arcs (or Rank 5 Prismatic rim)
+  if (tempered) {
+    const tempSpin = -elapsedSeconds * 3.8;
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.72);
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.74)';
     for (let i = 0; i < 2; i += 1) {
-      const a0 = surgeSpin + i * Math.PI;
+      const a0 = tempSpin + i * Math.PI;
       ctx.beginPath();
-      ctx.arc(0, 0, r + 3.8, a0, a0 + 1.45);
+      ctx.arc(0, 0, r + 2.3, a0, a0 + 1.05);
       ctx.stroke();
     }
     ctx.restore();
+  } else if (isPrismatic && !enchantKind) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 2.5, 0, Math.PI * 2);
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = 'rgba(255, 212, 71, 0.65)';
+    ctx.stroke();
   }
 
-  if (ball.bubbleShieldTimer > 0) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(110, 200, 255, 0.85)';
-    ctx.stroke();
-  } else if (enchantColor) {
-    // Rotating segmented elemental aura arcs + 3 orbiting elemental glints (zero setLineDash)
+  // Ring L2 (r + 4.1): Active Elemental Enchantment rotating 3-segment arcs + glints
+  if (enchantKind && enchantColor) {
     const spin = elapsedSeconds * 4.6;
-    const orbitR = r + 4.0;
+    const orbitR = r + 4.1;
     ctx.save();
-    ctx.strokeStyle = hexToRgba(enchantColor, 0.82);
-    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = hexToRgba(enchantColor, 0.76);
+    ctx.lineWidth = 1.65;
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i += 1) {
       const a0 = spin + (i * Math.PI * 2) / 3;
       ctx.beginPath();
-      ctx.arc(0, 0, orbitR, a0, a0 + 1.15);
+      ctx.arc(0, 0, orbitR, a0, a0 + 1.05);
       ctx.stroke();
 
-      const gx = Math.cos(a0 + 1.28) * orbitR;
-      const gy = Math.sin(a0 + 1.28) * orbitR;
+      const gx = Math.cos(a0 + 1.22) * orbitR;
+      const gy = Math.sin(a0 + 1.22) * orbitR;
       ctx.save();
       ctx.translate(gx, gy);
-      ctx.rotate(a0 + 1.28);
+      ctx.rotate(a0 + 1.22);
       if (enchantKind === 'frost-prism') {
-        // Faceted ice diamond glint
         ctx.fillStyle = '#e8fbff';
         ctx.beginPath();
-        ctx.moveTo(0, -2.5);
-        ctx.lineTo(1.8, 0);
-        ctx.lineTo(0, 2.5);
-        ctx.lineTo(-1.8, 0);
+        ctx.moveTo(0, -2.3);
+        ctx.lineTo(1.6, 0);
+        ctx.lineTo(0, 2.3);
+        ctx.lineTo(-1.6, 0);
         ctx.closePath();
         ctx.fill();
       } else if (enchantKind === 'starfall') {
-        // 4-point gilded star spark
         ctx.fillStyle = '#fff2be';
         ctx.beginPath();
-        ctx.moveTo(0, -2.8);
-        ctx.lineTo(0.85, -0.85);
-        ctx.lineTo(2.8, 0);
-        ctx.lineTo(0.85, 0.85);
-        ctx.lineTo(0, 2.8);
-        ctx.lineTo(-0.85, 0.85);
-        ctx.lineTo(-2.8, 0);
-        ctx.lineTo(-0.85, -0.85);
+        ctx.moveTo(0, -2.6);
+        ctx.lineTo(0.8, -0.8);
+        ctx.lineTo(2.6, 0);
+        ctx.lineTo(0.8, 0.8);
+        ctx.lineTo(0, 2.6);
+        ctx.lineTo(-0.8, 0.8);
+        ctx.lineTo(-2.6, 0);
+        ctx.lineTo(-0.8, -0.8);
         ctx.closePath();
         ctx.fill();
       } else if (enchantKind === 'molten-hammer') {
-        // Molten-gold forged ember spark
         ctx.fillStyle = '#ffd166';
         ctx.beginPath();
-        ctx.moveTo(0, -2.6);
-        ctx.lineTo(1.7, 0);
-        ctx.lineTo(0, 2.6);
-        ctx.lineTo(-1.7, 0);
+        ctx.moveTo(0, -2.4);
+        ctx.lineTo(1.6, 0);
+        ctx.lineTo(0, 2.4);
+        ctx.lineTo(-1.6, 0);
         ctx.closePath();
         ctx.fill();
       } else {
-        // Venom-fire glowing ember wisp
         ctx.fillStyle = '#d8ff9e';
         ctx.beginPath();
-        ctx.arc(0, 0, 1.85, 0, Math.PI * 2);
+        ctx.arc(0, 0, 1.7, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
     ctx.restore();
-  } else if (isPrismatic) {
+  }
+
+  // Ring L3 (r + 5.9): Ramp Surge & Diverted Armor-Break restrained twin flow arcs (offset 90° when both active)
+  if ((hasRampSurge || hasDivertedStrike) && !isElevated) {
+    const flowSpin = elapsedSeconds * 5.2;
+    const outerFlowR = r + (enchantKind ? 5.9 : 4.2);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.35;
+    if (hasRampSurge) {
+      ctx.strokeStyle = hexToRgba(theme.accentBright, 0.64);
+      for (let i = 0; i < 2; i += 1) {
+        const a0 = flowSpin + i * Math.PI;
+        ctx.beginPath();
+        ctx.arc(0, 0, outerFlowR, a0, a0 + 1.15);
+        ctx.stroke();
+      }
+    }
+    if (hasDivertedStrike) {
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.72)';
+      const offset = hasRampSurge ? Math.PI * 0.5 : 0;
+      for (let i = 0; i < 2; i += 1) {
+        const a0 = flowSpin + offset + i * Math.PI;
+        ctx.beginPath();
+        ctx.arc(0, 0, outerFlowR + (hasRampSurge ? 0.6 : 0), a0, a0 + 0.95);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Ring L4 (r + 7.2 or r + 4.6): Bubble Shield crisp cyan shell outside inner buff arcs
+  if (ball.bubbleShieldTimer > 0) {
+    const shieldR = r + (enchantKind || hasRampSurge || hasDivertedStrike ? 7.1 : 4.6);
     ctx.beginPath();
-    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(255, 212, 71, 0.78)';
+    ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+    ctx.lineWidth = 1.65;
+    ctx.strokeStyle = 'rgba(110, 200, 255, 0.76)';
     ctx.stroke();
   }
 

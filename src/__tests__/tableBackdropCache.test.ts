@@ -726,4 +726,254 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     expect(p4!.under.width).toBe(0);
     expect(p4!.over.height).toBe(0);
   });
+
+  it('renders upgraded traps, Table 4 Forge gimmicks, dungeon objects, and stacked ball buffs across all 4 tables (DOM & DOM-less)', () => {
+    const factory = (width: number, height: number): OffscreenCanvasLike => {
+      const { ctx } = createMock2dContext();
+      return { width, height, getContext: () => ctx };
+    };
+    const dummyCollider = <
+      T extends 'curse-tile' | 'dungeon-chest' | 'echo-bumper' | 'pickup-mote',
+    >(
+      id: string,
+      x: number,
+      y: number,
+      radius: number,
+      tag: T,
+    ) => ({
+      kind: 'circle' as const,
+      id,
+      tag,
+      x,
+      y,
+      radius,
+      restitution: 0.8,
+      active: true,
+    });
+
+    const backdropCache = new TableBackdropCache(factory);
+    const glowCache = new OffscreenGlowCache(factory);
+
+    for (const tbl of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const sim = createRoomSimulation(640, 9100 + tbl, { tableNumber: tbl });
+      sim.elapsedSeconds = 4.25;
+      sim.waveTransitionTimer = 0.9;
+      sim.pendingWaveSpawns = [
+        {
+          creatureId: 'slime_green',
+          x: 166,
+          y: 260,
+          deck: 'upper',
+          radius: 16,
+          maxHp: 30,
+          attackDamage: 5,
+          chargeDuration: 8,
+          capturable: true,
+          isBoss: tbl === 4,
+          isElite: tbl === 2,
+        },
+      ];
+
+      // Active Curse Tiles (normal & <=2s critical)
+      sim.curseTiles.push(
+        {
+          id: `curse-normal-${tbl}`,
+          casterId: 'e1',
+          x: 120,
+          y: 340,
+          radius: 22,
+          deck: 'upper',
+          ttl: 5.5,
+          maxTtl: 8,
+          dispelled: false,
+          collider: dummyCollider(`curse-normal-${tbl}`, 120, 340, 22, 'curse-tile'),
+        },
+        {
+          id: `curse-urgent-${tbl}`,
+          casterId: 'e2',
+          x: 215,
+          y: 340,
+          radius: 22,
+          deck: 'upper',
+          ttl: 1.4,
+          maxTtl: 8,
+          dispelled: false,
+          collider: dummyCollider(`curse-urgent-${tbl}`, 215, 340, 22, 'curse-tile'),
+        },
+      );
+
+      // Sealed Dungeon Chest, Echo Bumper & Pickup Mote
+      sim.dungeonChest = {
+        id: `chest-${tbl}`,
+        x: 166,
+        y: 410,
+        radius: 15,
+        locks: tbl === 4 ? 1 : ((4 - tbl) as 1 | 2 | 3),
+        maxLocks: 3,
+        hitCooldown: 0,
+        pulse: 0.4,
+        collider: dummyCollider(`chest-${tbl}`, 166, 410, 15, 'dungeon-chest'),
+      };
+      sim.echoBumpers.push({
+        id: `echo-${tbl}`,
+        x: 145,
+        y: 300,
+        radius: 12,
+        hits: 1,
+        maxHits: 3,
+        ttl: 5.2,
+        maxTtl: 10,
+        hitCooldown: 0,
+        pulse: 0.35,
+        collider: dummyCollider(`echo-${tbl}`, 145, 300, 12, 'echo-bumper'),
+      });
+      sim.pickupMotes.push({
+        id: `mote-${tbl}`,
+        x: 188,
+        y: 305,
+        radius: 15,
+        visualRadius: 6,
+        ttl: 4.5,
+        maxTtl: 8,
+        phase: 0.8,
+        collected: false,
+        collider: dummyCollider(`mote-${tbl}`, 188, 305, 15, 'pickup-mote'),
+      });
+
+      // Stacked ball status buffs + Table 4 Forge Anvil heat 2 + active bellows boost
+      sim.world.ball.inLaunchLane = false;
+      sim.world.ball.atPlungerRest = false;
+      sim.world.ball.x = 166;
+      sim.world.ball.y = 920;
+      sim.world.ball.bubbleShieldTimer = 4.0;
+      sim.ballEnchantTimer = 6.0;
+      sim.ballEnchantKind =
+        tbl === 2
+          ? 'frost-prism'
+          : tbl === 3
+            ? 'starfall'
+            : tbl === 4
+              ? 'molten-hammer'
+              : 'venom-fire';
+      sim.temperedBallTimer = 2.0;
+      sim.rampSurgeTimer = 3.0;
+      sim.divertedStrikeTimer = 3.0;
+      sim.bellowsBoostTimer = tbl === 4 ? 4.5 : 0;
+      if (sim.forgeAnvil) {
+        sim.forgeAnvilHeat = 2;
+        sim.forgeAnvil.setHeat(2);
+      }
+
+      const effects = new HudEffectsRenderer();
+      effects.onCombatEvent(
+        {
+          kind: 'pressure-plate-trigger',
+          x: 166,
+          y: 360,
+          value: 12,
+          secondaryValue: 2,
+          targetId: 'pressure-plate-upper',
+        },
+        tbl,
+      );
+      effects.onCombatEvent(
+        {
+          kind: 'curse-tile-dispel',
+          x: 120,
+          y: 340,
+          value: 18,
+          secondaryValue: 1,
+          targetId: 'e1',
+        },
+        tbl,
+      );
+      effects.onCombatEvent(
+        {
+          kind: 'forge-anvil-slam',
+          x: 166,
+          y: 390,
+          value: 24,
+          secondaryValue: 2,
+          targetId: 'forge-anvil',
+        },
+        tbl,
+      );
+      effects.onCombatEvent(
+        {
+          kind: 'prism-laser-fire',
+          x: 166,
+          y: 380,
+          value: 2,
+          secondaryValue: 1,
+          targetId: 'prism-turret',
+        },
+        tbl,
+      );
+      effects.update(0.08);
+
+      // Cached/DOM render pass (retracted guard post + raised guard post)
+      const { ctx, calls } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
+      ).not.toThrow();
+      expect(calls.setLineDash ?? 0).toBe(0);
+
+      sim.guardPost?.activate();
+      const { ctx: raisedCtx, calls: raisedCalls } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(
+          raisedCtx,
+          sim,
+          glowCache,
+          effects,
+          360,
+          640,
+          2,
+          undefined,
+          backdropCache,
+        ),
+      ).not.toThrow();
+      expect(raisedCalls.setLineDash ?? 0).toBe(0);
+
+      // DOM-less direct-render fallback (null canvas factories)
+      const domlessBackdrop = new TableBackdropCache(() => null);
+      const domlessGlow = new OffscreenGlowCache(() => null);
+      const { ctx: domlessCtx, calls: domlessCalls } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(
+          domlessCtx,
+          sim,
+          domlessGlow,
+          effects,
+          360,
+          640,
+          2,
+          undefined,
+          domlessBackdrop,
+        ),
+      ).not.toThrow();
+      expect(domlessCalls.setLineDash ?? 0).toBe(0);
+    }
+
+    // OffscreenGlowCache zeroes canvas dimensions on eviction and clear() for iOS VRAM hygiene
+    const evictionGlow = new OffscreenGlowCache(factory);
+    const firstSprite = evictionGlow.getGlowSprite('#112233', 16, 0.5);
+    expect(firstSprite).not.toBeNull();
+    expect(firstSprite!.width).toBeGreaterThan(0);
+    for (let i = 0; i < 100; i += 1) {
+      evictionGlow.getGlowSprite(`#${(0x100000 + i).toString(16)}`, 16, 0.5);
+    }
+    expect(firstSprite!.width).toBe(0);
+    expect(firstSprite!.height).toBe(0);
+
+    const lastSprite = evictionGlow.getSoftGlowSprite('#ff8c2e');
+    expect(lastSprite!.width).toBe(64);
+    evictionGlow.clear();
+    expect(lastSprite!.width).toBe(0);
+    expect(lastSprite!.height).toBe(0);
+    expect(evictionGlow.getEntryCount()).toBe(0);
+
+    backdropCache.clear();
+    glowCache.clear();
+  });
 });

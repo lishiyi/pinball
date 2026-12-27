@@ -4,15 +4,18 @@ import type { ComboShotTargetState } from '../../tableSimulation';
 import { drawGimmickTag } from '../dungeonGimmickRenderer';
 import { computeBumperJellyScale } from '../jellyMotion';
 import {
+  drawAdditiveGlow,
   drawCachedGlow as drawGlow,
   drawCachedRingGlow as drawRingGlow,
   type OffscreenGlowCache,
 } from '../offscreenCache';
 import {
+  drawBeveledMetalBase,
   drawContactShadowEllipse,
   drawMetalRivet,
   drawPlayfieldInsert,
   drawRecessedWell,
+  drawSolidProgressArc,
   getTableArtTheme,
   hexToRgba,
   SHADOW_COLOR,
@@ -276,37 +279,80 @@ export function renderCampHole(
   tableNumber: TableNumber = 1,
 ): void {
   const theme = getTableArtTheme(tableNumber);
-  const pulse = dimmed
-    ? 0.14
-    : 0.42 + Math.sin(elapsedSeconds * 5) * 0.12 + (holdingBall ? 0.35 : 0);
-  drawGlow(ctx, glowCache, x, y, '#ff9f43', radius * (dimmed ? 1.5 : 2.15), pulse);
+  const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * 4.4);
+  const pulse = dimmed ? 0.12 : 0.3 + breathe * 0.16 + (holdingBall ? 0.34 : 0);
 
-  // Deep recessed campfire pit with beveled metallic rim & warm ember spiral
+  drawAdditiveGlow(
+    ctx,
+    glowCache,
+    x,
+    y,
+    '#ff9234',
+    radius * (dimmed ? 1.45 : 2.2),
+    Math.min(0.75, pulse),
+  );
+
+  // Outer beveled metallic well collar with 4 micro rivets
+  drawBeveledMetalBase(ctx, x, y, radius + 1.8, theme, {
+    rivetCount: 4,
+    rivetRadius: 1.4,
+    rivetOffset: radius + 1.2,
+    lit: holdingBall,
+    outerLip: 2.0,
+  });
+
+  // Multi-layer deep recessed pit with overhanging top-left shadow crescent
   drawRecessedWell(ctx, {
     x,
     y,
-    radius,
+    radius: radius - 0.6,
     rimLight: holdingBall ? '#fff3d4' : theme.metalLight,
     rimDark: theme.metalDark,
-    glowColor: '#ff9f43',
-    glowAlpha: dimmed ? 0.22 : holdingBall ? 0.95 : 0.68,
-    swirlAngle: elapsedSeconds * (holdingBall ? 2.4 : 0.85),
-    swirlArms: 3,
+    glowColor: '#ff9234',
+    glowAlpha: dimmed ? 0.18 : holdingBall ? 0.92 : 0.64,
+    swirlAngle: elapsedSeconds * (holdingBall ? 2.4 : 0.8),
+    swirlArms: dimmed ? 0 : 3,
   });
 
+  // Deep pit bottom breathing warm-orange hearth ember core (replaces raw emoji)
   ctx.save();
   ctx.translate(x, y);
-  ctx.globalAlpha = dimmed ? 0.45 : 1;
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('🔥', 0, 1);
+  const coreR = radius * (dimmed ? 0.34 : 0.44 + breathe * 0.08);
+  const coreGrad = ctx.createRadialGradient(0, 0.5, 0.6, 0, 0.5, coreR);
+  coreGrad.addColorStop(0, dimmed ? 'rgba(255, 224, 178, 0.55)' : '#fff9e0');
+  coreGrad.addColorStop(0.42, dimmed ? 'rgba(255, 146, 52, 0.38)' : '#ff9f43');
+  coreGrad.addColorStop(0.82, dimmed ? 'rgba(120, 42, 16, 0.25)' : '#b83b14');
+  coreGrad.addColorStop(1, 'rgba(20, 8, 6, 0)');
+  ctx.beginPath();
+  ctx.arc(0, 0.5, coreR, 0, Math.PI * 2);
+  ctx.fillStyle = coreGrad;
+  ctx.fill();
+
+  if (!dimmed) {
+    // Miniature layered campfire flame tongue rising from pit hearth
+    const sway = Math.sin(elapsedSeconds * 9.5) * 1.35;
+    ctx.beginPath();
+    ctx.moveTo(0, 4.2);
+    ctx.bezierCurveTo(4.2, 3.6, 3.8, -1.2, sway, -6.2 - breathe * 1.4);
+    ctx.bezierCurveTo(-3.8, -1.2, -4.2, 3.6, 0, 4.2);
+    ctx.closePath();
+    ctx.fillStyle = '#ff9234';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, 3.2);
+    ctx.bezierCurveTo(2.1, 2.5, 1.9, -0.4, sway * 0.5, -3.4);
+    ctx.bezierCurveTo(-1.9, -0.4, -2.1, 2.5, 0, 3.2);
+    ctx.closePath();
+    ctx.fillStyle = '#fff5cc';
+    ctx.fill();
+  }
   ctx.restore();
 
   drawGimmickTag(
     ctx,
     x,
-    y + radius + 8.5,
+    y + radius + 9,
     dimmed ? '上射' : '回血',
     dimmed ? 'muted' : 'loot',
     '#ff9f43',
@@ -318,62 +364,58 @@ export function renderGuardPost(
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
+  elapsedSeconds = 0,
 ): void {
   const r = visual.radius;
   const remaining = visual.remainingFraction ?? 0;
   const theme = getTableArtTheme(tableNumber);
-  const themeColor = theme.accent;
+  const isForge = tableNumber === 4;
+  const themeColor = isForge ? '#ff8c2e' : theme.accent;
 
   if (!visual.lit) {
-    // Retracted flush metallic mechanical hatch / shutter manhole (ZERO dashed circle!)
+    // Retracted flush embedded metallic mechanical manhole cover (4-table craft + rivets, zero dashes)
     ctx.save();
     ctx.translate(visual.x, visual.y);
 
-    // Outer recessed bevel ring flush in playfield
-    const outerGrad = ctx.createLinearGradient(-r, -r, r, r);
-    outerGrad.addColorStop(0, theme.metalLight);
-    outerGrad.addColorStop(0.55, theme.metalDark);
-    outerGrad.addColorStop(1, '#120d19');
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
-    ctx.fillStyle = outerGrad;
-    ctx.fill();
-    ctx.lineWidth = 0.9;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-    ctx.stroke();
+    drawBeveledMetalBase(ctx, 0, 0, r + 0.6, theme, {
+      rivetCount: 4,
+      rivetRadius: 1.1,
+      rivetOffset: r + 0.25,
+      lit: false,
+      outerLip: 1.4,
+    });
 
-    // Recessed dark mechanical iris cavity
-    const wellGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 0.5, 0, 0, r);
-    wellGrad.addColorStop(0, '#2a2436');
-    wellGrad.addColorStop(0.7, '#161220');
-    wellGrad.addColorStop(1, '#0b0812');
+    // Recessed dark mechanical iris cavity matching lower apron finish
+    const wellGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 0.5, 0, 0, r - 0.8);
+    wellGrad.addColorStop(0, isForge ? '#2a2d35' : '#262133');
+    wellGrad.addColorStop(0.7, isForge ? '#17191f' : '#15111f');
+    wellGrad.addColorStop(1, '#09080e');
     ctx.beginPath();
-    ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2);
+    ctx.arc(0, 0, r - 0.9, 0, Math.PI * 2);
     ctx.fillStyle = wellGrad;
     ctx.fill();
 
-    // Three-petal closed metallic shutter seams
-    ctx.strokeStyle = hexToRgba(theme.metalLight, 0.42);
-    ctx.lineWidth = 1.0;
+    // Three-petal closed mechanical shutter seams
+    ctx.strokeStyle = hexToRgba(isForge ? '#8a919e' : theme.metalLight, 0.44);
+    ctx.lineWidth = 0.95;
     for (let i = 0; i < 3; i += 1) {
       const a = -Math.PI / 2 + (Math.PI * 2 * i) / 3;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a) * (r - 1.0), Math.sin(a) * (r - 1.0));
+      ctx.lineTo(Math.cos(a) * (r - 1.2), Math.sin(a) * (r - 1.2));
       ctx.stroke();
     }
 
-    // Inner recessed mechanical ring seam
+    // Inner circular mechanical seam + dormant core indicator
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.lineWidth = 0.9;
+    ctx.arc(0, 0, r * 0.44, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
-    // Dim central unlit indicator pinhole
     ctx.beginPath();
-    ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = hexToRgba(themeColor, 0.35);
+    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(themeColor, 0.34);
     ctx.fill();
 
     ctx.restore();
@@ -381,61 +423,119 @@ export function renderGuardPost(
   }
 
   const postJelly = computeBumperJellyScale(visual.pulse, 0.25);
-  drawGlow(ctx, glowCache, visual.x, visual.y, themeColor, r * 2.8, 0.45 + visual.pulse * 0.4);
+  const pulseWave = 0.5 + 0.5 * Math.sin(elapsedSeconds * (isForge ? 9.5 : 5.5));
+  drawAdditiveGlow(
+    ctx,
+    glowCache,
+    visual.x,
+    visual.y,
+    themeColor,
+    r * (isForge ? 3.1 : 2.7),
+    Math.min(0.72, 0.32 + pulseWave * 0.14 + visual.pulse * 0.35),
+  );
 
   // Ground contact shadow beneath raised pillar
-  drawContactShadowEllipse(ctx, visual.x, visual.y, r * 1.06, r * 0.94, 0.42);
+  drawContactShadowEllipse(ctx, visual.x, visual.y, r * 1.12, r * 0.98, 0.48);
 
   ctx.save();
   ctx.translate(visual.x, visual.y);
 
-  // Recessed outer time-progress bezel track + glowing remaining-time arc
+  // Recessed outer remaining-time solid arc around collar
   if (remaining > 0) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 4.4, 0, Math.PI * 2);
-    ctx.lineWidth = 3.2;
-    ctx.strokeStyle = 'rgba(10, 8, 18, 0.68)';
-    ctx.stroke();
+    drawSolidProgressArc(
+      ctx,
+      0,
+      0,
+      r + 4.3,
+      remaining,
+      remaining < 0.25 ? '#ff5263' : isForge ? '#ffd166' : '#ffbe55',
+      2.2,
+      'rgba(10, 8, 18, 0.72)',
+      3.1,
+    );
+  }
 
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 4.4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining);
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = remaining < 0.25 ? '#ff6464' : '#ffbe55';
-    ctx.stroke();
+  // Table 4 orbiting ember-spark readiness halo around the molten-iron guard post
+  if (isForge) {
+    for (let i = 0; i < 3; i += 1) {
+      const a = elapsedSeconds * 3.6 + (i * Math.PI * 2) / 3;
+      const sr = r + 6.4 + Math.sin(elapsedSeconds * 7 + i) * 0.9;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * sr, Math.sin(a) * sr, 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = i === 0 ? '#fff6d1' : '#ff9c3b';
+      ctx.fill();
+    }
   }
 
   ctx.scale(postJelly.sx, postJelly.sy);
 
-  // Raised 3D metallic glowing guard pillar
-  const collarGrad = ctx.createLinearGradient(-r, -r, r, r);
-  collarGrad.addColorStop(0, theme.metalHighlight);
-  collarGrad.addColorStop(0.5, theme.metalLight);
-  collarGrad.addColorStop(1, theme.metalDark);
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 0.6, 0, Math.PI * 2);
-  ctx.fillStyle = collarGrad;
-  ctx.fill();
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = '#160f20';
-  ctx.stroke();
+  if (isForge) {
+    // Table 4 raised state: Red-hot forged-iron heavy pillar (molten-orange glowing shaft + dark iron crown cap)
+    const shaftGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 0.8, 0, 0, r + 1.1);
+    shaftGrad.addColorStop(0, '#ffd166');
+    shaftGrad.addColorStop(0.55, '#ff7b24');
+    shaftGrad.addColorStop(0.88, '#a62f0c');
+    shaftGrad.addColorStop(1, '#261410');
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = shaftGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = '#181012';
+    ctx.stroke();
 
-  const domeR = Math.max(2.4, r - 2.0);
-  const domeGrad = ctx.createRadialGradient(-domeR * 0.35, -domeR * 0.35, 0.5, 0, 0, domeR);
-  domeGrad.addColorStop(0, '#ffffff');
-  domeGrad.addColorStop(0.35, visual.pulse > 0.25 ? '#ffe694' : theme.accentBright);
-  domeGrad.addColorStop(0.8, visual.pulse > 0.25 ? '#ffbe55' : themeColor);
-  domeGrad.addColorStop(1, theme.accentDeep);
-  ctx.beginPath();
-  ctx.arc(0, 0, domeR, 0, Math.PI * 2);
-  ctx.fillStyle = domeGrad;
-  ctx.fill();
+    // Heavy dark forged-iron crown cap with top-left metallic sheen & bronze rim
+    const capR = Math.max(2.6, r - 2.1);
+    const capGrad = ctx.createLinearGradient(-capR, -capR, capR, capR);
+    capGrad.addColorStop(0, visual.pulse > 0.2 ? '#ffd166' : '#7b8291');
+    capGrad.addColorStop(0.45, '#424650');
+    capGrad.addColorStop(1, '#1a1c22');
+    ctx.beginPath();
+    ctx.arc(0, 0, capR, 0, Math.PI * 2);
+    ctx.fillStyle = capGrad;
+    ctx.fill();
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = '#d97736';
+    ctx.stroke();
 
-  // Top-left specular highlight pinpoint
-  ctx.beginPath();
-  ctx.arc(-domeR * 0.35, -domeR * 0.35, 1.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
+    // Top-left forged steel specular crescent
+    ctx.beginPath();
+    ctx.arc(0, 0, capR - 0.9, Math.PI * 1.05, Math.PI * 1.58);
+    ctx.lineWidth = 1.3;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 245, 224, 0.72)';
+    ctx.stroke();
+  } else {
+    // Tables 1-3 raised 3D metallic glowing guard pillar
+    const collarGrad = ctx.createLinearGradient(-r, -r, r, r);
+    collarGrad.addColorStop(0, theme.metalHighlight);
+    collarGrad.addColorStop(0.5, theme.metalLight);
+    collarGrad.addColorStop(1, theme.metalDark);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 0.6, 0, Math.PI * 2);
+    ctx.fillStyle = collarGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#160f20';
+    ctx.stroke();
+
+    const domeR = Math.max(2.4, r - 2.0);
+    const domeGrad = ctx.createRadialGradient(-domeR * 0.35, -domeR * 0.35, 0.5, 0, 0, domeR);
+    domeGrad.addColorStop(0, '#ffffff');
+    domeGrad.addColorStop(0.35, visual.pulse > 0.25 ? '#ffe694' : theme.accentBright);
+    domeGrad.addColorStop(0.8, visual.pulse > 0.25 ? '#ffbe55' : themeColor);
+    domeGrad.addColorStop(1, theme.accentDeep);
+    ctx.beginPath();
+    ctx.arc(0, 0, domeR, 0, Math.PI * 2);
+    ctx.fillStyle = domeGrad;
+    ctx.fill();
+
+    // Top-left specular highlight pinpoint
+    ctx.beginPath();
+    ctx.arc(-domeR * 0.35, -domeR * 0.35, 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  }
 
   ctx.restore();
 }

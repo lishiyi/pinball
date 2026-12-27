@@ -535,3 +535,195 @@ export function drawRecessedWell(
 
   ctx.restore();
 }
+
+export function traceRegularPolygon(
+  ctx: CanvasRenderingContext2D,
+  sides: number,
+  radius: number,
+  rotationOffset = 0,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < sides; i += 1) {
+    const a = rotationOffset + (i * Math.PI * 2) / sides;
+    const px = Math.cos(a) * radius;
+    const py = Math.sin(a) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+export interface BeveledMetalBaseOptions {
+  readonly sides?: number;
+  readonly rotation?: number;
+  readonly rivetCount?: number;
+  readonly rivetRadius?: number;
+  readonly rivetOffset?: number;
+  readonly lit?: boolean;
+  readonly outerLip?: number;
+}
+
+/**
+ * Draws a recessed dark socket + top-left 35° brushed metallic beveled housing
+ * with crisp 1px specular rim and evenly distributed countersunk rivets.
+ * Zero shadowBlur, zero ctx.filter, zero setLineDash.
+ */
+export function drawBeveledMetalBase(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  theme: TableArtTheme,
+  options?: BeveledMetalBaseOptions,
+): void {
+  const sides = options?.sides ?? 0;
+  const rotation = options?.rotation ?? 0;
+  const rivetCount = options?.rivetCount ?? 4;
+  const rivetRadius = options?.rivetRadius ?? 1.55;
+  const rivetOffset = options?.rivetOffset ?? radius - 0.8;
+  const lit = options?.lit ?? false;
+  const outerLip = options?.outerLip ?? 2.4;
+
+  const trace = (r: number) => {
+    if (sides >= 3) {
+      traceRegularPolygon(ctx, sides, r, rotation);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+    }
+  };
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Subtle lower-right catch-light so housing looks milled into the board
+  ctx.save();
+  ctx.translate(0.75, 1.05);
+  trace(radius + outerLip + 0.3);
+  ctx.strokeStyle = 'rgba(255, 250, 236, 0.16)';
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+  ctx.restore();
+
+  // Deep recessed outer dark socket collar
+  trace(radius + outerLip);
+  ctx.fillStyle = 'rgba(10, 9, 16, 0.88)';
+  ctx.fill();
+
+  // Brushed metallic beveled body (unified top-left 35° light)
+  const metalGrad = ctx.createLinearGradient(-radius, -radius, radius, radius);
+  metalGrad.addColorStop(0, lit ? theme.metalHighlight : theme.metalLight);
+  metalGrad.addColorStop(0.45, lit ? theme.metalLight : theme.metalMid);
+  metalGrad.addColorStop(0.84, theme.metalDark);
+  metalGrad.addColorStop(1, theme.metalShadow);
+  trace(radius + 1.0);
+  ctx.fillStyle = metalGrad;
+  ctx.fill();
+  ctx.lineWidth = 1.0;
+  ctx.strokeStyle = 'rgba(10, 8, 16, 0.78)';
+  ctx.stroke();
+
+  // Crisp 1px top-left bright bevel highlight edge
+  ctx.beginPath();
+  ctx.arc(0, 0, radius + 0.45, Math.PI * 0.92, Math.PI * 1.62);
+  ctx.lineWidth = 1.05;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle =
+    theme.tableNumber === 4 ? 'rgba(217, 152, 98, 0.48)' : 'rgba(255, 252, 240, 0.48)';
+  ctx.stroke();
+
+  // Evenly distributed countersunk rivets (antique bronze on Table 4)
+  if (rivetCount > 0) {
+    const rLight = theme.tableNumber === 4 ? '#d97736' : theme.metalLight;
+    const rDark = theme.tableNumber === 4 ? '#5c2a12' : theme.metalDark;
+    const rHi = theme.tableNumber === 4 ? '#ffd166' : theme.metalHighlight;
+    for (let i = 0; i < rivetCount; i += 1) {
+      const a = Math.PI * 0.25 + (i * Math.PI * 2) / rivetCount;
+      drawMetalRivet(
+        ctx,
+        Math.cos(a) * rivetOffset,
+        Math.sin(a) * rivetOffset,
+        rivetRadius,
+        rLight,
+        rDark,
+        rHi,
+      );
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a recessed dark ring track with a smooth solid progress arc (zero setLineDash).
+ */
+export function drawSolidProgressArc(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  fraction: number,
+  activeColor: string,
+  lineWidth: number,
+  trackColor = 'rgba(8, 6, 16, 0.72)',
+  trackWidth = lineWidth + 1.0,
+): void {
+  const clamped = Math.max(0, Math.min(1, fraction));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = trackColor;
+  ctx.lineWidth = trackWidth;
+  ctx.stroke();
+
+  if (clamped > 0.015) {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clamped);
+    ctx.strokeStyle = activeColor;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws solid rotating geometric rune arc segments + optional orbiting beads (zero setLineDash).
+ */
+export function drawRotatingRuneSegments(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  segments: number,
+  rotation: number,
+  arcSpanRatio: number,
+  strokeColor: string,
+  lineWidth: number,
+  beadColor?: string,
+  beadRadius = 1.6,
+): void {
+  const step = (Math.PI * 2) / Math.max(1, segments);
+  const arcLen = step * Math.max(0.15, Math.min(0.85, arcSpanRatio));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < segments; i += 1) {
+    const a0 = i * step;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, a0, a0 + arcLen);
+    ctx.stroke();
+    if (beadColor) {
+      const ba = a0 + arcLen + (step - arcLen) * 0.5;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ba) * radius, Math.sin(ba) * radius, beadRadius, 0, Math.PI * 2);
+      ctx.fillStyle = beadColor;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}

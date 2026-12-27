@@ -79,6 +79,7 @@ export function renderMushroomBumper(
   const isCrystal =
     visual.label === '💎' || (!isGolden && tableNumber === 2 && visual.label !== '✦');
   const isStar = visual.label === '✦' || (!isGolden && tableNumber === 3 && visual.label !== '💎');
+  const isForge = !isGolden && !isCrystal && !isStar && tableNumber === 4;
   const theme = getTableArtTheme(tableNumber);
 
   const baseGlow = isGolden
@@ -87,9 +88,13 @@ export function renderMushroomBumper(
       ? '#6ec8ff'
       : isStar
         ? '#c490ff'
-        : lampPulse > 0.2
-          ? '#ffbe55'
-          : '#ff7b6b';
+        : isForge
+          ? lampPulse > 0.2
+            ? '#ffd166'
+            : '#ff8c2e'
+          : lampPulse > 0.2
+            ? '#ffbe55'
+            : '#ff7b6b';
 
   drawGlow(
     ctx,
@@ -98,7 +103,7 @@ export function renderMushroomBumper(
     visual.y,
     baseGlow,
     r * (isGolden ? 2.5 : 2.2),
-    (isGolden ? 0.52 : 0.34) + lampPulse * 0.48,
+    (isGolden ? 0.52 : isForge ? 0.3 : 0.34) + lampPulse * 0.48,
   );
   if (lampPulse > 0.08 || isGolden) {
     drawRingGlow(
@@ -124,27 +129,30 @@ export function renderMushroomBumper(
 
   ctx.scale(jelly.sx, jelly.sy);
 
-  // 2. Translucent backlit lower bumper skirt
-  const skirtGrad = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r + 1.8);
-  skirtGrad.addColorStop(0, hexToRgba(baseGlow, 0.25));
-  skirtGrad.addColorStop(0.7, hexToRgba(baseGlow, 0.55 + lampPulse * 0.35));
-  skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.85)');
+  // 2. Translucent backlit lower bumper skirt (molten lava skirt on Table 4)
+  const skirtGrad = ctx.createRadialGradient(0, 0, r * 0.52, 0, 0, r + 2.0);
+  skirtGrad.addColorStop(0, hexToRgba(isForge ? '#ffd166' : baseGlow, 0.3));
+  skirtGrad.addColorStop(
+    0.68,
+    hexToRgba(isForge ? '#e85d1a' : baseGlow, (isForge ? 0.62 : 0.55) + lampPulse * 0.35),
+  );
+  skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.88)');
   ctx.beginPath();
-  ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
+  ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
   ctx.fillStyle = skirtGrad;
   ctx.fill();
 
-  // 3. Brushed silver/bronze/brass metallic clamping ring
+  // 3. Brushed silver/bronze/brass/forged-steel metallic clamping ring
   const ringGrad = ctx.createLinearGradient(-r, -r, r, r);
-  ringGrad.addColorStop(0, isGolden ? '#fff4c4' : theme.metalHighlight);
-  ringGrad.addColorStop(0.45, isGolden ? '#e8b648' : theme.metalLight);
+  ringGrad.addColorStop(0, isGolden ? '#fff4c4' : isForge ? '#8b92a0' : theme.metalHighlight);
+  ringGrad.addColorStop(0.45, isGolden ? '#e8b648' : isForge ? '#4a4e57' : theme.metalLight);
   ringGrad.addColorStop(1, isGolden ? '#7d520b' : theme.metalDark);
   ctx.beginPath();
   ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2);
   ctx.fillStyle = ringGrad;
   ctx.fill();
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = 'rgba(12, 8, 18, 0.78)';
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = 'rgba(12, 8, 18, 0.82)';
   ctx.stroke();
 
   // 4. 3D Domed Radial-Gradient Cap (lit from top-left 35°)
@@ -165,6 +173,12 @@ export function renderMushroomBumper(
     capGrad.addColorStop(0.32, visual.pulse > 0.2 ? '#dfb8ff' : '#946cf2');
     capGrad.addColorStop(0.78, '#4a298a');
     capGrad.addColorStop(1, '#22114a');
+  } else if (isForge) {
+    // Deep carbon-steel furnace lid cap (heats softly at crown on impact)
+    capGrad.addColorStop(0, lampPulse > 0.25 ? '#ffb469' : '#7a808e');
+    capGrad.addColorStop(0.38, lampPulse > 0.25 ? '#6d4b3a' : '#4a4e57');
+    capGrad.addColorStop(0.8, '#282b33');
+    capGrad.addColorStop(1, '#14161b');
   } else {
     capGrad.addColorStop(0, '#ffd8c2');
     capGrad.addColorStop(0.35, visual.pulse > 0.2 ? '#ffbe55' : '#f06757');
@@ -177,7 +191,7 @@ export function renderMushroomBumper(
   ctx.fillStyle = capGrad;
   ctx.fill();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(18, 10, 26, 0.55)';
+  ctx.strokeStyle = 'rgba(18, 10, 26, 0.58)';
   ctx.stroke();
 
   // 5. Table-specific cap surface craft details
@@ -238,6 +252,52 @@ export function renderMushroomBumper(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('✦', 0, 0.6);
+  } else if (isForge) {
+    // Forged carbon-steel furnace lid: bronze retaining ring + 4 bronze rivets + molten ember core
+    ctx.beginPath();
+    ctx.arc(0, 0, capR * 0.72, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(217, 119, 54, 0.62)';
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+
+    // Crossed forged vent grooves
+    ctx.strokeStyle = 'rgba(12, 10, 14, 0.75)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-capR * 0.56, 0);
+    ctx.lineTo(capR * 0.56, 0);
+    ctx.moveTo(0, -capR * 0.56);
+    ctx.lineTo(0, capR * 0.56);
+    ctx.stroke();
+
+    // 4 antique-bronze dome rivets around the furnace cap perimeter
+    const rivDist = capR * 0.68;
+    for (let i = 0; i < 4; i += 1) {
+      const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+      drawMetalRivet(
+        ctx,
+        Math.cos(a) * rivDist,
+        Math.sin(a) * rivDist,
+        1.55,
+        '#d97736',
+        '#5c2a12',
+        '#ffd166',
+      );
+    }
+
+    // Glowing recessed molten-gold hearth center jewel
+    const coreR = Math.max(2.6, capR * 0.34);
+    const coreGrad = ctx.createRadialGradient(-0.8, -0.8, 0.3, 0, 0, coreR);
+    coreGrad.addColorStop(0, '#fff7dc');
+    coreGrad.addColorStop(0.45, lampPulse > 0.18 ? '#ffd166' : '#ff8c2e');
+    coreGrad.addColorStop(1, '#7a240e');
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fillStyle = coreGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(18, 12, 10, 0.75)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
   } else {
     // Glossy organic mushroom cap spots with warm highlight
     ctx.fillStyle = 'rgba(255, 246, 224, 0.9)';
@@ -257,7 +317,7 @@ export function renderMushroomBumper(
   ctx.arc(0, 0, capR - 1.4, Math.PI * 1.08, Math.PI * 1.56);
   ctx.lineWidth = 2.0;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
+  ctx.strokeStyle = isForge ? 'rgba(255, 236, 210, 0.48)' : 'rgba(255, 255, 255, 0.56)';
   ctx.stroke();
 
   ctx.restore();

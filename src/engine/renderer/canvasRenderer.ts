@@ -524,9 +524,16 @@ export function renderPinballFrame(
           0.13 + smoothedRing * 0.14,
         );
       }
-      renderMyceliumRing(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber);
+      renderMyceliumRing(
+        ctx,
+        vis,
+        sim.elapsedSeconds,
+        glowCache,
+        sim.tableNumber,
+        sim.bellowsBoostTimer,
+      );
     } else if (vis.type === 'guard-post') {
-      renderGuardPost(ctx, vis, glowCache, sim.tableNumber);
+      renderGuardPost(ctx, vis, glowCache, sim.tableNumber, sim.elapsedSeconds);
     } else if (vis.type === 'prism-reflector') {
       renderPrismReflector(ctx, vis, glowCache);
     } else if (vis.type === 'star-wheel') {
@@ -534,7 +541,11 @@ export function renderPinballFrame(
     } else if (vis.type === 'rune-gate') {
       renderRuneGate(ctx, vis, sim.elapsedSeconds, glowCache);
     } else if (vis.type === 'pressure-plate') {
-      renderPressurePlate(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber);
+      const smoothedPlate = realism.sampleIncandescent(
+        vis.id,
+        vis.lit ? 0.65 + vis.pulse * 0.35 : vis.pulse,
+      );
+      renderPressurePlate(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber, smoothedPlate);
     } else if (vis.type === 'brazier') {
       const smoothedBrazier = realism.sampleIncandescent(
         vis.id,
@@ -559,13 +570,19 @@ export function renderPinballFrame(
           0.14 + smoothedBrazier * 0.13,
         );
       }
-      renderBrazier(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber);
+      renderBrazier(ctx, vis, sim.elapsedSeconds, glowCache, sim.tableNumber, smoothedBrazier);
     } else if (vis.type === 'spore-geyser') {
-      renderSporeGeyser(ctx, vis, sim.elapsedSeconds, glowCache);
+      const smoothedGeyser = realism.sampleIncandescent(
+        vis.id,
+        vis.lit || vis.phase === 'erupting' ? 0.92 : (vis.phaseProgress ?? 0) * 0.65,
+      );
+      renderSporeGeyser(ctx, vis, sim.elapsedSeconds, glowCache, smoothedGeyser);
     } else if (vis.type === 'prism-turret') {
-      renderPrismTurret(ctx, vis, glowCache, sim.elapsedSeconds);
+      const smoothedPrism = realism.sampleIncandescent(vis.id, vis.pulse);
+      renderPrismTurret(ctx, vis, glowCache, sim.elapsedSeconds, smoothedPrism);
     } else if (vis.type === 'gravity-well') {
-      renderGravityWell(ctx, vis, glowCache);
+      const smoothedWell = realism.sampleIncandescent(vis.id, vis.pulse);
+      renderGravityWell(ctx, vis, glowCache, smoothedWell);
     } else if (vis.type === 'forge-anvil') {
       const heat = Math.max(0, Math.min(3, vis.charge ?? 0));
       const smoothedAnvil = realism.sampleIncandescent(
@@ -583,7 +600,7 @@ export function renderPinballFrame(
           0.14 + smoothedAnvil * 0.14,
         );
       }
-      renderForgeAnvil(ctx, vis, glowCache, sim.elapsedSeconds);
+      renderForgeAnvil(ctx, vis, glowCache, sim.elapsedSeconds, smoothedAnvil);
     }
   }
   if (layout.campHole) {

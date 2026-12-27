@@ -52,18 +52,18 @@ function getVaultPalette(tableNumber: TableNumber): VaultPalette {
   }
   if (tableNumber === 4) {
     return {
-      frameBase: '#665b63',
-      frameHi: '#d4c3be',
-      frameDark: '#24191c',
+      frameBase: '#4a4e57',
+      frameHi: '#d97736',
+      frameDark: '#22252b',
       accent: '#ff8c2e',
       accentSoft: 'rgba(255, 140, 46, 0.35)',
-      cellarTop: '#1a0c0a',
-      cellarBot: '#2e1510',
+      cellarTop: '#14151a',
+      cellarBot: '#241a18',
       targetTop: '#ff9d47',
-      targetSide: '#8c3518',
-      targetPip: '#fff0c8',
-      gateMetal: '#7a6c73',
-      gateHi: '#e8d8d0',
+      targetSide: '#7a2f16',
+      targetPip: '#ffd166',
+      gateMetal: '#5a606d',
+      gateHi: '#d8dfe8',
     };
   }
   // Table 1: Antique bronze + glowing mossy vine

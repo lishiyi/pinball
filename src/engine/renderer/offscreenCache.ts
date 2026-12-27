@@ -35,7 +35,12 @@ export class OffscreenGlowCache {
     if (this.cache.size >= MAX_CACHE_ENTRIES) {
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey !== undefined) {
+        const evicted = this.cache.get(oldestKey);
         this.cache.delete(oldestKey);
+        if (evicted) {
+          evicted.width = 0;
+          evicted.height = 0;
+        }
       }
     }
     this.cache.set(key, canvas);
@@ -214,6 +219,10 @@ export class OffscreenGlowCache {
   }
 
   clear(): void {
+    for (const canvas of this.cache.values()) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     this.cache.clear();
   }
 }
