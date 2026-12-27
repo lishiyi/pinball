@@ -578,6 +578,12 @@ export function respawnWave(sim: RoomSimulation): void {
     enemy.chargeProgress = 0;
     enemy.hitFlash = 0;
     enemy.squash = 0;
+    enemy.hitSquashTimer = 0;
+    enemy.breakStunTimer = 0;
+    enemy.chargeCutFrom = 0;
+    enemy.chargeCutTimer = 0;
+    enemy.burnFlashTimer = 0;
+    enemy.burnFlashKind = 0;
     enemy.collider.active = true;
   }
   sim.activeEnemyIndex = 0;

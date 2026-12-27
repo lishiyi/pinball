@@ -1,9 +1,10 @@
 import { formatHeartsText, type TableNumber } from '../../data/biomes';
-import { getCreature } from '../../data/creatures';
+import { type ElementType, getCreature } from '../../data/creatures';
 import { DECK_SPLIT_Y } from '../cameraController';
 import type { CombatEventSlot } from '../combatEvents';
 import { getRankUnlockLabel } from '../rankSystem';
 import type { RoomSimulation } from '../tableSimulation';
+import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
 import { drawRotatingRuneSegments, getTableArtTheme, hexToRgba } from './playfieldInserts';
 import { TableRealismState } from './realismEffects';
 
@@ -41,7 +42,7 @@ interface ShockwaveRingSlot {
   maxLife: number;
   color: string;
   lineWidth: number;
-  style: 'ring' | 'spikes' | 'rune';
+  style: 'ring' | 'spikes' | 'rune' | 'starburst';
 }
 
 /**
@@ -56,12 +57,13 @@ export class HudEffectsRenderer {
   private readonly screenTexts: FloatingTextSlot[];
   private skillFlash = 0;
   private ultOverlayTimer = 0;
-  private ultOverlayDuration = 0.28;
+  private ultOverlayDuration = 0.45;
   private ultOverlayDeckY = 0;
   private ultOriginX = 180;
   private ultOriginY = 320;
   private ultColor = '#ffbe55';
   private ultAccentColor = '#fff8ec';
+  private ultElement: ElementType = 'star';
   private damageEdgeFlash = 0;
   private drainBottomFlash = 0;
   private shakeTimer = 0;
@@ -137,7 +139,7 @@ export class HudEffectsRenderer {
     color: string,
     duration = 0.28,
     lineWidth = 2.6,
-    style: 'ring' | 'spikes' | 'rune' = 'ring',
+    style: 'ring' | 'spikes' | 'rune' | 'starburst' = 'ring',
   ): void {
     for (let i = 0; i < this.rings.length; i += 1) {
       const slot = this.rings[i]!;
@@ -289,25 +291,36 @@ export class HudEffectsRenderer {
           1.0,
         );
         break;
-      case 'enemy-hit':
-        this.spawnBurst(event.x, event.y, event.secondaryValue > 0 ? 10 : 6, '#ff7b6b', 160);
+      case 'enemy-hit': {
+        const hitTheme = getTableArtTheme(tableNumber);
+        const isCritHit = event.secondaryValue > 0;
+        // 3-5 table-themed debris sparks (more on crits)
+        this.spawnBurst(
+          event.x,
+          event.y,
+          isCritHit ? 5 : 4,
+          isCritHit ? '#ffe58f' : hitTheme.accent,
+          isCritHit ? 175 : 145,
+        );
         this.spawnRing(
           event.x,
           event.y,
           12,
-          event.secondaryValue > 0 ? 42 : 30,
-          event.secondaryValue > 0 ? '#ffbe55' : '#ff7b6b',
-          0.24,
-          event.secondaryValue > 0 ? 3 : 2.2,
+          isCritHit ? 44 : 28,
+          isCritHit ? '#ffbe55' : hitTheme.accent,
+          0.25,
+          isCritHit ? 3.0 : 2.1,
+          isCritHit ? 'starburst' : 'ring',
         );
         this.spawnText(
           event.x,
           event.y - 16,
           `-${Math.round(event.value)}`,
-          event.secondaryValue > 0 ? '#ffbe55' : '#fff8ec',
-          event.secondaryValue > 0 ? 1.22 : 1,
+          isCritHit ? '#ffbe55' : '#fff8ec',
+          isCritHit ? 1.22 : 1,
         );
         break;
+      }
       case 'enemy-defeated':
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
         this.spawnRing(event.x, event.y, 14, 54, '#5bd1a4', 0.36, 3.2);
@@ -327,12 +340,12 @@ export class HudEffectsRenderer {
         break;
       case 'mercy-break':
         this.spawnBurst(event.x, event.y, 10, '#ff7eb6', 165);
-        this.spawnRing(event.x, event.y, 12, 46, '#ff7eb6', 0.34, 3);
+        this.spawnRing(event.x, event.y, 12, 46, '#ff7eb6', 0.34, 3, 'starburst');
         this.spawnText(event.x, event.y - 24, '防误杀破防 💖', '#ff7eb6', 1.12);
         break;
       case 'enemy-break':
-        this.spawnBurst(event.x, event.y, 9, '#6ec8ff', 155);
-        this.spawnRing(event.x, event.y, 12, 46, '#6ec8ff', 0.34, 3);
+        this.spawnBurst(event.x, event.y, 9, '#6ec8ff', 165);
+        this.spawnRing(event.x, event.y, 12, 50, '#ffe58f', 0.36, 3.1, 'starburst');
         this.spawnText(
           event.x,
           event.y - 22,
@@ -421,13 +434,14 @@ export class HudEffectsRenderer {
         const cfg = event.targetId ? getCreature(event.targetId) : null;
         const primary = cfg?.color ?? '#ffbe55';
         const accent = cfg?.accentColor ?? '#fff8ec';
-        this.ultOverlayDuration = 0.28;
-        this.ultOverlayTimer = 0.28;
+        this.ultOverlayDuration = 0.45;
+        this.ultOverlayTimer = 0.45;
         this.ultOverlayDeckY = event.y < DECK_SPLIT_Y ? 0 : DECK_SPLIT_Y;
         this.ultOriginX = event.x;
         this.ultOriginY = event.y;
         this.ultColor = primary;
         this.ultAccentColor = accent;
+        this.ultElement = cfg?.element ?? 'star';
         this.triggerShake(6.5, 0.24);
         this.spawnBurst(event.x, event.y, 20, primary, 260);
         this.spawnRing(event.x, event.y, 18, 148, primary, 0.36, 4.4);
@@ -1305,7 +1319,11 @@ export class HudEffectsRenderer {
     }
   }
 
-  renderPlayfieldEffects(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+  renderPlayfieldEffects(
+    ctx: CanvasRenderingContext2D,
+    sim: RoomSimulation,
+    glowCache?: OffscreenGlowCache,
+  ): void {
     if (this.skillFlash > 0) {
       ctx.save();
       ctx.fillStyle = `rgba(255, 190, 85, ${(this.skillFlash * 0.22).toFixed(3)})`;
@@ -1313,7 +1331,7 @@ export class HudEffectsRenderer {
       ctx.restore();
     }
 
-    // ~0.28s same-deck ultimate ceremony: darken veil + crisp flash + radial bright shockwave (zero shadowBlur/filter)
+    // 0.45s same-deck ultimate ceremony: brief veil + crisp flash + expanding Leader Element Miniature Crest Ripple
     if (this.ultOverlayTimer > 0) {
       const progress = 1 - this.ultOverlayTimer / Math.max(0.01, this.ultOverlayDuration);
       const easeOut = 1 - (1 - progress) * (1 - progress);
@@ -1325,19 +1343,23 @@ export class HudEffectsRenderer {
       ctx.rect(0, deckTop, sim.layout.width, deckHeight);
       ctx.clip();
 
-      const darkAlpha = (1 - progress) * (1 - progress) * 0.48;
-      ctx.fillStyle = `rgba(12, 8, 22, ${darkAlpha.toFixed(3)})`;
-      ctx.fillRect(0, deckTop, sim.layout.width, deckHeight);
+      // Subtle same-deck dim veil decays within first 62% so playfield stays crystal-clear
+      if (progress < 0.65) {
+        const vp = progress / 0.65;
+        const darkAlpha = (1 - vp) * (1 - vp) * 0.44;
+        ctx.fillStyle = `rgba(12, 8, 22, ${darkAlpha.toFixed(3)})`;
+        ctx.fillRect(0, deckTop, sim.layout.width, deckHeight);
+      }
 
-      if (progress < 0.28) {
-        const flashAlpha = (1 - progress / 0.28) * 0.34;
+      if (progress < 0.2) {
+        const flashAlpha = (1 - progress / 0.2) * 0.32;
         ctx.fillStyle = `rgba(255, 250, 236, ${flashAlpha.toFixed(3)})`;
         ctx.fillRect(0, deckTop, sim.layout.width, deckHeight);
       }
 
-      const outerR = 26 + 215 * easeOut;
+      const outerR = 24 + 190 * easeOut;
       const innerR = Math.max(2, outerR * 0.56);
-      const ringAlpha = (1 - progress) * 0.72;
+      const ringAlpha = (1 - progress) * 0.68;
       const grad = ctx.createRadialGradient(
         this.ultOriginX,
         this.ultOriginY,
@@ -1347,27 +1369,139 @@ export class HudEffectsRenderer {
         outerR,
       );
       grad.addColorStop(0, hexToRgba(this.ultColor, 0));
-      grad.addColorStop(0.55, hexToRgba(this.ultColor, ringAlpha * 0.52));
-      grad.addColorStop(0.84, hexToRgba(this.ultAccentColor, ringAlpha));
+      grad.addColorStop(0.58, hexToRgba(this.ultColor, ringAlpha * 0.44));
+      grad.addColorStop(0.86, hexToRgba(this.ultAccentColor, ringAlpha * 0.85));
       grad.addColorStop(1, hexToRgba(this.ultAccentColor, 0));
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(this.ultOriginX, this.ultOriginY, outerR, 0, Math.PI * 2);
       ctx.fill();
+
+      // Expanding Leader Element Miniature Crest (additive glow + crisp translucent geometric seal)
+      const crestR = 22 + 116 * easeOut;
+      const crestAlpha = Math.max(0, (1 - progress) * (1 - progress * 0.35));
+      if (glowCache && crestAlpha > 0.04) {
+        drawAdditiveGlow(
+          ctx,
+          glowCache,
+          this.ultOriginX,
+          this.ultOriginY,
+          this.ultColor,
+          crestR * 1.12,
+          crestAlpha * 0.42,
+        );
+      }
+
+      ctx.save();
+      ctx.translate(this.ultOriginX, this.ultOriginY);
+      ctx.rotate(easeOut * 0.48);
+      ctx.globalAlpha = crestAlpha * 0.82;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Outer & inner precision engraved seal rings
+      ctx.strokeStyle = this.ultColor;
+      ctx.lineWidth = Math.max(1.2, 3.0 * (1 - progress * 0.5));
+      ctx.beginPath();
+      ctx.arc(0, 0, crestR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = this.ultAccentColor;
+      ctx.lineWidth = Math.max(0.9, 1.6 * (1 - progress * 0.4));
+      ctx.beginPath();
+      ctx.arc(0, 0, crestR * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Element-specific geometric emblem silhouette
+      const elem = this.ultElement;
+      const points = elem === 'water' ? 6 : elem === 'leaf' ? 4 : 8;
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i += 1) {
+        const a = (i * Math.PI) / points - Math.PI / 2;
+        const rad =
+          i % 2 === 0
+            ? crestR * (elem === 'leaf' ? 0.94 : 0.96)
+            : crestR * (elem === 'fire' ? 0.44 : elem === 'water' ? 0.56 : 0.36);
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = this.ultAccentColor;
+      ctx.lineWidth = Math.max(1.1, 2.3 * (1 - progress * 0.45));
+      ctx.stroke();
+
+      // 4 cardinal accent beads on seal perimeter
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(
+          Math.cos(a) * crestR,
+          Math.sin(a) * crestR,
+          Math.max(1.4, 3.2 * (1 - progress * 0.5)),
+          0,
+          Math.PI * 2,
+        );
+        ctx.fillStyle = '#fff9e6';
+        ctx.fill();
+      }
+      ctx.restore();
+
       ctx.restore();
     }
 
-    // Expanding shockwave hit-rings, erupting spike volleys, and counter-rune rings (zero shadowBlur)
+    // Expanding shockwave hit-rings, erupting spike volleys, starburst break waves & counter-rune rings
     for (let i = 0; i < this.rings.length; i += 1) {
       const r = this.rings[i]!;
       if (!r.active) continue;
       const progress = 1 - Math.max(0, r.life / r.maxLife);
       const eased = 1 - (1 - progress) * (1 - progress);
       const curRadius = r.startRadius + (r.endRadius - r.startRadius) * eased;
-      const alpha = (1 - progress) * 0.84;
+      const alpha = (1 - progress) * 0.86;
       ctx.save();
       ctx.globalAlpha = alpha;
-      if (r.style === 'spikes') {
+      if (r.style === 'starburst') {
+        // Sharp 4-point starburst impact wave for break interrupts & heavy crits
+        ctx.save();
+        ctx.translate(r.x, r.y);
+        ctx.rotate(Math.PI / 4 + progress * 0.25);
+        const outer = curRadius * 1.15;
+        const inner = curRadius * 0.26;
+        ctx.beginPath();
+        for (let s = 0; s < 8; s += 1) {
+          const a = (s * Math.PI) / 4;
+          const d = s % 2 === 0 ? outer : inner;
+          const px = Math.cos(a) * d;
+          const py = Math.sin(a) * d;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = Math.max(1.2, r.lineWidth * (1 - progress * 0.55));
+        ctx.stroke();
+
+        // Secondary crisp inner white burst cross
+        ctx.beginPath();
+        for (let s = 0; s < 4; s += 1) {
+          const a = (s * Math.PI) / 2;
+          ctx.moveTo(Math.cos(a) * (inner * 0.65), Math.sin(a) * (inner * 0.65));
+          ctx.lineTo(Math.cos(a) * (outer * 0.92), Math.sin(a) * (outer * 0.92));
+        }
+        ctx.strokeStyle = '#fff8e6';
+        ctx.lineWidth = Math.max(1.0, 2.0 * (1 - progress * 0.5));
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+
+        // Crisp shockwave perimeter
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, curRadius * 0.84, 0, Math.PI * 2);
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = Math.max(1, r.lineWidth * 0.65 * (1 - progress * 0.5));
+        ctx.stroke();
+      } else if (r.style === 'spikes') {
         // 6 short 3D beveled ground-spike silhouettes erupting radially around the triggered pressure plate
         const spikeLen = (1 - progress * 0.35) * 10.5;
         const spikeHalfW = 2.6;

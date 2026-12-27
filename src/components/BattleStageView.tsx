@@ -117,7 +117,10 @@ export function BattleStageView({
     : 0;
   const leaderCdSec = Math.ceil(hud.ultCooldown);
   const leaderOnCooldown = Boolean(leaderUlt && hud.ultCooldown > 0.05);
-  const leaderFullOnCooldown = Boolean(leaderUlt?.energyFull && leaderOnCooldown);
+  const leaderCdFrac = leaderOnCooldown
+    ? Math.max(0, Math.min(1, hud.ultCooldown / Math.max(1, hud.ultCooldownMax)))
+    : 0;
+  const leaderCdDeg = Math.round(leaderCdFrac * 360);
   const leaderCastable = Boolean(leaderUlt?.ready && leaderUlt.hasValidTarget);
   const leaderStandby = Boolean(leaderUlt?.ready && !leaderUlt.hasValidTarget);
   const leftSupport = hud.supports[0] ?? null;
@@ -165,13 +168,13 @@ export function BattleStageView({
         onRerollSeed={onRerollSeed}
       />
 
-      {/* Symmetrical Battle Bottom Bar: Far-Left Nudge | Center Leader Ult (+ Support Badges) | Far-Right Mode */}
+      {/* Symmetrical Battle Bottom Bar: Far-Left Nudge | Center Leader Ult (+ Pass-Through Support Medallions) */}
       <footer
         data-testid="battle-bottom-bar"
-        className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/10"
+        className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/15"
       >
-        <div className="mx-auto grid h-[64px] w-full max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-1 px-2">
-          {/* Left Wing: Far-left Nudge button + inner pass-through Left Support badge */}
+        <div className="mx-auto grid h-[64px] w-full max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-1 px-1.5">
+          {/* Left Wing: Far-left Nudge button + inner pass-through Left Support medallion */}
           <div className="flex min-w-0 items-center justify-between gap-1">
             <div data-no-flipper="true" className="flex shrink-0">
               <button
@@ -183,10 +186,10 @@ export function BattleStageView({
                   void audioEngine.unlock();
                   canvasHandleRef.current?.nudgeTable();
                 }}
-                className={`flex h-[46px] w-[46px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
+                className={`flex h-[46px] w-[44px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
                   !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
-                    ? 'border-[#ffbe55]/70 bg-[#ffbe55]/20 text-[#ffbe55] active:scale-95'
-                    : 'border-white/15 bg-[#2d1f36] text-[#f7ebd4]/50'
+                    ? 'border-[#ffbe55]/75 bg-gradient-to-b from-[#543a24] to-[#2e1e1c] text-[#ffcf78] shadow-[inset_0_1px_0_rgba(255,244,210,0.35),0_2px_0_#190f1e] active:scale-95'
+                    : 'border-white/15 bg-[#261a30] text-[#f7ebd4]/45'
                 }`}
               >
                 <span className="text-sm leading-none">🫨</span>
@@ -203,14 +206,22 @@ export function BattleStageView({
                 <div
                   data-testid="support-badge-1"
                   data-proc-active={leftSupport.procActive ? 'true' : 'false'}
-                  className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-0.5 transition-all duration-150 ${
+                  style={
                     leftSupport.procActive
-                      ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                      : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/90'
+                      ? {
+                          borderColor: leftSupport.color,
+                          boxShadow: `0 0 10px ${leftSupport.color}88, inset 0 1px 0 rgba(255,255,255,0.4)`,
+                        }
+                      : undefined
+                  }
+                  className={`support-medallion pointer-events-none flex shrink-0 flex-col items-center justify-center rounded-xl border px-1 py-0.5 transition-transform duration-150 ${
+                    leftSupport.procActive
+                      ? 'support-proc-pop bg-[#442d52] text-[#fff8ec]'
+                      : 'border-[#8f7c9e]/45 bg-gradient-to-b from-[#3b2949] to-[#22162d] text-[#f7ebd4]/95'
                   }`}
                 >
                   <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
-                  <span className="mt-0.5 whitespace-nowrap text-[10px] font-extrabold leading-none">
+                  <span className="mt-0.5 whitespace-nowrap text-[9.5px] font-extrabold leading-none tracking-tight">
                     {leftSupport.shortLabel}
                   </span>
                 </div>
@@ -218,14 +229,15 @@ export function BattleStageView({
             </div>
           </div>
 
-          {/* Strictly Centered Leader Ultimate Hero Button */}
+          {/* Strictly Centered Mechanical Leader Ultimate Button */}
           <div data-no-flipper="true" className="relative flex shrink-0 justify-center">
             {leaderUlt && (
               <>
                 {leaderCastable && (
                   <span
                     aria-hidden="true"
-                    className="ult-ready-ring pointer-events-none absolute -inset-1 rounded-[18px] border-2 border-[#ffe58f]"
+                    className="ult-ready-ring pointer-events-none absolute -inset-1 rounded-[18px] border-2"
+                    style={{ borderColor: leaderUlt.accentColor || '#ffe58f' }}
                   />
                 )}
                 <button
@@ -239,14 +251,19 @@ export function BattleStageView({
                     void audioEngine.unlock();
                     canvasHandleRef.current?.triggerSkill();
                   }}
-                  className={`sticker-btn relative flex h-[54px] w-[132px] items-center gap-1.5 overflow-hidden px-2 text-left transition-transform ${
+                  className={`ult-bevel-shell sticker-btn relative flex h-[54px] w-[128px] items-center gap-1.5 overflow-hidden px-1.5 text-left transition-transform ${
                     leaderCastable
                       ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
                       : leaderStandby
-                        ? 'border-[#ffbe55]/45 bg-[#4c382c] text-[#f7ebd4]/85 opacity-85'
-                        : 'bg-[#3b2747] text-[#fff8ec]/95'
+                        ? 'border-[#ffbe55]/55 bg-gradient-to-b from-[#594132] to-[#32221e] text-[#f7ebd4]/90 opacity-90'
+                        : 'border-[#9e89b3]/50 bg-gradient-to-b from-[#493259] to-[#271834] text-[#fff8ec]/95'
                   }`}
                 >
+                  {/* Top curved acrylic button glass bevel highlight */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-1 top-0.5 h-3 rounded-t-[10px] bg-gradient-to-b from-white/25 to-transparent"
+                  />
                   {leaderCastable && (
                     <span
                       aria-hidden="true"
@@ -260,7 +277,7 @@ export function BattleStageView({
                         leaderCastable
                           ? 'text-[11px] font-black tracking-tight'
                           : leaderStandby
-                            ? 'text-[10px] font-bold text-[#ffcf7d]/90'
+                            ? 'text-[10px] font-bold text-[#ffcf7d]/95'
                             : 'text-[10px] font-extrabold'
                       }`}
                     >
@@ -280,8 +297,8 @@ export function BattleStageView({
                         leaderCastable
                           ? 'bg-[#5c3008]/35 ring-1 ring-[#5c3008]/45'
                           : leaderStandby
-                            ? 'bg-black/40 ring-1 ring-[#ffbe55]/30'
-                            : 'bg-black/45'
+                            ? 'bg-black/45 ring-1 ring-[#ffbe55]/35'
+                            : 'bg-black/55 ring-1 ring-white/15'
                       }`}
                     >
                       <div
@@ -306,20 +323,24 @@ export function BattleStageView({
                           100%
                         </span>
                       ) : leaderStandby ? (
-                        <span className="text-[#ffcf7d]/85">100%</span>
+                        <span className="text-[#ffcf7d]/90">100%</span>
                       ) : leaderOnCooldown ? (
-                        <span className="text-[#ffcf7d]/80">{leaderCdSec}s</span>
+                        <span className="text-[#ffcf7d]/90">{leaderCdSec}s</span>
                       ) : (
                         <span className="opacity-85">{leaderPct}%</span>
                       )}
                     </div>
                   </div>
-                  {leaderFullOnCooldown && (
+                  {/* Mechanical radial pie-sweep countdown overlay during 14s hard cooldown */}
+                  {leaderOnCooldown && (
                     <div
                       data-testid="leader-ult-cooldown-mask"
-                      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#1b1024]/70"
+                      style={{
+                        background: `conic-gradient(rgba(12, 8, 22, 0.84) ${leaderCdDeg}deg, rgba(12, 8, 22, 0.28) 0deg)`,
+                      }}
+                      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
                     >
-                      <span className="rounded-md border border-white/20 bg-[#2a1a38]/90 px-2 py-0.5 text-xs font-black tracking-wide text-[#ffdf91]">
+                      <span className="rounded-md border border-[#ffcf7d]/50 bg-[#1a1026]/92 px-2 py-0.5 text-xs font-black tracking-wide text-[#ffe08a] shadow-sm">
                         {leaderCdSec}s
                       </span>
                     </div>
@@ -329,20 +350,28 @@ export function BattleStageView({
             )}
           </div>
 
-          {/* Right Wing: pass-through Right Support badge + unobstructed right-flipper touch zone */}
+          {/* Right Wing: pass-through Right Support medallion + unobstructed right-flipper touch zone */}
           <div className="pointer-events-none flex min-w-0 items-center justify-start">
             {rightSupport && (
               <div
                 data-testid="support-badge-2"
                 data-proc-active={rightSupport.procActive ? 'true' : 'false'}
-                className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-0.5 transition-all duration-150 ${
+                style={
                   rightSupport.procActive
-                    ? 'border-[#ffbe55] bg-[#ffbe55]/30 text-[#fff8ec] ring-1 ring-[#ffbe55]'
-                    : 'border-white/15 bg-[#2f1e3a]/85 text-[#f7ebd4]/90'
+                    ? {
+                        borderColor: rightSupport.color,
+                        boxShadow: `0 0 10px ${rightSupport.color}88, inset 0 1px 0 rgba(255,255,255,0.4)`,
+                      }
+                    : undefined
+                }
+                className={`support-medallion pointer-events-none flex shrink-0 flex-col items-center justify-center rounded-xl border px-1 py-0.5 transition-transform duration-150 ${
+                  rightSupport.procActive
+                    ? 'support-proc-pop bg-[#442d52] text-[#fff8ec]'
+                    : 'border-[#8f7c9e]/45 bg-gradient-to-b from-[#3b2949] to-[#22162d] text-[#f7ebd4]/95'
                 }`}
               >
                 <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
-                <span className="mt-0.5 whitespace-nowrap text-[10px] font-extrabold leading-none">
+                <span className="mt-0.5 whitespace-nowrap text-[9.5px] font-extrabold leading-none tracking-tight">
                   {rightSupport.shortLabel}
                 </span>
               </div>

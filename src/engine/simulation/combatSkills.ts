@@ -56,13 +56,31 @@ export function triggerChestBreakBonus(
   triggerMultiball(sim, chest.x, chest.y, 'chest');
 }
 
+/**
+ * Decays pure-visual enemy feedback timers (zero impact on physics, hitboxes, or combat logic).
+ */
+export function decayEnemyVisualTimers(enemy: SimEnemy, dt: number): void {
+  if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt * 5.5);
+  if (enemy.squash > 0) enemy.squash = Math.max(0, enemy.squash - dt * 6.5);
+  if (enemy.hitSquashTimer > 0) enemy.hitSquashTimer = Math.max(0, enemy.hitSquashTimer - dt);
+  if (enemy.breakStunTimer > 0) enemy.breakStunTimer = Math.max(0, enemy.breakStunTimer - dt);
+  if (enemy.chargeCutTimer > 0) {
+    enemy.chargeCutTimer = Math.max(0, enemy.chargeCutTimer - dt);
+    if (enemy.chargeCutTimer === 0) enemy.chargeCutFrom = 0;
+  }
+  if (enemy.burnFlashTimer > 0) {
+    enemy.burnFlashTimer = Math.max(0, enemy.burnFlashTimer - dt);
+    if (enemy.burnFlashTimer === 0) enemy.burnFlashKind = 0;
+  }
+}
+
 export function applyEnemyDamage(
   sim: RoomSimulation,
   enemy: SimEnemy,
   rawDamage: number,
   isCrit: boolean,
   source: DamageSource,
-  options?: { readonly fromUlt?: boolean },
+  options?: { readonly fromUlt?: boolean; readonly hitDirX?: number; readonly hitDirY?: number },
 ): void {
   if (!enemy.alive || enemy.mercyInvulnTimer > 0) return;
   const fromUlt = Boolean(options?.fromUlt);
@@ -75,6 +93,20 @@ export function applyEnemyDamage(
   }
   enemy.hitFlash = 1;
   enemy.squash = 1;
+  enemy.hitSquashTimer = 0.08;
+  if (options?.hitDirX !== undefined && options?.hitDirY !== undefined) {
+    const len = Math.hypot(options.hitDirX, options.hitDirY);
+    if (len > 1e-4) {
+      enemy.hitDirX = options.hitDirX / len;
+      enemy.hitDirY = options.hitDirY / len;
+    }
+  } else {
+    enemy.hitDirX = 0;
+    enemy.hitDirY = -1;
+  }
+  if (isCrit) {
+    enemy.breakStunTimer = Math.max(enemy.breakStunTimer, 0.45);
+  }
 
   sim.eventBus.push('enemy-hit', enemy.x, enemy.y, mercy.finalDamage, isCrit ? 1 : 0, enemy.id);
 
@@ -83,6 +115,7 @@ export function applyEnemyDamage(
     enemy.mercyInvulnTimer = MERCY_INVULN_DURATION;
     enemy.broken = true;
     enemy.breakTimer = MERCY_BREAK_DURATION;
+    enemy.breakStunTimer = Math.max(enemy.breakStunTimer, 0.45);
     enemy.chargeProgress = 0;
     sim.eventBus.push('mercy-break', enemy.x, enemy.y, 1, 0, enemy.id);
     return;
@@ -154,6 +187,7 @@ export function interruptOrStaggerEnemy(
   if (forceBreak || (allowDangerInterrupt && enemy.chargeProgress >= DANGER_CHARGE_THRESHOLD)) {
     enemy.broken = true;
     enemy.breakTimer = Math.max(enemy.breakTimer, 3.2);
+    enemy.breakStunTimer = Math.max(enemy.breakStunTimer, 0.45);
     enemy.chargeProgress = 0;
     sim.eventBus.push('enemy-break', enemy.x, enemy.y, 1, 1, enemy.id);
     return true;
@@ -359,7 +393,12 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     // Bosses retain charge pressure via a fixed 55% bar cut instead of instant full clear.
     if (enemy.isBoss) {
       if (!enemy.broken) {
+        const prevCharge = enemy.chargeProgress;
         enemy.chargeProgress = Math.max(0, enemy.chargeProgress - ULT_BOSS_CHARGE_CUT);
+        if (prevCharge > enemy.chargeProgress + 0.01) {
+          enemy.chargeCutFrom = prevCharge;
+          enemy.chargeCutTimer = 0.35;
+        }
       }
     } else {
       interruptOrStaggerEnemy(sim, enemy, scaledStagger, true, false);

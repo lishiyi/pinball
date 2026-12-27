@@ -37,7 +37,7 @@ import type { ColliderHitContext } from './tableColliderHandlers';
 import { DMG_TABLE, EMPTY_DECK_FALLBACK_ENERGY, type SimEnemy } from './types';
 
 export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
-  const { sim, collider, impactSpeed, hitDeck, triggered } = ctx;
+  const { sim, collider, impactSpeed, hitBall, hitDeck, triggered } = ctx;
   const { enemyById } = sim;
   if (collider.tag === 'echo-bumper' && collider.kind === 'circle') {
     const echo = sim.echoBumperById.get(collider.id);
@@ -404,10 +404,16 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hadDivertedStrike ||
         hasMoltenVuln,
       'ballDirect',
+      {
+        hitDirX: enemy.x - hitBall.x,
+        hitDirY: enemy.y - hitBall.y,
+      },
     );
 
     // Table-specific Enchanted Ball procs (strictly same-deck)
     if (activeEnchant === 'venom-fire') {
+      enemy.burnFlashTimer = 0.42;
+      enemy.burnFlashKind = 1;
       const splashDmg = Math.max(1, Math.round(breakdown.damage * 0.5));
       spawnResonanceWave(sim, enemy.x, enemy.y, 72, '#4ee28a', '#ff9f43', 0.28);
       let splashed = 0;
@@ -415,6 +421,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         const other = sim.enemies[i]!;
         if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
         splashed += 1;
+        other.burnFlashTimer = 0.42;
+        other.burnFlashKind = 1;
         applyEnemyDamage(sim, other, splashDmg, false, DMG_TABLE);
         spawnArcProjectile(sim, enemy.x, enemy.y, other.x, other.y, 'spore', 0.21);
       }
@@ -463,6 +471,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     } else if (activeEnchant === 'starfall') {
       sim.eventBus.push('enchant-proc', enemy.x, enemy.y, breakdown.damage, 3, enemy.id);
     } else if (activeEnchant === 'molten-hammer') {
+      enemy.burnFlashTimer = 0.42;
+      enemy.burnFlashKind = 2;
       sim.moltenHammerHitCount += 1;
       if (sim.moltenHammerHitCount >= 2) {
         sim.moltenHammerHitCount = 0;
@@ -475,6 +485,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
           if (!other.alive || other.id === enemy.id || other.deck !== enemy.deck) continue;
           if (Math.hypot(other.x - enemy.x, other.y - enemy.y) > sparkRadius) continue;
           splashed += 1;
+          other.burnFlashTimer = 0.42;
+          other.burnFlashKind = 2;
           applyEnemyDamage(sim, other, sparkDmg, false, DMG_TABLE);
           spawnArcProjectile(sim, enemy.x, enemy.y, other.x, other.y, 'molten-slag', 0.19);
         }

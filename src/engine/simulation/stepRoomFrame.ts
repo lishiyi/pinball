@@ -26,7 +26,7 @@ import {
   RANK_MAX_DMG_LEVEL,
 } from '../rankSystem';
 import { clamp } from '../vector';
-import { spawnBossSporeling } from './combatSkills';
+import { decayEnemyVisualTimers, spawnBossSporeling } from './combatSkills';
 import {
   addCombo,
   addSquadEnergy,
@@ -654,8 +654,7 @@ export function stepRoomFrame(
     if (enemy.mercyInvulnTimer > 0) {
       enemy.mercyInvulnTimer = Math.max(0, enemy.mercyInvulnTimer - simDt);
     }
-    if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - simDt * 5.5);
-    if (enemy.squash > 0) enemy.squash = Math.max(0, enemy.squash - simDt * 6.5);
+    decayEnemyVisualTimers(enemy, simDt);
     if (enemy.freezeTimer > 0) enemy.freezeTimer = Math.max(0, enemy.freezeTimer - simDt);
     if (enemy.freezeCooldown > 0) enemy.freezeCooldown = Math.max(0, enemy.freezeCooldown - simDt);
     if (enemy.moltenVulnerableTimer > 0) {

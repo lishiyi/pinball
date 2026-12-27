@@ -118,6 +118,19 @@ export interface SimEnemy {
   pendingCaptureSuccess: boolean;
   hitFlash: number;
   squash: number;
+  /** Pure-visual 80ms directional squash/rebound timer (does not affect physics). */
+  hitSquashTimer: number;
+  /** Pure-visual incoming hit unit vector for directional squash & crescent flash. */
+  hitDirX: number;
+  hitDirY: number;
+  /** Pure-visual 0.45s recoil wobble + orbiting stars timer on break/crit. */
+  breakStunTimer: number;
+  /** Pure-visual Boss charge-cut residual arc origin & 0.35s decay timer. */
+  chargeCutFrom: number;
+  chargeCutTimer: number;
+  /** Pure-visual venom/burn hit ring timer & kind (0=none, 1=venom, 2=burn). */
+  burnFlashTimer: number;
+  burnFlashKind: 0 | 1 | 2;
   chargeProgress: number;
   chargeDuration: number;
   freezeTimer: number;

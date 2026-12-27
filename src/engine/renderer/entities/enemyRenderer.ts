@@ -2,7 +2,11 @@ import type { StageEnemySpawn, TableNumber } from '../../../data/biomes';
 import { ELEMENT_META } from '../../../data/creatures';
 import type { CaptureRingMechanic } from '../../mechanics/builtInMechanics';
 import type { ActiveCaptureProjectile, SimEnemy } from '../../tableSimulation';
-import { computeJellyScale } from '../jellyMotion';
+import {
+  drawContrastArcGauge,
+  drawMiniaturePedestal,
+  getChargeGaugeColor,
+} from '../miniaturePrimitives';
 import {
   drawAdditiveGlow,
   drawCachedGlow as drawGlow,
@@ -17,11 +21,14 @@ import {
   drawSolidProgressArc,
   getTableArtTheme,
   hexToRgba,
-  SHADOW_OFFSET_X,
-  SHADOW_OFFSET_Y,
 } from '../playfieldInserts';
-
-const OUTLINE = '#2a1a32';
+import { renderBossFigurine } from './bossSculptures';
+import {
+  renderDirectionalHitFlash,
+  renderEliteFigurine,
+  renderMimicFigurine,
+  renderNormalOrSummonFigurine,
+} from './enemySculptures';
 
 export function renderCaptureRing(
   ctx: CanvasRenderingContext2D,
@@ -51,7 +58,6 @@ export function renderCaptureRing(
     ready ? 0.34 + pulse * 0.16 : 0.16,
   );
 
-  // 1. Embedded metallic beveled collar socket with 4 countersunk rivets
   drawBeveledMetalBase(ctx, vis.x, vis.y, r + 1.8, theme, {
     rivetCount: 4,
     rivetRadius: 1.35,
@@ -60,7 +66,6 @@ export function renderCaptureRing(
     outerLip: 2.0,
   });
 
-  // 2. Recessed capture well with soft rotating rose-pink light swirl
   drawRecessedWell(ctx, {
     x: vis.x,
     y: vis.y,
@@ -76,7 +81,6 @@ export function renderCaptureRing(
   ctx.save();
   ctx.translate(vis.x, vis.y);
 
-  // 3. Backlit circular acrylic capture lens
   drawPlayfieldInsert(ctx, {
     x: 0,
     y: 0,
@@ -87,7 +91,6 @@ export function renderCaptureRing(
     shape: 'circle',
   });
 
-  // 4. Four inward beveled metallic capture-claw jaws gripping the lens perimeter
   for (let i = 0; i < 4; i += 1) {
     ctx.save();
     ctx.rotate(Math.PI * 0.25 + i * Math.PI * 0.5);
@@ -105,12 +108,10 @@ export function renderCaptureRing(
     ctx.restore();
   }
 
-  // Cooldown recovery solid arc
   if (cdFrac > 0) {
     drawSolidProgressArc(ctx, 0, 0, r + 4.2, 1 - cdFrac, '#ffbe55', 2.4);
   }
 
-  // 5. Sculpted vector faceted crystal heart emblem (replaces raw OS emoji)
   ctx.save();
   const hs = ready ? 1.0 : 0.86;
   ctx.scale(hs, hs);
@@ -155,11 +156,183 @@ export function renderCaptureProjectile(
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#fff8ec';
   ctx.stroke();
+  // Sculpted vector heart pip
+  ctx.beginPath();
+  ctx.moveTo(0, 3.6);
+  ctx.bezierCurveTo(-4.4, 0.8, -4.6, -3.2, -2, -3.4);
+  ctx.bezierCurveTo(-0.6, -3.5, 0, -2, 0, -1.6);
+  ctx.bezierCurveTo(0, -2, 0.6, -3.5, 2, -3.4);
+  ctx.bezierCurveTo(4.6, -3.2, 4.4, 0.8, 0, 3.6);
+  ctx.closePath();
   ctx.fillStyle = '#fff8ec';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('💖', 0, 0.5);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  outerR: number,
+  innerR: number,
+  fill: string,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i * Math.PI) / 4;
+    const d = i % 2 === 0 ? outerR : innerR;
+    const px = x + Math.cos(a) * d;
+    const py = y + Math.sin(a) * d;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20, 10, 24, 0.82)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+}
+
+function drawDangerDiamondBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  pulse: number,
+): void {
+  const s = 9.2 + pulse * 1.1;
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Dark charcoal backing diamond for absolute contrast on T3 purple & T4 lava
+  ctx.beginPath();
+  ctx.moveTo(0, -s - 1.8);
+  ctx.lineTo(s + 1.8, 0);
+  ctx.lineTo(0, s + 1.8);
+  ctx.lineTo(-s - 1.8, 0);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(10, 8, 14, 0.94)';
+  ctx.fill();
+
+  // Crimson danger diamond with flashing amber/cream rim
+  ctx.beginPath();
+  ctx.moveTo(0, -s);
+  ctx.lineTo(s, 0);
+  ctx.lineTo(0, s);
+  ctx.lineTo(-s, 0);
+  ctx.closePath();
+  ctx.fillStyle = pulse > 0 ? '#ff3b4e' : '#d92238';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = pulse > 0 ? '#fff2a6' : '#ffd166';
+  ctx.stroke();
+
+  // Crisp bold white vector exclamation mark ('!')
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(-1.45, -5.2, 2.9, 6.4, 1.2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 3.6, 1.55, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawFrozenCrystalShell(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+): void {
+  const iceR = r + 5.2;
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Translucent faceted hexagonal ice-crystal shell
+  ctx.beginPath();
+  for (let i = 0; i < 6; i += 1) {
+    const a = -Math.PI / 6 + (i * Math.PI) / 3;
+    const px = Math.cos(a) * iceR;
+    const py = Math.sin(a) * iceR;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const frostGrad = ctx.createLinearGradient(-iceR, -iceR, iceR, iceR);
+  frostGrad.addColorStop(0, 'rgba(232, 252, 255, 0.36)');
+  frostGrad.addColorStop(0.5, 'rgba(110, 200, 255, 0.18)');
+  frostGrad.addColorStop(1, 'rgba(46, 128, 196, 0.32)');
+  ctx.fillStyle = frostGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(214, 248, 255, 0.94)';
+  ctx.lineWidth = 2.0;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Top-left cold-white refraction ridge
+  ctx.beginPath();
+  ctx.moveTo(Math.cos(-Math.PI * 0.83) * (iceR - 1.5), Math.sin(-Math.PI * 0.83) * (iceR - 1.5));
+  ctx.lineTo(Math.cos(-Math.PI * 0.5) * (iceR - 1.5), Math.sin(-Math.PI * 0.5) * (iceR - 1.5));
+  ctx.lineTo(Math.cos(-Math.PI * 0.17) * (iceR - 1.5), Math.sin(-Math.PI * 0.17) * (iceR - 1.5));
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.84)';
+  ctx.lineWidth = 1.7;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // 4 miniature outward frost crystal spikes
+  for (let i = 0; i < 4; i += 1) {
+    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(iceR - 1.5, -2.5);
+    ctx.lineTo(iceR + 4.4, 0);
+    ctx.lineTo(iceR - 1.5, 2.5);
+    ctx.closePath();
+    ctx.fillStyle = '#e0f9ff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(54, 140, 206, 0.88)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawVenomOrBurnRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  timer: number,
+  kind: 1 | 2,
+): void {
+  const progress = 1 - Math.max(0, Math.min(1, timer / 0.42));
+  const eased = 1 - (1 - progress) * (1 - progress);
+  const alpha = (1 - progress) * 0.88;
+  const ringR = r * (0.95 + eased * 0.72);
+  const primary = kind === 1 ? '#4ee28a' : '#ff8c2e';
+  const sparkCol = kind === 1 ? '#c8ffdc' : '#ffd166';
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.strokeStyle = primary;
+  ctx.lineWidth = Math.max(1.2, 3.0 * (1 - progress * 0.5));
+  ctx.stroke();
+
+  for (let i = 0; i < 5; i += 1) {
+    const a = (i * Math.PI * 2) / 5 + progress * 1.4;
+    const dist = r * (0.75 + eased * 0.82);
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, 2.2 * (1 - progress * 0.55), 0, Math.PI * 2);
+    ctx.fillStyle = i % 2 === 0 ? sparkCol : primary;
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -170,25 +343,22 @@ export function renderEnemy(
   isLockedCaptureTarget: boolean,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
-  sprite?: CanvasImageSource | null,
+  _sprite?: CanvasImageSource | null,
+  tableNumber: TableNumber = 1,
+  isQueuedOffDeck = false,
 ): void {
   if (!enemy.alive) return;
 
   const r = enemy.radius;
+  const theme = getTableArtTheme(tableNumber);
+  const hpRatio = enemy.maxHp > 0 ? Math.max(0, Math.min(1, enemy.hp / enemy.maxHp)) : 1;
   const phaseOffset = enemy.x * 0.05 + enemy.y * 0.03;
-  const jelly = computeJellyScale(
-    enemy.squash,
-    elapsedSeconds,
-    phaseOffset,
-    enemy.isBoss ? 0.042 : 0.03,
-    enemy.isBoss ? 0.22 : 0.26,
-  );
-  const idleBobY = enemy.broken ? 0 : Math.sin(elapsedSeconds * 3.8 + phaseOffset) * 1.4;
-  const wobbleX =
-    enemy.captureShakeTimer > 0 ? Math.sin(enemy.captureShakeTimer * Math.PI * 5) * 4.5 : 0;
+  const inDangerWindow = isActiveQueue && !enemy.broken && enemy.chargeProgress >= 0.7;
+  const dangerWave = Math.sin(elapsedSeconds * 18);
 
+  // 1. Restrained additive base auras (zero shadowBlur)
   if (isLockedCaptureTarget) {
-    drawGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.35, 0.56);
+    drawGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.3, 0.52);
     drawRingGlow(
       ctx,
       glowCache,
@@ -199,431 +369,261 @@ export function renderEnemy(
       0.55,
       2.2,
     );
-  } else if (enemy.isBoss) {
-    drawGlow(
+  }
+  if (enemy.isBoss) {
+    const rage = hpRatio <= 0.33;
+    const ragePulse = rage ? 0.24 + 0.16 * (0.5 + 0.5 * Math.sin(elapsedSeconds * 14)) : 0.22;
+    drawAdditiveGlow(
       ctx,
       glowCache,
       enemy.x,
-      enemy.y,
-      enemy.hitFlash > 0.1 ? '#fff8ec' : '#ffbe55',
-      r * 2.3,
-      enemy.hitFlash > 0.1 ? 0.65 : 0.42,
+      enemy.y + 1,
+      rage ? '#ff4b3e' : theme.accent,
+      r * (rage ? 2.15 : 1.85),
+      ragePulse,
     );
-    drawRingGlow(
+  } else if (enemy.isElite) {
+    drawAdditiveGlow(ctx, glowCache, enemy.x, enemy.y + 1, theme.accent, r * 1.75, 0.22);
+  }
+  if (inDangerWindow) {
+    drawAdditiveGlow(
       ctx,
       glowCache,
       enemy.x,
       enemy.y,
-      enemy.broken ? '#6ec8ff' : '#ffbe55',
-      r + 5,
-      0.42 + Math.sin(elapsedSeconds * 4) * 0.12,
-      2.4,
-    );
-  } else if (isActiveQueue || enemy.hitFlash > 0.1 || enemy.broken) {
-    drawGlow(
-      ctx,
-      glowCache,
-      enemy.x,
-      enemy.y,
-      enemy.hitFlash > 0.1 ? '#fff8ec' : enemy.broken ? '#6ec8ff' : '#ffbe55',
-      r * 2.15,
-      enemy.hitFlash > 0.1 ? 0.62 : 0.4,
+      '#ff3b4e',
+      r * 2.05,
+      0.24 + (dangerWave * 0.5 + 0.5) * 0.2,
     );
   }
 
-  ctx.save();
-  ctx.translate(enemy.x + wobbleX, enemy.y + idleBobY);
+  // 2. Grounded miniature figurine pedestal anchored strictly to world (enemy.x, enemy.y)
+  const tier = enemy.isBoss ? 'boss' : enemy.isElite ? 'elite' : 'normal';
+  drawMiniaturePedestal(ctx, enemy.x, enemy.y, r, theme, {
+    tier,
+    accentColor: inDangerWindow ? '#ff3b4e' : theme.accent,
+    ringPulse: inDangerWindow ? 0.5 + 0.5 * dangerWave : 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.5),
+  });
 
-  // Active shared-queue charge ring around currently charging monster
-  const inDangerWindow = isActiveQueue && !enemy.broken && enemy.chargeProgress >= 0.7;
-  if (isActiveQueue && !enemy.broken) {
-    const progress = Math.max(0, Math.min(1, enemy.chargeProgress));
-    const pulseWave = Math.sin(elapsedSeconds * 18);
-    const pulseBoost = inDangerWindow ? pulseWave * 1.4 : 0;
-    const ringR = r + 6.5 + pulseBoost * 0.45;
-    const startAngle = -Math.PI / 2;
-    const endAngle = startAngle + Math.PI * 2 * progress;
-
-    // Dark translucent backing disc/track for stark contrast on dark purple T3 & bright T2 floors
-    if (inDangerWindow) {
-      ctx.beginPath();
-      ctx.arc(0, 0, ringR + 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(14, 5, 22, 0.52)';
-      ctx.fill();
-
-      // Filled countdown warning wedge showing remaining time before attack fires
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, ringR - 1.5, startAngle, endAngle);
-      ctx.closePath();
-      ctx.fillStyle = `rgba(255, 64, 82, ${(0.24 + (pulseWave + 1) * 0.07).toFixed(3)})`;
-      ctx.fill();
-    }
-
-    // Full dark ring groove behind progress arc
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-    ctx.lineWidth = inDangerWindow ? 7.2 : 5.4;
-    ctx.strokeStyle = 'rgba(10, 4, 18, 0.88)';
-    ctx.stroke();
-
-    // Thick primary progress arc (>= 3.5px)
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, startAngle, endAngle);
-    ctx.lineWidth = inDangerWindow ? 4.8 : 3.4;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = inDangerWindow ? '#ff3b52' : '#ffca4b';
-    ctx.stroke();
-
-    // Dual-tone bright gold/cream inner highlight + pulsing outer alert ring during danger phase
-    if (inDangerWindow) {
-      ctx.beginPath();
-      ctx.arc(0, 0, ringR, startAngle, endAngle);
-      ctx.lineWidth = 2.0;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = pulseWave >= 0 ? '#fff2a6' : '#ffd24d';
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, ringR + 4.2 + pulseBoost * 0.35, 0, Math.PI * 2);
-      ctx.lineWidth = 2.0;
-      ctx.strokeStyle = pulseWave >= 0 ? 'rgba(255, 226, 102, 0.92)' : 'rgba(255, 72, 92, 0.85)';
-      ctx.stroke();
-    }
+  // 3. High-contrast outer charge arc gauge (active charging, off-deck paused grey-blue, or Boss charge-cut residual)
+  const showChargeGauge =
+    !enemy.broken && (isActiveQueue || isQueuedOffDeck || enemy.chargeCutTimer > 0);
+  if (showChargeGauge) {
+    const gaugeR = r + (enemy.isBoss ? 7.4 : enemy.isElite ? 6.8 : 6.2);
+    const gaugeW = enemy.isBoss ? 4.4 : 3.8;
+    drawContrastArcGauge(ctx, {
+      x: enemy.x,
+      y: enemy.y,
+      radius: gaugeR,
+      progress: enemy.chargeProgress,
+      lineWidth: gaugeW,
+      activeColor: getChargeGaugeColor(enemy.chargeProgress),
+      cutFromProgress: enemy.chargeCutFrom,
+      cutAlpha: enemy.chargeCutTimer > 0 ? Math.min(1, enemy.chargeCutTimer / 0.35) : 0,
+      inactiveDeck: isQueuedOffDeck && !isActiveQueue,
+      frozen: enemy.freezeTimer > 0,
+      dangerPulse: inDangerWindow ? dangerWave : 0,
+    });
   }
 
-  // Golden capture target reticle (4 solid curved corner brackets + diamond pips, zero dashes)
+  // 4. Golden capture target reticle (4 solid curved corner brackets, zero setLineDash)
   if (isLockedCaptureTarget) {
     ctx.save();
+    ctx.translate(enemy.x, enemy.y);
     ctx.rotate(elapsedSeconds * 1.6);
     ctx.strokeStyle = '#ffbe55';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
-    const retR = r + 9;
+    const retR = r + 9.2;
     for (let i = 0; i < 4; i += 1) {
       const baseA = (Math.PI / 2) * i;
       ctx.beginPath();
       ctx.arc(0, 0, retR, baseA + 0.24, baseA + Math.PI / 2 - 0.24);
       ctx.stroke();
-
-      // Tiny bright target notch at bracket midpoint
       const midA = baseA + Math.PI / 4;
       ctx.beginPath();
-      ctx.arc(Math.cos(midA) * (retR + 2.2), Math.sin(midA) * (retR + 2.2), 1.6, 0, Math.PI * 2);
+      ctx.arc(Math.cos(midA) * (retR + 2.1), Math.sin(midA) * (retR + 2.1), 1.55, 0, Math.PI * 2);
       ctx.fillStyle = '#fff5cc';
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // Grounded elliptical contact shadow anchored to playfield before jelly squash
-  ctx.beginPath();
-  ctx.ellipse(SHADOW_OFFSET_X, r * 0.56 + SHADOW_OFFSET_Y, r * 0.94, r * 0.52, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
-  ctx.fill();
+  // 5. Pure-visual body offsets & directional 80ms squash-and-rebound (never modifies real coords)
+  const idleBobY =
+    enemy.broken || enemy.freezeTimer > 0 ? 0 : Math.sin(elapsedSeconds * 3.6 + phaseOffset) * 1.0;
+  const captureWobbleX =
+    enemy.captureShakeTimer > 0 ? Math.sin(enemy.captureShakeTimer * Math.PI * 5) * 4.5 : 0;
+  const dangerTremorX =
+    inDangerWindow && enemy.freezeTimer <= 0
+      ? Math.sin(elapsedSeconds * 54 + phaseOffset) * 1.5
+      : 0;
+  const dangerTremorY =
+    inDangerWindow && enemy.freezeTimer <= 0
+      ? Math.cos(elapsedSeconds * 48 + phaseOffset) * 1.1
+      : 0;
 
-  ctx.scale(jelly.sx, jelly.sy);
+  let recoilX = 0;
+  let recoilY = 0;
+  let recoilRot = 0;
+  if (enemy.breakStunTimer > 0) {
+    const bt = enemy.breakStunTimer / 0.45;
+    const kick = Math.sin(bt * Math.PI) * 2.8;
+    recoilX = enemy.hitDirX * kick + Math.sin(bt * Math.PI * 5) * 1.6 * bt;
+    recoilY = enemy.hitDirY * kick * 0.7;
+    recoilRot = Math.sin(bt * Math.PI * 4) * 0.14 * bt;
+  }
 
-  // Subtle soft base backing shadow directly under sprite contour
-  ctx.beginPath();
-  ctx.arc(SHADOW_OFFSET_X * 0.5, 3, r * 0.96, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(12, 6, 18, 0.34)';
-  ctx.fill();
+  ctx.save();
+  ctx.translate(
+    enemy.x + captureWobbleX + dangerTremorX + recoilX,
+    enemy.y + idleBobY + dangerTremorY + recoilY,
+  );
+  if (recoilRot !== 0) {
+    ctx.rotate(recoilRot);
+  }
 
-  if (sprite) {
-    // Crisp pre-matted storybook sticker WebP sprite
-    const drawSize = r * (enemy.isBoss ? 2.7 : 2.55);
-    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+  // 80ms directional squash along incoming impact axis (0.88x along, 1.10x perpendicular -> elastic snap-back)
+  if (enemy.hitSquashTimer > 0) {
+    const t = 1 - Math.min(1, enemy.hitSquashTimer / 0.08);
+    // Peak compression early, crisp elastic snap-back to 1.0
+    const env = Math.sin(t * Math.PI) * (1 - t * 0.35);
+    const alongScale = 1 - 0.12 * env;
+    const perpScale = 1 + 0.1 * env;
+    const hitAngle = Math.atan2(enemy.hitDirY, enemy.hitDirX);
+    ctx.rotate(hitAngle);
+    ctx.scale(alongScale, perpScale);
+    ctx.rotate(-hitAngle);
+  } else if (enemy.squash > 0.02) {
+    const s = Math.sin(enemy.squash * Math.PI) * 0.06;
+    ctx.scale(1 + s, 1 - s * 0.85);
+  }
 
-    if (enemy.hitFlash > 0.25) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 248, 236, ${Math.min(0.65, enemy.hitFlash * 0.65)})`;
-      ctx.fill();
-    }
-    if (enemy.broken) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(110, 200, 255, 0.24)';
-      ctx.fill();
-    }
-    ctx.restore();
+  // 6. Sculpted miniature figurine dispatch by unit hierarchy & 4-table material language
+  if (enemy.isChest || enemy.shape === 'chest') {
+    renderMimicFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
+  } else if (enemy.isBoss) {
+    renderBossFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
+  } else if (enemy.isElite) {
+    renderEliteFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
   } else {
-    // Cream sticker border
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
-    ctx.fillStyle = enemy.isBoss ? '#ffbe55' : '#fff8ec';
-    ctx.fill();
-
-    // Monster body
-    ctx.beginPath();
-    ctx.arc(0, 0, r - 1.2, 0, Math.PI * 2);
-    ctx.fillStyle = enemy.hitFlash > 0.35 ? '#fff8ec' : enemy.color;
-    ctx.fill();
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = OUTLINE;
-    ctx.stroke();
-
-    // Cute silhouette accents by shape
-    ctx.fillStyle = enemy.hitFlash > 0.35 ? '#ffbe55' : enemy.accentColor;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.8;
-
-    if (enemy.shape === 'boss_shroom' || enemy.shape === 'shroom' || enemy.shape === 'sporeling') {
-      // Mushroom cap dome on top
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.28, r * 0.85, Math.PI, 0);
-      ctx.closePath();
-      ctx.fillStyle = enemy.isBoss ? '#ff7b6b' : enemy.accentColor;
-      ctx.fill();
-      ctx.stroke();
-      // Cap spots
-      ctx.fillStyle = '#fff8ec';
-      ctx.beginPath();
-      ctx.arc(-r * 0.32, -r * 0.56, r * 0.14, 0, Math.PI * 2);
-      ctx.arc(r * 0.28, -r * 0.5, r * 0.12, 0, Math.PI * 2);
-      ctx.fill();
-      if (enemy.isBoss) {
-        // Tiny golden Boss crown
-        ctx.fillStyle = '#ffbe55';
-        ctx.beginPath();
-        ctx.moveTo(-8, -r - 1);
-        ctx.lineTo(-5, -r - 9);
-        ctx.lineTo(0, -r - 4);
-        ctx.lineTo(5, -r - 9);
-        ctx.lineTo(8, -r - 1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else if (enemy.shape === 'dragon' || enemy.shape === 'fox' || enemy.shape === 'boss_dragon') {
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.55, -r * 0.45);
-      ctx.lineTo(-r * 0.25, -r - 5);
-      ctx.lineTo(0, -r * 0.65);
-      ctx.lineTo(r * 0.25, -r - 5);
-      ctx.lineTo(r * 0.55, -r * 0.45);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (enemy.shape === 'cat' || enemy.shape === 'hamster') {
-      ctx.beginPath();
-      ctx.arc(-r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
-      ctx.arc(r * 0.52, -r * 0.66, r * 0.26, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (enemy.shape === 'chest') {
-      ctx.fillStyle = '#fff8ec';
-      ctx.fillRect(-r * 0.55, -3, r * 1.1, 6);
-      ctx.strokeRect(-r * 0.55, -3, r * 1.1, 6);
-    } else {
-      ctx.beginPath();
-      ctx.arc(-5, -5, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Expressive eyes (X_X when broken/dazed)
-    ctx.fillStyle = OUTLINE;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.8;
-    if (enemy.broken) {
-      for (const ex of [-5.5, 5.5]) {
-        ctx.beginPath();
-        ctx.moveTo(ex - 2.4, -1.2);
-        ctx.lineTo(ex + 2.4, 3.2);
-        ctx.moveTo(ex + 2.4, -1.2);
-        ctx.lineTo(ex - 2.4, 3.2);
-        ctx.stroke();
-      }
-    } else {
-      ctx.beginPath();
-      ctx.arc(-5.5, 1.5, 2.4, 0, Math.PI * 2);
-      ctx.arc(5.5, 1.5, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Cheek blush
-    ctx.fillStyle = 'rgba(255, 123, 107, 0.45)';
-    ctx.beginPath();
-    ctx.arc(-9.5, 5, 2.3, 0, Math.PI * 2);
-    ctx.arc(9.5, 5, 2.3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Tiny cute mouth
-    ctx.beginPath();
-    ctx.arc(0, 5, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = OUTLINE;
-    ctx.stroke();
-
-    ctx.restore();
+    renderNormalOrSummonFigurine(
+      ctx,
+      enemy,
+      theme,
+      tableNumber,
+      isActiveQueue,
+      elapsedSeconds,
+      phaseOffset,
+    );
   }
 
-  // Capture-eligible bouncing pink 💖, danger interrupt badge, or Break stun stars above head
-  const eligible =
-    enemy.capturable &&
-    enemy.captureCooldown <= 0 &&
-    (enemy.hp / enemy.maxHp <= 0.35 || enemy.broken);
-  if (inDangerWindow) {
-    const pulse = Math.sin(elapsedSeconds * 18) >= 0;
-    const labelY = enemy.y - r - (eligible ? 30 : 17);
-    const pillW = 64;
-    const pillH = 18;
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(enemy.x - pillW / 2, labelY - pillH / 2, pillW, pillH, 9);
-    ctx.fillStyle = 'rgba(20, 4, 16, 0.94)';
-    ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = pulse ? '#ffe066' : '#ff4d57';
-    ctx.stroke();
-
-    ctx.font = 'bold 11.5px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = '#140410';
-    ctx.strokeText('⚡ 打断!', enemy.x, labelY + 0.5);
-    ctx.fillStyle = pulse ? '#fff4b8' : '#ff8a8a';
-    ctx.fillText('⚡ 打断!', enemy.x, labelY + 0.5);
-    ctx.restore();
+  // 7. Directional crescent impact flash (preserves 3D shading)
+  if (enemy.hitFlash > 0.08) {
+    renderDirectionalHitFlash(ctx, r, enemy.hitFlash, enemy.hitDirX, enemy.hitDirY);
   }
+
+  ctx.restore();
+
+  // 8. Status effect physical overlays (Ice-crystal freeze shell & venom/burn burst ring)
   if (enemy.freezeTimer > 0) {
-    const iceR = r + 5.2;
-    ctx.save();
-    ctx.translate(enemy.x, enemy.y);
+    drawFrozenCrystalShell(ctx, enemy.x, enemy.y, r);
+  }
+  if (enemy.burnFlashTimer > 0 && (enemy.burnFlashKind === 1 || enemy.burnFlashKind === 2)) {
+    drawVenomOrBurnRing(ctx, enemy.x, enemy.y, r, enemy.burnFlashTimer, enemy.burnFlashKind);
+  }
 
-    // Translucent frosted ice-crystal hexagon shell
-    ctx.beginPath();
-    for (let i = 0; i < 6; i += 1) {
-      const a = -Math.PI / 6 + (i * Math.PI) / 3;
-      const px = Math.cos(a) * iceR;
-      const py = Math.sin(a) * iceR;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+  // 9. Overhead clear badges: danger diamond '!', break orbiting stun stars, or capture heart
+  const eligible =
+    enemy.capturable && enemy.captureCooldown <= 0 && (hpRatio <= 0.35 || enemy.broken);
+
+  if (inDangerWindow) {
+    const badgeY = enemy.y - r - (eligible ? 24 : 15);
+    drawDangerDiamondBadge(ctx, enemy.x, badgeY, dangerWave);
+  }
+
+  if (enemy.broken || enemy.breakStunTimer > 0) {
+    const orbitY = enemy.y - r - 9;
+    for (let i = 0; i < 2; i += 1) {
+      const a = elapsedSeconds * 5.2 + i * Math.PI;
+      const sx = enemy.x + Math.cos(a) * (r * 0.56);
+      const sy = orbitY + Math.sin(a) * 3.2;
+      drawFourPointStar(ctx, sx, sy, 4.4, 1.7, i === 0 ? '#ffe58f' : '#ffffff');
     }
+  } else if (eligible) {
+    const heartBounce = Math.abs(Math.sin(elapsedSeconds * 6)) * 3.5;
+    const hy = enemy.y - r - 10 - heartBounce;
+    ctx.save();
+    ctx.translate(enemy.x, hy);
+    ctx.beginPath();
+    ctx.moveTo(0, 4.2);
+    ctx.bezierCurveTo(-5.2, 1, -5.4, -3.8, -2.4, -4);
+    ctx.bezierCurveTo(-0.7, -4.1, 0, -2.4, 0, -1.9);
+    ctx.bezierCurveTo(0, -2.4, 0.7, -4.1, 2.4, -4);
+    ctx.bezierCurveTo(5.4, -3.8, 5.2, 1, 0, 4.2);
     ctx.closePath();
-    const frostGrad = ctx.createLinearGradient(-iceR, -iceR, iceR, iceR);
-    frostGrad.addColorStop(0, 'rgba(232, 252, 255, 0.34)');
-    frostGrad.addColorStop(0.5, 'rgba(110, 200, 255, 0.16)');
-    frostGrad.addColorStop(1, 'rgba(46, 128, 196, 0.28)');
-    ctx.fillStyle = frostGrad;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(208, 246, 255, 0.92)';
-    ctx.lineWidth = 1.9;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-
-    // Top-left bright specular ice bevel ridge
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(-Math.PI * 0.83) * (iceR - 1.5), Math.sin(-Math.PI * 0.83) * (iceR - 1.5));
-    ctx.lineTo(Math.cos(-Math.PI * 0.5) * (iceR - 1.5), Math.sin(-Math.PI * 0.5) * (iceR - 1.5));
-    ctx.lineTo(Math.cos(-Math.PI * 0.17) * (iceR - 1.5), Math.sin(-Math.PI * 0.17) * (iceR - 1.5));
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // 4 miniature outward frost crystal spikes at diagonal corners
-    for (let i = 0; i < 4; i += 1) {
-      const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-      ctx.save();
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.moveTo(iceR - 1.5, -2.4);
-      ctx.lineTo(iceR + 4.2, 0);
-      ctx.lineTo(iceR - 1.5, 2.4);
-      ctx.closePath();
-      ctx.fillStyle = '#d8f7ff';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(54, 140, 206, 0.85)';
-      ctx.lineWidth = 0.85;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-  if (eligible) {
-    const heartBounce = Math.abs(Math.sin(elapsedSeconds * 6)) * 4;
-    ctx.save();
-    ctx.font = 'bold 13px sans-serif';
-    ctx.textAlign = 'center';
     ctx.fillStyle = '#ff7eb6';
-    ctx.fillText('💖', enemy.x, enemy.y - r - 8 - heartBounce);
-    ctx.restore();
-  } else if (enemy.broken) {
-    ctx.save();
-    ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffbe55';
-    ctx.fillText('★ 破防 ★', enemy.x, enemy.y - r - 8);
-    ctx.restore();
-  } else if (enemy.freezeTimer > 0) {
-    ctx.save();
-    const badgeY = enemy.y - r - 12;
-    ctx.beginPath();
-    ctx.roundRect(enemy.x - 24, badgeY - 7.5, 48, 15, 7.5);
-    ctx.fillStyle = 'rgba(18, 42, 72, 0.88)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(180, 240, 255, 0.88)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#fff8ec';
+    ctx.lineWidth = 1.1;
     ctx.stroke();
-    ctx.font = 'bold 9.5px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#e8fbff';
-    ctx.fillText('❄️ 冻结', enemy.x, badgeY + 0.5);
     ctx.restore();
   }
 
-  // Compact high-contrast HP bar + element dot below monster (+ mini charge countdown bar if charging)
-  const barW = Math.max(36, r * 1.9);
-  const barH = 5.2;
+  // 10. High-contrast rounded HP bar with top-left gloss & Boss 66%/33% milestone notches
+  const barW = Math.max(enemy.isBoss ? 58 : 36, r * (enemy.isBoss ? 2.1 : 1.9));
+  const barH = enemy.isBoss ? 6.2 : 5.2;
   const barX = enemy.x - barW / 2;
-  const barY = enemy.y + r + 5;
-  const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+  const barY = enemy.y + r + (showChargeGauge ? 9.5 : 6.0);
 
-  ctx.fillStyle = 'rgba(10, 6, 16, 0.9)';
+  ctx.fillStyle = 'rgba(10, 10, 14, 0.92)';
   ctx.beginPath();
-  ctx.roundRect(barX - 1.5, barY - 1.5, barW + 3, barH + 3, 2.5);
+  ctx.roundRect(barX - 1.6, barY - 1.6, barW + 3.2, barH + 3.2, 3);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 248, 236, 0.28)';
-  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = 'rgba(255, 248, 236, 0.3)';
+  ctx.lineWidth = 0.85;
   ctx.stroke();
 
-  ctx.fillStyle = hpRatio > 0.35 ? '#5bd1a4' : '#ff6b6b';
-  ctx.fillRect(barX, barY, barW * hpRatio, barH);
-  // Subtle top glossy strip on HP bar
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-  ctx.fillRect(barX, barY, barW * hpRatio, 1.4);
-
-  if (isActiveQueue && !enemy.broken) {
-    const chargeY = barY + barH + 2.5;
-    const chargeH = inDangerWindow ? 5.2 : 4;
-    const chargeFillW = barW * Math.max(0, Math.min(1, enemy.chargeProgress));
-    ctx.fillStyle = 'rgba(10, 4, 18, 0.94)';
+  const hpFillW = barW * hpRatio;
+  if (hpFillW > 0.5) {
+    const hpColor = enemy.isBoss
+      ? hpRatio <= 0.33
+        ? '#ff4558'
+        : hpRatio <= 0.66
+          ? '#ff9f43'
+          : theme.accent
+      : hpRatio > 0.35
+        ? '#5bd1a4'
+        : '#ff5263';
+    ctx.fillStyle = hpColor;
     ctx.beginPath();
-    ctx.roundRect(barX - 1.5, chargeY - 1, barW + 3, chargeH + 2, 2.5);
+    ctx.roundRect(barX, barY, hpFillW, barH, 1.8);
     ctx.fill();
-    if (inDangerWindow) {
-      ctx.strokeStyle = 'rgba(255, 224, 102, 0.78)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    ctx.fillStyle = inDangerWindow ? '#ff3b52' : '#ffca4b';
-    ctx.fillRect(barX, chargeY, chargeFillW, chargeH);
-    ctx.fillStyle = inDangerWindow ? 'rgba(255, 242, 166, 0.72)' : 'rgba(255, 255, 255, 0.32)';
-    ctx.fillRect(barX, chargeY, chargeFillW, 1.6);
+
+    // Top-left glossy highlight strip on HP bar
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.fillRect(barX + 0.5, barY + 0.4, Math.max(0, hpFillW - 1), 1.5);
   }
 
-  // Small element pip at left of HP bar with dark rim for crisp readability
+  // Boss 66% & 33% milestone micro-notches echoing Boss Echo-Bumper summon thresholds
+  if (enemy.isBoss) {
+    ctx.fillStyle = 'rgba(10, 8, 16, 0.9)';
+    const n1 = barX + barW * (1 / 3);
+    const n2 = barX + barW * (2 / 3);
+    ctx.fillRect(n1 - 0.8, barY - 0.8, 1.6, barH + 1.6);
+    ctx.fillRect(n2 - 0.8, barY - 0.8, 1.6, barH + 1.6);
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.65)';
+    ctx.fillRect(n1 - 0.4, barY - 1.2, 0.8, 1.4);
+    ctx.fillRect(n2 - 0.4, barY - 1.2, 0.8, 1.4);
+  }
+
+  // Element pip on left of HP bar with crisp dark rim
   ctx.beginPath();
-  ctx.arc(barX - 5.5, barY + barH / 2, 3.6, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10, 6, 16, 0.85)';
+  ctx.arc(barX - 5.6, barY + barH / 2, 3.7, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(10, 10, 14, 0.92)';
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(barX - 5.5, barY + barH / 2, 2.7, 0, Math.PI * 2);
+  ctx.arc(barX - 5.6, barY + barH / 2, 2.7, 0, Math.PI * 2);
   ctx.fillStyle = ELEMENT_META[enemy.element].color;
   ctx.fill();
 }
@@ -657,19 +657,16 @@ export function renderWaveSummonIndicator(
   drawAdditiveGlow(ctx, glowCache, spawn.x, spawn.y, color, baseR * 1.45, alpha * 0.28);
 
   ctx.save();
-  // Dark high-contrast backing disc so summon runes read cleanly on any table surface
   ctx.beginPath();
   ctx.arc(spawn.x, spawn.y, baseR + 1.5, 0, Math.PI * 2);
   ctx.fillStyle = `rgba(10, 8, 16, ${(alpha * 0.45).toFixed(3)})`;
   ctx.fill();
 
-  // Soft tinted summon pool
   ctx.beginPath();
   ctx.arc(spawn.x, spawn.y, baseR * 0.9, 0, Math.PI * 2);
   ctx.fillStyle = hexToRgba(color, alpha * 0.2);
   ctx.fill();
 
-  // Inner rotating 4-segment solid rune ring
   drawRotatingRuneSegments(
     ctx,
     spawn.x,
@@ -684,7 +681,6 @@ export function renderWaveSummonIndicator(
     spawn.isBoss ? 1.9 : 1.4,
   );
 
-  // Outer counter-rotating converging solid rune-arc ring (zero setLineDash)
   drawRotatingRuneSegments(
     ctx,
     spawn.x,
@@ -697,7 +693,6 @@ export function renderWaveSummonIndicator(
     1.55,
   );
 
-  // Center diamond spawn reticle crest
   ctx.translate(spawn.x, spawn.y);
   ctx.rotate(elapsedSeconds * 1.2);
   const cr = 4.2 + pulse * 1.4;

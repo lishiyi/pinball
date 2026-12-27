@@ -670,14 +670,21 @@ export function renderPinballFrame(
   const activeBallDecks = getActiveBallDecks(sim);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const enemy = sim.enemies[i]!;
+    const isQueued = i === sim.activeEnemyIndex;
+    const onCameraDeck = enemy.deck === sim.camera.activeDeck;
+    const isActiveQueue = isQueued && onCameraDeck && activeBallDecks.has(enemy.deck);
+    const isQueuedOffDeck =
+      !isActiveQueue && !onCameraDeck && (isQueued || enemy.chargeProgress > 0.01);
     renderEnemy(
       ctx,
       enemy,
-      i === sim.activeEnemyIndex && activeBallDecks.has(enemy.deck),
+      isActiveQueue,
       enemy.id === sim.lockedCaptureTargetId,
       sim.elapsedSeconds,
       glowCache,
       spriteLookup?.(enemy.creatureId),
+      sim.tableNumber,
+      isQueuedOffDeck,
     );
   }
 
@@ -830,7 +837,7 @@ export function renderPinballFrame(
   }
 
   // 7. World-space playfield particles, shockwaves & ultimate ceremony flash
-  effects.renderPlayfieldEffects(ctx, sim);
+  effects.renderPlayfieldEffects(ctx, sim, glowCache);
 
   // 8. Foreground Overpass Occlusion Layer (waist bridge cornice cap, animated spring wire gates,
   //    overhead return rail clamps) rendered AFTER balls/particles and BEFORE HUD floating text
