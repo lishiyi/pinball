@@ -165,6 +165,7 @@ export function stepRoomFrame(
         },
         onRampEnter: (ball, ramp, approachSpeed) => {
           clearSingleBallTrail(sim, ball);
+          sim.rampEntryFlashTimer = 0.22;
           sim.eventBus.push(
             'ramp-enter',
             ramp.entryX,
@@ -273,6 +274,9 @@ export function stepRoomFrame(
     if (sim.rampSurgeTimer === 0) {
       sim.rampSurgeBonus = 0;
     }
+  }
+  if (sim.rampEntryFlashTimer > 0) {
+    sim.rampEntryFlashTimer = Math.max(0, sim.rampEntryFlashTimer - simDt);
   }
   for (let i = 0; i < sim.supportPassives.length; i += 1) {
     const p = sim.supportPassives[i]!;

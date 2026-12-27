@@ -215,13 +215,18 @@ export function buildElevatedRampDef(options: BuildElevatedRampOptions): Elevate
   const arrowAngle = Math.atan2(entryDirY, entryDirX);
   const guideArrows: ElevatedRampGuideArrow[] = [
     {
-      x: firstPt.x - entryDirX * 44,
-      y: firstPt.y - entryDirY * 44,
+      x: firstPt.x - entryDirX * 48,
+      y: firstPt.y - entryDirY * 48,
       angle: arrowAngle,
     },
     {
-      x: firstPt.x - entryDirX * 22,
-      y: firstPt.y - entryDirY * 22,
+      x: firstPt.x - entryDirX * 33,
+      y: firstPt.y - entryDirY * 33,
+      angle: arrowAngle,
+    },
+    {
+      x: firstPt.x - entryDirX * 18,
+      y: firstPt.y - entryDirY * 18,
       angle: arrowAngle,
     },
   ];
@@ -233,15 +238,15 @@ export function buildElevatedRampDef(options: BuildElevatedRampOptions): Elevate
     entryY: firstPt.y,
     entryDirX,
     entryDirY,
-    entryWidth: options.entryWidth ?? 38,
-    entryDepth: options.entryDepth ?? 22,
+    entryWidth: options.entryWidth ?? 46,
+    entryDepth: options.entryDepth ?? 24,
     exitX: lastPt.x,
     exitY: lastPt.y,
     exitDirX,
     exitDirY,
     exitSpeed: options.exitSpeed ?? 325,
-    minEntrySpeed: options.minEntrySpeed ?? 480,
-    rejectMinSpeed: options.rejectMinSpeed ?? 220,
+    minEntrySpeed: options.minEntrySpeed ?? 400,
+    rejectMinSpeed: options.rejectMinSpeed ?? 185,
     controlPoints: pts,
     lut,
     totalLength,
@@ -283,46 +288,49 @@ export function sampleElevatedRamp(
 
 /** Half-width of the lower metallic wireform rails in table units. */
 export const RAMP_WIREFORM_HALF_WIDTH = 10.5;
-/** Playfield drop shadow offset cast by the elevated wireform ramp. */
+/** Playfield drop shadow offset cast by the elevated wireform ramp at peak height. */
 export const RAMP_SHADOW_OFFSET_X = 6;
 export const RAMP_SHADOW_OFFSET_Y = 10;
+/** Arc-length distance from entrance mouth where the overhead 3D gantry arch sits. */
+export const RAMP_GANTRY_ARC_DISTANCE = 20;
 
 /**
  * Builds the compact single-side lower-deck Elevated Wireform Ramp for Tables 1–4.
- * - Tucked strictly inside the left lower vertical band (x ≈ 37..79, y ≈ 778..1094),
- *   shortened by ~42% vs. the legacy cross-table arc so it NEVER crosses the center axis
- *   (x = 166) or approaches the lower-right campHole (268, 956), leaving the entire
- *   center-right lower playfield open for future dungeon gimmicks.
- * - Entrance sits at (79, 800) aligned with right-flipper cross-shots (width 36u, >=28u
- *   clearance from left return rail, all lower bumpers, and deflector posts).
+ * - Tucked strictly inside the left lower vertical band (x ≈ 37..74, y ≈ 758..1094),
+ *   so it NEVER crosses the center axis (x = 166) or approaches the lower-right campHole
+ *   (268, 956), leaving the center-right lower playfield open for dungeon gimmicks.
+ * - Entrance sits at (74, 784) aligned with mid-upper right-flipper cross-shots
+ *   (entryDir (-0.33, -0.944), width 46u on Tables 1–3 and 48u on Table 4, maintaining
+ *   >= 29u clearance from left return rail, all lower bumpers, and deflector posts).
  * - Lifts smoothly to peak z = 1.0 over the left flank, then drops cleanly into the
  *   left inlane center (62, 1094) feeding straight onto the left flipper without clipping
  *   the left slingshot tip.
  */
 export function buildLowerDeckWireformRamp(tableNumber: TableNumber): ElevatedRampDef {
-  // Subtle per-table mid-arc tuning while preserving identical safe entrance & left-inlane drop-in
+  // Subtle per-table mid-arc & entrance-width tuning while preserving >= 28u clearances
   const midLeftX = tableNumber === 4 ? 39 : 37;
   const midCurveX = tableNumber === 4 ? 44 : 42;
+  const entryWidth = tableNumber === 4 ? 48 : 46;
   return buildElevatedRampDef({
     id: 'lower-wireform-ramp',
     controlPoints: [
-      { x: 79, y: 800, z: 0.0 },
-      { x: 65, y: 778, z: 0.58 },
-      { x: 45, y: 788, z: 1.0 },
-      { x: midLeftX, y: 854, z: 1.0 },
-      { x: midCurveX, y: 948, z: 0.74 },
+      { x: 74, y: 784, z: 0.0 },
+      { x: 62, y: 760, z: 0.54 },
+      { x: 43, y: 774, z: 1.0 },
+      { x: midLeftX, y: 848, z: 1.0 },
+      { x: midCurveX, y: 946, z: 0.74 },
       { x: 55, y: 1034, z: 0.28 },
       { x: 62, y: 1094, z: 0.0 },
     ],
-    entryDirX: -0.45,
-    entryDirY: -0.89,
-    entryWidth: 36,
-    entryDepth: 22,
+    entryDirX: -0.33,
+    entryDirY: -0.944,
+    entryWidth,
+    entryDepth: 24,
     exitDirX: 0,
     exitDirY: 1,
     exitSpeed: 325,
-    minEntrySpeed: 480,
-    rejectMinSpeed: 220,
+    minEntrySpeed: 400,
+    rejectMinSpeed: 185,
     lutSegments: 40,
   });
 }

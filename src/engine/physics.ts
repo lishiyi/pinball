@@ -32,6 +32,9 @@ export const BUBBLE_SHIELD_DURATION = 1.5;
 export const RESPAWN_DELAY_SECONDS = 0.6;
 export const RAMP_MIN_RIDE_SPEED = 340;
 export const RAMP_MAX_RIDE_SPEED = 780;
+export const RAMP_MIN_BALL_SPEED = 440;
+export const RAMP_MIN_APPROACH_DOT = 0.45;
+export const RAMP_FUNNEL_ARC_LENGTH = 30;
 export const RAMP_EXIT_COOLDOWN_SECONDS = 0.5;
 export const RAMP_REJECT_COOLDOWN_SECONDS = 0.35;
 
@@ -51,6 +54,8 @@ export interface BallRampRideState {
   rampId: string;
   distance: number;
   speed: number;
+  /** Signed initial lateral offset along the entrance normal, smoothly funneled to 0. */
+  entryLateralOffset?: number;
 }
 
 export interface FlipperInput {
@@ -1343,8 +1348,17 @@ export function stepPhysics(
           }
         } else {
           sampleElevatedRamp(ramp, ride.distance, RAMP_SAMPLE_SCRATCH);
-          ball.x = RAMP_SAMPLE_SCRATCH.x;
-          ball.y = RAMP_SAMPLE_SCRATCH.y;
+          const initialOffset = ride.entryLateralOffset ?? 0;
+          let lateralOffset = 0;
+          if (initialOffset !== 0 && ride.distance < RAMP_FUNNEL_ARC_LENGTH) {
+            const u = clamp(ride.distance / RAMP_FUNNEL_ARC_LENGTH, 0, 1);
+            const smooth = u * u * (3 - 2 * u);
+            lateralOffset = initialOffset * (1 - smooth);
+          }
+          const nx = -RAMP_SAMPLE_SCRATCH.ty;
+          const ny = RAMP_SAMPLE_SCRATCH.tx;
+          ball.x = RAMP_SAMPLE_SCRATCH.x + nx * lateralOffset;
+          ball.y = RAMP_SAMPLE_SCRATCH.y + ny * lateralOffset;
           ball.vx = RAMP_SAMPLE_SCRATCH.tx * ride.speed;
           ball.vy = RAMP_SAMPLE_SCRATCH.ty * ride.speed;
           ball.rampZ = RAMP_SAMPLE_SCRATCH.z;
@@ -1399,24 +1413,38 @@ export function stepPhysics(
         const dy = ball.y - ramp.entryY;
         const along = dx * ramp.entryDirX + dy * ramp.entryDirY;
         const perp = -dx * ramp.entryDirY + dy * ramp.entryDirX;
-        if (Math.abs(perp) <= ramp.entryWidth * 0.5 && Math.abs(along) <= ramp.entryDepth * 0.5) {
+        const halfEntryW = ramp.entryWidth * 0.5;
+        if (Math.abs(perp) <= halfEntryW && along >= -3 && along <= ramp.entryDepth * 0.5) {
           anyInEntry = true;
           if (!ball.rampWasInEntry && ball.rampExitCooldown <= 0) {
+            const ballSpeed = Math.hypot(ball.vx, ball.vy);
             const vApproach = ball.vx * ramp.entryDirX + ball.vy * ramp.entryDirY;
-            if (vApproach >= ramp.minEntrySpeed) {
-              const initSpeed = clamp(vApproach * 0.92, 520, RAMP_MAX_RIDE_SPEED);
+            const approachDot = ballSpeed > EPSILON ? vApproach / ballSpeed : 0;
+            if (
+              vApproach >= ramp.minEntrySpeed &&
+              ballSpeed >= RAMP_MIN_BALL_SPEED &&
+              approachDot >= RAMP_MIN_APPROACH_DOT
+            ) {
+              const initSpeed = clamp(vApproach * 0.94, 520, RAMP_MAX_RIDE_SPEED);
+              const entryLateralOffset = clamp(perp, -halfEntryW, halfEntryW);
+              const startDistance = clamp(along, 0, ramp.entryDepth * 0.5);
               ball.elevation = 'elevated';
               ball.rampZ = 0.02;
               ball.rampRide = {
                 rampId: ramp.id,
-                distance: 0,
+                distance: startDistance,
                 speed: initSpeed,
+                entryLateralOffset,
               };
               ball.rampWasInEntry = true;
-              ball.x = ramp.entryX;
-              ball.y = ramp.entryY;
-              ball.vx = ramp.entryDirX * initSpeed;
-              ball.vy = ramp.entryDirY * initSpeed;
+              sampleElevatedRamp(ramp, startDistance, RAMP_SAMPLE_SCRATCH);
+              const startU = clamp(startDistance / RAMP_FUNNEL_ARC_LENGTH, 0, 1);
+              const startSmooth = startU * startU * (3 - 2 * startU);
+              const startLateral = entryLateralOffset * (1 - startSmooth);
+              ball.x = RAMP_SAMPLE_SCRATCH.x - RAMP_SAMPLE_SCRATCH.ty * startLateral;
+              ball.y = RAMP_SAMPLE_SCRATCH.y + RAMP_SAMPLE_SCRATCH.tx * startLateral;
+              ball.vx = RAMP_SAMPLE_SCRATCH.tx * initSpeed;
+              ball.vy = RAMP_SAMPLE_SCRATCH.ty * initSpeed;
               ball.stuckTimer = 0;
               if (ball === world.ball) world.stuckTimer = 0;
               resetBallLoopTracker(ball);
@@ -1428,7 +1456,11 @@ export function stepPhysics(
               boardedRamp = true;
               break;
             }
-            if (vApproach >= ramp.rejectMinSpeed && ball.rampRejectCooldown <= 0) {
+            if (
+              vApproach >= ramp.rejectMinSpeed &&
+              approachDot >= RAMP_MIN_APPROACH_DOT &&
+              ball.rampRejectCooldown <= 0
+            ) {
               const rollbackSpeed = clamp(vApproach * 0.58, 150, 240);
               const deltaV = vApproach + rollbackSpeed;
               ball.vx -= ramp.entryDirX * deltaV;

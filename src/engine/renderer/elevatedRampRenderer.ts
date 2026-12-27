@@ -2,13 +2,31 @@ import type { TableNumber } from '../../data/biomes';
 import {
   type ElevatedRampDef,
   type ElevatedRampLutSample,
+  type ElevatedRampSampleOut,
+  RAMP_GANTRY_ARC_DISTANCE,
   RAMP_SHADOW_OFFSET_X,
   RAMP_SHADOW_OFFSET_Y,
   RAMP_WIREFORM_HALF_WIDTH,
+  sampleElevatedRamp,
 } from '../elevatedRamp';
 import type { TableLayout } from '../tableBuilder';
 import type { RoomSimulation } from '../tableSimulation';
 import { drawCachedGlow, type OffscreenGlowCache } from './offscreenCache';
+import { drawPlayfieldInsert } from './playfieldInserts';
+
+const GANTRY_SAMPLE_SCRATCH: ElevatedRampSampleOut = {
+  x: 0,
+  y: 0,
+  tx: 0,
+  ty: -1,
+  z: 0,
+  dzDs: 0,
+};
+
+const GANTRY_HALF_SPAN = RAMP_WIREFORM_HALF_WIDTH + 5.2;
+const GANTRY_LED_LOCAL_X = -1.2;
+const GANTRY_LED_LOCAL_Y = GANTRY_HALF_SPAN - 0.5;
+const RAMP_ENTRY_FLASH_DURATION = 0.22;
 
 export interface RampMaterialPalette {
   readonly railDark: string;
@@ -96,6 +114,39 @@ function traceOffsetPolyline(
     const py = s.y + ny * normalOffset + shiftY;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
+  }
+}
+
+/**
+ * Traces the ramp centerline shifted progressively from ground-hugging (1, 1.5) at z = 0
+ * to peak floating offset (RAMP_SHADOW_OFFSET_X, RAMP_SHADOW_OFFSET_Y) at z = 1,
+ * matching the top-left 35° lighting convention with zero `shadowBlur`.
+ */
+function traceProgressiveShadowPolyline(
+  ctx: CanvasRenderingContext2D,
+  lut: readonly ElevatedRampLutSample[],
+  minZ = 0,
+  maxZ = 1,
+): void {
+  if (lut.length < 2) return;
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i < lut.length; i += 1) {
+    const s = lut[i]!;
+    if (s.z < minZ || s.z > maxZ) {
+      started = false;
+      continue;
+    }
+    const shiftX = 1.0 + (RAMP_SHADOW_OFFSET_X - 1.0) * s.z;
+    const shiftY = 1.5 + (RAMP_SHADOW_OFFSET_Y - 1.5) * s.z;
+    const px = s.x + shiftX;
+    const py = s.y + shiftY;
+    if (!started) {
+      ctx.moveTo(px, py);
+      started = true;
+    } else {
+      ctx.lineTo(px, py);
+    }
   }
 }
 
@@ -187,69 +238,312 @@ function drawTransverseClamp(
   ctx.restore();
 }
 
-function drawEntranceArch(
+function drawCountersunkRivet(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  palette: RampMaterialPalette,
+): void {
+  // Dark recessed socket
+  ctx.fillStyle = 'rgba(8, 10, 14, 0.78)';
+  ctx.beginPath();
+  ctx.arc(x, y, 2.0, 0, Math.PI * 2);
+  ctx.fill();
+  // Domed metallic cap
+  ctx.fillStyle = palette.railMid;
+  ctx.beginPath();
+  ctx.arc(x, y, 1.35, 0, Math.PI * 2);
+  ctx.fill();
+  // Top-left 35° specular pinpoint
+  ctx.fillStyle = palette.railHighlight;
+  ctx.beginPath();
+  ctx.arc(x - 0.45, y - 0.45, 0.55, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * Renders the 3D beveled metal entry flap, flared 4-layer metallic funnel side wings,
+ * and front decorative post caps into `rampUnderLayer` (below rolling balls).
+ */
+function drawEntranceBaseAndFlap(
   ctx: CanvasRenderingContext2D,
   ramp: ElevatedRampDef,
   palette: RampMaterialPalette,
 ): void {
   const angle = Math.atan2(ramp.entryDirY, ramp.entryDirX);
   const halfW = ramp.entryWidth * 0.5;
+  const throatHalfW = RAMP_WIREFORM_HALF_WIDTH + 1.4;
+  const flapFrontX = -12;
+  const flapBackX = 24;
 
   ctx.save();
   ctx.translate(ramp.entryX, ramp.entryY);
   ctx.rotate(angle);
 
-  // Beveled floor apron lip guiding the ball smoothly onto the ramp incline
-  const lipGrad = ctx.createLinearGradient(-12, 0, 10, 0);
-  lipGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  lipGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.14)');
-  lipGrad.addColorStop(1, palette.archFill);
-  ctx.fillStyle = lipGrad;
+  // 1. Ground-hugging drop shadow beneath the flared metal entry apron
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
   ctx.beginPath();
-  ctx.moveTo(-12, -halfW + 1);
-  ctx.lineTo(8, -halfW + 4);
-  ctx.lineTo(8, halfW - 4);
-  ctx.lineTo(-12, halfW - 1);
+  ctx.moveTo(flapFrontX + 1.2, -halfW + 1.5);
+  ctx.lineTo(flapBackX + 2.5, -throatHalfW - 0.5);
+  ctx.lineTo(flapBackX + 2.5, throatHalfW + 3.2);
+  ctx.lineTo(flapFrontX + 1.2, halfW + 1.0);
   ctx.closePath();
   ctx.fill();
 
-  // Left & right beveled metallic entrance side plates
-  for (const side of [-1, 1] as const) {
-    const yOuter = side * (halfW - 1);
-    const yInner = side * (halfW - 6);
-    ctx.fillStyle = palette.railDark;
-    ctx.beginPath();
-    ctx.moveTo(-10, yOuter);
-    ctx.lineTo(12, side * 12);
-    ctx.lineTo(12, side * 8.5);
-    ctx.lineTo(-10, yInner);
-    ctx.closePath();
-    ctx.fill();
+  // 2. Solid beveled metal entry flap (dark near wood seam -> brighter top-lit incline)
+  const flapGrad = ctx.createLinearGradient(flapFrontX, 0, flapBackX, 0);
+  flapGrad.addColorStop(0, palette.pillarBase);
+  flapGrad.addColorStop(0.28, palette.archFill);
+  flapGrad.addColorStop(0.75, palette.railMid);
+  flapGrad.addColorStop(1, palette.clampBody);
+  ctx.fillStyle = flapGrad;
+  ctx.beginPath();
+  ctx.moveTo(flapFrontX, -halfW + 2.2);
+  ctx.lineTo(flapBackX, -throatHalfW);
+  ctx.lineTo(flapBackX, throatHalfW);
+  ctx.lineTo(flapFrontX, halfW - 2.2);
+  ctx.closePath();
+  ctx.fill();
 
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = palette.railHighlight;
+  // Subtle brushed-metal incline sheen bands (solid strokes, zero setLineDash)
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 1.0;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  for (const frac of [-0.52, -0.18, 0.18, 0.52] as const) {
+    ctx.beginPath();
+    ctx.moveTo(flapFrontX + 3, frac * (halfW - 5));
+    ctx.lineTo(flapBackX - 2, frac * (throatHalfW - 2));
     ctx.stroke();
   }
 
-  // Entry arch crossbar cap with theme accent trim
+  // Front 1.8px dark ground-hugging bevel lip + crisp catch-light behind seam
+  ctx.lineWidth = 1.9;
+  ctx.strokeStyle = 'rgba(6, 8, 12, 0.84)';
+  ctx.beginPath();
+  ctx.moveTo(flapFrontX, -halfW + 2.4);
+  ctx.lineTo(flapFrontX, halfW - 2.4);
+  ctx.stroke();
+
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = palette.railHighlight;
+  ctx.globalAlpha = 0.65;
+  ctx.beginPath();
+  ctx.moveTo(flapFrontX + 1.6, -halfW + 4.2);
+  ctx.lineTo(flapFrontX + 1.6, halfW - 4.2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Countersunk fastener rivets along left & right edges of the metal entry plate
+  drawCountersunkRivet(ctx, -5.2, -(halfW - 6.5), palette);
+  drawCountersunkRivet(ctx, -5.2, halfW - 6.5, palette);
+  drawCountersunkRivet(ctx, 7.5, -(throatHalfW + 3.2), palette);
+  drawCountersunkRivet(ctx, 7.5, throatHalfW + 3.2, palette);
+
+  // 3. Flared 4-layer 3D metallic funnel side wing plates guiding off-center shots inward
+  for (const side of [-1, 1] as const) {
+    const frontOuterY = side * (halfW + 0.8);
+    const frontInnerY = side * (halfW - 3.6);
+    const backOuterY = side * (throatHalfW + 3.6);
+    const backInnerY = side * (throatHalfW - 0.6);
+
+    // Layer 1: Wing drop shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+    ctx.beginPath();
+    ctx.moveTo(flapFrontX + 2.2, frontOuterY + 1.6);
+    ctx.lineTo(flapBackX + 2.4, backOuterY + 2.2);
+    ctx.lineTo(flapBackX + 2.4, backInnerY + 2.2);
+    ctx.lineTo(flapFrontX + 2.2, frontInnerY + 1.6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Layer 2: Dark extruded outer wall bevel
+    ctx.fillStyle = palette.railDark;
+    ctx.beginPath();
+    ctx.moveTo(flapFrontX + 1.2, frontOuterY);
+    ctx.lineTo(flapBackX + 1, backOuterY);
+    ctx.lineTo(flapBackX + 1, backInnerY);
+    ctx.lineTo(flapFrontX + 1.2, frontInnerY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Layer 3: Metallic gradient top face
+    const wingGrad = ctx.createLinearGradient(flapFrontX, frontOuterY, flapBackX, backInnerY);
+    wingGrad.addColorStop(0, palette.railMid);
+    wingGrad.addColorStop(0.55, palette.clampBody);
+    wingGrad.addColorStop(1, palette.railMid);
+    ctx.fillStyle = wingGrad;
+    ctx.beginPath();
+    ctx.moveTo(flapFrontX + 1.8, frontOuterY - side * 0.7);
+    ctx.lineTo(flapBackX + 0.4, backOuterY - side * 0.7);
+    ctx.lineTo(flapBackX + 0.4, backInnerY + side * 0.6);
+    ctx.lineTo(flapFrontX + 1.8, frontInnerY + side * 0.6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Layer 4: Crisp top-left 35° specular highlight edge
+    ctx.lineWidth = 1.05;
+    ctx.strokeStyle = palette.railHighlight;
+    ctx.beginPath();
+    ctx.moveTo(flapFrontX + 2.0, frontInnerY + side * 0.7);
+    ctx.lineTo(flapBackX + 0.4, backInnerY + side * 0.7);
+    ctx.stroke();
+
+    // Decorative machined front post cap (visual architectural anchor, zero physics collider)
+    const capX = flapFrontX + 2.2;
+    const capY = side * (halfW - 1.5);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.beginPath();
+    ctx.arc(capX + 1.2, capY + 1.4, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = palette.railDark;
+    ctx.beginPath();
+    ctx.arc(capX, capY, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = palette.railMid;
+    ctx.beginPath();
+    ctx.arc(capX, capY, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = palette.railHighlight;
+    ctx.beginPath();
+    ctx.arc(capX - 0.7, capY - 0.7, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders the 3D extruded Entrance Overpass Gantry Arch into `rampOverLayer` (ABOVE
+ * elevated balls), so pinballs physically pass underneath the overhead metallic lintel.
+ */
+function drawEntranceOverpassGantry(
+  ctx: CanvasRenderingContext2D,
+  ramp: ElevatedRampDef,
+  palette: RampMaterialPalette,
+  tableNumber: TableNumber,
+): void {
+  sampleElevatedRamp(ramp, RAMP_GANTRY_ARC_DISTANCE, GANTRY_SAMPLE_SCRATCH);
+  const angle = Math.atan2(GANTRY_SAMPLE_SCRATCH.ty, GANTRY_SAMPLE_SCRATCH.tx);
+  const halfSpan = GANTRY_HALF_SPAN;
+
+  ctx.save();
+  ctx.translate(GANTRY_SAMPLE_SCRATCH.x, GANTRY_SAMPLE_SCRATCH.y);
+  ctx.rotate(angle);
+
+  // 1. Overpass lintel contact shadow cast onto the metal ramp flap below
+  ctx.fillStyle = 'rgba(6, 8, 14, 0.40)';
+  ctx.beginPath();
+  ctx.rect(-1.2, -halfSpan + 1.5, 6.2, (halfSpan - 1.5) * 2);
+  ctx.fill();
+
+  // 2. Left & right 3D extruded metallic pillar housings
+  for (const side of [-1, 1] as const) {
+    const py = side * halfSpan;
+    // Pillar dark side wall / shadow extrusion
+    ctx.fillStyle = palette.pillarBase;
+    ctx.beginPath();
+    ctx.rect(-5.0, py - 3.2, 10.2, 6.4);
+    ctx.fill();
+
+    // Pillar metallic upper face
+    ctx.fillStyle = palette.clampBody;
+    ctx.beginPath();
+    ctx.rect(-4.6, py - 2.6, 8.6, 5.2);
+    ctx.fill();
+
+    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = palette.railHighlight;
+    ctx.beginPath();
+    ctx.moveTo(-4.4, py - 2.4);
+    ctx.lineTo(3.8, py - 2.4);
+    ctx.stroke();
+  }
+
+  // 3. 3D beveled overhead metallic lintel crossbar spanning above the ball path
+  // Dark underside overhang thickness
+  ctx.fillStyle = palette.railDark;
+  ctx.beginPath();
+  ctx.moveTo(-3.4, -halfSpan - 1.6);
+  ctx.lineTo(4.6, -halfSpan - 1.0);
+  ctx.lineTo(5.6, 0);
+  ctx.lineTo(4.6, halfSpan + 1.0);
+  ctx.lineTo(-3.4, halfSpan + 1.6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Main top-lit beveled lintel face (top-left 35° metallic gradient)
+  const lintelGrad = ctx.createLinearGradient(-4.5, -halfSpan, 4.2, halfSpan);
+  lintelGrad.addColorStop(0, palette.railHighlight);
+  lintelGrad.addColorStop(0.28, palette.railMid);
+  lintelGrad.addColorStop(0.75, palette.archFill);
+  lintelGrad.addColorStop(1, palette.railDark);
+  ctx.fillStyle = lintelGrad;
+  ctx.beginPath();
+  ctx.moveTo(-4.4, -halfSpan - 1.2);
+  ctx.lineTo(3.2, -halfSpan - 0.6);
+  ctx.lineTo(4.2, 0);
+  ctx.lineTo(3.2, halfSpan + 0.6);
+  ctx.lineTo(-4.4, halfSpan + 1.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp upper specular ridge along leading top-left bevel
   ctx.lineCap = 'round';
-  ctx.lineWidth = 5.2;
-  ctx.strokeStyle = palette.railDark;
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = palette.railHighlight;
   ctx.beginPath();
-  ctx.moveTo(4, -halfW + 3);
-  ctx.quadraticCurveTo(10, 0, 4, halfW - 3);
+  ctx.moveTo(-3.9, -halfSpan - 0.6);
+  ctx.lineTo(-3.9, halfSpan + 0.6);
   ctx.stroke();
 
-  ctx.lineWidth = 2.8;
-  ctx.strokeStyle = palette.railMid;
+  // Accent inlay stripe along the lintel center
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = palette.accent;
+  ctx.beginPath();
+  ctx.moveTo(-0.4, -halfSpan + 4.5);
+  ctx.lineTo(0.4, 0);
+  ctx.lineTo(-0.4, halfSpan - 4.5);
   ctx.stroke();
 
-  ctx.lineWidth = 1.1;
-  ctx.strokeStyle = palette.accentBright;
+  // Table-specific central miniature crest / chamfered ornament
+  ctx.fillStyle = palette.pillarBase;
   ctx.beginPath();
-  ctx.moveTo(4.5, -halfW + 6);
-  ctx.quadraticCurveTo(9.4, 0, 4.5, halfW - 6);
-  ctx.stroke();
+  ctx.moveTo(-3.6, -5.2);
+  ctx.lineTo(3.4, -4.0);
+  ctx.lineTo(5.0, 0);
+  ctx.lineTo(3.4, 4.0);
+  ctx.lineTo(-3.6, 5.2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = palette.accentBright;
+  ctx.beginPath();
+  if (tableNumber === 2 || tableNumber === 3) {
+    // Ice crystal / Astral gold diamond crest
+    ctx.moveTo(3.2, 0);
+    ctx.lineTo(0, -3.0);
+    ctx.lineTo(-2.4, 0);
+    ctx.lineTo(0, 3.0);
+  } else {
+    // Antique bronze emerald / Molten forged steel chevron crest
+    ctx.moveTo(3.4, 0);
+    ctx.lineTo(-1.8, -3.2);
+    ctx.lineTo(-0.5, 0);
+    ctx.lineTo(-1.8, 3.2);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // 4. Recessed dark LED bezel sockets at both gantry pillar corners
+  for (const side of [-1, 1] as const) {
+    ctx.fillStyle = 'rgba(6, 8, 12, 0.88)';
+    ctx.beginPath();
+    ctx.arc(GANTRY_LED_LOCAL_X, side * GANTRY_LED_LOCAL_Y, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 }
@@ -264,7 +558,7 @@ function drawExitChuteCap(
   ctx.translate(ramp.exitX, ramp.exitY);
   ctx.rotate(angle);
 
-  // Sculpted metallic exit guide hood hovering cleanly above the right inlane
+  // Sculpted metallic exit guide hood hovering cleanly above the left inlane
   ctx.fillStyle = palette.archFill;
   ctx.beginPath();
   ctx.moveTo(-14, -12.5);
@@ -302,8 +596,9 @@ function drawExitChuteCap(
 }
 
 /**
- * Renders the static offscreen `rampUnderLayer` (playfield drop shadow, riveted support pillars,
- * beveled entrance archway, dual lower metallic wire rails, and U-shaped transverse support yokes).
+ * Renders the static offscreen `rampUnderLayer` (progressive height-scaled drop shadow,
+ * riveted support pillars, beveled metal entry flap + 4-layer flared funnel wings + front
+ * post caps, dual lower metallic wire rails, and U-shaped transverse support yokes).
  * Drawn ABOVE playfield entities & ground balls, and BELOW elevated ramp balls.
  * Strictly zero `shadowBlur`, zero `ctx.filter`, zero `setLineDash`.
  */
@@ -325,18 +620,24 @@ export function renderElevatedRampUnderLayer(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // 1. Soft offset drop shadow cast onto playfield (+6, +10), zero shadowBlur
-    traceOffsetPolyline(ctx, lut, 0, RAMP_SHADOW_OFFSET_X, RAMP_SHADOW_OFFSET_Y);
-    ctx.lineWidth = 27;
+    // 1. Progressive Z-scaled drop shadow: grows from ground-hugging (1, 1.5) to floating (6, 10)
+    traceProgressiveShadowPolyline(ctx, lut, 0, 1);
+    ctx.lineWidth = 26;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.13)';
+    ctx.stroke();
+
+    traceProgressiveShadowPolyline(ctx, lut, 0, 1);
+    ctx.lineWidth = 18;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.21)';
+    ctx.stroke();
+
+    // Tighter contact shadow along low incline/exit sections (z <= 0.35)
+    traceProgressiveShadowPolyline(ctx, lut, 0, 0.35);
+    ctx.lineWidth = 14;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
     ctx.stroke();
 
-    traceOffsetPolyline(ctx, lut, 0, RAMP_SHADOW_OFFSET_X, RAMP_SHADOW_OFFSET_Y);
-    ctx.lineWidth = 19;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
-    ctx.stroke();
-
-    // 2. Riveted metallic support pillars scaled to ramp arc length (3 stations for compact ramps)
+    // 2. Riveted metallic support pillars scaled to ramp arc length
     const pillarFractions =
       ramp.totalLength < 450 ? ([0.22, 0.5, 0.78] as const) : ([0.18, 0.36, 0.56, 0.76] as const);
     for (let p = 0; p < pillarFractions.length; p += 1) {
@@ -347,15 +648,18 @@ export function renderElevatedRampUnderLayer(
       }
     }
 
-    // 3. Translucent dark trough tint between lower wire rails for depth readability
+    // 3. Beveled metal entry flap, flared 3D side wing plates & decorative front post caps
+    drawEntranceBaseAndFlap(ctx, ramp, palette);
+
+    // 4. Translucent dark trough tint between lower wire rails for depth readability
     traceOffsetPolyline(ctx, lut, 0);
     ctx.lineWidth = 18;
     ctx.strokeStyle = 'rgba(10, 14, 22, 0.20)';
     ctx.stroke();
 
-    // 4. Equidistant curved U-shaped transverse wireform brackets scaled to arc length
+    // 5. Equidistant curved U-shaped transverse wireform brackets scaled to arc length
     const clampInterval = ramp.totalLength < 450 ? 48 : 54;
-    let nextClampS = ramp.totalLength < 450 ? 30 : 34;
+    let nextClampS = ramp.totalLength < 450 ? 34 : 38;
     for (let i = 1; i < lut.length - 1; i += 1) {
       const sample = lut[i]!;
       if (sample.s >= nextClampS && sample.s <= ramp.totalLength - 26) {
@@ -364,7 +668,7 @@ export function renderElevatedRampUnderLayer(
       }
     }
 
-    // 5. Dual lower metallic guide rails (±RAMP_WIREFORM_HALF_WIDTH) with 3-pass metallic sheen
+    // 6. Dual lower metallic guide rails (±RAMP_WIREFORM_HALF_WIDTH) with 3-pass metallic sheen
     for (const offset of [-RAMP_WIREFORM_HALF_WIDTH, RAMP_WIREFORM_HALF_WIDTH] as const) {
       traceOffsetPolyline(ctx, lut, offset);
       ctx.lineWidth = 4.6;
@@ -382,7 +686,7 @@ export function renderElevatedRampUnderLayer(
       ctx.stroke();
     }
 
-    // 6. Subtle center theme-tinted runner wire along the bottom spine
+    // 7. Subtle center theme-tinted runner wire along the bottom spine
     traceOffsetPolyline(ctx, lut, 0);
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = palette.accent;
@@ -390,17 +694,15 @@ export function renderElevatedRampUnderLayer(
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // 7. Entrance beveled archway & metallic ramp lip
-    drawEntranceArch(ctx, ramp, palette);
-
     ctx.restore();
   }
 }
 
 /**
- * Renders the static offscreen `rampOverLayer` (dual ultra-fine specular upper guard wires
- * and exit chute trim cap). Drawn ABOVE elevated ramp balls and BELOW parallax glass glare
- * so balls visually travel inside the 3D wireform cage.
+ * Renders the static offscreen `rampOverLayer` (dual ultra-fine specular upper guard wires,
+ * 3D extruded entrance overpass gantry arch, and exit chute trim cap). Drawn ABOVE elevated
+ * ramp balls and BELOW parallax glass glare so balls pass physically under the gantry and
+ * inside the 3D wireform cage.
  * Strictly zero `shadowBlur`, zero `ctx.filter`, zero `setLineDash`.
  */
 export function renderElevatedRampOverLayer(
@@ -437,7 +739,10 @@ export function renderElevatedRampOverLayer(
     }
     ctx.globalAlpha = 1;
 
-    // Sculpted exit guide hood hovering cleanly above the right inlane drop point
+    // 3D extruded entrance overpass gantry arch hovering cleanly over the entry ramp tongue
+    drawEntranceOverpassGantry(ctx, ramp, palette, layout.tableNumber);
+
+    // Sculpted exit guide hood hovering cleanly above the left inlane drop point
     drawExitChuteCap(ctx, ramp, palette);
 
     ctx.restore();
@@ -445,8 +750,9 @@ export function renderElevatedRampOverLayer(
 }
 
 /**
- * Draws the 2 embedded playfield chevron inserts ahead of each elevated ramp entrance.
- * Sequentially pulses brighter when Ramp Chain or Ramp Surge is active.
+ * Draws the 3 playfield-embedded acrylic chasing runway chevrons ahead of each elevated
+ * ramp entrance using `drawPlayfieldInsert` recessed bezel & frosted lens aesthetics.
+ * Sequentially pulses brighter & faster when Ramp Chain or Ramp Surge is active.
  */
 export function renderRampEntranceInserts(
   ctx: CanvasRenderingContext2D,
@@ -459,57 +765,99 @@ export function renderRampEntranceInserts(
 
   const palette = getRampMaterialPalette(layout.tableNumber);
   const chainActive = sim.rampComboCount > 0 || sim.rampSurgeTimer > 0;
-  const flowPhase = sim.elapsedSeconds * (chainActive ? 5.2 : 2.2);
+  const flowPhase = sim.elapsedSeconds * (chainActive ? 6.2 : 2.9);
 
   for (let r = 0; r < ramps.length; r += 1) {
     const ramp = ramps[r]!;
     for (let i = 0; i < ramp.guideArrows.length; i += 1) {
       const arrow = ramp.guideArrows[i]!;
-      const wave = 0.5 + 0.5 * Math.sin(flowPhase - i * 1.45);
-      const intensity = chainActive ? 0.55 + wave * 0.45 : 0.28 + wave * 0.26;
+      const wave = 0.5 + 0.5 * Math.sin(flowPhase - i * 1.15);
+      const intensity = chainActive ? 0.52 + wave * 0.48 : 0.24 + wave * 0.42;
+      const color = chainActive ? palette.accentBright : palette.accent;
 
-      if (chainActive || wave > 0.5) {
+      if (chainActive || wave > 0.55) {
         drawCachedGlow(
           ctx,
           glowCache,
           arrow.x,
           arrow.y,
-          chainActive ? palette.accentBright : palette.accent,
-          chainActive ? 17 : 12,
-          intensity * (chainActive ? 0.55 : 0.3),
+          color,
+          chainActive ? 15 : 10,
+          intensity * (chainActive ? 0.44 : 0.22),
         );
       }
 
       ctx.save();
       ctx.translate(arrow.x, arrow.y);
-      ctx.rotate(arrow.angle);
+      ctx.rotate(arrow.angle + Math.PI * 0.5);
+      drawPlayfieldInsert(ctx, {
+        x: 0,
+        y: 0,
+        radius: 6.4,
+        shape: 'chevron',
+        color,
+        lit: intensity > 0.45,
+        intensity,
+      });
+      ctx.restore();
+    }
+  }
+}
 
-      // Recessed dark bezel around translucent playfield insert chevron
+/**
+ * Draws the twin high-contrast LED status bulbs mounted on the entrance overpass gantry
+ * pillars (ABOVE `rampOverLayer`). Flashes brightly for ~220ms when a ball dives onto the ramp.
+ */
+export function renderRampGantryLights(
+  ctx: CanvasRenderingContext2D,
+  layout: TableLayout,
+  sim: RoomSimulation,
+  glowCache: OffscreenGlowCache,
+): void {
+  const ramps = layout.elevatedRamps;
+  if (!ramps || ramps.length === 0) return;
+
+  const palette = getRampMaterialPalette(layout.tableNumber);
+  const chainActive = sim.rampComboCount > 0 || sim.rampSurgeTimer > 0;
+  const flash = Math.min(1, Math.max(0, sim.rampEntryFlashTimer / RAMP_ENTRY_FLASH_DURATION));
+  const idlePulse = 0.55 + 0.25 * Math.sin(sim.elapsedSeconds * (chainActive ? 7.5 : 3.2));
+  const bulbAlpha = Math.min(1, (chainActive ? 0.82 : idlePulse) + flash * 0.5);
+
+  for (let r = 0; r < ramps.length; r += 1) {
+    const ramp = ramps[r]!;
+    sampleElevatedRamp(ramp, RAMP_GANTRY_ARC_DISTANCE, GANTRY_SAMPLE_SCRATCH);
+    const cosA = GANTRY_SAMPLE_SCRATCH.tx;
+    const sinA = GANTRY_SAMPLE_SCRATCH.ty;
+
+    for (const side of [-1, 1] as const) {
+      const ly = side * GANTRY_LED_LOCAL_Y;
+      const wx = GANTRY_SAMPLE_SCRATCH.x + GANTRY_LED_LOCAL_X * cosA - ly * sinA;
+      const wy = GANTRY_SAMPLE_SCRATCH.y + GANTRY_LED_LOCAL_X * sinA + ly * cosA;
+
+      if (flash > 0.04 || chainActive) {
+        drawCachedGlow(
+          ctx,
+          glowCache,
+          wx,
+          wy,
+          flash > 0.15 ? '#ffffff' : palette.accentBright,
+          9 + flash * 9,
+          flash > 0.04 ? 0.45 + flash * 0.5 : 0.3,
+        );
+      }
+
+      ctx.save();
+      ctx.globalAlpha = bulbAlpha;
+      ctx.fillStyle = flash > 0.2 ? '#ffffff' : chainActive ? palette.accentBright : palette.accent;
       ctx.beginPath();
-      ctx.moveTo(8, 0);
-      ctx.lineTo(-5, -9);
-      ctx.lineTo(-2, 0);
-      ctx.lineTo(-5, 9);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(12, 16, 24, 0.72)';
+      ctx.arc(wx, wy, 1.65 + flash * 0.45, 0, Math.PI * 2);
       ctx.fill();
 
-      // Translucent lit lens
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = Math.min(1, 0.55 + flash * 0.45);
       ctx.beginPath();
-      ctx.moveTo(6.2, 0);
-      ctx.lineTo(-3.4, -6.8);
-      ctx.lineTo(-1.1, 0);
-      ctx.lineTo(-3.4, 6.8);
-      ctx.closePath();
-      ctx.fillStyle = chainActive ? palette.accentBright : palette.accent;
-      ctx.globalAlpha = intensity;
+      ctx.arc(wx - 0.35, wy - 0.35, 0.65, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.lineWidth = 1.0;
-      ctx.strokeStyle = '#ffffff';
-      ctx.globalAlpha = intensity * 0.75;
-      ctx.stroke();
-
       ctx.restore();
     }
   }

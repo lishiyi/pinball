@@ -816,8 +816,9 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       const nominalFlightSeconds = ramp.totalLength / nominalRideSpeed;
       expect(nominalFlightSeconds).toBeGreaterThanOrEqual(0.45);
       expect(nominalFlightSeconds).toBeLessThanOrEqual(0.7);
-      expect(ramp.entryWidth).toBeGreaterThanOrEqual(36);
-      expect(ramp.entryWidth).toBeLessThanOrEqual(40);
+      expect(ramp.entryWidth).toBeGreaterThanOrEqual(46);
+      expect(ramp.entryWidth).toBeLessThanOrEqual(52);
+      expect(ramp.guideArrows.length).toBe(3);
       expect(ramp.lut[0]!.z).toBe(0);
       expect(ramp.lut[ramp.lut.length - 1]!.z).toBe(0);
       expect(Math.max(...ramp.lut.map((s) => s.z))).toBeGreaterThanOrEqual(0.95);

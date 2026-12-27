@@ -690,6 +690,7 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       sim.rampComboCount = 2;
       sim.rampSurgeTimer = 3.2;
       sim.rampSurgeBonus = 0.3;
+      sim.rampEntryFlashTimer = 0.18;
 
       const { ctx, calls } = createMock2dContext();
       const effects = new HudEffectsRenderer();
@@ -697,6 +698,24 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
         renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache),
       ).not.toThrow();
       expect(calls.setLineDash ?? 0).toBe(0);
+
+      // DOM-less direct-render fallback (no offscreen canvas factory available)
+      const domlessCache = new TableBackdropCache(() => null);
+      const { ctx: domlessCtx, calls: domlessCalls } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(
+          domlessCtx,
+          sim,
+          glowCache,
+          effects,
+          360,
+          640,
+          2,
+          undefined,
+          domlessCache,
+        ),
+      ).not.toThrow();
+      expect(domlessCalls.setLineDash ?? 0).toBe(0);
     }
 
     // clear() zeroes all remaining ramp canvases and resets counters

@@ -15,6 +15,7 @@ import {
   renderElevatedRampOverLayer,
   renderElevatedRampUnderLayer,
   renderRampEntranceInserts,
+  renderRampGantryLights,
 } from './elevatedRampRenderer';
 import {
   renderArcProjectile,
@@ -743,13 +744,14 @@ export function renderPinballFrame(
     }
   }
 
-  // 6d. Elevated wireform ramp over-layer (upper specular guard wires & exit guide hood)
+  // 6d. Elevated wireform ramp over-layer (upper specular guard wires, 3D entrance gantry & exit hood)
   if (layout.elevatedRamps && layout.elevatedRamps.length > 0) {
     if (backdropCache) {
       backdropCache.drawRampOverLayer(ctx, layout, clampedDpr);
     } else {
       renderElevatedRampOverLayer(ctx, layout);
     }
+    renderRampGantryLights(ctx, layout, sim, glowCache);
   }
 
   // 7. World-space playfield particles, shockwaves & ultimate ceremony flash

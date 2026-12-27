@@ -491,6 +491,8 @@ export interface RoomSimulation extends BotTimerState {
   rampSurgeTimer: number;
   rampSurgeBonus: number;
   rampCompletions: number;
+  /** Brief ~220ms flash timer for the twin gantry pillar LEDs on successful ramp entry. */
+  rampEntryFlashTimer: number;
   dungeonChest: SimDungeonChest | null;
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;

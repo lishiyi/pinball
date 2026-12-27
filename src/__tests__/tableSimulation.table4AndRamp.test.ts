@@ -278,7 +278,7 @@ describe('Elevated Wireform Ramp (Tables 1-4)', () => {
     ball.atPlungerRest = false;
     ball.x = ramp.entryX - ramp.entryDirX * 14;
     ball.y = ramp.entryY - ramp.entryDirY * 14;
-    // Approach speed 320 (within [220, 480)) -> must reject, not board
+    // Approach speed 320 (within [185, 400)) -> must reject, not board
     ball.vx = ramp.entryDirX * 320;
     ball.vy = ramp.entryDirY * 320;
 
@@ -294,6 +294,112 @@ describe('Elevated Wireform Ramp (Tables 1-4)', () => {
     // Velocity along entryDir must be reversed (pushed back down)
     const vAlong = ball.vx * ramp.entryDirX + ball.vy * ramp.entryDirY;
     expect(vAlong).toBeLessThan(0);
+  });
+
+  it('accepts off-center moderately angled high-speed shots with smooth lateral funneling (zero teleport snap) and triggers gantry LED flash', () => {
+    const sim = createTableSimulation(640, 9605, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    const ramp = sim.layout.elevatedRamps![0]!;
+    const nx = -ramp.entryDirY;
+    const ny = ramp.entryDirX;
+
+    // Place ball off-center (+13u laterally) approaching at ~35 deg angle with speed 620
+    // (dot ~ 0.819 >= 0.45, vApproach ~ 508 >= 400)
+    const entryAngle = Math.atan2(ramp.entryDirY, ramp.entryDirX);
+    const shotAngle = entryAngle + (35 * Math.PI) / 180;
+    const shotSpeed = 620;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = ramp.entryX - ramp.entryDirX * 14 + nx * 13;
+    ball.y = ramp.entryY - ramp.entryDirY * 14 + ny * 13;
+    ball.vx = Math.cos(shotAngle) * shotSpeed;
+    ball.vy = Math.sin(shotAngle) * shotSpeed;
+
+    let boardedFrame = -1;
+    let maxFrameJump = 0;
+    let initialLateral = 0;
+    for (let f = 0; f < 20; f += 1) {
+      const prevX = ball.x;
+      const prevY = ball.y;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+      const jump = Math.hypot(ball.x - prevX, ball.y - prevY);
+      if (jump > maxFrameJump) maxFrameJump = jump;
+      if (boardedFrame === -1 && ball.elevation === 'elevated' && ball.rampRide) {
+        boardedFrame = f;
+        initialLateral = Math.abs(ball.rampRide.entryLateralOffset ?? 0);
+        // Gantry twin LED flash (~220ms) must be active right after entry
+        expect(sim.rampEntryFlashTimer).toBeGreaterThan(0.15);
+      }
+      if (boardedFrame !== -1 && f >= boardedFrame + 6) break;
+    }
+
+    expect(boardedFrame).toBeGreaterThanOrEqual(0);
+    // Recorded non-trivial lateral offset and kept per-frame motion continuous (no instant center teleport)
+    expect(initialLateral).toBeGreaterThan(6);
+    expect(maxFrameJump).toBeLessThan(18);
+    // After riding past the 30u funnel zone, ball converges tightly onto the spline centerline
+    expect(ball.rampRide).not.toBeNull();
+    expect(ball.rampRide!.distance).toBeGreaterThan(30);
+    const sample = { x: 0, y: 0, tx: 0, ty: -1, z: 0, dzDs: 0 };
+    const midLut = ramp.lut.reduce((best, cur) =>
+      Math.abs(cur.s - ball.rampRide!.distance) < Math.abs(best.s - ball.rampRide!.distance)
+        ? cur
+        : best,
+    );
+    sample.x = midLut.x;
+    sample.y = midLut.y;
+    expect(Math.hypot(ball.x - sample.x, ball.y - sample.y)).toBeLessThan(8);
+  });
+
+  it('ignores sideways grazing high-speed balls (dot < 0.45) and reverse balls without boarding or rejecting', () => {
+    for (const mode of ['grazing', 'reverse'] as const) {
+      const sim = createTableSimulation(640, mode === 'grazing' ? 9606 : 9607, {
+        mode: 'dungeon',
+        tableNumber: 2,
+        stage: 1,
+        disableBreezeNudge: true,
+      });
+      const ramp = sim.layout.elevatedRamps![0]!;
+      let enters = 0;
+      let rejects = 0;
+      sim.eventBus.subscribe((ev) => {
+        if (ev.kind === 'ramp-enter') enters += 1;
+        if (ev.kind === 'ramp-reject') rejects += 1;
+      });
+
+      const entryAngle = Math.atan2(ramp.entryDirY, ramp.entryDirX);
+      const ball = sim.world.ball;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = ramp.entryX;
+      ball.y = ramp.entryY;
+      if (mode === 'grazing') {
+        // 75 deg off entryDir -> cos(75 deg) ~ 0.259 < 0.45, even at 960 u/s
+        const grazeAngle = entryAngle + (75 * Math.PI) / 180;
+        ball.vx = Math.cos(grazeAngle) * 960;
+        ball.vy = Math.sin(grazeAngle) * 960;
+      } else {
+        // Reverse velocity pointing directly out of the entrance
+        ball.vx = -ramp.entryDirX * 720;
+        ball.vy = -ramp.entryDirY * 720;
+      }
+
+      for (let f = 0; f < 4; f += 1) {
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+
+      expect(enters).toBe(0);
+      expect(rejects).toBe(0);
+      expect(ball.elevation).toBe('playfield');
+      expect(ball.rampRide).toBeNull();
+    }
   });
 
   it('boards elevated layer on high-speed shot, flies over lower obstacles with zero collisions, and lands in left inlane within 0.45s-0.70s', () => {

@@ -510,6 +510,7 @@ export function createRoomSimulation(
     rampSurgeTimer: 0,
     rampSurgeBonus: 0,
     rampCompletions: 0,
+    rampEntryFlashTimer: 0,
     dungeonChest: null,
     dungeonChestSpawnedThisStage: false,
     dungeonChestSpawnDelay: 3.0,

@@ -160,6 +160,7 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   sim.rampComboTimer = 0;
   sim.rampSurgeTimer = 0;
   sim.rampSurgeBonus = 0;
+  sim.rampEntryFlashTimer = 0;
   for (const enemy of sim.enemies) {
     enemy.moltenVulnerableTimer = 0;
   }
