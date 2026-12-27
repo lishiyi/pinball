@@ -5,7 +5,7 @@ import {
   StarWheelMechanic,
 } from '../mechanics/builtInMechanics';
 import type { PhysicsCollider, TableMechanic } from '../mechanics/types';
-import { type BallState, MAX_BALL_SPEED } from '../physics';
+import { type BallState, ejectBallsFromGuardPost, MAX_BALL_SPEED } from '../physics';
 import {
   LOWER_BUMPER_BASE_ENERGY,
   RANK_ENERGY_REWARDS,
@@ -45,6 +45,18 @@ export interface ColliderHitContext {
   wasRolloverLit: boolean;
   wasTargetLit: boolean;
   preTargetMech: DropTargetMechanic | undefined;
+}
+
+function activateGuardPost(sim: RoomSimulation): void {
+  if (!sim.guardPost) return;
+  const wasActive = sim.guardPost.isActive();
+  const dur = sim.guardPost.getDefaultDuration();
+  sim.guardPost.activate(dur);
+  const gpVis = sim.guardPost.getVisualState();
+  if (!wasActive) {
+    ejectBallsFromGuardPost(sim.world, gpVis.x, gpVis.y, gpVis.radius);
+  }
+  sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
 }
 
 export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
@@ -194,12 +206,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 1, 'target-bank-right');
       }
-      if (sim.guardPost) {
-        const dur = sim.guardPost.getDefaultDuration();
-        sim.guardPost.activate(dur);
-        const gpVis = sim.guardPost.getVisualState();
-        sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
-      }
+      activateGuardPost(sim);
     }
   } else if (collider.tag === 'prism-reflector') {
     if (!triggered) return true;
@@ -374,12 +381,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         } else {
           sim.railBoostTimer = 6.0;
         }
-        if (sim.guardPost) {
-          const dur = sim.guardPost.getDefaultDuration();
-          sim.guardPost.activate(dur);
-          const gpVis = sim.guardPost.getVisualState();
-          sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
-        }
+        activateGuardPost(sim);
         const ripple = getTableThemeRippleColors(sim.tableNumber);
         spawnResonanceWave(sim, collider.x, collider.y, 84, ripple.color, ripple.accent, 0.34);
         sim.eventBus.push(

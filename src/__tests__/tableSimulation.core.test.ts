@@ -12,6 +12,11 @@ import {
   SKILL_MULT_HARD_CAP,
 } from '../engine/combatPipeline';
 import {
+  ejectBallsFromGuardPost,
+  GUARD_POST_LATERAL_ESCAPE_SPEED,
+  GUARD_POST_POPUP_UPWARD_SPEED,
+} from '../engine/physics';
+import {
   MAX_ACTIVE_BALLS,
   MULTIBALL_SHIELD_SECONDS,
   RANK_GOLDEN_BUMPER_KICK_MULT,
@@ -452,6 +457,80 @@ describe('TableSimulation: core combat, camp hole, chest, off-deck freeze, rank,
       stepRoomFrame(sim, 1 / 60, IDLE);
     }
     expect(sim.guardPost?.isActive()).toBe(false);
+  });
+
+  it('lets upward shots (vy <= -80) pass cleanly through raised guardPost without bouncing back', () => {
+    const sim = createTableSimulation(640, 7011, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      disableBreezeNudge: true,
+    });
+    const gp = sim.layout.guardPost!;
+    sim.guardPost?.activate(8);
+    expect(sim.guardPost?.isActive()).toBe(true);
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    // Start slightly below the raised guard post flying straight upward at high speed
+    ball.x = gp.x;
+    ball.y = gp.y + gp.radius + ball.radius - 2;
+    ball.vx = 0;
+    ball.vy = -380;
+    const hitsBefore = sim.totalHits;
+
+    for (let f = 0; f < 10; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    // Ball passes cleanly through upward without any guard-post bounce or hit registration
+    expect(ball.y).toBeLessThan(gp.y - gp.radius - ball.radius - 10);
+    expect(ball.vy).toBeLessThan(-200);
+    expect(sim.totalHits).toBe(hitsBefore);
+  });
+
+  it('rescues dead-center SDTM falling balls upward with lateral escape bias and safely ejects overlapping balls on pop-up', () => {
+    const sim = createTableSimulation(640, 7012, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+      disableBreezeNudge: true,
+    });
+    const gp = sim.layout.guardPost!;
+    sim.guardPost?.activate(8);
+
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    // Drop dead-center straight onto the raised guard post
+    ball.x = gp.x;
+    ball.y = gp.y - gp.radius - ball.radius - 3;
+    ball.vx = 0;
+    ball.vy = 260;
+
+    for (let f = 0; f < 4; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+    }
+
+    // Must kick ball cleanly upward and laterally away from dead-center balance
+    expect(ball.vy).toBeLessThan(-300);
+    expect(Math.abs(ball.vx)).toBeGreaterThanOrEqual(GUARD_POST_LATERAL_ESCAPE_SPEED - 10);
+
+    // Safe pop-up ejection: overlapping ball is pushed above the post, never squeezed into the drain
+    ball.x = gp.x;
+    ball.y = gp.y + 2;
+    ball.vx = 0;
+    ball.vy = 140;
+    ejectBallsFromGuardPost(sim.world, gp.x, gp.y, gp.radius);
+
+    expect(ball.y).toBeLessThanOrEqual(gp.y - gp.radius - ball.radius);
+    expect(ball.vy).toBeLessThanOrEqual(-GUARD_POST_POPUP_UPWARD_SPEED);
+    expect(Math.abs(ball.vx)).toBeGreaterThanOrEqual(GUARD_POST_LATERAL_ESCAPE_SPEED);
   });
 
   it('alternates Stage 3 Boss sporeling summons onto the lower deck while capping alive summons at 2', () => {

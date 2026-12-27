@@ -54,6 +54,10 @@ export const RAMP_MIN_APPROACH_DOT = 0.45;
 export const RAMP_FUNNEL_ARC_LENGTH = 30;
 export const RAMP_EXIT_COOLDOWN_SECONDS = 0.5;
 export const RAMP_REJECT_COOLDOWN_SECONDS = 0.35;
+export const GUARD_POST_ONE_WAY_UPWARD_VY = -80;
+export const GUARD_POST_DEAD_CENTER_DX = 2.0;
+export const GUARD_POST_LATERAL_ESCAPE_SPEED = 78;
+export const GUARD_POST_POPUP_UPWARD_SPEED = 240;
 
 const RAMP_SAMPLE_SCRATCH: ElevatedRampSampleOut = {
   x: 0,
@@ -913,14 +917,65 @@ function resolveSegmentCollision(
   return false;
 }
 
+function resolveGuardPostLateralSign(ball: BallState, elapsedTime: number): number {
+  if (Math.abs(ball.vx) >= 8) {
+    return Math.sign(ball.vx);
+  }
+  return (ball.id + Math.floor(elapsedTime * 10)) % 2 === 0 ? 1 : -1;
+}
+
+/**
+ * Safely ejects any active playfield ball overlapping a newly raised guard post
+ * upward and out of the drain zone so raising the post never squeezes a ball down.
+ */
+export function ejectBallsFromGuardPost(
+  world: PhysicsWorld,
+  postX: number,
+  postY: number,
+  postRadius: number,
+): void {
+  for (let i = 0; i < world.balls.length; i += 1) {
+    const ball = world.balls[i]!;
+    if (
+      ball.respawnTimer > 0 ||
+      ball.inLaunchLane ||
+      ball.elevation === 'elevated' ||
+      ball.campHoldTimer > 0 ||
+      ball.vaultCaptured
+    ) {
+      continue;
+    }
+    const dx = ball.x - postX;
+    const dy = ball.y - postY;
+    const minDist = ball.radius + postRadius;
+    if (dx * dx + dy * dy >= minDist * minDist) continue;
+
+    // Push strictly upward clear of the post top so the ball is never forced into the drain
+    ball.y = Math.min(ball.y, postY - (minDist + 1));
+    ball.vy = Math.min(ball.vy, -GUARD_POST_POPUP_UPWARD_SPEED);
+    if (Math.abs(dx) < GUARD_POST_DEAD_CENTER_DX) {
+      const lateralSign = resolveGuardPostLateralSign(ball, world.elapsedTime);
+      if (Math.abs(ball.vx) < GUARD_POST_LATERAL_ESCAPE_SPEED) {
+        ball.vx = lateralSign * GUARD_POST_LATERAL_ESCAPE_SPEED;
+      }
+    }
+  }
+}
+
 function resolveCircleCollision(
   ball: BallState,
   circle: CircleCollider,
   callback?: PhysicsContactCallback,
   rng?: SeededRng,
   extraHitRadius = 0,
+  elapsedTime = 0,
 ): boolean {
   if (circle.active === false) return false;
+
+  // One-way guard post gate: let clearly upward shots pass through unobstructed
+  if (circle.tag === 'guard-post' && ball.vy <= GUARD_POST_ONE_WAY_UPWARD_VY) {
+    return false;
+  }
 
   const dx = ball.x - circle.x;
   const dy = ball.y - circle.y;
@@ -975,6 +1030,20 @@ function resolveCircleCollision(
     const outTy = outNx;
     ball.vx = outNx * outVn + outTx * vt;
     ball.vy = outNy * outVn + outTy * vt;
+
+    if (circle.tag === 'guard-post') {
+      const minRescueUpVy = Math.min(360, (circle.kickSpeed ?? 395) * 0.9);
+      if (ny <= 0.15 && ball.vy > -minRescueUpVy) {
+        ball.vy = -minRescueUpVy;
+      }
+      // Dead-center vertical drop: add gentle lateral escape bias toward left/right flipper
+      if (Math.abs(dx) < GUARD_POST_DEAD_CENTER_DX) {
+        const lateralSign = resolveGuardPostLateralSign(ball, elapsedTime);
+        if (Math.abs(ball.vx) < GUARD_POST_LATERAL_ESCAPE_SPEED) {
+          ball.vx = lateralSign * GUARD_POST_LATERAL_ESCAPE_SPEED;
+        }
+      }
+    }
 
     // Prevent unstable v=0 balance dead-center atop passive rounded post caps
     if (
@@ -1809,7 +1878,7 @@ export function stepPhysics(
             : 0;
         const hit =
           col.kind === 'circle'
-            ? resolveCircleCollision(ball, col, cb, kickerRng, extraR)
+            ? resolveCircleCollision(ball, col, cb, kickerRng, extraR, world.elapsedTime)
             : resolveSegmentCollision(ball, col, cb, kickerRng);
         if (hit && pass === 0 && !col.isSensor && (col.kickSpeed ?? 0) > 0) {
           recordKickerHit(world, ball, col.id, col.tag);

@@ -1313,4 +1313,56 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       expect(codeOnly, `${file} must not use setLineDash`).not.toMatch(/\.setLineDash\s*\(/);
     }
   });
+
+  it('anchors guardPost in the lower flipper drain gap with zero sweep overlap and reliable SDTM interception across all 4 tables', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const gp = layout.guardPost;
+      expect(gp, `Table ${tableNumber} missing guardPost`).toBeDefined();
+      if (!gp) continue;
+
+      const lf = layout.flippers.left;
+      const rf = layout.flippers.right;
+      const leftTipX = lf.pivot.x + Math.cos(lf.restAngle) * lf.length;
+      const leftTipY = lf.pivot.y + Math.sin(lf.restAngle) * lf.length;
+      const rightTipX = rf.pivot.x + Math.cos(rf.restAngle) * rf.length;
+      const rightTipY = rf.pivot.y + Math.sin(rf.restAngle) * rf.length;
+      const midX = (leftTipX + rightTipX) / 2;
+      const restTipY = (leftTipY + rightTipY) / 2;
+
+      // Centered in lower drain gap, 0..8u below resting flipper tip line, radius 6..7
+      expect(gp.x).toBeCloseTo(midX, 3);
+      expect(gp.y).toBeGreaterThanOrEqual(restTipY);
+      expect(gp.y).toBeLessThanOrEqual(restTipY + 8);
+      expect(gp.radius).toBeGreaterThanOrEqual(6);
+      expect(gp.radius).toBeLessThanOrEqual(7);
+      expect(gp.kickSpeed).toBeGreaterThanOrEqual(380);
+      expect(gp.kickSpeed).toBeLessThanOrEqual(430);
+
+      // Zero overlap with both lower flippers across entire rest -> active sweep envelope
+      for (const flipper of [lf, rf]) {
+        let minClearance = Number.POSITIVE_INFINITY;
+        const steps = 24;
+        for (let i = 0; i <= steps; i += 1) {
+          const t = i / steps;
+          const angle = flipper.restAngle + (flipper.activeAngle - flipper.restAngle) * t;
+          const tipX = flipper.pivot.x + Math.cos(angle) * flipper.length;
+          const tipY = flipper.pivot.y + Math.sin(angle) * flipper.length;
+          const clearance =
+            pointToSegmentDist(gp.x, gp.y, flipper.pivot.x, flipper.pivot.y, tipX, tipY) -
+            flipper.radius -
+            gp.radius;
+          if (clearance < minClearance) minClearance = clearance;
+        }
+        expect(
+          minClearance,
+          `Table ${tableNumber} guardPost overlaps ${flipper.side} flipper sweep`,
+        ).toBeGreaterThanOrEqual(8);
+      }
+
+      // SDTM interception: gap between resting flipper tip and guardPost is strictly < ball diameter
+      const restSideGap = Math.hypot(gp.x - leftTipX, gp.y - leftTipY) - lf.radius - gp.radius;
+      expect(restSideGap).toBeLessThan(BALL_RADIUS * 2);
+    }
+  });
 });

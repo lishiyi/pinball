@@ -970,14 +970,15 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     cooldownSeconds: 0.6,
   };
 
-  // Timed center guard mushroom post raised for 8s when either target bank is cleared
-  // Positioned at y=1158 directly above center drain gap so raised post never blocks ramp cross-shots
+  // Timed center guard mushroom post raised for 8s when either target bank is cleared.
+  // Anchored in the lower flipper drain gap center (x=166, y=1246, ~3.1u below resting tips y=1242.86)
+  // so it clears the full flipper sweep (>=9.6u) while intercepting SDTM drains without obstructing shots.
   const guardPost: GuardPostMechanicConfig = {
     id: 'center-guard-post',
     x: playfieldCenterX,
-    y: 1158,
+    y: 1246,
     radius: 7,
-    kickSpeed: 280,
+    kickSpeed: 395,
     durationSeconds: 8,
   };
 
@@ -1174,7 +1175,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     guardPost: {
       ...base.guardPost,
       durationSeconds: 10,
-      kickSpeed: 300,
+      kickSpeed: 410,
     },
   };
 }
@@ -1354,7 +1355,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     guardPost: {
       ...base.guardPost,
       durationSeconds: 9,
-      kickSpeed: 310,
+      kickSpeed: 420,
     },
     slingshots: base.slingshots.map((s) => ({
       ...s,
