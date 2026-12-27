@@ -1365,4 +1365,35 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       expect(restSideGap).toBeLessThan(BALL_RADIUS * 2);
     }
   });
+
+  it('anchors left & right outlane kickbacks cleanly inside all 4 tables without overlapping launch lane or inlanes', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const leftKb = layout.kickbacks.find((k) => k.side === 'left');
+      const rightKb = layout.kickbacks.find((k) => k.side === 'right');
+      expect(leftKb, `Table ${tableNumber} missing left kickback`).toBeDefined();
+      expect(rightKb, `Table ${tableNumber} missing right kickback`).toBeDefined();
+      if (!leftKb || !rightKb) continue;
+
+      expect(leftKb.initiallyArmed).toBe(true);
+      expect(rightKb.initiallyArmed).toBe(false);
+
+      // Left outlane is x=14..46 (center 30); right outlane is x=286..318 (center 302, strictly inside launchLane.dividerX=318)
+      expect(leftKb.x).toBeGreaterThan(14 + BALL_RADIUS);
+      expect(leftKb.x).toBeLessThan(46 - BALL_RADIUS);
+      expect(rightKb.x).toBeGreaterThan(286 + BALL_RADIUS);
+      expect(rightKb.x).toBeLessThan(layout.launchLane.dividerX - BALL_RADIUS);
+
+      for (const kb of [leftKb, rightKb]) {
+        expect(kb.radius).toBeGreaterThanOrEqual(12);
+        expect(kb.radius).toBeLessThanOrEqual(15);
+        expect(layout.height - kb.y).toBeGreaterThanOrEqual(24);
+        expect(kb.pistonBaseY).toBeGreaterThan(kb.y);
+        expect(Math.hypot(kb.launchDir.x, kb.launchDir.y)).toBeCloseTo(1, 5);
+        expect(kb.launchDir.y).toBeLessThan(-0.95);
+        expect(kb.kickSpeed).toBeGreaterThanOrEqual(960);
+        expect(kb.kickSpeed).toBeLessThanOrEqual(1040);
+      }
+    }
+  });
 });

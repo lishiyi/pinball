@@ -1164,6 +1164,60 @@ function drawApronAndLaunchLane(
     drainGrad.addColorStop(1, 'rgba(0, 0, 0, 0.65)');
     ctx.fillStyle = drainGrad;
     ctx.fillRect(66, h - 22, 200, 22);
+
+    // Recessed metallic outlane kickback piston housings (4-table material skinned, zero dashes/shadowBlur)
+    for (const kb of layout.kickbacks) {
+      const slotX = kb.x;
+      const baseY = kb.pistonBaseY;
+      const slotW = 14;
+      const slotTop = baseY - 12;
+      const slotH = 22;
+
+      // Outer metallic housing bezel
+      const bezelGrad = ctx.createLinearGradient(slotX - 9, slotTop, slotX + 9, slotTop + slotH);
+      bezelGrad.addColorStop(0, theme.metalLight);
+      bezelGrad.addColorStop(0.5, theme.metalDark);
+      bezelGrad.addColorStop(1, '#130e1c');
+      ctx.fillStyle = bezelGrad;
+      ctx.beginPath();
+      ctx.roundRect(slotX - slotW * 0.5 - 2, slotTop - 2, slotW + 4, slotH + 4, 4);
+      ctx.fill();
+
+      // Dark recessed slide trough for the piston & spring
+      ctx.fillStyle = '#0d0914';
+      ctx.beginPath();
+      ctx.roundRect(slotX - slotW * 0.5, slotTop, slotW, slotH, 3);
+      ctx.fill();
+
+      // Subtle inner rail highlight along trough edges
+      ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.42);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(slotX - slotW * 0.5, slotTop, slotW, slotH, 3);
+      ctx.stroke();
+
+      // Base mounting rivets flanking the solenoid collar
+      drawMetalRivet(
+        ctx,
+        slotX - 7.5,
+        baseY + 7,
+        1.7,
+        theme.metalLight,
+        theme.metalDark,
+        theme.metalHighlight,
+        false,
+      );
+      drawMetalRivet(
+        ctx,
+        slotX + 7.5,
+        baseY + 7,
+        1.7,
+        theme.metalLight,
+        theme.metalDark,
+        theme.metalHighlight,
+        false,
+      );
+    }
   }
 
   ctx.restore();

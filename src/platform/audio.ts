@@ -1172,6 +1172,19 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp electromagnetic solenoid snap + spring twang for outlane kickback rescue. */
+  playKickbackSolenoid(): void {
+    if (!this.canPlayThrottled('kickback-solenoid', 90)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      // Sharp solenoid thump + metallic snap
+      this.scheduleSfxTone(ctx, dest, 'square', 220, 740, 0, 0.055, 0.16);
+      // Rising compressed-spring twang
+      this.scheduleSfxTone(ctx, dest, 'triangle', 340, 980, 0.014, 0.11, 0.2);
+      // Crisp high confirmation ping
+      this.scheduleSfxTone(ctx, dest, 'sine', 1180, 1560, 0.03, 0.085, 0.11);
+    });
+  }
+
   /** Light metallic clink when rebounding off the closed inner iron gate. */
   playVaultGateClang(): void {
     if (!this.canPlayThrottled('vault-gate-clang', 85)) return;

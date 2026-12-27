@@ -359,10 +359,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             break;
           case 'bumper-hit':
           case 'slingshot-hit':
-          case 'kickback-save':
           case 'target-hit':
           case 'echo-bumper-hit':
             audioEngine.playBumperPop();
+            break;
+          case 'kickback-save':
+          case 'kickback-fired':
+            audioEngine.playKickbackSolenoid();
             break;
           case 'gravity-well-pulse':
             audioEngine.playBumperPop();

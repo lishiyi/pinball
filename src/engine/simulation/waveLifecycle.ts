@@ -46,6 +46,7 @@ import {
   spawnTreasureMotes,
 } from './dungeonObjects';
 import { findPriorityAliveEnemy, handleOrbitCrossShot } from './echoAndShots';
+import { tryArmKickback } from './tableColliderHandlers';
 import { DMG_TABLE, EMPTY_DECK_FALLBACK_ENERGY, type RoomSimulation, type SimEnemy } from './types';
 
 export function pushBallsOutOfSpawnedEnemies(
@@ -245,6 +246,7 @@ export function handleVaultTargetHit(
     addCombo(sim, 3, { deck: 'lower' });
     sim.chestBonusCoins += 5;
     addSquadEnergy(sim, 4);
+    tryArmKickback(sim, 'right');
     triggerMechSynergyPassives(sim, vault.center.x, vault.center.y);
     sim.eventBus.push(
       'vault-gate-open',

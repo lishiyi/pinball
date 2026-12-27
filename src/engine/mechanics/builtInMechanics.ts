@@ -432,6 +432,21 @@ export class CaptureRingMechanic implements TableMechanic {
   }
 }
 
+export const KICKBACK_GRACE_SECONDS = 0.45;
+export const KICKBACK_RELIGHT_COOLDOWN_SECONDS = 10.0;
+export const KICKBACK_PISTON_ANIM_SECONDS = 0.28;
+export const KICKBACK_RELIGHT_FLASH_SECONDS = 0.45;
+export const KICKBACK_BALL_COOLDOWN_SECONDS = 0.3;
+export const KICKBACK_TRIGGER_MIN_VY = -40;
+
+export interface KickbackSideState {
+  armed: boolean;
+  graceTimer: number;
+  relightCooldown: number;
+  pistonAnim: number;
+  relightFlashTimer: number;
+}
+
 export interface KickbackMechanicConfig {
   id: string;
   side: 'left' | 'right';
@@ -439,6 +454,8 @@ export interface KickbackMechanicConfig {
   y: number;
   radius: number;
   kickSpeed: number;
+  launchDir: { readonly x: number; readonly y: number };
+  pistonBaseY: number;
   initiallyArmed?: boolean;
 }
 
@@ -446,78 +463,171 @@ export class KickbackMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'kickback';
   readonly side: 'left' | 'right';
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
   readonly kickSpeed: number;
-  private readonly collider: CircleCollider;
-  private armed: boolean;
+  readonly launchDir: { readonly x: number; readonly y: number };
+  readonly pistonBaseY: number;
+  readonly initiallyArmed: boolean;
+  readonly state: KickbackSideState;
+  private readonly ballCooldowns = new Map<number, number>();
   private pulse = 0;
 
   constructor(config: KickbackMechanicConfig) {
     this.id = config.id;
     this.side = config.side;
+    this.x = config.x;
+    this.y = config.y;
+    this.radius = config.radius;
     this.kickSpeed = config.kickSpeed;
-    this.armed = config.initiallyArmed ?? false;
-    this.collider = {
-      kind: 'circle',
-      id: config.id,
-      tag: 'kickback',
-      x: config.x,
-      y: config.y,
-      radius: config.radius,
-      restitution: 0.9,
-      kickSpeed: config.kickSpeed,
-      isSensor: true,
-      active: this.armed,
+    const len = Math.hypot(config.launchDir.x, config.launchDir.y);
+    this.launchDir =
+      len > 1e-6 ? { x: config.launchDir.x / len, y: config.launchDir.y / len } : { x: 0, y: -1 };
+    this.pistonBaseY = config.pistonBaseY;
+    this.initiallyArmed = config.initiallyArmed ?? false;
+    this.state = {
+      armed: this.initiallyArmed,
+      graceTimer: 0,
+      relightCooldown: 0,
+      pistonAnim: 0,
+      relightFlashTimer: 0,
     };
   }
 
+  /** Kickbacks are evaluated directly in 480Hz physics substeps with zero solid geometry. */
   getColliders(): readonly PhysicsCollider[] {
-    return [this.collider];
+    return [];
   }
 
   isArmed(): boolean {
-    return this.armed;
+    return this.state.armed;
   }
 
-  arm(): void {
-    this.armed = true;
-    this.collider.active = true;
+  canRelight(): boolean {
+    return !this.state.armed && this.state.graceTimer <= 0 && this.state.relightCooldown <= 0;
+  }
+
+  arm(force = false): boolean {
+    if (!force && !this.canRelight()) return false;
+    this.state.armed = true;
+    if (force) {
+      this.state.graceTimer = 0;
+      this.state.relightCooldown = 0;
+    }
+    this.state.relightFlashTimer = KICKBACK_RELIGHT_FLASH_SECONDS;
     this.pulse = 1;
+    return true;
   }
 
   discharge(): void {
-    this.armed = false;
-    this.collider.active = false;
+    this.state.armed = false;
+    this.state.graceTimer = KICKBACK_GRACE_SECONDS;
+    this.state.relightCooldown = KICKBACK_RELIGHT_COOLDOWN_SECONDS;
+    this.state.pistonAnim = 1;
     this.pulse = 1;
   }
 
+  resetForNewBall(): void {
+    this.state.armed = this.initiallyArmed;
+    this.state.graceTimer = 0;
+    this.state.relightCooldown = 0;
+    this.state.pistonAnim = 0;
+    this.state.relightFlashTimer = 0;
+    this.pulse = 0;
+    this.ballCooldowns.clear();
+  }
+
+  tickBallCooldown(ballId: number, dt: number): void {
+    const cd = this.ballCooldowns.get(ballId);
+    if (cd === undefined) return;
+    const next = cd - dt;
+    if (next <= 0) {
+      this.ballCooldowns.delete(ballId);
+    } else {
+      this.ballCooldowns.set(ballId, next);
+    }
+  }
+
+  canTriggerForBall(ballId: number): boolean {
+    if ((this.ballCooldowns.get(ballId) ?? 0) > 0) return false;
+    return this.state.armed || this.state.graceTimer > 0;
+  }
+
+  fireForBall(ballId: number): 'initial' | 'grace' | null {
+    if (!this.canTriggerForBall(ballId)) return null;
+    this.ballCooldowns.set(ballId, KICKBACK_BALL_COOLDOWN_SECONDS);
+    if (this.state.armed) {
+      this.state.armed = false;
+      this.state.graceTimer = KICKBACK_GRACE_SECONDS;
+      this.state.relightCooldown = KICKBACK_RELIGHT_COOLDOWN_SECONDS;
+      this.state.pistonAnim = 1;
+      this.pulse = 1;
+      return 'initial';
+    }
+    if (this.state.graceTimer > 0) {
+      this.state.pistonAnim = 1;
+      this.pulse = 1;
+      return 'grace';
+    }
+    return null;
+  }
+
   onRankChange(rankLevel: number): void {
-    if (rankLevel >= RANK_KICKBACK_ARC_LEVEL && !this.armed) {
-      this.arm();
+    if (rankLevel >= RANK_KICKBACK_ARC_LEVEL && !this.state.armed) {
+      this.arm(true);
     }
   }
 
   update(dt: number): void {
+    if (this.state.graceTimer > 0) {
+      if (dt >= this.state.graceTimer) {
+        const overflow = dt - this.state.graceTimer;
+        this.state.graceTimer = 0;
+        if (overflow > 0 && this.state.relightCooldown > 0) {
+          this.state.relightCooldown = Math.max(0, this.state.relightCooldown - overflow);
+        }
+      } else {
+        this.state.graceTimer -= dt;
+      }
+    } else if (this.state.relightCooldown > 0) {
+      this.state.relightCooldown = Math.max(0, this.state.relightCooldown - dt);
+    }
+    if (this.state.pistonAnim > 0) {
+      this.state.pistonAnim = Math.max(
+        0,
+        this.state.pistonAnim - dt / KICKBACK_PISTON_ANIM_SECONDS,
+      );
+    }
+    if (this.state.relightFlashTimer > 0) {
+      this.state.relightFlashTimer = Math.max(0, this.state.relightFlashTimer - dt);
+    }
     if (this.pulse > 0) {
       this.pulse = Math.max(0, this.pulse - dt * 3.8);
     }
   }
 
   onBallInteract(_ctx: BallInteractionContext): boolean {
-    if (!this.armed) return false;
-    this.pulse = 1;
-    return true;
+    return false;
   }
 
   getVisualState(): MechanicVisualState {
     return {
       id: this.id,
       type: this.type,
-      x: this.collider.x,
-      y: this.collider.y,
-      radius: this.collider.radius,
+      side: this.side,
+      x: this.x,
+      y: this.y,
+      radius: this.radius,
       pulse: this.pulse,
-      lit: this.armed,
-      label: this.armed ? '▲' : '',
+      lit: this.state.armed,
+      pistonAnim: this.state.pistonAnim,
+      pistonBaseY: this.pistonBaseY,
+      relightFlash: this.state.relightFlashTimer / KICKBACK_RELIGHT_FLASH_SECONDS,
+      graceActive: this.state.graceTimer > 0,
+      onCooldown:
+        !this.state.armed && (this.state.graceTimer > 0 || this.state.relightCooldown > 0),
+      label: '▲',
     };
   }
 }

@@ -813,19 +813,23 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     {
       id: 'kickback-left',
       side: 'left',
-      x: 30,
-      y: 1156,
-      radius: 10,
-      kickSpeed: 840,
+      x: (left + leftLaneDivX) * 0.5, // 30 (centerline of 32u left outlane x=14..46)
+      y: 1148,
+      radius: 14,
+      kickSpeed: 1000,
+      launchDir: { x: 0, y: -1 },
+      pistonBaseY: 1172,
       initiallyArmed: true,
     },
     {
       id: 'kickback-right',
       side: 'right',
-      x: 302,
-      y: 1156,
-      radius: 10,
-      kickSpeed: 840,
+      x: (rightLaneDivX + dividerX) * 0.5, // 302 (centerline of 32u right outlane x=286..318, inside launch lane wall)
+      y: 1148,
+      radius: 14,
+      kickSpeed: 1000,
+      launchDir: { x: 0, y: -1 },
+      pistonBaseY: 1172,
       initiallyArmed: false,
     },
   ];

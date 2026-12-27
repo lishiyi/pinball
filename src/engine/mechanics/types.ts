@@ -98,6 +98,12 @@ export interface MechanicVisualState {
   readonly maxCharge?: number;
   readonly remainingFraction?: number;
   readonly angle?: number;
+  readonly side?: 'left' | 'right';
+  readonly pistonAnim?: number;
+  readonly pistonBaseY?: number;
+  readonly relightFlash?: number;
+  readonly graceActive?: boolean;
+  readonly onCooldown?: boolean;
   readonly spinVelocity?: number;
   readonly overdrive?: boolean;
   readonly bank?: string;

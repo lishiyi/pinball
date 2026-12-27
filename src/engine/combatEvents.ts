@@ -29,6 +29,8 @@ export type CombatEventKind =
   | 'skill-ready'
   | 'skill-blocked'
   | 'kickback-save'
+  | 'kickback-fired'
+  | 'kickback-armed'
   | 'target-hit'
   | 'target-bank-cleared'
   | 'camp-hole-enter'

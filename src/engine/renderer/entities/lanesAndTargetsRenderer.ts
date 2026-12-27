@@ -25,29 +25,130 @@ export function renderKickback(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
+  elapsedSeconds = 0,
 ): void {
-  if (visual.lit || visual.pulse > 0.05) {
+  const theme = getTableArtTheme(tableNumber);
+  const accent = theme.accent;
+  const breathe = visual.lit ? 0.8 + 0.14 * Math.sin(elapsedSeconds * 3.6) : 0;
+  const relightFlash = visual.relightFlash ?? 0;
+  const pistonAnim = visual.pistonAnim ?? 0;
+  const pistonBaseY = visual.pistonBaseY ?? visual.y + 24;
+
+  // 1. Subtle breathing glow when armed (cached sprite, zero shadowBlur)
+  if (visual.lit || visual.pulse > 0.05 || relightFlash > 0.05) {
     drawGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
-      '#6ec8ff',
-      visual.radius * 2.25,
-      visual.lit ? 0.52 : visual.pulse * 0.6,
+      accent,
+      24,
+      visual.lit
+        ? 0.34 + 0.14 * Math.sin(elapsedSeconds * 3.6) + relightFlash * 0.35
+        : Math.max(visual.pulse * 0.55, relightFlash * 0.45),
     );
   }
+
+  // 2. Embedded upward arrow playfield insert (▲)
   drawPlayfieldInsert(ctx, {
     x: visual.x,
     y: visual.y,
-    radius: visual.radius,
-    color: '#6ec8ff',
+    radius: 10.5,
+    color: accent,
     lit: visual.lit,
-    intensity: visual.lit ? 0.92 : visual.pulse * 0.6,
+    intensity: visual.lit ? Math.min(1, breathe + relightFlash * 0.2) : visual.pulse * 0.5,
     shape: 'circle',
     label: '▲',
-    labelColor: visual.lit ? '#182438' : 'rgba(210, 232, 255, 0.38)',
+    labelColor: visual.lit ? '#151020' : 'rgba(210, 224, 240, 0.3)',
   });
+
+  // 3. Relight confirmation ring pulse
+  if (relightFlash > 0.04) {
+    const ringR = 11 + (1 - relightFlash) * 14;
+    drawRingGlow(ctx, glowCache, visual.x, visual.y, accent, ringR, relightFlash * 0.72);
+    ctx.save();
+    ctx.strokeStyle = hexToRgba('#fff4d6', relightFlash * 0.85);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(visual.x, visual.y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Mechanical striker piston & dashless helical spring (pops up on fire)
+  const lift = pistonAnim > 0.01 ? Math.sin(pistonAnim * Math.PI * 0.5) * 28 : 0;
+  const headY = pistonBaseY - 4 - lift;
+  const cx = visual.x;
+  const span = Math.max(4, pistonBaseY + 6 - headY);
+
+  ctx.save();
+  if (pistonAnim > 0.01) {
+    // Central metallic piston rod
+    const shaftGrad = ctx.createLinearGradient(cx - 2.5, 0, cx + 2.5, 0);
+    shaftGrad.addColorStop(0, theme.metalDark);
+    shaftGrad.addColorStop(0.45, theme.metalHighlight);
+    shaftGrad.addColorStop(1, '#191322');
+    ctx.fillStyle = shaftGrad;
+    ctx.fillRect(cx - 2.2, headY + 2, 4.4, span);
+
+    // Solid diagonal helical spring coils (zero setLineDash)
+    const coils = 4;
+    const coilHalfW = 5.2;
+    const stepY = span / coils;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#1b1424';
+    for (let i = 0; i < coils; i += 1) {
+      const y0 = headY + 2 + i * stepY;
+      ctx.beginPath();
+      ctx.moveTo(cx + coilHalfW, y0);
+      ctx.lineTo(cx - coilHalfW, y0 + stepY * 0.5);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = theme.metalLight;
+    for (let i = 0; i < coils; i += 1) {
+      const y0 = headY + 2 + i * stepY;
+      ctx.beginPath();
+      ctx.moveTo(cx - coilHalfW, y0 + stepY * 0.22);
+      ctx.lineTo(cx + coilHalfW, y0 + stepY * 0.78);
+      ctx.stroke();
+    }
+
+    // Short upward kinetic spark streaks during initial ejection
+    if (pistonAnim > 0.35) {
+      const sparkAlpha = Math.min(1, (pistonAnim - 0.35) / 0.65);
+      ctx.strokeStyle = hexToRgba('#fff3c4', sparkAlpha * 0.9);
+      ctx.lineWidth = 1.5;
+      for (const dx of [-5, 0, 5]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx, headY - 6);
+        ctx.lineTo(cx + dx * 1.35, headY - 14 - sparkAlpha * 8);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Domed metallic striker head cap (always seated at slot top, pops upward when firing)
+  const capGrad = ctx.createLinearGradient(cx - 7, headY - 3, cx + 7, headY + 3);
+  capGrad.addColorStop(0, theme.metalHighlight);
+  capGrad.addColorStop(0.5, visual.lit || pistonAnim > 0.05 ? accent : theme.metalLight);
+  capGrad.addColorStop(1, theme.metalDark);
+  ctx.fillStyle = capGrad;
+  ctx.strokeStyle = '#191122';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(cx - 6.8, headY - 3.2, 13.6, 5.8, 2.4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rubber strike cushion on cap crown
+  ctx.fillStyle = visual.lit ? '#fff2d0' : '#2c2336';
+  ctx.beginPath();
+  ctx.roundRect(cx - 4.8, headY - 4.8, 9.6, 2.2, 1.1);
+  ctx.fill();
+  ctx.restore();
 }
 
 export function renderDropTarget(

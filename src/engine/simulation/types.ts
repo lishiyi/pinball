@@ -26,6 +26,7 @@ import type {
   GravityWellMechanic,
   GuardPostMechanic,
   KickbackMechanic,
+  KickbackSideState,
   MyceliumRingMechanic,
   PressurePlateMechanic,
   PrismReflectorMechanic,
@@ -458,6 +459,10 @@ export interface RoomSimulation extends BotTimerState {
   readonly mechanics: readonly TableMechanic[];
   readonly rollovers: readonly StarRolloverMechanic[];
   readonly kickbacks: readonly KickbackMechanic[];
+  readonly kickbackState: {
+    readonly left: KickbackSideState;
+    readonly right: KickbackSideState;
+  };
   readonly dropTargets: readonly DropTargetMechanic[];
   readonly spinners: readonly SpinnerMechanic[];
   readonly pressurePlates: readonly PressurePlateMechanic[];

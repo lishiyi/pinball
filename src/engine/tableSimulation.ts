@@ -1,3 +1,4 @@
+export type { KickbackSideState } from './mechanics/builtInMechanics';
 export { triggerSkillPulse, triggerSquadSkill } from './simulation/combatSkills';
 export {
   addTableRankEnergy,
@@ -18,6 +19,7 @@ export {
 } from './simulation/dungeonObjects';
 export { getRoomHudSnapshot } from './simulation/hudSnapshot';
 export { stepRoomFrame } from './simulation/stepRoomFrame';
+export { tryArmKickback } from './simulation/tableColliderHandlers';
 export {
   type ActiveArcProjectile,
   type ActiveCaptureProjectile,

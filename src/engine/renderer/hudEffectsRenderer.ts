@@ -499,10 +499,34 @@ export class HudEffectsRenderer {
         );
         break;
       case 'kickback-save':
-        this.spawnBurst(event.x, event.y, 10, '#6ec8ff', 175);
-        this.spawnRing(event.x, event.y, 10, 34, '#6ec8ff', 0.26, 2.5);
-        this.spawnText(event.x, event.y - 16, '救球柱弹回!', '#6ec8ff', 1.12);
+      case 'kickback-fired': {
+        const isLeft = event.secondaryValue === 0;
+        const textX = isLeft ? Math.max(76, event.x) : Math.min(256, event.x);
+        this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 210);
+        this.spawnRing(event.x, event.y, 10, 38, '#fff3c4', 0.28, 2.6);
+        this.spawnText(
+          textX,
+          event.y - 22,
+          isLeft ? '⚡ 左外道救球！' : '⚡ 右外道救球！',
+          '#6ec8ff',
+          1.12,
+        );
         break;
+      }
+      case 'kickback-armed': {
+        const isLeft = event.secondaryValue === 0;
+        const textX = isLeft ? Math.max(84, event.x) : Math.min(248, event.x);
+        this.spawnBurst(event.x, event.y, 8, '#5bd1a4', 135);
+        this.spawnRing(event.x, event.y, 10, 32, '#5bd1a4', 0.34, 2.4);
+        this.spawnText(
+          textX,
+          event.y - 24,
+          isLeft ? '🛡️ 左外道弹射就绪！' : '🛡️ 右外道弹射就绪！',
+          '#5bd1a4',
+          1.0,
+        );
+        break;
+      }
       case 'target-hit':
         this.spawnBurst(event.x, event.y, 5, '#ffbe55', 130);
         break;

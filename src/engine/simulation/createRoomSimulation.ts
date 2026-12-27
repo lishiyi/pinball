@@ -447,6 +447,16 @@ export function createRoomSimulation(
   const initialChestBonusCoins = Math.max(0, Math.floor(options?.initialChestBonusCoins ?? 0));
   const initialWavesCleared = Math.max(0, Math.floor(options?.initialWavesCleared ?? 0));
 
+  const leftKickback = kickbacks.find((k) => k.side === 'left');
+  const rightKickback = kickbacks.find((k) => k.side === 'right');
+  const emptyKickbackState = () => ({
+    armed: false,
+    graceTimer: 0,
+    relightCooldown: 0,
+    pistonAnim: 0,
+    relightFlashTimer: 0,
+  });
+
   return {
     mode,
     tableNumber,
@@ -472,6 +482,10 @@ export function createRoomSimulation(
     mechanics,
     rollovers,
     kickbacks,
+    kickbackState: {
+      left: leftKickback ? leftKickback.state : emptyKickbackState(),
+      right: rightKickback ? rightKickback.state : emptyKickbackState(),
+    },
     dropTargets,
     spinners,
     pressurePlates,

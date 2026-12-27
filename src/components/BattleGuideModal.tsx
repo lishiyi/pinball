@@ -101,7 +101,7 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
       icon: '❤️',
       accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
       title: '生命与捕获规则',
-      body: '单球下层漏底或同层敌怪红圈蓄满会扣心；上层怪冒粉色 💖 时撞击捕获环即可收服，捕获瞬间即永久入图鉴！',
+      body: '单球下层漏底或同层敌怪红圈蓄满会扣心；左右外道配单次救球弹射（左路默认就绪），清侧靶、破降靶门或亮满顶部通道灯可重充，与中缝护柱共同防漏球。上层怪冒粉色 💖 时撞击捕获环即可收服，捕获瞬间即永久入图鉴！',
     },
   ];
 }

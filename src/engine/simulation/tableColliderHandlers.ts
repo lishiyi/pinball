@@ -59,6 +59,31 @@ function activateGuardPost(sim: RoomSimulation): void {
   sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
 }
 
+export function tryArmKickback(sim: RoomSimulation, side: 'left' | 'right' | 'auto'): boolean {
+  const target =
+    side === 'auto'
+      ? (sim.kickbacks.find((k) => k.side === 'left' && k.canRelight()) ??
+        sim.kickbacks.find((k) => k.side === 'right' && k.canRelight()))
+      : sim.kickbacks.find((k) => k.side === side && k.canRelight());
+
+  if (target?.arm(false)) {
+    sim.eventBus.push(
+      'kickback-armed',
+      target.x,
+      target.y,
+      1,
+      target.side === 'left' ? 0 : 1,
+      target.id,
+    );
+    return true;
+  }
+
+  // Fallback feedback when already armed or still in grace/relight cooldown
+  sim.chestBonusCoins += 2;
+  addSquadEnergy(sim, 2);
+  return false;
+}
+
 export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
   const {
     sim,
@@ -127,17 +152,6 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     sim.totalHits += 1;
     addSquadEnergy(sim, 3);
     sim.eventBus.push('slingshot-hit', hitBall.x, hitBall.y, impactSpeed, sim.combo, collider.id);
-  } else if (collider.tag === 'kickback' && collider.kind === 'circle') {
-    const kb = sim.kickbacks.find((k) => k.id === collider.id);
-    if (kb?.isArmed()) {
-      kb.discharge();
-      hitBall.vy = -Math.max(kb.kickSpeed, Math.abs(hitBall.vy));
-      hitBall.vx = kb.side === 'left' ? 140 : -140;
-      addCombo(sim, 1, { deck: hitDeck });
-      sim.totalHits += 1;
-      addSquadEnergy(sim, 6);
-      sim.eventBus.push('kickback-save', collider.x, collider.y, kb.kickSpeed, 0, kb.id);
-    }
   } else if (collider.tag === 'target') {
     if (!triggered) return true;
     const hitTarget = preTargetMech ?? sim.dropTargets.find((t) => t.id === collider.id);
@@ -193,14 +207,13 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
       for (const t of bankTargets) t.resetLit();
       armComboShot(sim, 'center-pad', 6);
       if (bank === 'left') {
-        for (const kb of sim.kickbacks) kb.arm();
+        tryArmKickback(sim, 'left');
         addCombo(sim, 2, { deck: hitDeck });
         addSquadEnergy(sim, 12);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank-left');
       } else {
-        const rightKb = sim.kickbacks.find((k) => k.id === 'kickback-right' || k.side === 'right');
-        rightKb?.arm();
+        tryArmKickback(sim, 'right');
         addCombo(sim, 2, { deck: hitDeck });
         addSquadEnergy(sim, 10);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
@@ -323,6 +336,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         sim.chestBonusCoins += 1;
       }
       sim.eventBus.push('rollover-all-lit', sim.layout.playfieldCenterX, 108, 20, 0, 'rollovers');
+      tryArmKickback(sim, 'auto');
       triggerMechSynergyPassives(sim, sim.layout.playfieldCenterX, 108);
       for (const r of sim.rollovers) r.resetLit();
     }

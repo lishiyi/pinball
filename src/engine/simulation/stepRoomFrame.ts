@@ -10,8 +10,15 @@ import { getCreature, getScaledSkillEnergyCost } from '../../data/creatures';
 import { computeAutoFlipperInput } from '../autoFlipperBot';
 import { type ActiveDeck, DECK_SPLIT_Y, updateCameraState } from '../cameraController';
 import { CAPTURE_FAIL_COOLDOWN, selectCaptureTarget } from '../captureSystem';
-import { StarRolloverMechanic } from '../mechanics/builtInMechanics';
-import { advancePhysicsFrame, type FlipperInput, grantBottomShield, SUB_DT } from '../physics';
+import { KICKBACK_TRIGGER_MIN_VY, StarRolloverMechanic } from '../mechanics/builtInMechanics';
+import {
+  advancePhysicsFrame,
+  BALL_RADIUS,
+  type BallState,
+  type FlipperInput,
+  grantBottomShield,
+  SUB_DT,
+} from '../physics';
 import {
   getTableBondMultiplier,
   MAX_TABLE_BOND_STACKS,
@@ -64,6 +71,63 @@ import {
   spawnNextContinuousWave,
   triggerReturnRailArc,
 } from './waveLifecycle';
+
+/**
+ * 480Hz substep outlane kickback rescue evaluator.
+ * Strictly ignores elevated balls, ghost balls, launch-lane balls, and fast upward balls (vy <= -40).
+ */
+function stepOutlaneKickbacksForBall(sim: RoomSimulation, ball: BallState, subDt: number): void {
+  if (sim.kickbacks.length === 0) return;
+  for (let i = 0; i < sim.kickbacks.length; i += 1) {
+    sim.kickbacks[i]!.tickBallCooldown(ball.id, subDt);
+  }
+  if (
+    ball.elevation !== 'playfield' ||
+    ball.isGhost ||
+    ball.inLaunchLane ||
+    ball.vy <= KICKBACK_TRIGGER_MIN_VY
+  ) {
+    return;
+  }
+
+  const dividerX = sim.layout.launchLane.dividerX;
+  for (let i = 0; i < sim.kickbacks.length; i += 1) {
+    const kb = sim.kickbacks[i]!;
+    // Strictly confine sensor detection to the respective outlane channel (never inlane or launch lane)
+    if (kb.side === 'left') {
+      if (ball.x >= 46) continue;
+    } else if (ball.x <= 286 || ball.x >= dividerX) {
+      continue;
+    }
+
+    const dx = ball.x - kb.x;
+    const dy = ball.y - kb.y;
+    const triggerR = kb.radius + BALL_RADIUS;
+    if (dx * dx + dy * dy > triggerR * triggerR) continue;
+
+    const fired = kb.fireForBall(ball.id);
+    if (!fired) continue;
+
+    // Gentle <= 2u centering nudge to prevent scraping the outlane wall on launch
+    ball.x += clamp(kb.x - ball.x, -2, 2);
+    ball.vx = kb.launchDir.x * kb.kickSpeed;
+    ball.vy = kb.launchDir.y * kb.kickSpeed;
+    ball.stuckTimer = 0;
+
+    addCombo(sim, 1, { deck: 'lower' });
+    sim.totalHits += 1;
+    addSquadEnergy(sim, 2);
+    sim.eventBus.push(
+      'kickback-fired',
+      kb.x,
+      kb.y,
+      kb.kickSpeed,
+      kb.side === 'left' ? 0 : 1,
+      kb.id,
+    );
+    break;
+  }
+}
 
 export function stepRoomFrame(
   sim: RoomSimulation,
@@ -156,6 +220,7 @@ export function stepRoomFrame(
           if (sim.status !== 'playing') return;
           sim.sporeGeyser?.applyForceToBall(ball, subDt);
           sim.gravityWell?.applyForceToBall(ball, subDt);
+          stepOutlaneKickbacksForBall(sim, ball, subDt);
         },
         onCampHoleTrigger: (_ball, isFirstHealMode) => {
           if (sim.status !== 'playing') return;
@@ -516,6 +581,9 @@ export function stepRoomFrame(
       }
       if (drainDamage > 0) {
         applyTeamDamage(sim, drainDamage);
+        for (const kb of sim.kickbacks) {
+          kb.resetForNewBall();
+        }
       }
     }
   }
