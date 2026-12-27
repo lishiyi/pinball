@@ -14,6 +14,7 @@ const PROP_SPRITE_PATHS: Readonly<Record<string, string>> = {
   sealed_chest_t1: 'assets/props/sealed_chest_t1.webp',
   sealed_chest_t2: 'assets/props/sealed_chest_t2.webp',
   sealed_chest_t3: 'assets/props/sealed_chest_t3.webp',
+  sealed_chest_t4: 'assets/props/sealed_chest_t4.webp',
 };
 
 /**

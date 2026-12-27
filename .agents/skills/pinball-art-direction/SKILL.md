@@ -1,11 +1,11 @@
 ---
 name: pinball-art-direction
-description: Storybook sticker WebP sprite guidelines and batch slicing/QA workflow for lishiyi/pinball (30-sprite set: 21 creatures, 3 boss summons, 3 HD floor bosses, 3 chest mimics). Mandatory reference whenever generating, slicing, or auditing creature/boss art assets.
+description: Storybook sticker WebP sprite guidelines and batch slicing/QA workflow for lishiyi/pinball (32 creature WebPs + 4 sealed-chest prop WebPs: 21 creatures, 4 boss summons, 4 HD floor bosses, 3 chest mimics, 4 table-themed sealed chests). Mandatory reference whenever generating, slicing, or auditing creature/boss/prop art assets.
 ---
 
 # Poko Pinball Dungeon Art Direction (`lishiyi/pinball`)
 
-Applies to all 30 creature, mimic, & boss sprites in `public/assets/creatures/`.
+Applies to all 32 creature/mimic/boss sprites in `public/assets/creatures/` and 4 sealed-chest prop sprites in `public/assets/props/`.
 
 ## 1. Visual Style ("Soft Storybook Sticker")
 - Cozy chibi fantasy illustration: **thick warm-white sticker outline (`#FFFDF7`)** with soft dark-brown inner ink lines (`#3B2820`), crisp 2-tone cel shading, pastel-vibrant elemental palette (Fire, Bubble, Leaf, Starlight), and cute expressive eyes.
@@ -13,17 +13,17 @@ Applies to all 30 creature, mimic, & boss sprites in `public/assets/creatures/`.
 - **Zero text, zero watermarks, zero drop shadows baked onto the background, zero inner borders/frames.**
 
 ## 2. Production & Export Specifications
-- **24 regular sprites** (21 collectible creatures + 3 boss summons):
-  - Generate as **3 high-res `>= 1536×1536` 3×3 grid sheets** (`>= 512px` per cell) on a flat solid chroma background for clean matting.
-  - Slice, trim, center, and export via `scripts/slice-sprites.py` to **`256×256` RGBA WebP (`quality=80`, target `10–18 KB` each)**.
-- **3 floor Boss adult forms** (Giant Mushroom King, Gem Shell Turtle, Sleepy Star-Moon Dragon):
+- **25 regular sprites** (21 collectible creatures + 4 boss summons, including Table 4 `summon_ember_golem`):
+  - Batch sheets (`>= 1536×1536` 3×3) or standalone (`>= 1024×1024`) on flat `#FF00FF` chroma background.
+  - Slice, trim, center, and export via `scripts/slice-sprites.py` (`--only-table4` for Table 4) to **`256×256` RGBA WebP (`quality=80`, target `10–18 KB` each)**.
+- **4 floor Boss adult forms** (Giant Mushroom King, Gem Shell Turtle, Sleepy Star-Moon Dragon, Magma Forge King):
   - Generate each as a **standalone `>= 1024×1024` render** using the exact same style prompt.
   - Crop and export to **`320×320` RGBA WebP (`quality=82`)** so boss details remain crisp.
-- **3 chest mimic sprites** + **Table 4 asset reuse**: Table 4 Boss ("Magma Forge King") and summon reuse magma/fire sprites to preserve mobile asset budgets.
+- **3 chest mimic sprites** (`public/assets/creatures/chest_*.webp`) + **4 inanimate sealed chest props** (`public/assets/props/sealed_chest_t1..t4.webp`, `256×256`, `quality=80`, strictly no eyes/teeth).
 - **Vector-only UI/table elements (never bitmaps)**: 18 relic icons, 5 map node icons, 4 elemental badges, bumpers/flippers/plunger.
-- **Total sprite budget**: All 30 WebP files combined must stay `< 500 KB` (currently ~476 KB; prefer re-compressing outliers over growing total size).
+- **Total sprite budgets**: All 32 creature WebP files combined `< 450 KB`; all 4 sealed-chest prop WebP files `< 25 KB` each and `< 85 KB` combined.
 
 ## 3. Token-Safe Workspace & QA Hygiene
 - **Keep raw assets outside the repo**: Store uncropped grids and intermediate PNGs in `/tmp/pinball-art/` and delete them before committing.
-- **No per-file image reads**: Never read 30 `.webp` files one by one. Use Python Pillow to stitch a labeled **contact sheet** (e.g., 6×5 grid with filenames on a dark checkerboard background) in `/tmp/pinball-art/contact-sheet.png` and inspect it once (prefer delegating to a read-only subagent returning text-only defect notes).
+- **No per-file image reads**: Never read `.webp` files one by one. Use Python Pillow to stitch a labeled **contact sheet** on a dark checkerboard background in `/tmp/pinball-art/contact-sheet.png` (and `props-contact-sheet.png`) and inspect it once (prefer delegating to a read-only subagent returning text-only defect notes).
 - **Manifest & `?v=hash` sync**: After updating any file in `public/assets/`, run `npm run verify` to regenerate `dist/version.json` `assetHashes` and confirm zero broken sprites with `?v=<8-char-hash>` URLs.

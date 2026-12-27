@@ -1,4 +1,7 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { CreatureBadge } from '../components/CreatureBadge';
 import {
   CREATURE_PORTRAIT_TRAITS,
   resolveCreaturePortrait,
@@ -280,5 +283,47 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
       expect(c.height).toBe(0);
     }
     expect(calls.setLineDash ?? 0).toBe(0);
+  });
+
+  it('draws WebP sprites via ctx.drawImage when sprite is provided and falls back to vector figurines when absent', () => {
+    const noDomGlowCache = new OffscreenGlowCache(() => null);
+    const mockSprite = { width: 256, height: 256 } as unknown as CanvasImageSource;
+    const spawns = buildTableStageEncounter(4, 3, 0);
+    const boss = buildEnemyFromStageSpawn(spawns.find((s) => s.isBoss)!, 0);
+
+    const withSprite = createMock2dContext();
+    boss.broken = true;
+    boss.hitFlash = 0.8;
+    renderEnemy(withSprite.ctx, boss, true, false, 1.5, noDomGlowCache, mockSprite, 4, false);
+    expect(withSprite.calls.drawImage ?? 0).toBeGreaterThanOrEqual(1);
+    expect(withSprite.calls.save).toBe(withSprite.calls.restore);
+
+    const withoutSprite = createMock2dContext();
+    renderEnemy(withoutSprite.ctx, boss, true, false, 1.5, noDomGlowCache, null, 4, false);
+    expect(withoutSprite.calls.drawImage ?? 0).toBe(0);
+    expect(withoutSprite.calls.save).toBe(withoutSprite.calls.restore);
+  });
+
+  it('renders CreatureBadge with a visible WebP <img> by default (including Table 4 boss & summon)', () => {
+    for (const [id, expectedFile] of [
+      ['ember_fox', 'assets/creatures/ember_fox.webp'],
+      ['boss_magma_smith', 'assets/creatures/boss_magma_smith.webp'],
+      ['summon_ember_golem', 'assets/creatures/summon_ember_golem.webp'],
+    ] as const) {
+      const html = renderToStaticMarkup(createElement(CreatureBadge, { creatureId: id, size: 48 }));
+      expect(html).toContain('<img ');
+      expect(html).toContain(expectedFile);
+      expect(html).toContain('width="48"');
+      expect(html).toContain('height="48"');
+      expect(html).not.toContain('opacity-0');
+      expect(html).not.toContain('h-px w-px');
+    }
+
+    const silhouetteHtml = renderToStaticMarkup(
+      createElement(CreatureBadge, { creatureId: 'ember_fox', size: 42, silhouette: true }),
+    );
+    expect(silhouetteHtml).toContain('<img ');
+    expect(silhouetteHtml).toContain('alt="未收录萌宠"');
+    expect(silhouetteHtml).toContain('brightness-0 opacity-45');
   });
 });

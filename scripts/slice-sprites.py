@@ -69,6 +69,13 @@ CHEST_SPECS: list[tuple[str, str]] = [
     ("m3_chest_starlight", "chest_starlight"),
 ]
 
+# (source_prefix, category, output_stem, target_size, webp_quality)
+TABLE4_SPECS: list[tuple[str, str, str, int, int]] = [
+    ("m4_boss_magma_smith", "creatures", "boss_magma_smith", 320, 82),
+    ("m4_summon_ember_golem", "creatures", "summon_ember_golem", 256, 80),
+    ("m4_sealed_chest_t4", "props", "sealed_chest_t4", 256, 80),
+]
+
 
 def find_source_file(src_dir: Path, prefix: str) -> Path:
     matches = sorted(
@@ -318,7 +325,13 @@ def main() -> None:
         "--out",
         default=Path("public/assets/creatures"),
         type=Path,
-        help="Output directory for WebP sprites",
+        help="Output directory for creature WebP sprites",
+    )
+    parser.add_argument(
+        "--props-out",
+        default=Path("public/assets/props"),
+        type=Path,
+        help="Output directory for prop WebP sprites (e.g. sealed_chest_t4)",
     )
     parser.add_argument(
         "--contact-sheet",
@@ -331,12 +344,18 @@ def main() -> None:
         action="store_true",
         help="Export only the 3 Stage-2 chest mimic sprites and stitch all existing WebPs in --out",
     )
+    parser.add_argument(
+        "--only-table4",
+        action="store_true",
+        help="Export only the 3 Table-4 sprites (boss_magma_smith, summon_ember_golem, sealed_chest_t4)",
+    )
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
+    args.props_out.mkdir(parents=True, exist_ok=True)
     exported: list[tuple[str, Path]] = []
 
-    if not args.only_chests:
+    if not args.only_chests and not args.only_table4:
         for prefix, cells in GRID_SPECS:
             src_path = find_source_file(args.src, prefix)
             sheet = Image.open(src_path).convert("RGB")
@@ -364,23 +383,46 @@ def main() -> None:
             final_img.save(out_file, "WEBP", quality=82, method=6)
             exported.append((boss_id, out_file))
 
-    for prefix, chest_id in CHEST_SPECS:
-        src_path = find_source_file(args.src, prefix)
-        chest_img = Image.open(src_path).convert("RGB")
-        keyed = remove_small_islands(
-            clean_outer_magenta_glow(chroma_alpha_and_despill(chest_img)),
-            min_ratio=0.008,
-        )
-        final_img = trim_and_center(keyed, target_size=256, pad_ratio=0.04)
-        out_file = args.out / f"{chest_id}.webp"
-        final_img.save(out_file, "WEBP", quality=80, method=6)
-        exported.append((chest_id, out_file))
+    if not args.only_table4:
+        for prefix, chest_id in CHEST_SPECS:
+            src_path = find_source_file(args.src, prefix)
+            chest_img = Image.open(src_path).convert("RGB")
+            keyed = remove_small_islands(
+                clean_outer_magenta_glow(chroma_alpha_and_despill(chest_img)),
+                min_ratio=0.008,
+            )
+            final_img = trim_and_center(keyed, target_size=256, pad_ratio=0.04)
+            out_file = args.out / f"{chest_id}.webp"
+            final_img.save(out_file, "WEBP", quality=80, method=6)
+            exported.append((chest_id, out_file))
 
-    all_webps = sorted((p.stem, p) for p in args.out.glob("*.webp"))
-    total_bytes = sum(p.stat().st_size for _, p in all_webps)
-    build_contact_sheet(all_webps, args.contact_sheet)
-    print(f"Exported {len(exported)} WebP sprites to {args.out} ({len(all_webps)} total)")
-    print(f"Total sprite bundle size: {total_bytes / 1024:.1f} KB (budget < 450 KB)")
+    if args.only_table4 or not args.only_chests:
+        for prefix, category, sprite_id, target_size, quality in TABLE4_SPECS:
+            src_path = find_source_file(args.src, prefix)
+            raw_img = Image.open(src_path).convert("RGB")
+            keyed = remove_small_islands(
+                clean_outer_magenta_glow(chroma_alpha_and_despill(raw_img)),
+                min_ratio=0.008,
+            )
+            final_img = trim_and_center(keyed, target_size=target_size, pad_ratio=0.04)
+            target_dir = args.props_out if category == "props" else args.out
+            out_file = target_dir / f"{sprite_id}.webp"
+            final_img.save(out_file, "WEBP", quality=quality, method=6)
+            exported.append((sprite_id, out_file))
+
+    all_creature_webps = sorted((p.stem, p) for p in args.out.glob("*.webp"))
+    all_prop_webps = sorted((p.stem, p) for p in args.props_out.glob("sealed_chest_t*.webp"))
+    creature_bytes = sum(p.stat().st_size for _, p in all_creature_webps)
+    prop_bytes = sum(p.stat().st_size for _, p in all_prop_webps)
+    build_contact_sheet(all_creature_webps + all_prop_webps, args.contact_sheet)
+    if all_prop_webps:
+        props_sheet = args.contact_sheet.parent / "props-contact-sheet.png"
+        build_contact_sheet(all_prop_webps, props_sheet)
+    print(
+        f"Exported {len(exported)} WebP sprites ({len(all_creature_webps)} creatures, {len(all_prop_webps)} props)"
+    )
+    print(f"Total creature bundle size: {creature_bytes / 1024:.1f} KB (budget < 450 KB)")
+    print(f"Total sealed-chest props size: {prop_bytes / 1024:.1f} KB (budget < 85 KB)")
     for name, path in exported:
         print(f"  - {name}.webp: {path.stat().st_size / 1024:.1f} KB")
     print(f"Contact sheet written to {args.contact_sheet}")
@@ -388,3 +430,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

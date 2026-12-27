@@ -1054,7 +1054,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#ff6b35',
     accentColor: '#ffd166',
     shape: 'boss_dragon',
-    spritePath: 'assets/creatures/lava_mochi_dragon.webp',
+    spritePath: 'assets/creatures/boss_magma_smith.webp',
     tagline: '熔岩锻炉的终局铁匠领主，会召唤火星铁偶',
     skill: {
       id: 'boss_magma_noop',
@@ -1201,7 +1201,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#ff8c2e',
     accentColor: '#ffd166',
     shape: 'dragon',
-    spritePath: 'assets/creatures/coal_dragon.webp',
+    spritePath: 'assets/creatures/summon_ember_golem.webp',
     tagline: '熔核铁匠王锻造的炙热火星铁偶（不可捕获）',
     skill: {
       id: 'summon_ember_golem_noop',

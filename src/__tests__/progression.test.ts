@@ -364,16 +364,16 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.carryMultiball).toBe(true);
   });
 
-  it('supports M3 21 creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 30 unique WebP sprite budget', () => {
+  it('supports M3 21 creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 32 unique WebP sprite budget', () => {
     expect(COLLECTIBLE_CREATURE_IDS).toHaveLength(21);
     const uniqueSpritePaths = new Set(
       ALL_SPRITE_CREATURE_IDS.map((id) => getCreature(id).spritePath),
     );
-    expect(uniqueSpritePaths.size).toBe(30);
+    expect(uniqueSpritePaths.size).toBe(32);
     expect(ALL_RELICS).toHaveLength(18);
     expect(CAMP_UPGRADES).toHaveLength(5);
 
-    // Verify all 30 unique WebP sprites exist on disk and stay strictly < 450 KB combined
+    // Verify all 32 unique WebP sprites exist on disk and stay strictly < 450 KB combined
     let totalBytes = 0;
     for (const relPath of uniqueSpritePaths) {
       const spritePath = join(process.cwd(), 'public', relPath);

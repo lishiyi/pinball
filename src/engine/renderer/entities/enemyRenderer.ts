@@ -343,7 +343,7 @@ export function renderEnemy(
   isLockedCaptureTarget: boolean,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
-  _sprite?: CanvasImageSource | null,
+  sprite?: CanvasImageSource | null,
   tableNumber: TableNumber = 1,
   isQueuedOffDeck = false,
 ): void {
@@ -499,8 +499,17 @@ export function renderEnemy(
     ctx.scale(1 + s, 1 - s * 0.85);
   }
 
-  // 6. Sculpted miniature figurine dispatch by unit hierarchy & 4-table material language
-  if (enemy.isChest || enemy.shape === 'chest') {
+  // 6. Storybook sticker WebP sprite (primary) with sculpted miniature figurine fallback
+  if (sprite) {
+    const drawSize = r * (enemy.isBoss ? 2.7 : 2.55);
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    if (enemy.broken) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(110, 200, 255, 0.24)';
+      ctx.fill();
+    }
+  } else if (enemy.isChest || enemy.shape === 'chest') {
     renderMimicFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
   } else if (enemy.isBoss) {
     renderBossFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);

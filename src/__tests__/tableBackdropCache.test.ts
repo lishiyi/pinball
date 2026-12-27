@@ -329,9 +329,9 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     }
   });
 
-  it('ships 3 table-themed sealed dungeon chest WebP sticker sprites under 65 KB combined', () => {
+  it('ships 4 table-themed sealed dungeon chest WebP sticker sprites under 85 KB combined', () => {
     let totalBytes = 0;
-    for (const tableNumber of [1, 2, 3] as readonly TableNumber[]) {
+    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
       const spritePath = join(
         resolve(process.cwd()),
         'public',
@@ -345,7 +345,7 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       expect(size).toBeLessThan(25 * 1024);
       totalBytes += size;
     }
-    expect(totalBytes).toBeLessThan(65 * 1024);
+    expect(totalBytes).toBeLessThan(85 * 1024);
   });
 
   it('keeps src/engine/renderer/ completely free of shadowBlur, ctx.filter, and setLineDash calls', () => {
