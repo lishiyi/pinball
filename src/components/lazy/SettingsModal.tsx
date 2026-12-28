@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TOTAL_TABLES } from '../../data/biomes';
 import { COLLECTIBLE_CREATURE_IDS } from '../../data/creatures';
 import type { CameraMode } from '../../engine/cameraController';
 import type { ControlMode } from '../../engine/tableSimulation';
@@ -432,7 +433,9 @@ export default function SettingsModal({
                       <span>
                         📖 图鉴 {previewUnlockedCount}/{COLLECTIBLE_CREATURE_IDS.length}
                       </span>
-                      <span>🏆 首通 {pendingImport.meta.firstClearFloors.length}/3 台</span>
+                      <span>
+                        🏆 首通 {pendingImport.meta.firstClearFloors.length}/{TOTAL_TABLES} 台
+                      </span>
                       {pendingImport.activeRun && (
                         <span>
                           ⚔️ 第 {pendingImport.activeRun.tableNumber} 台 阶段{' '}

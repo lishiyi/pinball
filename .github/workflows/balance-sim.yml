@@ -1,0 +1,46 @@
+name: Balance Simulation
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: 'Number of full 4-table runs per skill profile (normal + skilled)'
+        required: false
+        default: '20'
+        type: string
+  schedule:
+    # Weekly Monday 03:00 UTC off-peak run
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: balance-sim
+  cancel-in-progress: true
+
+jobs:
+  balance-sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run 4-table balance simulation
+        env:
+          SIM_RUNS: ${{ inputs.runs || '20' }}
+          SIM_BOLT: '0'
+          SIM_ENFORCE_NUDGE_GATE: '0'
+          SIM_ENFORCE_STALL_GATE: '1'
+          SIM_MAX_STALL_RATE: '0.10'
+        run: npm run sim:balance

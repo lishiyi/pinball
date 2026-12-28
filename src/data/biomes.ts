@@ -126,7 +126,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     tableNumber: 3,
     id: 'starlight_ruins',
     name: '星光古堡遗迹',
-    subtitle: '第 3 台 · 旋转星轮与传送涡流终局（6–8 分钟）',
+    subtitle: '第 3 台 · 旋转星轮与星光传送涡流（6–8 分钟）',
     icon: '✨',
     upperSummary: '顶部 3 符文通道 · 旋转星轮分流器 · 双符文门 · 星月龙祭坛',
     lowerSummary: '星光传送涡流 · 双侧星轨上行道 · 星徽靶牌 · 🔥 营地洞',

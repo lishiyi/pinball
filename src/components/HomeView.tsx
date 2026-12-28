@@ -76,7 +76,7 @@ export function HomeView({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-extrabold text-[#462c49]">🏕️ 萌弹探险营地</h2>
             <p className="text-[11px] font-semibold text-[#5a385e]/85">
-              三大主题双层大台 · 21 只原创萌宠收集养成
+              四大主题双层大台 · 21 只原创萌宠收集养成
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">

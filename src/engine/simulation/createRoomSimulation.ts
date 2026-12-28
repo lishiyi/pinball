@@ -20,6 +20,7 @@ import {
 import type { TableHeightOption } from '../../game/debugProbe';
 import { deriveStageSeed } from '../../game/expeditionPlan';
 import { createSeededRng } from '../../game/prng';
+import { createInitialBotTimerState } from '../autoFlipperBot';
 import {
   type CameraMode,
   createCameraState,
@@ -637,12 +638,7 @@ export function createRoomSimulation(
     ballTrail: [],
     ballTrails: new Map<number, { x: number; y: number }[]>(),
     fpsEstimate: 60,
-    botLeftHoldTimer: 0,
-    botRightHoldTimer: 0,
-    botLeftCooldown: 0,
-    botRightCooldown: 0,
-    botMissSkipLeft: 0,
-    botMissSkipRight: 0,
+    ...createInitialBotTimerState(),
   };
 }
 

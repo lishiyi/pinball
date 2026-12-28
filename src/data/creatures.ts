@@ -1019,7 +1019,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     accentColor: '#ffdf75',
     shape: 'boss_dragon',
     spritePath: 'assets/creatures/boss_star_dragon.webp',
-    tagline: '星光古堡遗迹的终局领主，会召唤星尘小精灵',
+    tagline: '星光古堡遗迹的星月领主，会召唤星尘小精灵',
     skill: {
       id: 'boss_star_noop',
       name: '星尘召唤',
