@@ -14,6 +14,7 @@ import {
   spawnResonanceWave,
 } from './coreHelpers';
 import { armComboShot } from './echoAndShots';
+import { markMasterBadge } from './masterMatrix';
 import {
   type BallEnchantKind,
   DMG_TABLE,
@@ -126,18 +127,26 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
     sim.dungeonChest = null;
   }
 
-  // Clear temporary ghost balls cleanly on stage reset / wave reset
+  // Clear temporary ghost & wizard spirit balls cleanly on stage finish / room reset
   for (let i = sim.world.balls.length - 1; i >= 0; i -= 1) {
     const b = sim.world.balls[i]!;
-    if (b.isGhost) {
+    if (b.isGhost || b.isWizardBall) {
       if (sim.world.balls.length > 1) {
         sim.world.balls.splice(i, 1);
       } else {
         b.isGhost = false;
         b.ghostTtl = 0;
+        b.isWizardBall = false;
       }
     }
   }
+  sim.masterMatrix.wizardActive = false;
+  sim.masterMatrix.wizardTimer = 0;
+  sim.masterMatrix.wizardSaverTimer = 0;
+  sim.masterMatrix.wizardPending = false;
+  sim.masterMatrix.pendingWizardBalls = 0;
+  sim.masterMatrix.wizardBallLaunchDelay = 0;
+  sim.world.wizardSaverActive = false;
   if (sim.world.balls.length > 0) {
     sim.world.ball = sim.world.balls[0]!;
   }
@@ -419,6 +428,7 @@ export function unsealDungeonChest(
       ghostTtl: GHOST_BALL_TTL,
     });
     sim.eventBus.push('dungeon-chest-unseal', cx, cy, GHOST_BALL_TTL, 1, 'ghost-ball');
+    markMasterBadge(sim, 'chest', cx, cy);
     return 'ghost-ball';
   }
 
@@ -427,6 +437,7 @@ export function unsealDungeonChest(
     sim.chestBonusCoins += 8;
     addSquadEnergy(sim, 18);
     sim.eventBus.push('dungeon-chest-unseal', cx, cy, 8, 2, 'treasure-burst');
+    markMasterBadge(sim, 'chest', cx, cy);
     return 'treasure-burst';
   }
 
@@ -435,6 +446,7 @@ export function unsealDungeonChest(
     const healHp = roundToHalfHeart(5, HP_PER_HALF_HEART);
     sim.hp = Math.min(sim.maxHp, roundToHalfHeart(sim.hp + healHp, HP_PER_HALF_HEART));
     sim.eventBus.push('dungeon-chest-unseal', cx, cy, healHp, 3, 'holy-spring-heal');
+    markMasterBadge(sim, 'chest', cx, cy);
     return 'holy-spring-heal';
   }
 
@@ -448,6 +460,7 @@ export function unsealDungeonChest(
     applyEnemyDamage(sim, e, shockDmg, true, DMG_TABLE);
   }
   sim.eventBus.push('dungeon-chest-unseal', cx, cy, shockDmg, 4, 'holy-spring-shockwave');
+  markMasterBadge(sim, 'chest', cx, cy);
   return 'holy-spring-shockwave';
 }
 

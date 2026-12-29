@@ -765,11 +765,13 @@ export function renderPetBallSaveInsert(
   const r = 6;
   const theme = getTableArtTheme(sim.tableNumber);
 
-  const saverTimer = sim.vaultState?.ballSaverTimer ?? 0;
+  const vaultSaverTimer = sim.vaultState?.ballSaverTimer ?? 0;
+  const wizardSaverTimer = sim.masterMatrix.wizardActive ? sim.masterMatrix.wizardSaverTimer : 0;
+  const saverTimer = Math.max(vaultSaverTimer, wizardSaverTimer);
   const guardActive = sim.guardPost?.isActive() ?? false;
   const active = saverTimer > 0 || guardActive;
 
-  // Fast warning blink during final 1.5s of multiball ball saver, steady warm pulse otherwise
+  // Fast warning blink during final 1.5s of multiball / wizard ball saver, steady warm pulse otherwise
   const blinkFreq = saverTimer > 0 && saverTimer < 1.5 ? 16 : 6.8;
   const pulse = 0.5 + 0.5 * Math.sin(sim.elapsedSeconds * blinkFreq);
   const rawTarget = active ? 0.66 + pulse * 0.34 : 0.06;

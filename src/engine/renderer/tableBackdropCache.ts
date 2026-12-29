@@ -2,6 +2,7 @@ import { DECK_SPLIT_Y } from '../cameraController';
 import type { SegmentCollider } from '../mechanics/types';
 import type { TableLayout } from '../tableBuilder';
 import { renderElevatedRampOverLayer, renderElevatedRampUnderLayer } from './elevatedRampRenderer';
+import { renderMasterMatrixStatic } from './entities/masterMatrixRenderer';
 import { renderUpperDiverterStatic } from './entities/upperDiverterRenderer';
 import { renderLockVaultStatic } from './lockVaultRenderer';
 import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
@@ -1487,6 +1488,9 @@ export function renderStaticTableBackdrop(
 
   // 7d. Miniature 2.5D Camp Landmark outside campHole safe outer flank (zero collision)
   drawCampLandmarkStatic(ctx, layout, theme);
+
+  // 7e. Embedded 5-slot central Master Matrix hexagonal sockets & recessed inlay tracks
+  renderMasterMatrixStatic(ctx, layout);
 
   // 8. Four-layer 3D static walls & dome-head metallic post caps
   drawFourLayerStaticWalls(ctx, layout, theme);

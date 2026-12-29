@@ -414,7 +414,14 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playRampComplete(3);
             break;
           case 'vault-ball-saved':
+          case 'wizard-ball-saved':
             audioEngine.playPlungerLaunch();
+            break;
+          case 'master-badge-lit':
+            audioEngine.playMasterBadge(Math.round(event.value));
+            break;
+          case 'wizard-mode-start':
+            audioEngine.playWizardModeStart();
             break;
           case 'diverter-switch':
             audioEngine.playDiverterSwitch(event.value > 0);

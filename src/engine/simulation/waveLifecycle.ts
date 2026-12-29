@@ -59,8 +59,15 @@ import {
   spawnTreasureMotes,
 } from './dungeonObjects';
 import { findPriorityAliveEnemy, handleOrbitCrossShot } from './echoAndShots';
+import { grantWizardBonusCoins, markMasterBadge, resetMasterMatrixState } from './masterMatrix';
 import { tryArmKickback } from './tableColliderHandlers';
-import { DMG_TABLE, EMPTY_DECK_FALLBACK_ENERGY, type RoomSimulation, type SimEnemy } from './types';
+import {
+  DMG_TABLE,
+  EMPTY_DECK_FALLBACK_ENERGY,
+  type RoomSimulation,
+  type SimEnemy,
+  WIZARD_MECHANIC_BONUS_COINS,
+} from './types';
 
 export function pushBallsOutOfSpawnedEnemies(
   sim: RoomSimulation,
@@ -174,9 +181,11 @@ export function handleElevatedRampComplete(
   sim.rampComboCount += 1;
   sim.rampComboTimer = 6.5;
 
-  addCombo(sim, 2, { deck: 'lower' });
+  const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
+  addCombo(sim, 2 * wizardComboMult, { deck: 'lower' });
   sim.totalHits += 1;
   sim.chestBonusCoins += Math.min(6, 2 + sim.rampComboCount);
+  grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
   addSquadEnergy(sim, 4);
 
   const surgeBonus = sim.rampComboCount >= 3 ? 0.4 : sim.rampComboCount === 2 ? 0.3 : 0.2;
@@ -220,6 +229,7 @@ export function handleElevatedRampComplete(
     lowerTarget ? 1 : 0,
     ramp.id,
   );
+  markMasterBadge(sim, 'ramp', ramp.exitX, ramp.exitY);
 }
 
 export function handleVaultTargetHit(
@@ -248,14 +258,16 @@ export function handleVaultTargetHit(
     return;
   }
 
-  addCombo(sim, 1, { deck: 'lower' });
+  const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
+  addCombo(sim, 1 * wizardComboMult, { deck: 'lower' });
   sim.totalHits += 1;
   sim.chestBonusCoins += 2;
+  grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
   addSquadEnergy(sim, 2);
   sim.eventBus.push('vault-target-hit', target.cx, target.cy, targetIndex, remainingUp, target.id);
 
   if (allCleared) {
-    addCombo(sim, 3, { deck: 'lower' });
+    addCombo(sim, 3 * wizardComboMult, { deck: 'lower' });
     sim.chestBonusCoins += 5;
     addSquadEnergy(sim, 4);
     tryArmKickback(sim, 'right');
@@ -267,6 +279,7 @@ export function handleVaultTargetHit(
       0,
       vault.id,
     );
+    markMasterBadge(sim, 'vault', vault.center.x, vault.center.y);
   }
 }
 
@@ -296,6 +309,7 @@ export function handleVaultCaptureComplete(
     sim.chestBonusCoins += 3;
     addSquadEnergy(sim, 4);
     sim.eventBus.push('vault-lock', vault.scoopPos.x, vault.scoopPos.y, 1, 2, vault.id);
+    markMasterBadge(sim, 'vault', vault.scoopPos.x, vault.scoopPos.y);
     return;
   }
 
@@ -308,6 +322,7 @@ export function handleVaultCaptureComplete(
       VAULT_BALL_SAVER_SECONDS,
       vault.id,
     );
+    markMasterBadge(sim, 'vault', vault.scoopPos.x, vault.scoopPos.y);
     return;
   }
 
@@ -631,6 +646,7 @@ export function resetRoomBall(sim: RoomSimulation): void {
   if (sim.diverter) {
     resetDiverterState(sim.diverter);
   }
+  resetMasterMatrixState(sim.masterMatrix);
   if (hadUnopenedChest) {
     sim.dungeonChestSpawnedThisStage = false;
   }

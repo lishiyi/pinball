@@ -22,6 +22,11 @@ export {
   renderSpinner,
 } from './entities/lanesAndTargetsRenderer';
 export {
+  getMasterMatrixSlots,
+  renderMasterMatrixDynamic,
+  renderMasterMatrixStatic,
+} from './entities/masterMatrixRenderer';
+export {
   renderArcProjectile,
   renderEchoBumper,
   renderFrostArc,

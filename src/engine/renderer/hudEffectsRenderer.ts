@@ -1096,6 +1096,73 @@ export class HudEffectsRenderer {
         );
         break;
       }
+      case 'master-badge-lit': {
+        const litCount = Math.max(1, Math.min(5, Math.round(event.value)));
+        const badgeLabel =
+          event.targetId === 'ramp'
+            ? '高架通关'
+            : event.targetId === 'vault'
+              ? '密室解锁'
+              : event.targetId === 'enchant'
+                ? '火盆附魔'
+                : event.targetId === 'chest'
+                  ? '破封宝箱'
+                  : '地牢破局';
+        const color = litCount >= 4 ? '#ffd166' : getTableArtTheme(tableNumber).accentBright;
+        this.spawnBurst(event.x, event.y, 12, color, 180);
+        this.spawnRing(event.x, event.y, 10, 48, color, 0.34, 2.6);
+        this.spawnScreenText(
+          180,
+          196,
+          `✦ 大师徽章 ${litCount}/5 · ${badgeLabel}！`,
+          color,
+          1.06,
+          -14,
+        );
+        break;
+      }
+      case 'wizard-mode-start': {
+        const durSec = Math.max(1, Math.round(event.value || 18));
+        const compCoins = Math.round(event.secondaryValue);
+        this.skillFlash = Math.max(this.skillFlash, 0.9);
+        this.spawnBurst(event.x, event.y, 24, '#ffd166', 250);
+        this.spawnRing(event.x, event.y, 16, 92, '#ffd166', 0.48, 3.6);
+        this.spawnRing(
+          event.x,
+          event.y,
+          10,
+          64,
+          getTableArtTheme(tableNumber).accentBright,
+          0.38,
+          2.6,
+        );
+        this.spawnScreenText(
+          180,
+          164,
+          compCoins > 0
+            ? `🌟 地牢终极狂潮 · ${durSec}s！（满球补偿 +${compCoins}币）`
+            : `🌟 地牢终极狂潮 · ${durSec}s！`,
+          '#ffd166',
+          1.16,
+          -14,
+        );
+        break;
+      }
+      case 'wizard-ball-saved': {
+        this.spawnBurst(event.x, event.y, 12, '#ffd166', 170);
+        this.spawnRing(event.x, event.y, 8, 42, '#ffd166', 0.32, 2.5);
+        this.spawnScreenText(180, 224, '🛡️ 狂潮护球重发！', '#ffd166', 1.04, -14);
+        break;
+      }
+      case 'wizard-ball-dissipate': {
+        this.spawnBurst(event.x, event.y, 10, '#ffd166', 145);
+        this.spawnRing(event.x, event.y, 6, 30, '#ffd166', 0.26, 2.0);
+        break;
+      }
+      case 'wizard-mode-end': {
+        this.spawnRing(event.x, event.y, 12, 56, '#ffd166', 0.36, 2.4);
+        break;
+      }
       case 'curse-tile-spawn': {
         this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
         this.spawnText(event.x, event.y - 18, '☠ 诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);
@@ -1681,6 +1748,87 @@ export class HudEffectsRenderer {
       ctx.restore();
     }
 
+    const hasCaptureHint = sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane;
+    const hasLaunchHint = sim.world.ball.atPlungerRest;
+    const hasUpperGuide =
+      sim.layout.isTwinDeck &&
+      ((sim.camera.mode !== 'continuous' &&
+        sim.camera.activeDeck === 'lower' &&
+        sim.enemies.some((e) => e.alive && e.y < DECK_SPLIT_Y) &&
+        !sim.enemies.some((e) => e.alive && e.y >= DECK_SPLIT_Y)) ||
+        (sim.camera.mode === 'continuous' &&
+          sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
+    const hasTopCue = hasCaptureHint || hasLaunchHint || hasUpperGuide;
+    const topPlaqueY = hasTopCue ? 34 : 9;
+
+    // Beveled arcade-gold Wizard Mode countdown capsule (zero shadowBlur / zero setLineDash)
+    const showWizardPill = sim.masterMatrix.wizardActive && sim.masterMatrix.wizardTimer > 0;
+    if (showWizardPill) {
+      const theme = getTableArtTheme(sim.tableNumber);
+      const frac = Math.max(0, Math.min(1, sim.masterMatrix.wizardTimer / 18));
+      const pillW = 148;
+      const pillH = 22;
+      const px = (w - pillW) * 0.5;
+      const py = topPlaqueY;
+      const hasSaver = sim.masterMatrix.wizardSaverTimer > 0;
+      const label = hasSaver
+        ? `🌟 狂潮 ${sim.masterMatrix.wizardTimer.toFixed(1)}s · 🛡️`
+        : `🌟 狂潮 ${sim.masterMatrix.wizardTimer.toFixed(1)}s`;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(px + 1, py + 2.5, pillW, pillH, 11);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fill();
+
+      const frameGrad = ctx.createLinearGradient(px, py, px, py + pillH);
+      frameGrad.addColorStop(0, '#fff2be');
+      frameGrad.addColorStop(0.5, '#ffd166');
+      frameGrad.addColorStop(1, theme.metalDark);
+      ctx.beginPath();
+      ctx.roundRect(px - 1.4, py - 1.4, pillW + 2.8, pillH + 2.8, 12.4);
+      ctx.fillStyle = frameGrad;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.roundRect(px, py, pillW, pillH, 11);
+      ctx.fillStyle = 'rgba(28, 16, 36, 0.94)';
+      ctx.fill();
+
+      const fillW = Math.max(0, (pillW - 4) * frac);
+      if (fillW > 2) {
+        const barGrad = ctx.createLinearGradient(px, py, px + pillW, py);
+        barGrad.addColorStop(0, 'rgba(255, 209, 102, 0.78)');
+        barGrad.addColorStop(0.65, hexToRgba(theme.accentBright, 0.62));
+        barGrad.addColorStop(1, 'rgba(255, 160, 64, 0.74)');
+        ctx.beginPath();
+        ctx.roundRect(px + 2, py + 2, fillW, pillH - 4, 9);
+        ctx.fillStyle = barGrad;
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.roundRect(px + 5, py + 2.2, pillW - 10, pillH * 0.36, 5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.roundRect(px + 0.5, py + 0.5, pillW - 1, pillH - 1, 10.5);
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.92)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.font = '800 10.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = 'rgba(18, 10, 26, 0.88)';
+      ctx.strokeText(label, px + pillW * 0.5, py + pillH * 0.5 + 0.5);
+      ctx.fillStyle = '#fffdf5';
+      ctx.fillText(label, px + pillW * 0.5, py + pillH * 0.5 + 0.5);
+      ctx.restore();
+    }
+
     // Beveled tabletop-metallic Enchanted Ball countdown plaque (zero shadowBlur)
     if (sim.ballEnchantTimer > 0 && sim.ballEnchantKind) {
       const theme = getTableArtTheme(sim.tableNumber);
@@ -1688,33 +1836,26 @@ export class HudEffectsRenderer {
         0,
         Math.min(1, sim.ballEnchantTimer / Math.max(1, sim.ballEnchantMaxDuration)),
       );
-      const hasCaptureHint = sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane;
-      const hasLaunchHint = sim.world.ball.atPlungerRest;
-      const hasUpperGuide =
-        sim.layout.isTwinDeck &&
-        ((sim.camera.mode !== 'continuous' &&
-          sim.camera.activeDeck === 'lower' &&
-          sim.enemies.some((e) => e.alive && e.y < DECK_SPLIT_Y) &&
-          !sim.enemies.some((e) => e.alive && e.y >= DECK_SPLIT_Y)) ||
-          (sim.camera.mode === 'continuous' &&
-            sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
-      const hasTopCue = hasCaptureHint || hasLaunchHint || hasUpperGuide;
       const pillW = 136;
       const pillH = 22;
       const px = (w - pillW) * 0.5;
-      const py = hasTopCue ? 34 : 9;
+      const py = showWizardPill ? topPlaqueY + 26 : topPlaqueY;
       const accent =
         sim.ballEnchantKind === 'frost-prism'
           ? '#6ec8ff'
           : sim.ballEnchantKind === 'starfall'
             ? '#d6a4ff'
-            : '#4ee28a';
+            : sim.ballEnchantKind === 'molten-hammer'
+              ? '#ff8c2e'
+              : '#4ee28a';
       const label =
         sim.ballEnchantKind === 'frost-prism'
           ? `💎 冰棱附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
           : sim.ballEnchantKind === 'starfall'
             ? `✦ 星陨附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
-            : `🍄 毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
+            : sim.ballEnchantKind === 'molten-hammer'
+              ? `🔥 熔核重锤 ${sim.ballEnchantTimer.toFixed(1)}s`
+              : `🍄 毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
 
       ctx.save();
 

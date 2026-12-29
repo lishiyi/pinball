@@ -1282,6 +1282,35 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp ascending bell chime when one of the 5 Master Matrix badges lights up. */
+  playMasterBadge(litCount = 1): void {
+    if (!this.canPlayThrottled('master-badge', 110)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const step = Math.max(0, Math.min(4, Math.round(litCount) - 1));
+      const baseFreq = this.getActiveScaleFreq(step * 2, 1);
+      const fifthFreq = this.getActiveScaleFreq(step * 2 + 4, 1);
+      this.scheduleSfxTone(ctx, dest, 'triangle', baseFreq, baseFreq * 1.01, 0, 0.14, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'sine', fifthFreq, fifthFreq * 1.015, 0.042, 0.18, 0.15);
+    });
+  }
+
+  /** 4-note ascending arcade brass/chime fanfare celebrating 5/5 Master Matrix Wizard Mode. */
+  playWizardModeStart(): void {
+    if (!this.canPlayThrottled('wizard-mode', 260)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.duckBgm(0.58, 0.22, 0.34);
+      const degrees = [0, 4, 7, 12];
+      degrees.forEach((deg, idx) => {
+        const f = this.getActiveScaleFreq(deg, 1);
+        const start = idx * 0.058;
+        const hold = idx === 3 ? 0.34 : 0.18;
+        this.scheduleSfxTone(ctx, dest, 'sawtooth', f * 0.5, f * 0.506, start, hold, 0.12);
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.02, start, hold + 0.04, 0.2);
+        this.scheduleSfxTone(ctx, dest, 'sine', f * 2, f * 2.02, start + 0.01, hold * 0.7, 0.09);
+      });
+    });
+  }
+
   private scheduleBgmWindow(): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmGain || !this.bgmRuntime || this.ctx.state !== 'running') {

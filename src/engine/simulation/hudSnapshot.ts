@@ -4,6 +4,7 @@ import { getRankProgressFraction } from '../rankSystem';
 import { clamp } from '../vector';
 import { hasLeaderUltimateTarget } from './combatSkills';
 import { getActiveBallDecks } from './coreHelpers';
+import { countLitMasterBadges } from './masterMatrix';
 import {
   DANGER_CHARGE_THRESHOLD,
   type LeaderUltimateHud,
@@ -185,5 +186,10 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
           sim.vaultState.capturingBall?.mode === 'multiball_start'),
     ),
     vaultBallSaverTimer: Number((sim.vaultState?.ballSaverTimer ?? 0).toFixed(2)),
+    masterBadgesLit: countLitMasterBadges(sim.masterMatrix),
+    wizardModeActive: sim.masterMatrix.wizardActive,
+    wizardModeTimer: Number(sim.masterMatrix.wizardTimer.toFixed(2)),
+    wizardSaverTimer: Number(sim.masterMatrix.wizardSaverTimer.toFixed(2)),
+    wizardCompletions: sim.masterMatrix.wizardCompletions,
   };
 }

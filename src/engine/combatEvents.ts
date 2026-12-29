@@ -83,7 +83,12 @@ export type CombatEventKind =
   | 'vault-reset'
   | 'diverter-switch'
   | 'diverter-open'
-  | 'diverter-deflect';
+  | 'diverter-deflect'
+  | 'master-badge-lit'
+  | 'wizard-mode-start'
+  | 'wizard-ball-saved'
+  | 'wizard-ball-dissipate'
+  | 'wizard-mode-end';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

@@ -189,6 +189,11 @@ const INITIAL_HUD: RoomHudSnapshot = {
   vaultGateOpen: false,
   vaultMultiballActive: false,
   vaultBallSaverTimer: 0,
+  masterBadgesLit: 0,
+  wizardModeActive: false,
+  wizardModeTimer: 0,
+  wizardSaverTimer: 0,
+  wizardCompletions: 0,
 };
 
 export function App() {
@@ -407,7 +412,7 @@ export function App() {
     (hud.waveIndex === 2 ||
       (hud.bossHpRatio !== null && hud.bossHpRatio > 0) ||
       ((battleConfig?.stage === 3 || hud.stage === 3) && hud.bossHpRatio === null));
-  const isMultiballBgm = hud.ballCount > 1 || hud.vaultMultiballActive;
+  const isMultiballBgm = hud.ballCount > 1 || hud.vaultMultiballActive || hud.wizardModeActive;
   const activeBattleIntensity: BgmIntensity =
     phase !== 'battle'
       ? 'normal'

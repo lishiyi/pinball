@@ -18,6 +18,14 @@ export {
   unsealDungeonChest,
 } from './simulation/dungeonObjects';
 export { getRoomHudSnapshot } from './simulation/hudSnapshot';
+export {
+  areAllMasterBadgesLit,
+  countLitMasterBadges,
+  grantWizardBonusCoins,
+  markMasterBadge,
+  recordMasterCounterStep,
+  resetMasterMatrixState,
+} from './simulation/masterMatrix';
 export { stepRoomFrame } from './simulation/stepRoomFrame';
 export { tryArmKickback } from './simulation/tableColliderHandlers';
 export {
@@ -42,7 +50,15 @@ export {
   EMPTY_DECK_FALLBACK_ENERGY,
   getScaledSkillStagger,
   type LeaderUltimateHud,
+  MASTER_BADGE_COIN_REWARD,
+  MASTER_BADGE_COMBO_REWARD,
+  MASTER_BADGE_ENERGY_REWARD,
+  MASTER_BADGE_KEYS,
+  MASTER_COUNTER_FALLBACK_STEPS,
   MAX_ULT_CHARGE_RATE_BONUS,
+  type MasterBadgeKey,
+  type MasterMatrixBadges,
+  type MasterMatrixState,
   MULTIBALL_CHARGE_MULTIPLIER,
   RELIC_COMBO_ENERGY_MILESTONE,
   type RoomBattleConfig,
@@ -73,6 +89,16 @@ export {
   ULT_COOLDOWN_SECONDS,
   ULT_HITSTOP_SECONDS,
   ULT_TACTICAL_COUNTER_MULT,
+  WIZARD_BALL_STAGGER_SECONDS,
+  WIZARD_DIRECT_DAMAGE_BONUS,
+  WIZARD_ENCHANT_MIN_SECONDS,
+  WIZARD_FULL_BALL_COMPENSATION_COINS,
+  WIZARD_MAX_BONUS_COINS,
+  WIZARD_MAX_TOTAL_BALLS,
+  WIZARD_MECHANIC_BONUS_COINS,
+  WIZARD_MODE_DURATION_SECONDS,
+  WIZARD_PRELUDE_SECONDS,
+  WIZARD_SAVER_SECONDS,
 } from './simulation/types';
 export {
   clearCurrentWaveForDebug,

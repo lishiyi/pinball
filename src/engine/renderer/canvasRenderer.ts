@@ -35,6 +35,7 @@ import {
   renderFrostArc,
   renderGuardPost,
   renderKickback,
+  renderMasterMatrixDynamic,
   renderMushroomBumper,
   renderMyceliumRing,
   renderPickupMote,
@@ -347,6 +348,15 @@ export function renderPinballFrame(
     renderDynamicShotLaneHighlights(ctx, sim, glowCache);
 
     renderCenterDungeonProgressRing(
+      ctx,
+      sim,
+      glowCache,
+      (id, target) => realism.sampleIncandescent(id, target),
+      (x, y, color, radius, alpha) =>
+        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
+    );
+
+    renderMasterMatrixDynamic(
       ctx,
       sim,
       glowCache,

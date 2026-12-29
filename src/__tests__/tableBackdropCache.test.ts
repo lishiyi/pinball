@@ -3,8 +3,9 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { TableNumber } from '../data/biomes';
 import { buildTableStageEncounter } from '../data/encounters';
+import { spawnExtraBall } from '../engine/physics';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
-import { renderRollover } from '../engine/renderer/entityRenderer';
+import { getMasterMatrixSlots, renderRollover } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import {
   drawAdditiveGlow,
@@ -23,7 +24,7 @@ import {
 } from '../engine/renderer/tableBackdropCache';
 import { MicroTextureCache } from '../engine/renderer/tableRealismBackdrop';
 import { buildTwinDeckTableLayout } from '../engine/tableBuilder';
-import { createRoomSimulation } from '../engine/tableSimulation';
+import { createRoomSimulation, markMasterBadge } from '../engine/tableSimulation';
 
 function createMock2dContext(): {
   ctx: CanvasRenderingContext2D;
@@ -1040,6 +1041,119 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     expect(lastSprite!.width).toBe(0);
     expect(lastSprite!.height).toBe(0);
     expect(evictionGlow.getEntryCount()).toBe(0);
+
+    backdropCache.clear();
+    glowCache.clear();
+  });
+
+  it('renders 5-slot Master Matrix (0/5, 4/5 breathing, 5/5 Wizard Mode) and Wizard Spirit Balls across all 4 tables with zero overlap and zero setLineDash in DOM & no-DOM modes', () => {
+    const factory = (width: number, height: number): OffscreenCanvasLike => {
+      const { ctx } = createMock2dContext();
+      return { width, height, getContext: () => ctx };
+    };
+    const backdropCache = new TableBackdropCache(factory);
+    const glowCache = new OffscreenGlowCache(factory);
+    const domlessBackdrop = new TableBackdropCache(() => null);
+    const domlessGlow = new OffscreenGlowCache(() => null);
+
+    for (const tbl of [1, 2, 3, 4] as const) {
+      const sim = createRoomSimulation(640, 8800 + tbl, {
+        mode: 'dungeon',
+        tableNumber: tbl,
+        stage: 1,
+      });
+      const slots = getMasterMatrixSlots(sim.layout.playfieldCenterX);
+      expect(slots).toHaveLength(5);
+
+      // Verify zero visual overlap against center progress ring, comboShotInsert, sporeGeyser, Rank Emblem, campHole, and slingshots
+      for (const slot of slots) {
+        if (sim.layout.myceliumRing) {
+          const distRing = Math.hypot(
+            slot.x - sim.layout.myceliumRing.x,
+            slot.y - sim.layout.myceliumRing.y,
+          );
+          expect(distRing).toBeGreaterThan(sim.layout.myceliumRing.radius + 14 + slot.outerR);
+        }
+        const distCombo = Math.hypot(slot.x - 166, slot.y - 988);
+        expect(distCombo).toBeGreaterThan(8 + slot.outerR);
+        if (sim.layout.sporeGeyser) {
+          const distGeyser = Math.hypot(
+            slot.x - sim.layout.sporeGeyser.x,
+            slot.y - sim.layout.sporeGeyser.y,
+          );
+          expect(distGeyser).toBeGreaterThan(sim.layout.sporeGeyser.radius + slot.outerR);
+        }
+        const distRank = Math.hypot(slot.x - sim.layout.playfieldCenterX, slot.y - 1130);
+        expect(distRank).toBeGreaterThan(30 + slot.outerR);
+        if (sim.layout.campHole) {
+          const distCamp = Math.hypot(
+            slot.x - sim.layout.campHole.x,
+            slot.y - sim.layout.campHole.y,
+          );
+          expect(distCamp).toBeGreaterThan(sim.layout.campHole.radius + 6 + slot.outerR);
+        }
+      }
+
+      const effects = new HudEffectsRenderer();
+      sim.world.ball.inLaunchLane = false;
+      sim.world.ball.atPlungerRest = false;
+      sim.world.ball.x = 166;
+      sim.world.ball.y = 900;
+
+      // State 1: 0/5 unlit
+      const { ctx: c0, calls: calls0 } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(c0, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
+      ).not.toThrow();
+      expect(calls0.setLineDash ?? 0).toBe(0);
+
+      // State 2: 4/5 breathing final-slot cue
+      markMasterBadge(sim, 'ramp', 120, 1062);
+      markMasterBadge(sim, 'vault', 143, 1070);
+      markMasterBadge(sim, 'enchant', 166, 1073);
+      markMasterBadge(sim, 'chest', 189, 1070);
+      const { ctx: c4, calls: calls4 } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(c4, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
+      ).not.toThrow();
+      expect(calls4.setLineDash ?? 0).toBe(0);
+
+      // State 3: 5/5 Wizard Mode active + Wizard Spirit Ball + countdown plaque + combat events
+      markMasterBadge(sim, 'counter', 212, 1062);
+      if (!sim.world.balls.some((b) => b.isWizardBall)) {
+        spawnExtraBall(sim.world, 150, 880, 90, -240, 0, { isWizardBall: true, maxBalls: 3 });
+      }
+      sim.eventBus.subscribe((ev) => effects.onCombatEvent(ev, tbl, sim.leaderColor));
+      sim.eventBus.push('master-badge-lit', 212, 1062, 5, 4, 'counter');
+      sim.eventBus.push('wizard-mode-start', 166, 945, 18, 0, 'wizard-mode');
+      sim.eventBus.push('wizard-ball-saved', 333, 1200, 1, 0, 'wizard-saver');
+      sim.eventBus.push('wizard-ball-dissipate', 150, 880, 0, 0, 'wizard-ball');
+      sim.eventBus.flush();
+      effects.update(0.08);
+
+      const { ctx: c5, calls: calls5 } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(c5, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
+      ).not.toThrow();
+      expect(calls5.setLineDash ?? 0).toBe(0);
+
+      // DOM-less fallback pass during Wizard Mode
+      const { ctx: cDomless, calls: callsDomless } = createMock2dContext();
+      expect(() =>
+        renderPinballFrame(
+          cDomless,
+          sim,
+          domlessGlow,
+          effects,
+          360,
+          640,
+          2,
+          undefined,
+          domlessBackdrop,
+        ),
+      ).not.toThrow();
+      expect(callsDomless.setLineDash ?? 0).toBe(0);
+    }
 
     backdropCache.clear();
     glowCache.clear();

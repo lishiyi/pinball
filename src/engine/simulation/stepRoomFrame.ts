@@ -48,6 +48,7 @@ import {
   spawnSealedDungeonChest,
 } from './dungeonObjects';
 import { handleGimmickOrEnemyHit } from './gimmickColliderHandlers';
+import { grantWizardBonusCoins, stepMasterMatrixFrame } from './masterMatrix';
 import {
   armUnlitKickback,
   type ColliderHitContext,
@@ -62,6 +63,7 @@ import {
   SKILL_SHOT_WINDOW_SECONDS,
   SPINNER_MAX_BASE_ENERGY_NORMAL,
   SPINNER_MAX_BASE_ENERGY_OVERDRIVE,
+  WIZARD_MECHANIC_BONUS_COINS,
 } from './types';
 import {
   armManualSkillShot,
@@ -165,9 +167,12 @@ export function stepRoomFrame(
   }
 
   // Re-arm Skill Shot ONLY on rising edge when a sole primary ball settles at manual plunger rest
-  // (never triggered by Lock 1 or 5s Ball Saver auto-plunge, which spawn with atPlungerRest === false)
+  // (never triggered by Lock 1, Ball Saver, or Wizard Mode spirit ball auto-plunge)
   const atManualPlungerRest =
-    sim.world.balls.length === 1 && sim.world.ball.atPlungerRest && !sim.world.ball.isGhost;
+    sim.world.balls.length === 1 &&
+    sim.world.ball.atPlungerRest &&
+    !sim.world.ball.isGhost &&
+    !sim.world.ball.isWizardBall;
   if (atManualPlungerRest && !sim.prevMainBallAtPlungerRest && !sim.skillShot.active) {
     armManualSkillShot(sim);
   }
@@ -198,7 +203,9 @@ export function stepRoomFrame(
   sim.prevLeftPressed = manualInput.leftPressed;
   sim.prevRightPressed = manualInput.rightPressed;
 
-  // Sync Capture Ring availability, overdrive step, and sensor presence before physics step
+  // Sync Capture Ring availability, overdrive step, Wizard Saver flag, and sensor presence before physics step
+  sim.world.wizardSaverActive =
+    sim.masterMatrix.wizardActive && sim.masterMatrix.wizardSaverTimer > 0;
   const preTarget = selectCaptureTarget(
     sim.enemies,
     sim.layout.captureRing.x,
@@ -259,7 +266,13 @@ export function stepRoomFrame(
           }
         },
         onLaunchLaneExit: (ball) => {
-          if (sim.skillShot.active && !sim.skillShot.launched && ball.respawnTimer <= 0) {
+          if (
+            !ball.isWizardBall &&
+            !ball.isGhost &&
+            sim.skillShot.active &&
+            !sim.skillShot.launched &&
+            ball.respawnTimer <= 0
+          ) {
             sim.skillShot.launched = true;
             sim.skillShot.windowTimer = SKILL_SHOT_WINDOW_SECONDS;
           }
@@ -335,6 +348,10 @@ export function stepRoomFrame(
         },
         onVaultBallSaved: (ball, vault) => {
           handleVaultBallSaved(sim, ball, vault);
+        },
+        onWizardBallSaved: (ball) => {
+          clearSkillShot(sim);
+          sim.eventBus.push('wizard-ball-saved', ball.x, ball.y, 1, 0, 'wizard-saver');
         },
         onDiverterOrbitPass: (_ball, diverter) => {
           handleDiverterOrbitPass(sim, diverter);
@@ -491,6 +508,7 @@ export function stepRoomFrame(
 
   // Settle Spinner damped rotation ticks (capped base energy <= 6 per spin even during Overdrive)
   const spinnerMult = sim.overdriveTimer > 0 ? 2 : 1;
+  const spinnerComboMult = spinnerMult * (sim.masterMatrix.wizardActive ? 2 : 1);
   const maxSpinEnergy =
     spinnerMult > 1 ? SPINNER_MAX_BASE_ENERGY_OVERDRIVE : SPINNER_MAX_BASE_ENERGY_NORMAL;
   for (const sp of sim.spinners) {
@@ -499,8 +517,9 @@ export function stepRoomFrame(
     if (ticksDone > 0 && sim.status === 'playing') {
       const vis = sp.getVisualState();
       const spinnerDeck = deckFromY(vis.y);
+      grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
       for (let t = 0; t < ticksDone; t += 1) {
-        addCombo(sim, spinnerMult, { grantRelicEnergy: false, deck: spinnerDeck });
+        addCombo(sim, spinnerComboMult, { grantRelicEnergy: false, deck: spinnerDeck });
         const remaining = Math.max(0, maxSpinEnergy - sp.spinEnergyGranted);
         const energyGrant = Math.min(1, remaining);
         if (energyGrant > 0) {
@@ -508,7 +527,7 @@ export function stepRoomFrame(
           addSquadEnergy(sim, energyGrant);
         }
         addTableRankEnergy(sim, spinnerMult);
-        sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerMult, sp.pendingTicks, sp.id);
+        sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerComboMult, sp.pendingTicks, sp.id);
       }
     }
   }
@@ -800,6 +819,10 @@ export function stepRoomFrame(
       if (sim.waveTransitionTimer === 0) {
         spawnNextContinuousWave(sim);
       }
+    }
+    stepMasterMatrixFrame(sim, simDt);
+    if (sim.waveTransitionTimer > 0) {
+      // Hold enemy charging & sandbox respawn while wave transition banner is active
     } else if (sim.mode === 'sandbox' && sim.waveRespawnTimer > 0) {
       sim.waveRespawnTimer = Math.max(0, sim.waveRespawnTimer - simDt);
       if (sim.waveRespawnTimer === 0) {

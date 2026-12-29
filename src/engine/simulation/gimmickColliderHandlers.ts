@@ -32,12 +32,15 @@ import {
   unsealDungeonChest,
 } from './dungeonObjects';
 import { findPriorityAliveEnemy } from './echoAndShots';
+import { grantWizardBonusCoins, markMasterBadge, recordMasterCounterStep } from './masterMatrix';
 import type { ColliderHitContext } from './tableColliderHandlers';
 import {
   CAMP_PREP_DIRECT_DAMAGE_BONUS,
   DMG_TABLE,
   EMPTY_DECK_FALLBACK_ENERGY,
   type SimEnemy,
+  WIZARD_DIRECT_DAMAGE_BONUS,
+  WIZARD_MECHANIC_BONUS_COINS,
 } from './types';
 
 export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
@@ -94,7 +97,9 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     if (!triggered) return;
     const plate = sim.pressurePlates.find((p) => p.id === collider.id);
     if (!plate) return;
-    addCombo(sim, 2, { deck: plate.deck });
+    const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
+    addCombo(sim, 2 * wizardComboMult, { deck: plate.deck });
+    grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
     sim.totalHits += 1;
     const ripple = getTableThemeRippleColors(sim.tableNumber);
     spawnResonanceWave(sim, collider.x, collider.y, 112, ripple.color, ripple.accent, 0.32);
@@ -119,6 +124,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       hitCount,
       plate.id,
     );
+    recordMasterCounterStep(sim, collider.x, collider.y);
   } else if (collider.tag === 'curse-tile' && collider.kind === 'circle') {
     const curse = sim.curseTileById.get(collider.id);
     if (!curse || curse.dispelled) return;
@@ -152,6 +158,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       target ? 1 : 0,
       target?.id ?? casterId,
     );
+    markMasterBadge(sim, 'counter', cx, cy);
   } else if (collider.tag === 'brazier' && collider.kind === 'circle') {
     if (!triggered) return;
     addCombo(sim, 1, { deck: hitDeck });
@@ -184,6 +191,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         sim.tableNumber,
         enchantKind,
       );
+      markMasterBadge(sim, 'enchant', collider.x, collider.y);
     }
   } else if (collider.tag === 'dungeon-chest' && collider.kind === 'circle') {
     const chest = sim.dungeonChest;
@@ -212,6 +220,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     sim.totalHits += 1;
     addSquadEnergy(sim, 4);
     triggerCrystalPrismResonance(sim, collider.x, collider.y, sim.prismTurret.getAngle());
+    recordMasterCounterStep(sim, collider.x, collider.y);
   } else if (collider.tag === 'gravity-well-core' && collider.kind === 'circle') {
     if (!triggered) return;
     addCombo(sim, 1, { deck: hitDeck });
@@ -225,6 +234,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.combo,
       collider.id,
     );
+    recordMasterCounterStep(sim, collider.x, collider.y);
   } else if (collider.tag === 'forge-anvil' && collider.kind === 'circle') {
     if (!triggered || !sim.forgeAnvil) return;
     const anvilDeck = deckFromY(collider.y);
@@ -272,6 +282,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         collider.id,
       );
     }
+    recordMasterCounterStep(sim, collider.x, collider.y);
   } else if (collider.tag === 'pickup-mote' && collider.kind === 'circle') {
     const mote = sim.pickupMoteById.get(collider.id);
     if (!mote || mote.collected) return;
@@ -371,6 +382,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     }
     const hasMoltenVuln = enemy.moltenVulnerableTimer > 0;
     const hasCampPrepBuff = sim.campPrepBuffTimer > 0;
+    const hasWizardDirectBuff = sim.masterMatrix.wizardActive;
     const isHighSpeedCrit = impactSpeed >= 940;
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
@@ -389,6 +401,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       rampSurgeBonus: appliedRampSurgeBonus + appliedVaultSurgeBonus,
       divertedStrikeBonus: appliedDivertedStrikeBonus,
       campPrepBonus: hasCampPrepBuff ? CAMP_PREP_DIRECT_DAMAGE_BONUS : 0,
+      wizardDirectBonus: hasWizardDirectBuff ? WIZARD_DIRECT_DAMAGE_BONUS : 0,
     });
 
     applyEnemyDamage(
@@ -403,7 +416,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hadVaultSurge ||
         hadDivertedStrike ||
         hasMoltenVuln ||
-        hasCampPrepBuff,
+        hasCampPrepBuff ||
+        hasWizardDirectBuff,
       'ballDirect',
       {
         hitDirX: enemy.x - hitBall.x,

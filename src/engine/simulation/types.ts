@@ -87,6 +87,48 @@ export interface SkillShotState {
   flashTimer: number;
 }
 
+/** 5-slot central Dungeon Master Matrix -> 18s Wizard Mode constants. */
+export const MASTER_BADGE_KEYS = ['ramp', 'vault', 'enchant', 'chest', 'counter'] as const;
+export type MasterBadgeKey = (typeof MASTER_BADGE_KEYS)[number];
+export const MASTER_BADGE_COMBO_REWARD = 2;
+export const MASTER_BADGE_COIN_REWARD = 3;
+export const MASTER_BADGE_ENERGY_REWARD = 3;
+export const MASTER_COUNTER_FALLBACK_STEPS = 2;
+export const WIZARD_MODE_DURATION_SECONDS = 18.0;
+export const WIZARD_PRELUDE_SECONDS = 0.4;
+export const WIZARD_SAVER_SECONDS = 6.0;
+export const WIZARD_BALL_STAGGER_SECONDS = 0.3;
+export const WIZARD_ENCHANT_MIN_SECONDS = 10.0;
+export const WIZARD_DIRECT_DAMAGE_BONUS = 0.3;
+export const WIZARD_MECHANIC_BONUS_COINS = 2;
+export const WIZARD_FULL_BALL_COMPENSATION_COINS = 8;
+export const WIZARD_MAX_BONUS_COINS = 30;
+export const WIZARD_MAX_TOTAL_BALLS = 3;
+
+export interface MasterMatrixBadges {
+  ramp: boolean;
+  vault: boolean;
+  enchant: boolean;
+  chest: boolean;
+  counter: boolean;
+}
+
+export interface MasterMatrixState {
+  badges: MasterMatrixBadges;
+  counterSteps: number;
+  wizardActive: boolean;
+  wizardTimer: number;
+  wizardPreludeTimer: number;
+  wizardSaverTimer: number;
+  wizardPending: boolean;
+  wizardBonusCoinsEarned: number;
+  wizardCompletions: number;
+  pendingWizardBalls: number;
+  wizardBallLaunchDelay: number;
+  lastLitBadge: MasterBadgeKey | null;
+  badgeFlashTimers: [number, number, number, number, number];
+}
+
 /** Scales ultimate stagger fraction across Lv.1 -> Lv.4 (+12% per level, capped at 0.95). */
 export function getScaledSkillStagger(baseStagger: number, skillLevel: number): number {
   if (baseStagger <= 0) return 0;
@@ -353,6 +395,11 @@ export interface RoomHudSnapshot {
   vaultGateOpen: boolean;
   vaultMultiballActive: boolean;
   vaultBallSaverTimer: number;
+  masterBadgesLit: number;
+  wizardModeActive: boolean;
+  wizardModeTimer: number;
+  wizardSaverTimer: number;
+  wizardCompletions: number;
 }
 
 export type BallEnchantKind = 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer';
@@ -526,6 +573,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly diverter: DiverterState | null;
   divertedStrikeTimer: number;
   divertedStrikeBoost: number;
+  readonly masterMatrix: MasterMatrixState;
   dungeonChest: SimDungeonChest | null;
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;

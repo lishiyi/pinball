@@ -98,6 +98,12 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
       body: `${tableSpec.mechanics} 绿色/金色标签为增益机关，红色「⚠ 踩灭」紫色诅咒阵为敌方陷阱，滚过踩灭可反噬同层敌怪。`,
     },
     {
+      icon: '🌟',
+      accent: 'bg-[#ffd166]/26 border-[#ffbe55]/70',
+      title: '大师阵 5 格 → 18s 地牢终极狂潮',
+      body: '点亮下层中央 5 格大师徽章（高架/密室/火盆/宝箱/破局）触发 18 秒地牢终极狂潮：免费追加狂潮灵球、自动附魔且弹珠直撞 +30%。',
+    },
+    {
       icon: '❤️',
       accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
       title: '生命与捕获规则',

@@ -33,6 +33,7 @@ export function renderBall(
 
   const theme = getTableArtTheme(tableNumber);
   const isGhost = ball.isGhost;
+  const isWizardBall = ball.isWizardBall;
   const isElevated = ball.elevation === 'elevated';
   const z = isElevated ? Math.max(0, Math.min(1, ball.rampZ)) : 0;
   const zScale = isElevated ? 1 + 0.18 * z : 1;
@@ -50,9 +51,12 @@ export function renderBall(
             : tempered
               ? '#ffd166'
               : null;
-  const ballCoreColor = isGhost
-    ? theme.accent
-    : (enchantColor ?? (isExtraBall ? '#6ec8ff' : leaderColor));
+  const wizardAccent = '#ffd166';
+  const ballCoreColor = isWizardBall
+    ? wizardAccent
+    : isGhost
+      ? theme.accent
+      : (enchantColor ?? (isExtraBall ? '#6ec8ff' : leaderColor));
 
   ctx.save();
   if (isGhost) {
@@ -71,8 +75,11 @@ export function renderBall(
       const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
       if (segLen > 85) continue; // Guard against warp/respawn teleport jumps
 
-      const trailColor =
-        enchantColor !== null
+      const trailColor = isWizardBall
+        ? i % 2 === 1
+          ? theme.accentBright
+          : wizardAccent
+        : enchantColor !== null
           ? i % 2 === 1
             ? theme.accentBright
             : enchantColor
@@ -88,8 +95,9 @@ export function renderBall(
                 ? '#ffe49e'
                 : ballCoreColor;
 
-      const widthBoost =
-        enchantColor !== null
+      const widthBoost = isWizardBall
+        ? 1.46
+        : enchantColor !== null
           ? 1.38
           : isElevated
             ? 1.24 * zScale
@@ -98,8 +106,9 @@ export function renderBall(
               : isUpgradedTrail
                 ? 1.18
                 : 0.96;
-      const alphaBoost =
-        enchantColor !== null
+      const alphaBoost = isWizardBall
+        ? 0.62
+        : enchantColor !== null
           ? 0.56
           : isElevated
             ? 0.46
@@ -120,7 +129,7 @@ export function renderBall(
 
       // Inner bright core ribbon on upper trail segment
       if (frac > 0.45) {
-        ctx.strokeStyle = `rgba(255, 253, 245, ${(alpha * 0.55).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(255, 253, 245, ${(alpha * (isWizardBall ? 0.72 : 0.55)).toFixed(3)})`;
         ctx.lineWidth = width * 0.38;
         ctx.beginPath();
         ctx.moveTo(pA.x, pA.y);
@@ -144,46 +153,65 @@ export function renderBall(
     glowCache,
     ball.x,
     ball.y,
-    enchantColor ??
-      (hasDivertedStrike
-        ? '#ffd166'
-        : hasRampSurge
-          ? theme.accentBright
-          : isPrismatic
-            ? '#ffbe55'
-            : ballCoreColor),
+    isWizardBall
+      ? wizardAccent
+      : (enchantColor ??
+          (hasDivertedStrike
+            ? '#ffd166'
+            : hasRampSurge
+              ? theme.accentBright
+              : isPrismatic
+                ? '#ffbe55'
+                : ballCoreColor)),
     ball.radius *
       zScale *
-      (enchantColor ? 2.55 : isPrismatic || hasRampSurge || hasDivertedStrike ? 2.3 : 2.0),
-    (enchantColor ? 0.48 : isPrismatic ? 0.44 : hasRampSurge || hasDivertedStrike ? 0.38 : 0.32) *
-      auraRestraint,
+      (isWizardBall
+        ? 2.75
+        : enchantColor
+          ? 2.55
+          : isPrismatic || hasRampSurge || hasDivertedStrike
+            ? 2.3
+            : 2.0),
+    (isWizardBall
+      ? 0.54
+      : enchantColor
+        ? 0.48
+        : isPrismatic
+          ? 0.44
+          : hasRampSurge || hasDivertedStrike
+            ? 0.38
+            : 0.32) * auraRestraint,
   );
-  if (enchantColor || isPrismatic || isExtraBall || isGhost) {
+  if (isWizardBall || enchantColor || isPrismatic || isExtraBall || isGhost) {
     drawRingGlow(
       ctx,
       glowCache,
       ball.x,
       ball.y,
-      enchantColor ?? (isGhost ? theme.accent : isPrismatic ? '#ffbe55' : '#6ec8ff'),
-      ball.radius * zScale + (enchantColor ? 4.4 : 3.6),
-      (enchantColor
-        ? 0.42 + Math.sin(elapsedSeconds * 11) * 0.1
-        : isPrismatic
-          ? 0.38 + Math.sin(elapsedSeconds * 9) * 0.1
-          : 0.32) * auraRestraint,
-      enchantColor ? 1.8 : 1.5,
+      isWizardBall
+        ? wizardAccent
+        : (enchantColor ?? (isGhost ? theme.accent : isPrismatic ? '#ffbe55' : '#6ec8ff')),
+      ball.radius * zScale + (isWizardBall ? 4.8 : enchantColor ? 4.4 : 3.6),
+      (isWizardBall
+        ? 0.58 + Math.sin(elapsedSeconds * 13) * 0.12
+        : enchantColor
+          ? 0.42 + Math.sin(elapsedSeconds * 11) * 0.1
+          : isPrismatic
+            ? 0.38 + Math.sin(elapsedSeconds * 9) * 0.1
+            : 0.32) * auraRestraint,
+      isWizardBall ? 2.1 : enchantColor ? 1.8 : 1.5,
     );
   }
-  if ((rankLevel >= 3 || enchantColor !== null) && trail.length >= 2) {
+  if ((isWizardBall || rankLevel >= 3 || enchantColor !== null) && trail.length >= 2) {
     const sparkPt = trail[trail.length - 2]!;
     drawSparkle(
       ctx,
       glowCache,
       sparkPt.x,
       sparkPt.y,
-      enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor),
-      enchantColor || isPrismatic ? 8.0 : 5.8,
-      enchantColor || isPrismatic ? 0.72 : 0.5,
+      isWizardBall ? wizardAccent : (enchantColor ?? (isPrismatic ? '#ffbe55' : ballCoreColor)),
+      isWizardBall || enchantColor || isPrismatic ? 8.2 : 5.8,
+      isWizardBall || enchantColor || isPrismatic ? 0.78 : 0.5,
     );
   }
 
@@ -229,6 +257,28 @@ export function renderBall(
   }
 
   // Staggered concentric status rings (distinct radii + restrained alpha so chrome steel ball never muddies):
+  // Ring L0 (r + 2.8): Wizard Mode temporary spirit ball golden energy ring + twin rotating arcs
+  if (isWizardBall) {
+    const wizSpin = elapsedSeconds * 5.4;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 2.8, 0, Math.PI * 2);
+    ctx.lineWidth = 1.65;
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.88)';
+    ctx.stroke();
+
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.82);
+    for (let i = 0; i < 2; i += 1) {
+      const a0 = wizSpin + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 4.5, a0, a0 + 1.15);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Ring L1 (r + 2.3): Tempered forge-heat arcs (or Rank 5 Prismatic rim)
   if (tempered) {
     const tempSpin = -elapsedSeconds * 3.8;

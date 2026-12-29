@@ -118,6 +118,8 @@ export interface BallState {
   isGhost: boolean;
   /** Remaining lifetime in seconds for ghost balls (0 for normal balls). */
   ghostTtl: number;
+  /** True for temporary 18s Wizard Mode spirit balls (0 drain damage, never locks vault slots). */
+  isWizardBall: boolean;
   /** Z-axis physics elevation layer ('playfield' = ground plane, 'elevated' = wireform ramp). */
   elevation: BallElevation;
   /** Normalized elevation above playfield (0..1) for shadow offset and Z-scale rendering. */
@@ -207,6 +209,8 @@ export interface PhysicsContactCallback {
   onVaultBallEjected?: (ball: BallState, vault: LockVaultDef) => void;
   /** Fires when the 5s multiball ball saver auto-plunges a replacement ball after a drain. */
   onVaultBallSaved?: (ball: BallState, vault: LockVaultDef) => void;
+  /** Fires when the 6s Wizard Mode ball saver auto-plunges a replacement primary ball after a drain. */
+  onWizardBallSaved?: (ball: BallState) => void;
   /** Fires on 480Hz sensor edge when an active playfield ball passes the upper arch orbit sensor. */
   onDiverterOrbitPass?: (ball: BallState, diverter: DiverterDef) => void;
   /** Fires on 480Hz front-face collision when the extended diverter cleanly deflects a ball. */
@@ -243,6 +247,8 @@ export interface PhysicsWorld {
   enemyExtraHitRadius: number;
   disableBreezeNudge: boolean;
   campHoleInstantEject: boolean;
+  /** True while Wizard Mode's initial 6s primary ball saver is active. */
+  wizardSaverActive: boolean;
   vaultState: VaultState | null;
   diverterState: DiverterState | null;
   accumulator: number;
@@ -313,6 +319,7 @@ export function createPhysicsWorld(
     stuckTimer: 0,
     isGhost: false,
     ghostTtl: 0,
+    isWizardBall: false,
     elevation: 'playfield',
     rampZ: 0,
     rampRide: null,
@@ -371,6 +378,7 @@ export function createPhysicsWorld(
     enemyExtraHitRadius: 0,
     disableBreezeNudge: options?.disableBreezeNudge ?? false,
     campHoleInstantEject: false,
+    wizardSaverActive: false,
     vaultState: layout.lockVault ? createVaultState() : null,
     diverterState: layout.diverter ? createDiverterState() : null,
     accumulator: 0,
@@ -405,6 +413,7 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.stuckTimer = 0;
   ball.isGhost = false;
   ball.ghostTtl = 0;
+  ball.isWizardBall = false;
   ball.vaultExitCooldown = 0;
   ball.vaultTargetCooldown = 0;
   ball.vaultGateCooldown = 0;
@@ -430,19 +439,27 @@ export function grantBottomShield(world: PhysicsWorld, durationSeconds: number):
 }
 
 /**
- * Spawns a new primary pinball in the launch lane and immediately executes a smooth
- * Auto-Plunge into the main playfield (used by Lock Vault LOCK 1/2 & 5s ball saver).
- * Enforces the global VAULT_MAX_ACTIVE_BALLS (3) hard cap.
+ * Spawns a new pinball in the launch lane and immediately executes a smooth
+ * Auto-Plunge into the main playfield (used by Lock Vault LOCK 1/2, ball savers,
+ * and Wizard Mode spirit ball launches). Enforces the global VAULT_MAX_ACTIVE_BALLS (3) hard cap.
  */
 export function autoPlungeBallFromLaunchLane(
   world: PhysicsWorld,
   eventBus?: CombatEventBus,
   shieldSeconds = BUBBLE_SHIELD_DURATION,
+  options?: {
+    readonly isWizardBall?: boolean;
+  },
 ): BallState | null {
+  const isWizardBall = options?.isWizardBall ?? false;
   if (world.balls.length >= VAULT_MAX_ACTIVE_BALLS) {
+    if (isWizardBall) {
+      return null;
+    }
     const ghostIdx = world.balls.findIndex((b) => b.isGhost);
-    if (ghostIdx >= 0) {
-      world.balls.splice(ghostIdx, 1);
+    const evictIdx = ghostIdx >= 0 ? ghostIdx : world.balls.findIndex((b) => b.isWizardBall);
+    if (evictIdx >= 0) {
+      world.balls.splice(evictIdx, 1);
       if (world.balls.length > 0) world.ball = world.balls[0]!;
     } else {
       return null;
@@ -468,6 +485,7 @@ export function autoPlungeBallFromLaunchLane(
     stuckTimer: 0,
     isGhost: false,
     ghostTtl: 0,
+    isWizardBall,
     elevation: 'playfield',
     rampZ: 0,
     rampRide: null,
@@ -514,6 +532,7 @@ export function spawnExtraBall(
   options?: {
     readonly isGhost?: boolean;
     readonly ghostTtl?: number;
+    readonly isWizardBall?: boolean;
     readonly maxBalls?: number;
     readonly vaultExitCooldown?: number;
   },
@@ -528,6 +547,7 @@ export function spawnExtraBall(
 
   const inheritedShield = Math.max(world.ball?.bubbleShieldTimer ?? 0, shieldSeconds);
   const isGhost = options?.isGhost ?? false;
+  const isWizardBall = options?.isWizardBall ?? false;
   const extra: BallState = {
     id: world.nextBallId,
     x,
@@ -544,6 +564,7 @@ export function spawnExtraBall(
     stuckTimer: 0,
     isGhost,
     ghostTtl: isGhost ? (options?.ghostTtl ?? 12) : 0,
+    isWizardBall,
     elevation: 'playfield',
     rampZ: 0,
     rampRide: null,
@@ -2024,11 +2045,12 @@ export function stepPhysics(
       const vdx = ball.x - lockVault.scoopPos.x;
       const vdy = ball.y - lockVault.scoopPos.y;
       if (vdx * vdx + vdy * vdy <= lockVault.scoopRadius * lockVault.scoopRadius) {
-        const mode: VaultCaptureMode = vaultState.multiballActive
-          ? 'jackpot'
-          : vaultState.lockedCount === 0
-            ? 'lock1'
-            : 'multiball_start';
+        const mode: VaultCaptureMode =
+          vaultState.multiballActive || ball.isWizardBall
+            ? 'jackpot'
+            : vaultState.lockedCount === 0
+              ? 'lock1'
+              : 'multiball_start';
         const duration =
           mode === 'jackpot'
             ? VAULT_JACKPOT_HOLD_SECONDS
@@ -2113,22 +2135,23 @@ export function stepPhysics(
     }
 
     // Bottom bubble shield save & drain check
-    // Multiball & Vault Ball-Saver rules:
-    // - While >= 1 other primary ball remains (on playfield, captured in vault, or pending ejection),
-    //   draining one ball destroys it with ZERO HP penalty.
-    // - During active 5s Vault Ball Saver, if primary count drops < 2, auto-plunge a replacement ball!
-    // - Ghost balls NEVER incur HP penalty even if draining as the sole remaining ball.
+    // Multiball, Vault Ball-Saver & Wizard Mode Ball-Saver rules:
+    // - Ghost & Wizard Spirit balls NEVER incur HP penalty or activate skillShot on drain.
+    // - During Wizard Mode's initial 6s primary saver, any draining primary ball is auto-plunged back with 0 HP penalty.
+    // - While >= 1 other primary ball remains (or during Vault 5s saver / multiball), draining one ball has ZERO HP penalty.
     if (!ball.inLaunchLane && ball.y > drainThresholdY) {
+      const isNonFatalSubBall = ball.isGhost || ball.isWizardBall;
       let livePrimary = 0;
       for (let k = 0; k < world.balls.length; k += 1) {
         const kb = world.balls[k]!;
-        if (!kb.isGhost && kb.respawnTimer <= 0) livePrimary += 1;
+        if (!kb.isGhost && !kb.isWizardBall && kb.respawnTimer <= 0) livePrimary += 1;
       }
       const pendingVault = vaultState ? vaultState.pendingEjectCount : 0;
-      const remainingPrimary = (ball.isGhost ? livePrimary : livePrimary - 1) + pendingVault;
-      const saverActive = Boolean(lockVault && vaultState && vaultState.ballSaverTimer > 0);
+      const remainingPrimary = (isNonFatalSubBall ? livePrimary : livePrimary - 1) + pendingVault;
+      const vaultSaverActive = Boolean(lockVault && vaultState && vaultState.ballSaverTimer > 0);
+      const wizardSaverActive = world.wizardSaverActive;
 
-      if (ball.isGhost) {
+      if (isNonFatalSubBall) {
         if (world.balls.length > 1) {
           const carryShield = ball.bubbleShieldTimer;
           world.balls.splice(bIdx, 1);
@@ -2141,6 +2164,7 @@ export function stepPhysics(
         }
         ball.isGhost = false;
         ball.ghostTtl = 0;
+        ball.isWizardBall = false;
         ball.respawnTimer = RESPAWN_DELAY_SECONDS;
         ball.vx = 0;
         ball.vy = 0;
@@ -2150,11 +2174,31 @@ export function stepPhysics(
         continue;
       }
 
-      if (remainingPrimary >= 1 || saverActive || world.balls.length > 1) {
+      if (wizardSaverActive) {
         const carryShield = ball.bubbleShieldTimer;
         world.balls.splice(bIdx, 1);
         bIdx -= 1;
-        if (saverActive && lockVault && remainingPrimary < 2) {
+        const saved = autoPlungeBallFromLaunchLane(world, eventBus, carryShield);
+        if (saved) {
+          if (callback?.onWizardBallSaved) {
+            callback.onWizardBallSaved(saved);
+          } else {
+            eventBus?.push('wizard-ball-saved', saved.x, saved.y, 1, 0, 'wizard-saver');
+          }
+        }
+        if (world.balls.length > 0) {
+          world.ball = world.balls[0]!;
+        } else {
+          autoPlungeBallFromLaunchLane(world, eventBus, carryShield);
+        }
+        continue;
+      }
+
+      if (remainingPrimary >= 1 || vaultSaverActive || world.balls.length > 1) {
+        const carryShield = ball.bubbleShieldTimer;
+        world.balls.splice(bIdx, 1);
+        bIdx -= 1;
+        if (vaultSaverActive && lockVault && remainingPrimary < 2) {
           const saved = autoPlungeBallFromLaunchLane(world, eventBus);
           if (saved) {
             if (callback?.onVaultBallSaved) {
@@ -2193,6 +2237,7 @@ export function stepPhysics(
       !ball.inLaunchLane &&
       world.balls.length === 1 &&
       !ball.isGhost &&
+      !ball.isWizardBall &&
       ball.y > layout.height - 16 &&
       ball.bubbleShieldTimer > 0 &&
       ball.vy > 0
@@ -2283,7 +2328,9 @@ export function stepPhysics(
             capBall.vaultCaptured = false;
             const carryShield = capBall.bubbleShieldTimer;
             world.balls.splice(capIdx, 1);
-            const hasLivePrimary = world.balls.some((b) => !b.isGhost && b.respawnTimer <= 0);
+            const hasLivePrimary = world.balls.some(
+              (b) => !b.isGhost && !b.isWizardBall && b.respawnTimer <= 0,
+            );
             if (!hasLivePrimary) {
               autoPlungeBallFromLaunchLane(
                 world,
@@ -2389,8 +2436,9 @@ export function stepPhysics(
         vaultState.lockedCount = Math.max(0, vaultState.lockedCount - 1) as 0 | 1 | 2;
         if (world.balls.length >= VAULT_MAX_ACTIVE_BALLS) {
           const ghostIdx = world.balls.findIndex((b) => b.isGhost);
-          if (ghostIdx >= 0) {
-            world.balls.splice(ghostIdx, 1);
+          const evictIdx = ghostIdx >= 0 ? ghostIdx : world.balls.findIndex((b) => b.isWizardBall);
+          if (evictIdx >= 0) {
+            world.balls.splice(evictIdx, 1);
           }
         }
         const jitter = world.rng.range(-0.06, 0.06);
@@ -2420,7 +2468,7 @@ export function stepPhysics(
     let livePrimaryAfter = 0;
     for (let k = 0; k < world.balls.length; k += 1) {
       const kb = world.balls[k]!;
-      if (!kb.isGhost && kb.respawnTimer <= 0) livePrimaryAfter += 1;
+      if (!kb.isGhost && !kb.isWizardBall && kb.respawnTimer <= 0) livePrimaryAfter += 1;
     }
     if (
       vaultState.multiballActive &&

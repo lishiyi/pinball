@@ -30,6 +30,7 @@ import {
   handleOrbitCrossShot,
   triggerCrossShot,
 } from './echoAndShots';
+import { grantWizardBonusCoins, recordMasterCounterStep } from './masterMatrix';
 import {
   DMG_TABLE,
   EMPTY_DECK_FALLBACK_ENERGY,
@@ -39,6 +40,7 @@ import {
   SKILL_SHOT_ENERGY,
   SKILL_SHOT_EXTRA_COINS,
   SKILL_SHOT_FLASH_SECONDS,
+  WIZARD_MECHANIC_BONUS_COINS,
 } from './types';
 
 export interface ColliderHitContext {
@@ -188,9 +190,11 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     const hitTarget = preTargetMech ?? sim.dropTargets.find((t) => t.id === collider.id);
     const bank = hitTarget?.bank ?? 'left';
     const isUpperTarget = bank === 'upper-left' || bank === 'upper-right';
+    const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
 
     if (!isUpperTarget || !wasTargetLit) {
-      addCombo(sim, 1, { deck: hitDeck });
+      addCombo(sim, 1 * wizardComboMult, { deck: hitDeck });
+      grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
       sim.totalHits += 1;
       addSquadEnergy(sim, 4);
     }
@@ -239,13 +243,13 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
       armComboShot(sim, 'center-pad', 6);
       if (bank === 'left') {
         tryArmKickback(sim, 'left');
-        addCombo(sim, 2, { deck: hitDeck });
+        addCombo(sim, 2 * wizardComboMult, { deck: hitDeck });
         addSquadEnergy(sim, 12);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank-left');
       } else {
         tryArmKickback(sim, 'right');
-        addCombo(sim, 2, { deck: hitDeck });
+        addCombo(sim, 2 * wizardComboMult, { deck: hitDeck });
         addSquadEnergy(sim, 10);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 1, 'target-bank-right');
@@ -335,6 +339,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         interrupted ? 1 : 0,
         'rune-resonance',
       );
+      recordMasterCounterStep(sim, collider.x, collider.y);
     }
   } else if (collider.tag === 'rollover' && collider.kind === 'circle') {
     if (!triggered) return true;
@@ -461,6 +466,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
           'upward-boost',
         );
       }
+      recordMasterCounterStep(sim, collider.x, collider.y);
     } else {
       sim.eventBus.push(
         'mycelium-charge',

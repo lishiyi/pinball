@@ -60,6 +60,7 @@ import {
 } from '../rankSystem';
 import { buildTwinDeckTableLayout, type TableLayout } from '../tableBuilder';
 import { buildSupportPassiveState, computeSupportPassiveAggregates } from './coreHelpers';
+import { createMasterMatrixState } from './masterMatrix';
 import {
   type RoomBattleConfig,
   type RoomMode,
@@ -548,6 +549,7 @@ export function createRoomSimulation(
     diverter: world.diverterState,
     divertedStrikeTimer: 0,
     divertedStrikeBoost: 0,
+    masterMatrix: createMasterMatrixState(),
     dungeonChest: null,
     dungeonChestSpawnedThisStage: false,
     dungeonChestSpawnDelay: 3.0,
