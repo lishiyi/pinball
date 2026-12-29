@@ -33,6 +33,7 @@ import { FramePerfTracker } from '../game/perfTracker';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
+import { getTableBackdropArtImage, preloadTableBackdropArt } from '../platform/tableArtCache';
 
 export interface WaveCheckpointEvent {
   readonly nextStage: TableStageNumber;
@@ -88,6 +89,7 @@ export interface PinballCanvasHandle {
   clearCurrentWaveForDebug: () => boolean;
   grantRankEnergyForDebug: (amount: number) => void;
   triggerMultiballForDebug: () => void;
+  setCameraDeckForDebug: (deck: 'upper' | 'lower') => void;
 }
 
 interface PinballCanvasProps {
@@ -350,6 +352,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         }
       }
       preloadCreatureSprites(Array.from(preloadIds));
+      preloadTableBackdropArt(sim.tableNumber);
 
       const unsubEvents = sim.eventBus.subscribe((event) => {
         effects.onCombatEvent(event, sim.tableNumber, sim.leaderColor);
@@ -839,6 +842,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             dpr,
             getCreatureSpriteImage,
             backdropCacheRef.current ?? undefined,
+            getTableBackdropArtImage,
           );
         }
 
@@ -1060,6 +1064,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             tableBondStacks: hud.tableBondStacks,
             enemiesRemaining: hud.enemiesRemaining,
             activeEnemyHp: hud.activeEnemyHp,
+            backdropArtStatus:
+              backdropCacheRef.current?.getActiveBackdropArtStatus() ?? 'procedural',
           };
         },
         getPressedState: () => {
@@ -1198,6 +1204,27 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           if (!sim) return;
           triggerMultiball(sim, sim.layout.playfieldCenterX, 278, 'chest');
           sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdate(snap);
+        },
+        setCameraDeckForDebug: (deck: 'upper' | 'lower') => {
+          const sim = simRef.current;
+          if (!sim) return;
+          const targetY =
+            deck === 'upper' ? 0 : Math.max(0, sim.camera.worldHeight - sim.camera.viewportHeight);
+          const ball = sim.world.ball;
+          ball.inLaunchLane = false;
+          ball.atPlungerRest = false;
+          ball.x = sim.layout.playfieldCenterX;
+          ball.y = deck === 'upper' ? 320 : 1010;
+          ball.vx = 0;
+          ball.vy = deck === 'upper' ? -120 : -80;
+          sim.camera.activeDeck = deck;
+          sim.camera.cameraY = targetY;
+          sim.camera.targetY = targetY;
+          sim.camera.cameraVy = 0;
+          sim.camera.switchCooldown = 2;
           const snap = getRoomHudSnapshot(sim);
           setLocalHud(snap);
           onHudUpdate(snap);

@@ -221,6 +221,7 @@ export function App() {
   const [autoFlipperBot, setAutoFlipperBot] = useState<boolean>(false);
   const [wireframe, setWireframe] = useState<boolean>(false);
   const [quickSandboxBattle, setQuickSandboxBattle] = useState<boolean>(false);
+  const [quickSandboxTable, setQuickSandboxTable] = useState<TableNumber>(1);
 
   const [audioStatus, setAudioStatus] = useState<AudioStatus>(() => audioEngine.getStatus());
   const [updateState, setUpdateState] = useState<UpdateState>(() => updateManager.getState());
@@ -349,7 +350,17 @@ export function App() {
   }, [hud.teamDamageFlashSeq]);
 
   const battleConfig: RoomBattleConfig | undefined = useMemo(() => {
-    if (quickSandboxBattle || !save?.activeRun) {
+    if (quickSandboxBattle) {
+      if (quickSandboxTable === 1) return undefined;
+      return {
+        mode: 'sandbox',
+        tableNumber: quickSandboxTable,
+        stage: 1,
+        squadIds: save?.meta.unlockedCreatures.slice(0, 3) ?? ['slime_drop'],
+        unlockedCreatureIds: save?.meta.unlockedCreatures ?? ['slime_drop'],
+      };
+    }
+    if (!save?.activeRun) {
       return undefined;
     }
     const run = save.activeRun;
@@ -378,16 +389,23 @@ export function App() {
       tableBondStacks: run.tableBondStacks,
       carryMultiball: run.carryMultiball,
     };
-  }, [quickSandboxBattle, save]);
+  }, [quickSandboxBattle, quickSandboxTable, save]);
 
   const activeRunSeed = save?.activeRun?.runSeed ?? null;
   const activeRunTable = save?.activeRun?.tableNumber ?? null;
 
   const roomKey = useMemo(() => {
-    if (quickSandboxBattle) return `sandbox-${seed}`;
+    if (quickSandboxBattle) return `sandbox-t${quickSandboxTable}-${seed}`;
     if (activeRunSeed === null || activeRunTable === null) return 'idle';
     return `${activeRunSeed}-t${activeRunTable}-entry${battleEntryStage}`;
-  }, [activeRunSeed, activeRunTable, battleEntryStage, quickSandboxBattle, seed]);
+  }, [
+    activeRunSeed,
+    activeRunTable,
+    battleEntryStage,
+    quickSandboxBattle,
+    quickSandboxTable,
+    seed,
+  ]);
 
   const roomSeed = useMemo(() => {
     if (quickSandboxBattle || activeRunSeed === null || activeRunTable === null) return seed;
@@ -865,11 +883,15 @@ export function App() {
         }
         setPhase(nextPhase);
       },
-      startQuickBattle: () => {
+      startQuickBattle: (tableNumber) => {
+        setQuickSandboxTable(tableNumber ?? 1);
         setQuickSandboxBattle(true);
         setManualPause(false);
         setGuideOpen(false);
         setPhase('battle');
+      },
+      setCameraDeckForDebug: (deck) => {
+        canvasHandleRef.current?.setCameraDeckForDebug(deck);
       },
       completeRoomForDebug: (capturedIds) => {
         canvasHandleRef.current?.forceRoomClearForDebug(capturedIds);

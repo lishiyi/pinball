@@ -293,12 +293,16 @@ async function handleSyncDelta(version) {
   // Pre-warm only missing chunks; never delete old chunks during SYNC_DELTA.
   const { downloadedChunks, skippedChunks } = await prewarmMissingChunks(chunksCache, chunks);
 
-  // Pre-warm only missing ?v=<hash> media; keep old versions until PRUNE_CACHE.
+  // Pre-warm only missing ?v=<hash> core media; keep tables/*.webp strictly runtime lazy-cached.
   let downloadedMedia = 0;
   let skippedMedia = 0;
   await Promise.all(
     Object.entries(nextHashes).map(async ([relPath, hash]) => {
       const clean = normalizeRel(relPath);
+      if (clean.startsWith('tables/')) {
+        skippedMedia += 1;
+        return;
+      }
       const versionedUrl = resolveScoped(`${clean}?v=${encodeURIComponent(hash)}`);
       const existing = await mediaCache.match(versionedUrl);
       if (existing) {

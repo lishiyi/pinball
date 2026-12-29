@@ -17,6 +17,7 @@ import {
   renderPlayfieldGlassGlare,
   TableRealismState,
 } from '../engine/renderer/realismEffects';
+import { getTableArtConfig, TABLE_ART_MANIFEST } from '../engine/renderer/tableArtManifest';
 import {
   MAX_BACKDROP_ENTRIES,
   renderStaticTableBackdrop,
@@ -1157,5 +1158,61 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
 
     backdropCache.clear();
     glowCache.clear();
+  });
+
+  it('validates Route B tableArtManifest, exported public/tables/*.webp budgets, and procedural->art cache transitions', () => {
+    const publicDir = resolve(process.cwd(), 'public');
+    for (const tbl of [1, 2, 3, 4] as const) {
+      const cfg = getTableArtConfig(tbl);
+      expect(cfg).toBe(TABLE_ART_MANIFEST[tbl]);
+      expect(cfg.artPath).toBe(`tables/table${tbl}.webp`);
+      expect(cfg.naturalWidth / cfg.naturalHeight).toBeCloseTo(360 / 1280, 4);
+      expect(cfg.artOpacity).toBeGreaterThan(0.5);
+      expect(cfg.artOpacity).toBeLessThanOrEqual(1);
+      expect(cfg.readabilityScrim).toBeGreaterThanOrEqual(0);
+      expect(cfg.readabilityScrim).toBeLessThanOrEqual(0.5);
+
+      const webpPath = join(publicDir, cfg.artPath);
+      expect(existsSync(webpPath)).toBe(true);
+      const sizeKb = statSync(webpPath).size / 1024;
+      expect(sizeKb).toBeGreaterThan(80);
+      expect(sizeKb).toBeLessThanOrEqual(260);
+    }
+
+    const drawCallsByKey = new Map<string, number>();
+    const factory = (width: number, height: number): OffscreenCanvasLike => {
+      const { ctx, calls } = createMock2dContext();
+      return {
+        width,
+        height,
+        getContext: () => {
+          drawCallsByKey.set(`${width}x${height}-${drawCallsByKey.size}`, calls.drawImage ?? 0);
+          return ctx;
+        },
+      };
+    };
+    const cache = new TableBackdropCache(factory);
+    const layout = buildTwinDeckTableLayout(1);
+    const { ctx: mainCtx } = createMock2dContext();
+
+    // Before WebP finishes decoding -> procedural fallback
+    cache.drawBackdrop(mainCtx, layout, 2, null);
+    expect(cache.getActiveBackdropArtStatus()).toBe('procedural');
+    expect(cache.getLastKey()).toContain('|art0');
+
+    // Once WebP image resolves -> rebakes once into |art1 cache entry and reports 'art'
+    const fakeArt = {} as CanvasImageSource;
+    cache.drawBackdrop(mainCtx, layout, 2, fakeArt);
+    expect(cache.getActiveBackdropArtStatus()).toBe('art');
+    expect(cache.getLastKey()).toContain('|art1');
+    const missesAfterArt = cache.getMissCount();
+
+    // Subsequent frames with the same art hit cache with zero rebake
+    cache.drawBackdrop(mainCtx, layout, 2, fakeArt);
+    expect(cache.getMissCount()).toBe(missesAfterArt);
+    expect(cache.getHitCount()).toBeGreaterThanOrEqual(1);
+
+    cache.clear();
+    expect(cache.getActiveBackdropArtStatus()).toBe('procedural');
   });
 });

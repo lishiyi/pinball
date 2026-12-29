@@ -66,6 +66,7 @@ export interface PinballPhysicsDebugSnapshot {
   tableBondStacks?: number;
   enemiesRemaining?: number;
   activeEnemyHp?: number | null;
+  backdropArtStatus?: 'art' | 'procedural';
 }
 
 export interface PinballDebugSnapshot {
@@ -124,7 +125,8 @@ export interface PinballDebugActions {
   launchBall?: () => void;
   resetBall?: () => void;
   nudgeTable?: () => boolean;
-  startQuickBattle?: () => void;
+  startQuickBattle?: (tableNumber?: 1 | 2 | 3 | 4) => void;
+  setCameraDeckForDebug?: (deck: ActiveDeck) => void;
   completeRoomForDebug?: (capturedIds?: string[]) => void;
   captureCreatureForDebug?: (creatureId?: string) => string | null;
   clearCurrentWaveForDebug?: () => boolean;

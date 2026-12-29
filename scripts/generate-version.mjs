@@ -85,10 +85,20 @@ export function buildVersionManifest({
 
   const assetHashes = {};
   const assetRoot = publicAssetsDir ? resolve(publicAssetsDir) : join(distDir, 'assets');
+  const baseForRel = publicAssetsDir ? dirname(assetRoot) : distDir;
   if (existsSync(assetRoot)) {
-    const baseForRel = publicAssetsDir ? dirname(assetRoot) : distDir;
     const files = collectFilesRecursive(assetRoot).sort();
     for (const file of files) {
+      const rel = toPosixPath(relative(baseForRel, file));
+      assetHashes[rel] = sha256Short(readFileSync(file));
+    }
+  }
+  const tablesRoot = join(baseForRel, 'tables');
+  if (existsSync(tablesRoot)) {
+    const tableFiles = collectFilesRecursive(tablesRoot)
+      .filter((file) => /\.(webp|png|jpe?g|avif)$/i.test(file))
+      .sort();
+    for (const file of tableFiles) {
       const rel = toPosixPath(relative(baseForRel, file));
       assetHashes[rel] = sha256Short(readFileSync(file));
     }

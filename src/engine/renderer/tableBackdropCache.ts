@@ -16,6 +16,7 @@ import {
   SHADOW_OFFSET_Y,
   type TableArtTheme,
 } from './playfieldInserts';
+import { getTableArtConfig, type TableBackdropArtStatus } from './tableArtManifest';
 import { drawCampLandmarkStatic, drawPlayfieldShotGuideRibbons } from './tableGuidesRenderer';
 import {
   applyProceduralMicroTexture,
@@ -1434,10 +1435,11 @@ export function renderStaticTableBackdrop(
   ctx: CanvasRenderingContext2D,
   layout: TableLayout,
   microTextures?: MicroTextureCache,
+  backdropArtImage?: CanvasImageSource | null,
 ): void {
   const theme = getTableArtTheme(layout.tableNumber);
 
-  // 1. Table-specific baseplate material
+  // 1. Table-specific baseplate material (instant fallback + edge bleed under Route B art)
   if (layout.tableNumber === 2) {
     drawTable2Surface(ctx, layout, theme);
   } else if (layout.tableNumber === 3) {
@@ -1448,8 +1450,21 @@ export function renderStaticTableBackdrop(
     drawTable1Surface(ctx, layout, theme);
   }
 
-  // 1b. One-time procedural surface micro-texture pattern (gracefully skipped in no-DOM environments)
-  applyProceduralMicroTexture(ctx, layout, microTextures);
+  // 1a/1b. Route B hand-painted playfield under-art with readability scrim, or procedural micro-texture fallback
+  if (backdropArtImage) {
+    const artCfg = getTableArtConfig(layout.tableNumber);
+    ctx.save();
+    ctx.globalAlpha = artCfg.artOpacity;
+    ctx.drawImage(backdropArtImage, 0, 0, layout.width, layout.worldHeight);
+    ctx.globalAlpha = 1;
+    if (artCfg.readabilityScrim > 0) {
+      ctx.fillStyle = hexToRgba(artCfg.scrimColor, artCfg.readabilityScrim);
+      ctx.fillRect(0, 0, layout.width, layout.worldHeight);
+    }
+    ctx.restore();
+  } else {
+    applyProceduralMicroTexture(ctx, layout, microTextures);
+  }
 
   // 1c. Baked playfield clearcoat wear (flipper arcs, launch trough, rail entrances, bumper rings)
   drawPlayfieldClearcoatWear(ctx, layout);
@@ -1497,7 +1512,7 @@ export function renderStaticTableBackdrop(
 }
 
 /**
- * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck).
+ * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck, hasArt).
  * Accepts an injected CanvasFactory (browser: HTML canvas factory; engine default:
  * OffscreenCanvas if available, otherwise gracefully degrades to direct rendering).
  */
@@ -1518,6 +1533,7 @@ export class TableBackdropCache {
   private rampHits = 0;
   private rampMisses = 0;
   private lastKey = '';
+  private activeBackdropArtStatus: TableBackdropArtStatus = 'procedural';
 
   constructor(createCanvas?: CanvasFactory, createPatternCanvas?: CanvasFactory) {
     this.createCanvas =
@@ -1531,9 +1547,9 @@ export class TableBackdropCache {
     this.microTextures = new MicroTextureCache(createPatternCanvas);
   }
 
-  static buildKey(layout: TableLayout, dpr: number): string {
+  static buildKey(layout: TableLayout, dpr: number, hasArt = false): string {
     const qDpr = clampBackdropDpr(dpr);
-    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}`;
+    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|art${hasArt ? 1 : 0}`;
   }
 
   static buildRampKey(layout: TableLayout, dpr: number): string {
@@ -1542,10 +1558,16 @@ export class TableBackdropCache {
     return `ramp|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|r${rampCount}`;
   }
 
-  getBackdrop(layout: TableLayout, dpr: number): OffscreenCanvasLike | null {
+  getBackdrop(
+    layout: TableLayout,
+    dpr: number,
+    backdropArtImage?: CanvasImageSource | null,
+  ): OffscreenCanvasLike | null {
     const qDpr = clampBackdropDpr(dpr);
-    const key = TableBackdropCache.buildKey(layout, qDpr);
+    const hasArt = Boolean(backdropArtImage);
+    const key = TableBackdropCache.buildKey(layout, qDpr, hasArt);
     this.lastKey = key;
+    this.activeBackdropArtStatus = hasArt ? 'art' : 'procedural';
 
     const existing = this.cache.get(key);
     if (existing) {
@@ -1564,7 +1586,7 @@ export class TableBackdropCache {
 
     offCtx.save();
     offCtx.setTransform(qDpr, 0, 0, qDpr, 0, 0);
-    renderStaticTableBackdrop(offCtx, layout, this.microTextures);
+    renderStaticTableBackdrop(offCtx, layout, this.microTextures, backdropArtImage);
     offCtx.restore();
 
     if (this.cache.size >= MAX_BACKDROP_ENTRIES) {
@@ -1648,13 +1670,19 @@ export class TableBackdropCache {
    * Draws the cached static backdrop into the world-space target context,
    * or falls back to direct rendering if offscreen canvas allocation is unavailable.
    */
-  drawBackdrop(ctx: CanvasRenderingContext2D, layout: TableLayout, dpr: number): boolean {
-    const cached = this.getBackdrop(layout, dpr);
+  drawBackdrop(
+    ctx: CanvasRenderingContext2D,
+    layout: TableLayout,
+    dpr: number,
+    backdropArtImage?: CanvasImageSource | null,
+  ): boolean {
+    const cached = this.getBackdrop(layout, dpr, backdropArtImage);
     if (cached) {
       ctx.drawImage(cached as CanvasImageSource, 0, 0, layout.width, layout.worldHeight);
       return true;
     }
-    renderStaticTableBackdrop(ctx, layout, this.microTextures);
+    this.activeBackdropArtStatus = backdropArtImage ? 'art' : 'procedural';
+    renderStaticTableBackdrop(ctx, layout, this.microTextures, backdropArtImage);
     return false;
   }
 
@@ -1678,6 +1706,10 @@ export class TableBackdropCache {
     }
     renderElevatedRampOverLayer(ctx, layout);
     return false;
+  }
+
+  getActiveBackdropArtStatus(): TableBackdropArtStatus {
+    return this.activeBackdropArtStatus;
   }
 
   getEntryCount(): number {
@@ -1724,5 +1756,6 @@ export class TableBackdropCache {
     this.rampHits = 0;
     this.rampMisses = 0;
     this.lastKey = '';
+    this.activeBackdropArtStatus = 'procedural';
   }
 }

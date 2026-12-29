@@ -56,6 +56,7 @@ import { renderLockVaultDynamic, renderVaultBallSaverBadge } from './lockVaultRe
 import type { OffscreenGlowCache } from './offscreenCache';
 import { drawPlayfieldInsert, getTableArtTheme } from './playfieldInserts';
 import { renderOverpassLayer, renderPlayfieldGlassGlare } from './realismEffects';
+import type { TableBackdropArtLookup } from './tableArtManifest';
 import { renderStaticTableBackdrop, type TableBackdropCache } from './tableBackdropCache';
 import {
   renderCenterDungeonProgressRing,
@@ -276,6 +277,7 @@ export function renderPinballFrame(
   dpr: number,
   spriteLookup?: CreatureSpriteLookup,
   backdropCache?: TableBackdropCache,
+  backdropArtLookup?: TableBackdropArtLookup,
 ): void {
   const { layout, world, camera } = sim;
   const clampedDpr = Math.min(2, Math.max(1, dpr));
@@ -294,13 +296,14 @@ export function renderPinballFrame(
   const shake = effects.getShakeOffset();
   ctx.translate(shake.x, -camera.cameraY + shake.y);
 
-  // 1. Static baked offscreen backdrop (table wood/geode/nebula/basalt micro-textured material,
+  // 1. Static baked offscreen backdrop (Route B hand-painted under-art + readability scrim or procedural fallback,
   //    clearcoat wear, cabinet frame + 2.5D inner side blades, sculpted divider eaves, wireform rails,
   //    beveled apron, launch lane, and 4-layer 3D walls)
+  const backdropArtImage = backdropArtLookup?.(layout.tableNumber) ?? null;
   if (backdropCache) {
-    backdropCache.drawBackdrop(ctx, layout, clampedDpr);
+    backdropCache.drawBackdrop(ctx, layout, clampedDpr, backdropArtImage);
   } else {
-    renderStaticTableBackdrop(ctx, layout);
+    renderStaticTableBackdrop(ctx, layout, undefined, backdropArtImage);
   }
 
   // Subtle ambient themed offscreen glows & twinkles (fixed 6 sprites, restrained alpha for high combat contrast)

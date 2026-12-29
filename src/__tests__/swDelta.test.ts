@@ -184,6 +184,13 @@ describe('public/sw.js isolation invariants', () => {
     expect(swSource).toContain('await mediaCache.put(resolveScoped(clean), res.clone())');
     expect(swSource).toContain('hasOlderOrUnknownOtherClient');
   });
+
+  it('keeps public/tables/*.webp out of SW install precache and SYNC_DELTA eager pre-warm (runtime lazy Cache-First)', () => {
+    const swSource = readFileSync(join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    expect(swSource).not.toMatch(/SHELL_BOOTSTRAP_PATHS\s*=\s*\[[^\]]*tables\//);
+    expect(swSource).toContain("if (clean.startsWith('tables/'))");
+    expect(swSource).toMatch(/function isMediaAsset\(url\)\s*\{[^}]*webp/);
+  });
 });
 
 describe('updateManager preload reload guard', () => {
