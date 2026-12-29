@@ -88,7 +88,12 @@ export type CombatEventKind =
   | 'wizard-mode-start'
   | 'wizard-ball-saved'
   | 'wizard-ball-dissipate'
-  | 'wizard-mode-end';
+  | 'wizard-mode-end'
+  | 'ballista-load'
+  | 'ballista-fire'
+  | 'ballista-pierce-hit'
+  | 'saucer-capture'
+  | 'saucer-eject';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

@@ -219,9 +219,19 @@ export function dissipateWizardBalls(sim: RoomSimulation, emitParticles: boolean
     if (!ball.isWizardBall) continue;
     const bx = ball.x;
     const by = ball.y;
-    // If a wizard ball happened to be in the vault capture animation, clear the capture cleanly
+    // If a wizard ball happened to be in a capture animation, clear the capture cleanly
     if (sim.vaultState?.capturingBall?.ballId === ball.id) {
       sim.vaultState.capturingBall = null;
+    }
+    if (sim.upperBallista?.capturedBallId === ball.id) {
+      sim.upperBallista.capturedBallId = null;
+      sim.upperBallista.loadTimer = 0;
+      sim.upperBallista.aimTimer = 0;
+      sim.upperBallista.inputGraceTimer = 0;
+    }
+    if (sim.upperSaucer?.capturedBallId === ball.id) {
+      sim.upperSaucer.capturedBallId = null;
+      sim.upperSaucer.holdTimer = 0;
     }
     sim.world.balls.splice(i, 1);
     sim.ballTrails.delete(ball.id);

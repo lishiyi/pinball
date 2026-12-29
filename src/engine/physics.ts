@@ -26,6 +26,17 @@ import {
 import type { CircleCollider, PhysicsCollider, SegmentCollider } from './mechanics/types';
 import type { FlipperGeometryConfig, TableLayout } from './tableBuilder';
 import {
+  BALLISTA_BALL_COOLDOWN_SECONDS,
+  BALLISTA_INPUT_GRACE_SECONDS,
+  BALLISTA_LOAD_SECONDS,
+  BALLISTA_MAX_AIM_SECONDS,
+  BALLISTA_MUZZLE_OFFSET,
+  BALLISTA_SHOT_BUFF_SECONDS,
+  createUpperBallistaState,
+  type UpperBallistaDef,
+  type UpperBallistaState,
+} from './upperBallista';
+import {
   createDiverterState,
   DIVERTER_BALL_COOLDOWN,
   DIVERTER_FLUTTER_SECONDS,
@@ -36,6 +47,12 @@ import {
   getDiverterBladeTip,
   getDiverterFrontNormal,
 } from './upperDiverter';
+import {
+  createUpperSaucerState,
+  SAUCER_BALL_COOLDOWN_SECONDS,
+  type UpperSaucerDef,
+  type UpperSaucerState,
+} from './upperSaucer';
 import { clamp, closestPointOnSegment } from './vector';
 
 export const SUB_DT = 1 / 480;
@@ -140,6 +157,18 @@ export interface BallState {
   vaultGateCooldown: number;
   /** True while held inside the Lock Vault scoop animation. */
   vaultCaptured: boolean;
+  /** Per-ball cooldown preventing immediate Upper Ballista re-capture after firing. */
+  ballistaCooldown: number;
+  /** Remaining duration of the Upper Ballista armor-piercing shot buff (+35% ballDirect + extra stagger). */
+  ballistaShotTimer: number;
+  /** True while held inside the Upper Sweeping Ballista. */
+  ballistaCaptured: boolean;
+  /** Per-ball cooldown preventing immediate Upper Saucer re-capture after ejection. */
+  saucerCooldown: number;
+  /** Remaining duration of empty-deck Saucer Charge buff (+15% next ballDirect hit). */
+  saucerChargeTimer: number;
+  /** True while held inside the Upper Kickout Saucer. */
+  saucerCaptured: boolean;
   /** Recent active-kicker group keys used to detect high-speed infinite bounce loops. */
   loopHitKeys: string[];
   loopHitTimes: number[];
@@ -220,6 +249,19 @@ export interface PhysicsContactCallback {
     contactX: number,
     contactY: number,
   ) => void;
+  /** Fires when a primary playfield ball is captured by the Upper Sweeping Ballista. */
+  onBallistaCapture?: (ball: BallState, ballista: UpperBallistaDef) => void;
+  /** Fires when the Upper Sweeping Ballista fires (manual flipper press or 3.2s auto fallback). */
+  onBallistaFire?: (
+    ball: BallState,
+    ballista: UpperBallistaDef,
+    angle: number,
+    autoTimeout: boolean,
+  ) => void;
+  /** Fires when a primary playfield ball is captured by the Upper Kickout Saucer. */
+  onSaucerCapture?: (ball: BallState, saucer: UpperSaucerDef) => void;
+  /** Fires when the Upper Kickout Saucer completes its 0.40s hold and ejects the ball. */
+  onSaucerEject?: (ball: BallState, saucer: UpperSaucerDef, angle: number) => void;
 }
 
 export interface PhysicsWorldOptions {
@@ -251,6 +293,8 @@ export interface PhysicsWorld {
   wizardSaverActive: boolean;
   vaultState: VaultState | null;
   diverterState: DiverterState | null;
+  upperBallistaState: UpperBallistaState | null;
+  upperSaucerState: UpperSaucerState | null;
   accumulator: number;
   tickIndex: number;
   elapsedTime: number;
@@ -330,6 +374,12 @@ export function createPhysicsWorld(
     vaultTargetCooldown: 0,
     vaultGateCooldown: 0,
     vaultCaptured: false,
+    ballistaCooldown: 0,
+    ballistaShotTimer: 0,
+    ballistaCaptured: false,
+    saucerCooldown: 0,
+    saucerChargeTimer: 0,
+    saucerCaptured: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -381,6 +431,10 @@ export function createPhysicsWorld(
     wizardSaverActive: false,
     vaultState: layout.lockVault ? createVaultState() : null,
     diverterState: layout.diverter ? createDiverterState() : null,
+    upperBallistaState: layout.upperBallista
+      ? createUpperBallistaState(layout.upperBallista)
+      : null,
+    upperSaucerState: layout.upperSaucer ? createUpperSaucerState(layout.upperSaucer) : null,
     accumulator: 0,
     tickIndex: 0,
     elapsedTime: 0,
@@ -418,6 +472,12 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.vaultTargetCooldown = 0;
   ball.vaultGateCooldown = 0;
   ball.vaultCaptured = false;
+  ball.ballistaCooldown = 0;
+  ball.ballistaShotTimer = 0;
+  ball.ballistaCaptured = false;
+  ball.saucerCooldown = 0;
+  ball.saucerChargeTimer = 0;
+  ball.saucerCaptured = false;
   clearBallRampState(ball);
   resetBallLoopTracker(ball);
   world.balls = [ball];
@@ -496,6 +556,12 @@ export function autoPlungeBallFromLaunchLane(
     vaultTargetCooldown: 0,
     vaultGateCooldown: 0,
     vaultCaptured: false,
+    ballistaCooldown: 0,
+    ballistaShotTimer: 0,
+    ballistaCaptured: false,
+    saucerCooldown: 0,
+    saucerChargeTimer: 0,
+    saucerCaptured: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -575,6 +641,12 @@ export function spawnExtraBall(
     vaultTargetCooldown: 0,
     vaultGateCooldown: 0,
     vaultCaptured: false,
+    ballistaCooldown: 0,
+    ballistaShotTimer: 0,
+    ballistaCaptured: false,
+    saucerCooldown: 0,
+    saucerChargeTimer: 0,
+    saucerCaptured: false,
     loopHitKeys: [],
     loopHitTimes: [],
     loopHitXs: [],
@@ -988,7 +1060,9 @@ export function ejectBallsFromGuardPost(
       ball.inLaunchLane ||
       ball.elevation === 'elevated' ||
       ball.campHoldTimer > 0 ||
-      ball.vaultCaptured
+      ball.vaultCaptured ||
+      ball.ballistaCaptured ||
+      ball.saucerCaptured
     ) {
       continue;
     }
@@ -1120,6 +1194,10 @@ function resolveBallToBallCollision(a: BallState, b: BallState): void {
     b.campHoldTimer > 0 ||
     a.vaultCaptured ||
     b.vaultCaptured ||
+    a.ballistaCaptured ||
+    b.ballistaCaptured ||
+    a.saucerCaptured ||
+    b.saucerCaptured ||
     a.elevation === 'elevated' ||
     b.elevation === 'elevated'
   ) {
@@ -1485,6 +1563,9 @@ export function stepPhysics(
   // as soon as it launches upward in the launch lane, both sides unlock immediately for Lane Change!
   const suppressRightFlipper = world.balls.length === 1 && world.ball.atPlungerRest;
   const effectiveRightPressed = suppressRightFlipper ? false : input.rightPressed;
+  const flipperPressRisingEdge =
+    (input.leftPressed && !world.flippers.left.pressed) ||
+    (effectiveRightPressed && !world.flippers.right.pressed);
 
   const leftKin = advanceFlipperKinematics(
     world.flippers.left,
@@ -1524,6 +1605,10 @@ export function stepPhysics(
   const vaultState = world.vaultState;
   const diverter = layout.diverter;
   const diverterState = world.diverterState;
+  const upperBallista = layout.upperBallista;
+  const upperBallistaState = world.upperBallistaState;
+  const upperSaucer = layout.upperSaucer;
+  const upperSaucerState = world.upperSaucerState;
 
   if (diverterState) {
     for (const [ballId, cd] of diverterState.ballCooldowns) {
@@ -1590,6 +1675,18 @@ export function stepPhysics(
     }
     if (ball.vaultGateCooldown > 0) {
       ball.vaultGateCooldown = Math.max(0, ball.vaultGateCooldown - dt);
+    }
+    if (ball.ballistaCooldown > 0) {
+      ball.ballistaCooldown = Math.max(0, ball.ballistaCooldown - dt);
+    }
+    if (ball.ballistaShotTimer > 0) {
+      ball.ballistaShotTimer = Math.max(0, ball.ballistaShotTimer - dt);
+    }
+    if (ball.saucerCooldown > 0) {
+      ball.saucerCooldown = Math.max(0, ball.saucerCooldown - dt);
+    }
+    if (ball.saucerChargeTimer > 0) {
+      ball.saucerChargeTimer = Math.max(0, ball.saucerChargeTimer - dt);
     }
 
     // Elevated wireform ramp Z-axis runtime: completely isolated from playfield colliders & drain
@@ -1673,6 +1770,53 @@ export function stepPhysics(
         continue;
       }
       ball.vaultCaptured = false;
+    }
+
+    // Upper Sweeping Ballista magnetic breech hold (smoothly pulls ball to pivot while sweeping)
+    if (ball.ballistaCaptured) {
+      if (upperBallista && upperBallistaState && upperBallistaState.capturedBallId === ball.id) {
+        const loadProg = clamp(
+          1 - upperBallistaState.loadTimer / Math.max(1e-4, BALLISTA_LOAD_SECONDS),
+          0,
+          1,
+        );
+        const easeOut = 1 - (1 - loadProg) * (1 - loadProg);
+        ball.x =
+          upperBallistaState.captureStartX +
+          (upperBallista.pos.x - upperBallistaState.captureStartX) * easeOut;
+        ball.y =
+          upperBallistaState.captureStartY +
+          (upperBallista.pos.y - upperBallistaState.captureStartY) * easeOut;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        continue;
+      }
+      ball.ballistaCaptured = false;
+    }
+
+    // Upper Kickout Saucer 0.40s magnetic hold (smoothly centers ball in scoop)
+    if (ball.saucerCaptured) {
+      if (upperSaucer && upperSaucerState && upperSaucerState.capturedBallId === ball.id) {
+        const elapsedHold = Math.max(0, upperSaucer.holdSeconds - upperSaucerState.holdTimer);
+        const centerProg = clamp(elapsedHold / 0.14, 0, 1);
+        const easeOut = 1 - (1 - centerProg) * (1 - centerProg);
+        ball.x =
+          upperSaucerState.captureStartX +
+          (upperSaucer.pos.x - upperSaucerState.captureStartX) * easeOut;
+        ball.y =
+          upperSaucerState.captureStartY +
+          (upperSaucer.pos.y - upperSaucerState.captureStartY) * easeOut;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        continue;
+      }
+      ball.saucerCaptured = false;
     }
 
     // Handle lower-right camp eject hole 0.4s hold & eject
@@ -2072,6 +2216,64 @@ export function stepPhysics(
         if (ball === world.ball) world.stuckTimer = 0;
         resetBallLoopTracker(ball);
         callback?.onVaultScoopCapture?.(ball, lockVault, mode);
+        continue;
+      }
+    }
+
+    // 480Hz capture detection for Upper Wall-Mounted Sweeping Ballista (non-ghost playfield balls only)
+    if (
+      upperBallista &&
+      upperBallistaState &&
+      upperBallistaState.capturedBallId === null &&
+      !ball.inLaunchLane &&
+      !ball.isGhost &&
+      ball.elevation === 'playfield' &&
+      ball.ballistaCooldown <= 0
+    ) {
+      const bdx = ball.x - upperBallista.pos.x;
+      const bdy = ball.y - upperBallista.pos.y;
+      if (bdx * bdx + bdy * bdy <= upperBallista.captureRadius * upperBallista.captureRadius) {
+        upperBallistaState.capturedBallId = ball.id;
+        upperBallistaState.captureStartX = ball.x;
+        upperBallistaState.captureStartY = ball.y;
+        upperBallistaState.loadTimer = BALLISTA_LOAD_SECONDS;
+        upperBallistaState.aimTimer = 0;
+        upperBallistaState.inputGraceTimer = BALLISTA_INPUT_GRACE_SECONDS;
+        ball.ballistaCaptured = true;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        callback?.onBallistaCapture?.(ball, upperBallista);
+        continue;
+      }
+    }
+
+    // 480Hz capture detection for Upper Kickout Saucer (non-ghost playfield balls only)
+    if (
+      upperSaucer &&
+      upperSaucerState &&
+      upperSaucerState.capturedBallId === null &&
+      !ball.inLaunchLane &&
+      !ball.isGhost &&
+      ball.elevation === 'playfield' &&
+      ball.saucerCooldown <= 0
+    ) {
+      const sdx = ball.x - upperSaucer.pos.x;
+      const sdy = ball.y - upperSaucer.pos.y;
+      if (sdx * sdx + sdy * sdy <= upperSaucer.scoopRadius * upperSaucer.scoopRadius) {
+        upperSaucerState.capturedBallId = ball.id;
+        upperSaucerState.captureStartX = ball.x;
+        upperSaucerState.captureStartY = ball.y;
+        upperSaucerState.holdTimer = upperSaucer.holdSeconds;
+        ball.saucerCaptured = true;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.stuckTimer = 0;
+        if (ball === world.ball) world.stuckTimer = 0;
+        resetBallLoopTracker(ball);
+        callback?.onSaucerCapture?.(ball, upperSaucer);
         continue;
       }
     }
@@ -2518,6 +2720,152 @@ export function stepPhysics(
         vaultState.gateOpen = false;
         vaultState.pendingReset = false;
         eventBus?.push('vault-reset', lockVault.center.x, lockVault.center.y, 0, 0, lockVault.id);
+      }
+    }
+  }
+
+  // Advance Upper Sweeping Ballista state machine (sweep, manual flipper launch, 3.2s auto fallback)
+  if (upperBallista && upperBallistaState) {
+    if (upperBallistaState.recoilAnim > 0) {
+      upperBallistaState.recoilAnim = Math.max(0, upperBallistaState.recoilAnim - dt * 4.8);
+    }
+    if (upperBallistaState.capturedBallId !== null) {
+      let capBall: BallState | undefined;
+      for (let k = 0; k < world.balls.length; k += 1) {
+        if (world.balls[k]!.id === upperBallistaState.capturedBallId) {
+          capBall = world.balls[k]!;
+          break;
+        }
+      }
+      if (!capBall || capBall.respawnTimer > 0) {
+        upperBallistaState.capturedBallId = null;
+        upperBallistaState.loadTimer = 0;
+        upperBallistaState.aimTimer = 0;
+        upperBallistaState.inputGraceTimer = 0;
+      } else {
+        // Sweep barrel smoothly back and forth across [sweepMinAngle, sweepMaxAngle]
+        let nextAngle =
+          upperBallistaState.angle + upperBallistaState.sweepDir * upperBallista.sweepSpeed * dt;
+        if (nextAngle >= upperBallista.sweepMaxAngle) {
+          nextAngle = upperBallista.sweepMaxAngle;
+          upperBallistaState.sweepDir = -1;
+        } else if (nextAngle <= upperBallista.sweepMinAngle) {
+          nextAngle = upperBallista.sweepMinAngle;
+          upperBallistaState.sweepDir = 1;
+        }
+        upperBallistaState.angle = nextAngle;
+
+        if (upperBallistaState.loadTimer > 0) {
+          upperBallistaState.loadTimer = Math.max(0, upperBallistaState.loadTimer - dt);
+        }
+        if (upperBallistaState.inputGraceTimer > 0) {
+          upperBallistaState.inputGraceTimer = Math.max(0, upperBallistaState.inputGraceTimer - dt);
+        }
+        upperBallistaState.aimTimer += dt;
+
+        const manualFire =
+          upperBallistaState.loadTimer <= 0 &&
+          upperBallistaState.inputGraceTimer <= 0 &&
+          flipperPressRisingEdge;
+        const autoTimeoutFire = upperBallistaState.aimTimer >= BALLISTA_MAX_AIM_SECONDS;
+        if (manualFire || autoTimeoutFire) {
+          const fireAngle = upperBallistaState.angle;
+          const cosA = Math.cos(fireAngle);
+          const sinA = Math.sin(fireAngle);
+          capBall.ballistaCaptured = false;
+          capBall.x = clamp(
+            upperBallista.pos.x + cosA * BALLISTA_MUZZLE_OFFSET,
+            minX + 1,
+            layout.launchLane.dividerX - BALL_RADIUS - 1,
+          );
+          capBall.y = clamp(
+            upperBallista.pos.y + sinA * BALLISTA_MUZZLE_OFFSET,
+            minY + 1,
+            layout.height - 20,
+          );
+          capBall.vx = cosA * upperBallista.launchSpeed;
+          capBall.vy = sinA * upperBallista.launchSpeed;
+          clampBallSpeed(capBall);
+          capBall.ballistaCooldown = BALLISTA_BALL_COOLDOWN_SECONDS;
+          capBall.ballistaShotTimer = BALLISTA_SHOT_BUFF_SECONDS;
+          capBall.stuckTimer = 0;
+          if (capBall === world.ball) world.stuckTimer = 0;
+          resetBallLoopTracker(capBall);
+
+          upperBallistaState.capturedBallId = null;
+          upperBallistaState.loadTimer = 0;
+          upperBallistaState.aimTimer = 0;
+          upperBallistaState.inputGraceTimer = 0;
+          upperBallistaState.recoilAnim = 1.0;
+          upperBallistaState.firedCount += 1;
+
+          if (callback?.onBallistaFire) {
+            callback.onBallistaFire(capBall, upperBallista, fireAngle, autoTimeoutFire);
+          } else {
+            eventBus?.push(
+              'ballista-fire',
+              upperBallista.pos.x,
+              upperBallista.pos.y,
+              Math.round(fireAngle * 1000),
+              autoTimeoutFire ? 1 : 0,
+              upperBallista.id,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Advance Upper Kickout Saucer 0.40s hold & alternating safe ejection
+  if (upperSaucer && upperSaucerState) {
+    if (upperSaucerState.kickAnim > 0) {
+      upperSaucerState.kickAnim = Math.max(0, upperSaucerState.kickAnim - dt * 4.2);
+    }
+    if (upperSaucerState.capturedBallId !== null) {
+      let capBall: BallState | undefined;
+      for (let k = 0; k < world.balls.length; k += 1) {
+        if (world.balls[k]!.id === upperSaucerState.capturedBallId) {
+          capBall = world.balls[k]!;
+          break;
+        }
+      }
+      if (!capBall || capBall.respawnTimer > 0) {
+        upperSaucerState.capturedBallId = null;
+        upperSaucerState.holdTimer = 0;
+      } else {
+        upperSaucerState.holdTimer = Math.max(0, upperSaucerState.holdTimer - dt);
+        if (upperSaucerState.holdTimer === 0) {
+          const ejectAngle = upperSaucer.ejectAngles[upperSaucerState.ejectToggle];
+          upperSaucerState.ejectToggle = upperSaucerState.ejectToggle === 0 ? 1 : 0;
+          upperSaucerState.lastEjectAngle = ejectAngle;
+          upperSaucerState.kickAnim = 1.0;
+          upperSaucerState.triggerCount += 1;
+          upperSaucerState.capturedBallId = null;
+
+          capBall.saucerCaptured = false;
+          capBall.x = upperSaucer.pos.x;
+          capBall.y = upperSaucer.pos.y;
+          capBall.vx = Math.cos(ejectAngle) * upperSaucer.ejectSpeed;
+          capBall.vy = Math.sin(ejectAngle) * upperSaucer.ejectSpeed;
+          clampBallSpeed(capBall);
+          capBall.saucerCooldown = SAUCER_BALL_COOLDOWN_SECONDS;
+          capBall.stuckTimer = 0;
+          if (capBall === world.ball) world.stuckTimer = 0;
+          resetBallLoopTracker(capBall);
+
+          if (callback?.onSaucerEject) {
+            callback.onSaucerEject(capBall, upperSaucer, ejectAngle);
+          } else {
+            eventBus?.push(
+              'saucer-eject',
+              upperSaucer.pos.x,
+              upperSaucer.pos.y,
+              Math.round(ejectAngle * 1000),
+              0,
+              upperSaucer.id,
+            );
+          }
+        }
       }
     }
   }

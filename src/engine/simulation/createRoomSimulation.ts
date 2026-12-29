@@ -547,6 +547,8 @@ export function createRoomSimulation(
     vaultSurgeTimer: 0,
     vaultSurgeBonus: 0,
     diverter: world.diverterState,
+    upperBallista: world.upperBallistaState,
+    upperSaucer: world.upperSaucerState,
     divertedStrikeTimer: 0,
     divertedStrikeBoost: 0,
     masterMatrix: createMasterMatrixState(),

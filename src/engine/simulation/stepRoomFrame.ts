@@ -66,6 +66,13 @@ import {
   WIZARD_MECHANIC_BONUS_COINS,
 } from './types';
 import {
+  handleUpperBallistaCapture,
+  handleUpperBallistaFire,
+  handleUpperSaucerCapture,
+  handleUpperSaucerEject,
+  hasUpperCaptureSlowdown,
+} from './upperGimmicks';
+import {
   armManualSkillShot,
   checkRoomOrWaveCleared,
   clearSingleBallTrail,
@@ -250,7 +257,14 @@ export function stepRoomFrame(
       rawFrameDt,
       () =>
         sim.autoFlipperBot
-          ? computeAutoFlipperInput(sim.world, sim.botProfile, sim.combatRng, sim, SUB_DT)
+          ? computeAutoFlipperInput(
+              sim.world,
+              sim.botProfile,
+              sim.combatRng,
+              sim,
+              SUB_DT,
+              sim.enemies,
+            )
           : manualInput,
       sim.eventBus,
       {
@@ -358,6 +372,18 @@ export function stepRoomFrame(
         },
         onDiverterFrontDeflect: (_ball, diverter, contactX, contactY) => {
           handleDiverterFrontDeflect(sim, diverter, contactX, contactY);
+        },
+        onBallistaCapture: (ball, ballista) => {
+          handleUpperBallistaCapture(sim, ball, ballista);
+        },
+        onBallistaFire: (ball, ballista, angle, autoTimeout) => {
+          handleUpperBallistaFire(sim, ball, ballista, angle, autoTimeout);
+        },
+        onSaucerCapture: (ball, saucer) => {
+          handleUpperSaucerCapture(sim, ball, saucer);
+        },
+        onSaucerEject: (ball, saucer, angle) => {
+          handleUpperSaucerEject(sim, ball, saucer, angle);
         },
         onColliderHit: (collider, impactSpeed, nx, ny, hitBall) => {
           if (sim.status !== 'playing') return;
@@ -853,7 +879,8 @@ export function stepRoomFrame(
         !sim.vaultState?.capturingBall
       ) {
         const prevCharge = active.chargeProgress;
-        active.chargeProgress += simDt / active.chargeDuration;
+        const chargeRateMult = active.deck === 'upper' && hasUpperCaptureSlowdown(sim) ? 0.25 : 1;
+        active.chargeProgress += (simDt / active.chargeDuration) * chargeRateMult;
         if ((active.isElite || active.isBoss) && prevCharge < 0.5 && active.chargeProgress >= 0.5) {
           spawnCurseTileForCaster(sim, active);
         }

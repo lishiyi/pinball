@@ -432,6 +432,21 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'diverter-deflect':
             audioEngine.playDiverterDeflect();
             break;
+          case 'ballista-load':
+            audioEngine.playBallistaLoad();
+            break;
+          case 'ballista-fire':
+            audioEngine.playBallistaFire(false);
+            break;
+          case 'ballista-pierce-hit':
+            audioEngine.playBallistaFire(true);
+            break;
+          case 'saucer-capture':
+            audioEngine.playSaucerKickout(true);
+            break;
+          case 'saucer-eject':
+            audioEngine.playSaucerKickout(false);
+            break;
           case 'curse-tile-spawn':
             showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
             break;

@@ -1490,4 +1490,169 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       ).toBeGreaterThanOrEqual(28);
     }
   });
+
+  it('anchors Upper Sweeping Ballista and Upper Kickout Saucer with legal bounds, zero static overlap, >= 28u clearances, and upper-deck-only sweep sectors across all 4 tables', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const ballista = layout.upperBallista;
+      const saucer = layout.upperSaucer;
+      expect(ballista, `Table ${tableNumber} missing upperBallista`).toBeDefined();
+      expect(saucer, `Table ${tableNumber} missing upperSaucer`).toBeDefined();
+      if (!ballista || !saucer) continue;
+
+      // 1. Upper Ballista legal upper-deck placement & non-overlapping clearances
+      expect(ballista.pos.x).toBeGreaterThan(layout.bounds.left + BALL_RADIUS);
+      expect(ballista.pos.x).toBeLessThan(layout.launchLane.dividerX - BALL_RADIUS);
+      expect(ballista.pos.y).toBeGreaterThan(180);
+      expect(ballista.pos.y).toBeLessThan(380);
+      expect(ballista.captureRadius).toBeGreaterThanOrEqual(14);
+      expect(ballista.captureRadius).toBeLessThanOrEqual(15.5);
+      expect(ballista.launchSpeed).toBeGreaterThanOrEqual(860);
+      expect(ballista.launchSpeed).toBeLessThanOrEqual(920);
+      expect(ballista.sweepMaxAngle).toBeGreaterThan(ballista.sweepMinAngle);
+
+      // Every sweep angle must aim strictly into the upper-deck combat arena (never into upper center drain x=144..188, y=610)
+      for (let i = 0; i <= 16; i += 1) {
+        const a =
+          ballista.sweepMinAngle + ((ballista.sweepMaxAngle - ballista.sweepMinAngle) * i) / 16;
+        const dx = Math.cos(a);
+        const dy = Math.sin(a);
+        // For right-mounted ballista, rays must point leftward into the playfield
+        if (ballista.side === 'right') {
+          expect(dx).toBeLessThan(-0.4);
+        } else {
+          expect(dx).toBeGreaterThan(0.4);
+        }
+        // Sampled point 120u down-barrel must remain strictly inside upper deck (y < 520)
+        const probeX = ballista.pos.x + dx * 120;
+        const probeY = ballista.pos.y + dy * 120;
+        expect(probeX).toBeGreaterThan(layout.bounds.left);
+        expect(probeX).toBeLessThan(layout.launchLane.dividerX);
+        expect(probeY).toBeGreaterThan(layout.bounds.top + 10);
+        expect(probeY).toBeLessThan(520);
+      }
+
+      // Zero static overlap with all upper bumpers, braziers, pressure plates, rune gates, enemies, and table gimmicks
+      const upperObstacles: { name: string; x: number; y: number; r: number }[] = [
+        { name: 'boss', x: 166, y: 144, r: 26 },
+        { name: 'elite', x: 166, y: 146, r: 23 },
+        { name: 'upper-left-enemy', x: 82, y: 404, r: 19 },
+        { name: 'upper-right-enemy', x: 250, y: 404, r: 19 },
+        ...layout.bumpers
+          .filter((b) => b.y < 640)
+          .map((b) => ({ name: b.id, x: b.x, y: b.y, r: b.radius })),
+        ...(layout.braziers ?? [])
+          .filter((b) => b.y < 640)
+          .map((b) => ({ name: b.id, x: b.x, y: b.y, r: b.radius })),
+        ...(layout.pressurePlates ?? [])
+          .filter((p) => p.y < 640)
+          .map((p) => ({ name: p.id, x: p.x, y: p.y, r: p.radius })),
+        ...(layout.runeGates ?? []).map((g) => ({ name: g.id, x: g.x, y: g.y, r: g.radius })),
+        ...(layout.prismTurret
+          ? [
+              {
+                name: 'prismTurret',
+                x: layout.prismTurret.x,
+                y: layout.prismTurret.y,
+                r: layout.prismTurret.radius,
+              },
+            ]
+          : []),
+        ...(layout.starWheel
+          ? [
+              {
+                name: 'starWheel',
+                x: layout.starWheel.x,
+                y: layout.starWheel.y,
+                r: layout.starWheel.radius,
+              },
+            ]
+          : []),
+        ...(layout.gravityWell
+          ? [
+              {
+                name: 'gravityWellCore',
+                x: layout.gravityWell.x,
+                y: layout.gravityWell.y,
+                r: layout.gravityWell.coreRadius,
+              },
+            ]
+          : []),
+        ...(layout.forgeAnvil
+          ? [
+              {
+                name: 'forgeAnvil',
+                x: layout.forgeAnvil.x,
+                y: layout.forgeAnvil.y,
+                r: layout.forgeAnvil.radius,
+              },
+            ]
+          : []),
+      ];
+
+      for (const obs of upperObstacles) {
+        const ballistaGap =
+          Math.hypot(ballista.pos.x - obs.x, ballista.pos.y - obs.y) -
+          ballista.captureRadius -
+          obs.r;
+        expect(
+          ballistaGap,
+          `Table ${tableNumber} upperBallista overlaps ${obs.name}`,
+        ).toBeGreaterThanOrEqual(28);
+      }
+
+      // Zero static overlap with Table 2 prism reflectors & upper standup targets
+      for (const pr of layout.prismReflectors ?? []) {
+        const d1 = pointToSegmentDist(
+          ballista.pos.x,
+          ballista.pos.y,
+          pr.p0.x,
+          pr.p0.y,
+          pr.p1.x,
+          pr.p1.y,
+        );
+        const d2 = pointToSegmentDist(
+          ballista.pos.x,
+          ballista.pos.y,
+          pr.p1.x,
+          pr.p1.y,
+          pr.p2.x,
+          pr.p2.y,
+        );
+        expect(Math.min(d1, d2) - ballista.captureRadius).toBeGreaterThan(10);
+      }
+      for (const tgt of layout.dropTargets.filter((t) => t.ay < 640)) {
+        const td = pointToSegmentDist(
+          ballista.pos.x,
+          ballista.pos.y,
+          tgt.ax,
+          tgt.ay,
+          tgt.bx,
+          tgt.by,
+        );
+        expect(td - ballista.captureRadius).toBeGreaterThanOrEqual(28);
+      }
+
+      // 2. Upper Kickout Saucer coincides with top Capture Ring (166, 210), zero Boss/Elite overlap, safe eject angles
+      expect(saucer.pos.x).toBe(layout.captureRing.x);
+      expect(saucer.pos.y).toBe(layout.captureRing.y);
+      expect(saucer.outerRadius).toBe(22);
+      expect(saucer.scoopRadius).toBeGreaterThanOrEqual(14);
+      expect(saucer.scoopRadius).toBeLessThanOrEqual(15);
+      expect(saucer.ejectSpeed).toBeGreaterThanOrEqual(560);
+      expect(saucer.ejectSpeed).toBeLessThanOrEqual(640);
+      expect(saucer.ejectAngles).toHaveLength(2);
+      // Zero overlap with Wave 3 Boss (166, 144 r=26) & Wave 2 Elite (166, 146 r=23)
+      expect(
+        Math.hypot(saucer.pos.x - 166, saucer.pos.y - 144) - saucer.outerRadius - 26,
+      ).toBeGreaterThan(12);
+      expect(
+        Math.hypot(saucer.pos.x - 166, saucer.pos.y - 146) - saucer.outerRadius - 23,
+      ).toBeGreaterThan(12);
+      // Eject angles must never point straight down the center seam (|angle - PI/2| > 0.7 rad)
+      for (const ang of saucer.ejectAngles) {
+        expect(Math.abs(ang - Math.PI * 0.5)).toBeGreaterThan(0.7);
+      }
+    }
+  });
 });

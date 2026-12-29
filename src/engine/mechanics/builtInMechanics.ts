@@ -1519,6 +1519,14 @@ export class BrazierMechanic implements TableMechanic {
     return this.lit;
   }
 
+  forceLight(): boolean {
+    if (this.lit) return false;
+    this.lit = true;
+    this.cooldown = this.cooldownSeconds;
+    this.pulse = 1;
+    return true;
+  }
+
   extinguish(): void {
     this.lit = false;
     this.pulse = 0.7;

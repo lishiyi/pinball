@@ -154,11 +154,29 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
     const b = sim.world.balls[i]!;
     clearBallRampState(b);
     b.vaultCaptured = false;
+    b.ballistaCaptured = false;
+    b.saucerCaptured = false;
+    b.ballistaCooldown = 0;
+    b.ballistaShotTimer = 0;
+    b.saucerCooldown = 0;
+    b.saucerChargeTimer = 0;
   }
   if (sim.vaultState) {
     sim.vaultState.capturingBall = null;
     sim.vaultState.pendingEjectCount = 0;
     sim.vaultState.ejectDelayTimer = 0;
+  }
+  if (sim.upperBallista && sim.layout.upperBallista) {
+    sim.upperBallista.capturedBallId = null;
+    sim.upperBallista.loadTimer = 0;
+    sim.upperBallista.aimTimer = 0;
+    sim.upperBallista.inputGraceTimer = 0;
+    sim.upperBallista.recoilAnim = 0;
+  }
+  if (sim.upperSaucer) {
+    sim.upperSaucer.capturedBallId = null;
+    sim.upperSaucer.holdTimer = 0;
+    sim.upperSaucer.kickAnim = 0;
   }
 
   sim.arcProjectiles.length = 0;

@@ -31,7 +31,9 @@ import {
   TWIN_DECK_WORLD_HEIGHT,
   type TwinDeckGeometryMetrics,
 } from './tablePresets';
+import type { UpperBallistaDef } from './upperBallista';
 import type { DiverterDef } from './upperDiverter';
+import type { UpperSaucerDef } from './upperSaucer';
 import type { Vec2 } from './vector';
 
 export const TABLE_WIDTH = 360;
@@ -125,6 +127,8 @@ export interface TableLayout {
   readonly elevatedRamps?: readonly ElevatedRampDef[];
   readonly lockVault?: LockVaultDef;
   readonly diverter?: DiverterDef;
+  readonly upperBallista?: UpperBallistaDef;
+  readonly upperSaucer?: UpperSaucerDef;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
   readonly metrics?: TwinDeckGeometryMetrics;
@@ -286,6 +290,8 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     elevatedRamps: preset.elevatedRamps,
     lockVault: preset.lockVault,
     diverter: preset.diverter,
+    upperBallista: preset.upperBallista,
+    upperSaucer: preset.upperSaucer,
     enemyAnchors,
     archPoints: preset.archPoints,
     metrics: preset.metrics,

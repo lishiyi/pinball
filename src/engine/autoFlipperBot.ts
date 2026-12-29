@@ -108,6 +108,22 @@ export function isBallInFlipperStrikeZone(
   return true;
 }
 
+export interface BotAimEnemy {
+  readonly alive: boolean;
+  readonly deck: 'upper' | 'lower';
+  readonly x: number;
+  readonly y: number;
+  readonly chargeProgress: number;
+}
+
+function normalizeAngleNear(angle: number, reference: number): number {
+  let a = angle;
+  const twoPi = Math.PI * 2;
+  while (a - reference > Math.PI) a -= twoPi;
+  while (a - reference < -Math.PI) a += twoPi;
+  return a;
+}
+
 /**
  * Deterministic twin-deck auto-flipper bot used for headless balance runs,
  * E2E verification, and ?debug=1 observation.
@@ -118,6 +134,7 @@ export function computeAutoFlipperInput(
   rng: SeededRng,
   timers: BotTimerState,
   dt: number,
+  enemies?: readonly BotAimEnemy[],
 ): FlipperInput {
   const { ball, balls, layout, plunger } = world;
   const lowerLeft = layout.flippers.left;
@@ -168,7 +185,7 @@ export function computeAutoFlipperInput(
 
   for (let i = 0; i < balls.length; i += 1) {
     const b = balls[i]!;
-    if (b.respawnTimer > 0 || b.inLaunchLane) continue;
+    if (b.respawnTimer > 0 || b.inLaunchLane || b.ballistaCaptured || b.saucerCaptured) continue;
 
     if (
       !wantLeft &&
@@ -269,6 +286,67 @@ export function computeAutoFlipperInput(
       } else {
         timers.botRightHoldTimer = holdSec;
         timers.botRightCooldown = cooldownSec;
+      }
+    }
+  }
+
+  // Upper Sweeping Ballista aiming:
+  // - When upper-deck enemies exist, apply gravity-drop compensation and fire within tight tolerance (<= 0.16 rad normal / 0.10 rad skilled)
+  // - When upper deck is empty, aim toward opposite standup targets / low sweep arc so the ball transitions down to lower-deck enemies instead of looping back into the Saucer
+  const ballista = layout.upperBallista;
+  const ballistaState = world.upperBallistaState;
+  if (
+    ballista &&
+    ballistaState &&
+    ballistaState.capturedBallId !== null &&
+    ballistaState.loadTimer <= 0 &&
+    ballistaState.inputGraceTimer <= 0
+  ) {
+    const midAngle = (ballista.sweepMinAngle + ballista.sweepMaxAngle) * 0.5;
+    let best: BotAimEnemy | null = null;
+    if (enemies && enemies.length > 0) {
+      let bestCharge = -1;
+      let bestDistSq = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < enemies.length; i += 1) {
+        const e = enemies[i]!;
+        if (!e.alive || e.deck !== 'upper') continue;
+        const dSq = (e.x - ballista.pos.x) ** 2 + (e.y - ballista.pos.y) ** 2;
+        if (
+          best === null ||
+          e.chargeProgress > bestCharge + 0.04 ||
+          (Math.abs(e.chargeProgress - bestCharge) <= 0.04 && dSq < bestDistSq)
+        ) {
+          best = e;
+          bestCharge = e.chargeProgress;
+          bestDistSq = dSq;
+        }
+      }
+    }
+
+    let desiredAngle: number;
+    let aimTolerance: number;
+    if (best) {
+      const dist = Math.hypot(best.x - ballista.pos.x, best.y - ballista.pos.y);
+      const flightT = dist / Math.max(400, ballista.launchSpeed);
+      const gravityDrop = 0.5 * 740 * flightT * flightT;
+      const aimY = best.y - gravityDrop;
+      const rawDesired = normalizeAngleNear(
+        Math.atan2(aimY - ballista.pos.y, best.x - ballista.pos.x),
+        midAngle,
+      );
+      desiredAngle = Math.max(ballista.sweepMinAngle, Math.min(ballista.sweepMaxAngle, rawDesired));
+      aimTolerance = isNormal ? 0.16 : 0.1;
+    } else {
+      // Upper deck empty: fire down-left toward opposite standup bank / upper-to-lower drop lane
+      desiredAngle = ballista.sweepMinAngle + 0.08;
+      aimTolerance = 0.2;
+    }
+
+    if (Math.abs(ballistaState.angle - desiredAngle) <= aimTolerance) {
+      if (!world.flippers.left.pressed && timers.botLeftHoldTimer <= 0) {
+        timers.botLeftHoldTimer = 0.06;
+      } else if (!world.flippers.right.pressed && timers.botRightHoldTimer <= 0) {
+        timers.botRightHoldTimer = 0.06;
       }
     }
   }

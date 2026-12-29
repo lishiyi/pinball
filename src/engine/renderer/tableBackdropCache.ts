@@ -3,6 +3,10 @@ import type { SegmentCollider } from '../mechanics/types';
 import type { TableLayout } from '../tableBuilder';
 import { renderElevatedRampOverLayer, renderElevatedRampUnderLayer } from './elevatedRampRenderer';
 import { renderMasterMatrixStatic } from './entities/masterMatrixRenderer';
+import {
+  renderUpperBallistaStatic,
+  renderUpperSaucerStatic,
+} from './entities/upperBallistaSaucerRenderer';
 import { renderUpperDiverterStatic } from './entities/upperDiverterRenderer';
 import { renderLockVaultStatic } from './lockVaultRenderer';
 import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
@@ -1499,6 +1503,12 @@ export function renderStaticTableBackdrop(
   // 7c. Upper Arch Mechanical Diverter static recessed swing track, stop pins & hinge pedestal
   if (layout.diverter) {
     renderUpperDiverterStatic(ctx, layout.diverter, layout.tableNumber);
+  }
+  if (layout.upperBallista) {
+    renderUpperBallistaStatic(ctx, layout.upperBallista, layout.tableNumber);
+  }
+  if (layout.upperSaucer) {
+    renderUpperSaucerStatic(ctx, layout.upperSaucer, layout.tableNumber);
   }
 
   // 7d. Miniature 2.5D Camp Landmark outside campHole safe outer flank (zero collision)

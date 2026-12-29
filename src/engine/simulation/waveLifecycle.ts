@@ -24,6 +24,7 @@ import {
   RANK_KICKBACK_ARC_LEVEL,
   RANK_RAIL_ARC_DAMAGE_MULT,
 } from '../rankSystem';
+import { resetUpperBallistaState } from '../upperBallista';
 import {
   canSafelySwitchDiverter,
   DIVERTER_BLADE_ANIM_SECONDS,
@@ -36,6 +37,7 @@ import {
   type DiverterDef,
   resetDiverterState,
 } from '../upperDiverter';
+import { resetUpperSaucerState } from '../upperSaucer';
 import { clamp } from '../vector';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
@@ -645,6 +647,12 @@ export function resetRoomBall(sim: RoomSimulation): void {
   }
   if (sim.diverter) {
     resetDiverterState(sim.diverter);
+  }
+  if (sim.upperBallista && sim.layout.upperBallista) {
+    resetUpperBallistaState(sim.upperBallista, sim.layout.upperBallista);
+  }
+  if (sim.upperSaucer) {
+    resetUpperSaucerState(sim.upperSaucer);
   }
   resetMasterMatrixState(sim.masterMatrix);
   if (hadUnopenedChest) {

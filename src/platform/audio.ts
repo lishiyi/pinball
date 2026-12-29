@@ -1260,6 +1260,47 @@ export class AudioEngine {
     });
   }
 
+  /** Mechanical ratchet click when a pinball locks into the Upper Sweeping Ballista. */
+  playBallistaLoad(): void {
+    if (!this.canPlayThrottled('ballista-load', 90)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'square', 280, 520, 0, 0.035, 0.13);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 620, 880, 0.032, 0.055, 0.15);
+    });
+  }
+
+  /** Punchy bowstring twang + high-energy release when the Upper Ballista fires an armor-piercing shot. */
+  playBallistaFire(isPierceHit = false): void {
+    const key = isPierceHit ? 'ballista-pierce' : 'ballista-fire';
+    if (!this.canPlayThrottled(key, 95)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      if (isPierceHit) {
+        this.scheduleSfxTone(ctx, dest, 'sawtooth', 840, 1580, 0, 0.065, 0.17);
+        this.scheduleSfxTone(ctx, dest, 'triangle', 1320, 460, 0.015, 0.12, 0.18);
+        return;
+      }
+      this.scheduleSfxTone(ctx, dest, 'sawtooth', 220, 680, 0, 0.07, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 740, 310, 0.02, 0.13, 0.2);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1180, 1680, 0.015, 0.09, 0.11);
+    });
+  }
+
+  /** Electromagnetic suction hum (capture) or crisp saucer solenoid kickout (eject). */
+  playSaucerKickout(isCapture = false): void {
+    const key = isCapture ? 'saucer-capture' : 'saucer-eject';
+    if (!this.canPlayThrottled(key, 90)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      if (isCapture) {
+        this.scheduleSfxTone(ctx, dest, 'sine', 520, 860, 0, 0.09, 0.14);
+        this.scheduleSfxTone(ctx, dest, 'triangle', 340, 560, 0.02, 0.11, 0.12);
+        return;
+      }
+      this.scheduleSfxTone(ctx, dest, 'square', 240, 620, 0, 0.04, 0.15);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 680, 1380, 0.012, 0.11, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1240, 1860, 0.03, 0.1, 0.11);
+    });
+  }
+
   /** Crisp ascending triad chord pluck celebrating a manual Skill Shot hit. */
   playSkillShot(): void {
     if (!this.canPlayThrottled('skill-shot', 140)) return;

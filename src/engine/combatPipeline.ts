@@ -63,6 +63,8 @@ export interface DamageContext {
   readonly divertedStrikeBonus?: number;
   readonly campPrepBonus?: number;
   readonly wizardDirectBonus?: number;
+  readonly ballistaPierceBonus?: number;
+  readonly saucerChargeBonus?: number;
   readonly source?: DamageSource;
 }
 
@@ -246,6 +248,12 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.wizardDirectBonus && ctx.wizardDirectBonus > 0) {
       modifierMult *= 1 + ctx.wizardDirectBonus;
+    }
+    if (!ctx.isSkill && ctx.ballistaPierceBonus && ctx.ballistaPierceBonus > 0) {
+      modifierMult *= 1 + ctx.ballistaPierceBonus;
+    }
+    if (!ctx.isSkill && ctx.saucerChargeBonus && ctx.saucerChargeBonus > 0) {
+      modifierMult *= 1 + ctx.saucerChargeBonus;
     }
 
     const raw = ctx.isSkill

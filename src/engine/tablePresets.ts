@@ -22,10 +22,12 @@ import type {
   StarWheelMechanicConfig,
 } from './mechanics/builtInMechanics';
 import type { SegmentCollider } from './mechanics/types';
+import { buildUpperBallista, type UpperBallistaDef } from './upperBallista';
 import { buildUpperArchDiverter, type DiverterDef } from './upperDiverter';
+import { buildUpperSaucer, type UpperSaucerDef } from './upperSaucer';
 import type { Vec2 } from './vector';
 
-export type { DiverterDef };
+export type { DiverterDef, UpperBallistaDef, UpperSaucerDef };
 
 export const TWIN_DECK_WIDTH = 360;
 export const TWIN_DECK_WORLD_HEIGHT = 1280;
@@ -137,6 +139,8 @@ export interface TwinDeckPresetData {
   readonly elevatedRamps: readonly ElevatedRampDef[];
   readonly lockVault: LockVaultDef;
   readonly diverter: DiverterDef;
+  readonly upperBallista: UpperBallistaDef;
+  readonly upperSaucer: UpperSaucerDef;
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -1074,6 +1078,8 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     elevatedRamps: [buildLowerDeckWireformRamp(1)],
     lockVault: buildLowerDeckLockVault(1),
     diverter: buildUpperArchDiverter(1),
+    upperBallista: buildUpperBallista(1),
+    upperSaucer: buildUpperSaucer(1),
     metrics,
   };
 }
@@ -1097,6 +1103,8 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     elevatedRamps: [buildLowerDeckWireformRamp(2)],
     lockVault: buildLowerDeckLockVault(2),
     diverter: buildUpperArchDiverter(2),
+    upperBallista: buildUpperBallista(2),
+    upperSaucer: buildUpperSaucer(2),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1210,6 +1218,8 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     elevatedRamps: [buildLowerDeckWireformRamp(3)],
     lockVault: buildLowerDeckLockVault(3),
     diverter: buildUpperArchDiverter(3),
+    upperBallista: buildUpperBallista(3),
+    upperSaucer: buildUpperSaucer(3),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1310,6 +1320,8 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     elevatedRamps: [buildLowerDeckWireformRamp(4)],
     lockVault: buildLowerDeckLockVault(4),
     diverter: buildUpperArchDiverter(4),
+    upperBallista: buildUpperBallista(4),
+    upperSaucer: buildUpperSaucer(4),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {

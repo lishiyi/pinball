@@ -48,7 +48,9 @@ import {
   renderSlingshot,
   renderSpinner,
   renderStarWheel,
+  renderUpperBallistaDynamic,
   renderUpperDiverterDynamic,
+  renderUpperSaucerDynamic,
   renderWaveSummonIndicator,
 } from './entityRenderer';
 import type { HudEffectsRenderer } from './hudEffectsRenderer';
@@ -693,6 +695,16 @@ export function renderPinballFrame(
       prepRechargeFraction,
     );
   }
+  if (layout.upperSaucer && sim.upperSaucer) {
+    renderUpperSaucerDynamic(
+      ctx,
+      layout.upperSaucer,
+      sim.upperSaucer,
+      sim.elapsedSeconds,
+      sim.tableNumber,
+      glowCache,
+    );
+  }
   renderCaptureRing(
     ctx,
     sim.captureRing,
@@ -799,6 +811,18 @@ export function renderPinballFrame(
       ctx,
       layout.diverter,
       sim.diverter,
+      sim.elapsedSeconds,
+      sim.tableNumber,
+      glowCache,
+    );
+  }
+
+  // 6a3. Upper Wall-Mounted Sweeping Ballista dynamic bow, aiming chevrons & countdown arc
+  if (layout.upperBallista && sim.upperBallista) {
+    renderUpperBallistaDynamic(
+      ctx,
+      layout.upperBallista,
+      sim.upperBallista,
       sim.elapsedSeconds,
       sim.tableNumber,
       glowCache,

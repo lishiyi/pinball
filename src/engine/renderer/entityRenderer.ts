@@ -38,6 +38,12 @@ export {
   renderStarWheel,
 } from './entities/mechanicEffectsRenderer';
 export {
+  renderUpperBallistaDynamic,
+  renderUpperBallistaStatic,
+  renderUpperSaucerDynamic,
+  renderUpperSaucerStatic,
+} from './entities/upperBallistaSaucerRenderer';
+export {
   renderUpperDiverterDynamic,
   renderUpperDiverterStatic,
 } from './entities/upperDiverterRenderer';

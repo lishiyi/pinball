@@ -106,4 +106,6 @@ export {
   setRoomCameraConfig,
   triggerTableNudge,
 } from './simulation/waveLifecycle';
+export type { UpperBallistaDef, UpperBallistaState } from './upperBallista';
 export type { DiverterDef, DiverterMode, DiverterState } from './upperDiverter';
+export type { UpperSaucerDef, UpperSaucerState } from './upperSaucer';

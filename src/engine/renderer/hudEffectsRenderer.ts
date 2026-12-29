@@ -1096,6 +1096,52 @@ export class HudEffectsRenderer {
         );
         break;
       }
+      case 'ballista-load': {
+        const color = getTableArtTheme(tableNumber).accentBright;
+        this.spawnBurst(event.x, event.y, 8, color, 115);
+        this.spawnRing(event.x, event.y, 8, 28, color, 0.24, 2.0);
+        break;
+      }
+      case 'ballista-fire': {
+        const color = tableNumber === 4 ? '#ffd166' : getTableArtTheme(tableNumber).accentBright;
+        this.spawnBurst(event.x, event.y, 16, color, 220);
+        this.spawnRing(event.x, event.y, 10, 48, color, 0.32, 2.8);
+        this.spawnText(
+          Math.min(256, Math.max(108, event.x - 42)),
+          Math.max(76, event.y - 16),
+          '🏹 弩炮穿甲狙击！',
+          color,
+          1.08,
+          1.0,
+        );
+        break;
+      }
+      case 'ballista-pierce-hit': {
+        this.spawnBurst(event.x, event.y, 18, '#ffd166', 235);
+        this.spawnRing(event.x, event.y, 10, 56, '#ffd166', 0.3, 3.0);
+        break;
+      }
+      case 'saucer-capture': {
+        const color = getTableArtTheme(tableNumber).accent;
+        this.spawnBurst(event.x, event.y, 9, color, 110);
+        this.spawnRing(event.x, event.y, 18, 8, color, 0.26, 2.2);
+        break;
+      }
+      case 'saucer-eject': {
+        const isCombat = event.secondaryValue > 0;
+        const color = isCombat ? getTableArtTheme(tableNumber).accentBright : '#ffd166';
+        this.spawnBurst(event.x, event.y, isCombat ? 16 : 12, color, isCombat ? 210 : 170);
+        this.spawnRing(event.x, event.y, 12, isCombat ? 56 : 44, color, 0.34, 2.8);
+        this.spawnText(
+          event.x,
+          Math.max(72, event.y - 26),
+          isCombat ? '🌀 暗坑蓄力弹射！' : '✨ 暗坑蓄势！',
+          color,
+          1.06,
+          1.0,
+        );
+        break;
+      }
       case 'master-badge-lit': {
         const litCount = Math.max(1, Math.min(5, Math.round(event.value)));
         const badgeLabel =

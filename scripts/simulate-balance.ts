@@ -37,6 +37,8 @@ interface TableMetricBucket {
   totalVaultGateClears: number;
   totalVaultMultiballs: number;
   totalWizardModes: number;
+  totalBallistaFires: number;
+  totalSaucerTriggers: number;
   damageBySource: DamageBySourceStats;
 }
 
@@ -54,6 +56,8 @@ interface ProfileStats {
   totalVaultGateClears: number;
   totalVaultMultiballs: number;
   totalWizardModes: number;
+  totalBallistaFires: number;
+  totalSaucerTriggers: number;
   totalBondStacks: number;
   totalMultiballs: number;
   totalUltCasts: number;
@@ -110,6 +114,8 @@ function makeTableBucket(): TableMetricBucket {
     totalVaultGateClears: 0,
     totalVaultMultiballs: 0,
     totalWizardModes: 0,
+    totalBallistaFires: 0,
+    totalSaucerTriggers: 0,
     damageBySource: makeEmptyDamageStats(),
   };
 }
@@ -149,6 +155,8 @@ function simulateFullRun(
   let totalVaultGateClears = 0;
   let totalVaultMultiballs = 0;
   let totalWizardModes = 0;
+  let totalBallistaFires = 0;
+  let totalSaucerTriggers = 0;
   let totalMultiballs = 0;
   let totalUltCasts = 0;
   let finalRankLevel = 1;
@@ -171,6 +179,8 @@ function simulateFullRun(
   const perTableVaultGates: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableVaultMultiballs: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableWizardModes: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableBallistaFires: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableSaucerTriggers: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
   const perTableFailure: Record<TableNumber, RunFailureReason> = {
@@ -303,6 +313,8 @@ function simulateFullRun(
     const vGates = sim.vaultState?.gateClearsCount ?? 0;
     const vMbs = sim.vaultState?.multiballTriggersCount ?? 0;
     const wizCount = sim.masterMatrix.wizardCompletions;
+    const ballistaCount = sim.upperBallista?.firedCount ?? 0;
+    const saucerCount = sim.upperSaucer?.triggerCount ?? 0;
     totalDurationSec += sim.elapsedSeconds;
     totalDamageTaken += sim.damageTaken;
     totalBreezeNudges += sim.world.breezeCount;
@@ -310,6 +322,8 @@ function simulateFullRun(
     totalVaultGateClears += vGates;
     totalVaultMultiballs += vMbs;
     totalWizardModes += wizCount;
+    totalBallistaFires += ballistaCount;
+    totalSaucerTriggers += saucerCount;
     perTableDuration[tbl] += sim.elapsedSeconds;
     perTableDamage[tbl] += sim.damageTaken;
     perTableNudges[tbl] += sim.world.breezeCount;
@@ -317,6 +331,8 @@ function simulateFullRun(
     perTableVaultGates[tbl] += vGates;
     perTableVaultMultiballs[tbl] += vMbs;
     perTableWizardModes[tbl] += wizCount;
+    perTableBallistaFires[tbl] += ballistaCount;
+    perTableSaucerTriggers[tbl] += saucerCount;
     addDamageStats(totalDamageBySource, sim.damageBySource);
     addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
     finalRankLevel = sim.rankLevel;
@@ -394,6 +410,8 @@ function simulateFullRun(
     totalVaultGateClears,
     totalVaultMultiballs,
     totalWizardModes,
+    totalBallistaFires,
+    totalSaucerTriggers,
     totalMultiballs,
     totalUltCasts,
     finalRankLevel,
@@ -409,6 +427,8 @@ function simulateFullRun(
     perTableVaultGates,
     perTableVaultMultiballs,
     perTableWizardModes,
+    perTableBallistaFires,
+    perTableSaucerTriggers,
     perTableEntered,
     perTableCleared,
     perTableFailure,
@@ -452,6 +472,8 @@ function runBatch(
     totalVaultGateClears: 0,
     totalVaultMultiballs: 0,
     totalWizardModes: 0,
+    totalBallistaFires: 0,
+    totalSaucerTriggers: 0,
     totalBondStacks: 0,
     totalMultiballs: 0,
     totalUltCasts: 0,
@@ -494,6 +516,8 @@ function runBatch(
     stats.totalVaultGateClears += res.totalVaultGateClears;
     stats.totalVaultMultiballs += res.totalVaultMultiballs;
     stats.totalWizardModes += res.totalWizardModes;
+    stats.totalBallistaFires += res.totalBallistaFires;
+    stats.totalSaucerTriggers += res.totalSaucerTriggers;
     stats.totalBondStacks += res.finalBondStacks;
     stats.totalMultiballs += res.totalMultiballs;
     stats.totalUltCasts += res.totalUltCasts;
@@ -531,6 +555,8 @@ function runBatch(
         b.totalVaultGateClears += res.perTableVaultGates[tbl];
         b.totalVaultMultiballs += res.perTableVaultMultiballs[tbl];
         b.totalWizardModes += res.perTableWizardModes[tbl];
+        b.totalBallistaFires += res.perTableBallistaFires[tbl];
+        b.totalSaucerTriggers += res.perTableSaucerTriggers[tbl];
       }
     }
   }
@@ -585,6 +611,10 @@ function printBatch(label: string, s: ProfileStats): string {
     totalTableEntries > 0 ? (s.totalUltCasts / totalTableEntries).toFixed(2) : '0.00';
   const avgRampsPerTable =
     totalTableEntries > 0 ? (s.totalRampCompletions / totalTableEntries).toFixed(2) : '0.00';
+  const avgBallistaPerTable =
+    totalTableEntries > 0 ? (s.totalBallistaFires / totalTableEntries).toFixed(2) : '0.00';
+  const avgSaucerPerTable =
+    totalTableEntries > 0 ? (s.totalSaucerTriggers / totalTableEntries).toFixed(2) : '0.00';
   const avgUltIntervalSec =
     s.totalUltCasts > 0 ? (s.totalElapsedSec / s.totalUltCasts).toFixed(1) : '--';
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
@@ -601,7 +631,7 @@ function printBatch(label: string, s: ProfileStats): string {
   }).join(' | ');
 
   console.log(
-    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | hpDeath=${s.hpDeaths}(${hpDeathRate}%) | to/np=${stallCount}(${stallRate}%,to=${s.timeouts},np=${s.noProgresses}) | med=${medMin}m(clear=${clearMedMin}m) | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | ramp=${avgRampsPerTable}/tbl | avgWizardModesPerRun=${avgWizardModesPerRun} | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
+    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | hpDeath=${s.hpDeaths}(${hpDeathRate}%) | to/np=${stallCount}(${stallRate}%,to=${s.timeouts},np=${s.noProgresses}) | med=${medMin}m(clear=${clearMedMin}m) | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | ramp=${avgRampsPerTable}/tbl | ballista=${avgBallistaPerTable}/tbl | saucer=${avgSaucerPerTable}/tbl | avgWizardModesPerRun=${avgWizardModesPerRun} | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
   console.log(`  ${formatDamageShareLine('DMG ALL', s.damageBySource)}`);
   for (const tbl of ALL_TABLES) {
@@ -610,8 +640,10 @@ function printBatch(label: string, s: ProfileStats): string {
     const tHpD = b.entries > 0 ? ((b.hpDeaths / b.entries) * 100).toFixed(1) : '0.0';
     const tMed = b.durationsSec.length > 0 ? (median(b.durationsSec) / 60).toFixed(2) : '--';
     const tDmg = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '0.0';
+    const tBal = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
+    const tSau = b.entries > 0 ? (b.totalSaucerTriggers / b.entries).toFixed(2) : '0.00';
     console.log(
-      `  T${tbl} (${b.clears}/${b.entries}=${tClear}%, hpDeath=${b.hpDeaths}/${tHpD}%, to=${b.timeouts}, np=${b.noProgresses}, med=${tMed}m, avgDmg=${tDmg}) | ${formatDamageShareLine(`DMG T${tbl}`, b.damageBySource)}`,
+      `  T${tbl} (${b.clears}/${b.entries}=${tClear}%, hpDeath=${b.hpDeaths}/${tHpD}%, to=${b.timeouts}, np=${b.noProgresses}, med=${tMed}m, avgDmg=${tDmg}, bal=${tBal}/tbl, sau=${tSau}/tbl) | ${formatDamageShareLine(`DMG T${tbl}`, b.damageBySource)}`,
     );
   }
 

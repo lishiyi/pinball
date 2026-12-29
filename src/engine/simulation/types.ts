@@ -38,7 +38,9 @@ import type {
 import type { CircleCollider, TableMechanic } from '../mechanics/types';
 import type { PhysicsWorld, ShotZone } from '../physics';
 import type { TableLayout } from '../tableBuilder';
+import type { UpperBallistaState } from '../upperBallista';
 import type { DiverterState } from '../upperDiverter';
+import type { UpperSaucerState } from '../upperSaucer';
 
 export type { BotSkillProfile } from '../autoFlipperBot';
 export type { DamageBySourceStats, DamageSource } from '../combatPipeline';
@@ -571,6 +573,8 @@ export interface RoomSimulation extends BotTimerState {
   vaultSurgeTimer: number;
   vaultSurgeBonus: number;
   readonly diverter: DiverterState | null;
+  readonly upperBallista: UpperBallistaState | null;
+  readonly upperSaucer: UpperSaucerState | null;
   divertedStrikeTimer: number;
   divertedStrikeBoost: number;
   readonly masterMatrix: MasterMatrixState;

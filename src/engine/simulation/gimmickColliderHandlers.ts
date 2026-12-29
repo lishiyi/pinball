@@ -6,7 +6,13 @@ import {
   selectCaptureTarget,
 } from '../captureSystem';
 import { getRankDmgMultiplier } from '../rankSystem';
+import {
+  BALLISTA_PIERCE_DAMAGE_BONUS,
+  BALLISTA_STAGGER_BOSS,
+  BALLISTA_STAGGER_NORMAL,
+} from '../upperBallista';
 import { DIVERTER_BOSS_EXTRA_STAGGER } from '../upperDiverter';
+import { SAUCER_CHARGE_DAMAGE_BONUS } from '../upperSaucer';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
@@ -367,14 +373,31 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.divertedStrikeTimer = 0;
       sim.divertedStrikeBoost = 0;
     }
+    const hadBallistaPierce = enemy.deck === 'upper' && hitBall.ballistaShotTimer > 0;
+    if (hadBallistaPierce) {
+      hitBall.ballistaShotTimer = 0;
+    }
+    const hadSaucerCharge = hitBall.saucerChargeTimer > 0;
+    if (hadSaucerCharge) {
+      hitBall.saucerChargeTimer = 0;
+    }
     const staggerAmount =
       0.12 +
       sim.pipeline.relicSummary.extraStaggerFraction +
       (hadTemperedBall ? 0.15 : 0) +
       (hadRampSurge ? 0.12 : 0) +
-      (hadDivertedStrike && enemy.isBoss ? DIVERTER_BOSS_EXTRA_STAGGER : 0);
-    const highSpeedBreak = impactSpeed >= 1080 || (hadDivertedStrike && !enemy.isBoss);
-    interruptOrStaggerEnemy(sim, enemy, staggerAmount, true, highSpeedBreak);
+      (hadDivertedStrike && enemy.isBoss ? DIVERTER_BOSS_EXTRA_STAGGER : 0) +
+      (hadBallistaPierce ? (enemy.isBoss ? BALLISTA_STAGGER_BOSS : BALLISTA_STAGGER_NORMAL) : 0);
+    const highSpeedBreak =
+      (!enemy.isBoss || !hadBallistaPierce) &&
+      (impactSpeed >= 1080 || (hadDivertedStrike && !enemy.isBoss));
+    const prevEnemyCharge = enemy.chargeProgress;
+    const allowDangerInterrupt = !(hadBallistaPierce && enemy.isBoss);
+    interruptOrStaggerEnemy(sim, enemy, staggerAmount, allowDangerInterrupt, highSpeedBreak);
+    if (hadBallistaPierce && prevEnemyCharge > enemy.chargeProgress + 0.01) {
+      enemy.chargeCutFrom = prevEnemyCharge;
+      enemy.chargeCutTimer = 0.35;
+    }
 
     const activeEnchant = sim.ballEnchantTimer > 0 ? sim.ballEnchantKind : null;
     if (activeEnchant === 'molten-hammer') {
@@ -402,6 +425,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       divertedStrikeBonus: appliedDivertedStrikeBonus,
       campPrepBonus: hasCampPrepBuff ? CAMP_PREP_DIRECT_DAMAGE_BONUS : 0,
       wizardDirectBonus: hasWizardDirectBuff ? WIZARD_DIRECT_DAMAGE_BONUS : 0,
+      ballistaPierceBonus: hadBallistaPierce ? BALLISTA_PIERCE_DAMAGE_BONUS : 0,
+      saucerChargeBonus: hadSaucerCharge ? SAUCER_CHARGE_DAMAGE_BONUS : 0,
     });
 
     applyEnemyDamage(
@@ -415,6 +440,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hadRampSurge ||
         hadVaultSurge ||
         hadDivertedStrike ||
+        hadBallistaPierce ||
+        hadSaucerCharge ||
         hasMoltenVuln ||
         hasCampPrepBuff ||
         hasWizardDirectBuff,
@@ -424,6 +451,17 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hitDirY: enemy.y - hitBall.y,
       },
     );
+
+    if (hadBallistaPierce) {
+      sim.eventBus.push(
+        'ballista-pierce-hit',
+        enemy.x,
+        enemy.y,
+        breakdown.damage,
+        enemy.isBoss ? 1 : 0,
+        enemy.id,
+      );
+    }
 
     // Table-specific Enchanted Ball procs (strictly same-deck)
     if (activeEnchant === 'venom-fire') {

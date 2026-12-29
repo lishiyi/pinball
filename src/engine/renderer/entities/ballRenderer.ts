@@ -408,6 +408,43 @@ export function renderBall(
     ctx.restore();
   }
 
+  // Sharp high-speed piercing slipstream edge for Upper Ballista Piercing Shot (+35% ballDirect)
+  if (ball.ballistaShotTimer > 0 && !isElevated) {
+    const spd = Math.hypot(ball.vx, ball.vy);
+    const velAngle = spd > 15 ? Math.atan2(ball.vy, ball.vx) : -Math.PI * 0.5;
+    ctx.save();
+    ctx.rotate(velAngle);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3.0, -0.78, 0.78);
+    ctx.strokeStyle = 'rgba(255, 232, 138, 0.92)';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    // Crisp spearhead leading glint
+    ctx.beginPath();
+    ctx.moveTo(r + 6.8, 0);
+    ctx.lineTo(r + 1.8, -3.2);
+    ctx.lineTo(r + 2.8, 0);
+    ctx.lineTo(r + 1.8, 3.2);
+    ctx.closePath();
+    ctx.fillStyle = '#fff3b8';
+    ctx.fill();
+    ctx.restore();
+  } else if (ball.saucerChargeTimer > 0 && !isElevated) {
+    const chSpin = elapsedSeconds * 4.8;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.78);
+    for (let i = 0; i < 2; i += 1) {
+      const a0 = chSpin + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 2.6, a0, a0 + 1.05);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Ring L4 (r + 7.2 or r + 4.6): Bubble Shield crisp cyan shell outside inner buff arcs
   if (ball.bubbleShieldTimer > 0) {
     const shieldR = r + (enchantKind || hasRampSurge || hasDivertedStrike ? 7.1 : 4.6);
