@@ -352,7 +352,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       preloadCreatureSprites(Array.from(preloadIds));
 
       const unsubEvents = sim.eventBus.subscribe((event) => {
-        effects.onCombatEvent(event, sim.tableNumber);
+        effects.onCombatEvent(event, sim.tableNumber, sim.leaderColor);
         switch (event.kind) {
           case 'flipper-press':
             audioEngine.playFlipperClick();
@@ -450,10 +450,16 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playCoinChime();
             showToastOnce.current('brazier', zhCN.m25b.toastBrazier);
             break;
+          case 'skill-shot':
+            audioEngine.playSkillShot();
+            break;
+          case 'skill-shot-cycle':
+            audioEngine.playLaneSwitchClick();
+            break;
           case 'rollover-lit':
           case 'capture-throw':
-          case 'skill-shot':
           case 'camp-hole-repeat':
+          case 'camp-hole-prep':
           case 'mycelium-charge':
           case 'guard-post-up':
           case 'pickup-mote':

@@ -64,6 +64,29 @@ export const SPINNER_MAX_BASE_ENERGY_OVERDRIVE = 6;
 export const EMPTY_DECK_FALLBACK_ENERGY = 4;
 export const DMG_TABLE: DamageSource = 'tableMechanic';
 
+/** Skill Shot tuning constants (manual launch only, 3.5s active span). */
+export const SKILL_SHOT_WINDOW_SECONDS = 3.5;
+export const SKILL_SHOT_FLASH_SECONDS = 1.2;
+export const SKILL_SHOT_ENERGY = 10;
+export const SKILL_SHOT_COINS = 6;
+export const SKILL_SHOT_EXTRA_COINS = 6;
+export const SKILL_SHOT_COMBO = 3;
+
+/** Full-HP Camp Prep tuning constants (20s cooldown, 6s +20% ballDirect buff). */
+export const CAMP_PREP_COOLDOWN_SECONDS = 20.0;
+export const CAMP_PREP_BUFF_SECONDS = 6.0;
+export const CAMP_PREP_DIRECT_DAMAGE_BONUS = 0.2;
+export const CAMP_PREP_BUFF_COINS = 5;
+export const CAMP_PREP_COOLDOWN_COINS = 2;
+
+export interface SkillShotState {
+  active: boolean;
+  targetLaneIndex: 0 | 1 | 2;
+  launched: boolean;
+  windowTimer: number;
+  flashTimer: number;
+}
+
 /** Scales ultimate stagger fraction across Lv.1 -> Lv.4 (+12% per level, capped at 0.95). */
 export function getScaledSkillStagger(baseStagger: number, skillLevel: number): number {
   if (baseStagger <= 0) return 0;
@@ -555,6 +578,10 @@ export interface RoomSimulation extends BotTimerState {
   readonly damageBySource: DamageBySourceStats;
   chestBonusCoins: number;
   campHoleHealedThisStage: boolean;
+  /** Remaining cooldown (seconds) before full-HP Camp Prep can trigger again (default 20s). */
+  campPrepCooldown: number;
+  /** Remaining duration (seconds) of Camp Prep +20% ballDirect damage buff (default 6s). */
+  campPrepBuffTimer: number;
   teamDamageFlashSeq: number;
   lastDamageAmount: number;
   elapsedSeconds: number;
@@ -572,8 +599,10 @@ export interface RoomSimulation extends BotTimerState {
   captureProjectile: ActiveCaptureProjectile | null;
   bossSummonCounter: number;
   waveRespawnTimer: number;
+  skillShot: SkillShotState;
   skillShotLaneIndex: number;
   skillShotReady: boolean;
+  prevMainBallAtPlungerRest: boolean;
   prevLeftPressed: boolean;
   prevRightPressed: boolean;
   ballInReturnRailIds: Set<number>;

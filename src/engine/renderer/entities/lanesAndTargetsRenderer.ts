@@ -267,6 +267,8 @@ export function renderDropTarget(
   ctx.restore();
 }
 
+export type CampHoleVisualStatus = 'heal' | 'prep-ready' | 'prep-cooldown' | 'dimmed';
+
 export function renderCampHole(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -277,18 +279,45 @@ export function renderCampHole(
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
+  campStatus?: CampHoleVisualStatus,
+  prepRechargeFraction = 1,
 ): void {
   const theme = getTableArtTheme(tableNumber);
-  const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * 4.4);
-  const pulse = dimmed ? 0.12 : 0.3 + breathe * 0.16 + (holdingBall ? 0.34 : 0);
+  const status: CampHoleVisualStatus = campStatus ?? (dimmed ? 'dimmed' : 'heal');
+  const isPrepReady = status === 'prep-ready';
+  const isPrepCooldown = status === 'prep-cooldown';
+  const isHeal = status === 'heal';
+  const isMuted = status === 'dimmed' || isPrepCooldown;
+
+  const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * (isPrepReady ? 5.2 : 4.4));
+  const ringColor = isPrepReady
+    ? '#ffd166'
+    : isHeal
+      ? '#5bd1a4'
+      : isPrepCooldown
+        ? '#8a99ad'
+        : '#ff9234';
+  const wellGlowColor = isPrepReady ? '#ffd166' : '#ff9234';
+  const pulse = isMuted ? 0.14 : 0.32 + breathe * 0.18 + (holdingBall ? 0.34 : 0);
+
+  // Dynamic warm lantern halo at the adjacent miniature camp landmark post (x + 15.4, y - 16.8)
+  drawAdditiveGlow(
+    ctx,
+    glowCache,
+    x + 15.4,
+    y - 16.8,
+    isPrepReady ? '#ffd166' : '#ffbe55',
+    12,
+    isMuted ? 0.16 : 0.28 + breathe * 0.16,
+  );
 
   drawAdditiveGlow(
     ctx,
     glowCache,
     x,
     y,
-    '#ff9234',
-    radius * (dimmed ? 1.45 : 2.2),
+    wellGlowColor,
+    radius * (isMuted ? 1.45 : 2.25),
     Math.min(0.75, pulse),
   );
 
@@ -297,38 +326,73 @@ export function renderCampHole(
     rivetCount: 4,
     rivetRadius: 1.4,
     rivetOffset: radius + 1.2,
-    lit: holdingBall,
+    lit: holdingBall || isPrepReady,
     outerLip: 2.0,
   });
+
+  // Embedded status ring lamp around camp hole rim (solid arc, zero dashes)
+  ctx.save();
+  if (isPrepCooldown) {
+    drawSolidProgressArc(
+      ctx,
+      x,
+      y,
+      radius + 4.0,
+      Math.max(0, Math.min(1, prepRechargeFraction)),
+      '#ffd166',
+      2.0,
+      'rgba(18, 14, 28, 0.55)',
+    );
+  } else {
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 4.0, 0, Math.PI * 2);
+    ctx.lineWidth = isMuted ? 1.2 : 1.9;
+    ctx.strokeStyle = isMuted
+      ? hexToRgba(ringColor, 0.24)
+      : hexToRgba(ringColor, 0.42 + breathe * 0.44);
+    ctx.stroke();
+    if (isPrepReady) {
+      // Crisp cyan-gold accent counter-arc for clear full-HP Camp Prep distinction
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 4.0, -Math.PI * 0.85, -Math.PI * 0.15);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = hexToRgba('#5bd1a4', 0.48 + breathe * 0.36);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 
   // Multi-layer deep recessed pit with overhanging top-left shadow crescent
   drawRecessedWell(ctx, {
     x,
     y,
     radius: radius - 0.6,
-    rimLight: holdingBall ? '#fff3d4' : theme.metalLight,
+    rimLight: holdingBall ? '#fff3d4' : isPrepReady ? '#ffe8a8' : theme.metalLight,
     rimDark: theme.metalDark,
-    glowColor: '#ff9234',
-    glowAlpha: dimmed ? 0.18 : holdingBall ? 0.92 : 0.64,
+    glowColor: wellGlowColor,
+    glowAlpha: isMuted ? 0.18 : holdingBall ? 0.92 : 0.64,
     swirlAngle: elapsedSeconds * (holdingBall ? 2.4 : 0.8),
-    swirlArms: dimmed ? 0 : 3,
+    swirlArms: isMuted ? 0 : 3,
   });
 
-  // Deep pit bottom breathing warm-orange hearth ember core (replaces raw emoji)
+  // Deep pit bottom breathing warm-orange / gold hearth ember core (replaces raw emoji)
   ctx.save();
   ctx.translate(x, y);
-  const coreR = radius * (dimmed ? 0.34 : 0.44 + breathe * 0.08);
+  const coreR = radius * (isMuted ? 0.34 : 0.44 + breathe * 0.08);
   const coreGrad = ctx.createRadialGradient(0, 0.5, 0.6, 0, 0.5, coreR);
-  coreGrad.addColorStop(0, dimmed ? 'rgba(255, 224, 178, 0.55)' : '#fff9e0');
-  coreGrad.addColorStop(0.42, dimmed ? 'rgba(255, 146, 52, 0.38)' : '#ff9f43');
-  coreGrad.addColorStop(0.82, dimmed ? 'rgba(120, 42, 16, 0.25)' : '#b83b14');
+  coreGrad.addColorStop(0, isMuted ? 'rgba(255, 224, 178, 0.55)' : '#fff9e0');
+  coreGrad.addColorStop(
+    0.42,
+    isMuted ? 'rgba(255, 146, 52, 0.38)' : isPrepReady ? '#ffd166' : '#ff9f43',
+  );
+  coreGrad.addColorStop(0.82, isMuted ? 'rgba(120, 42, 16, 0.25)' : '#b83b14');
   coreGrad.addColorStop(1, 'rgba(20, 8, 6, 0)');
   ctx.beginPath();
   ctx.arc(0, 0.5, coreR, 0, Math.PI * 2);
   ctx.fillStyle = coreGrad;
   ctx.fill();
 
-  if (!dimmed) {
+  if (!isMuted) {
     // Miniature layered campfire flame tongue rising from pit hearth
     const sway = Math.sin(elapsedSeconds * 9.5) * 1.35;
     ctx.beginPath();
@@ -336,7 +400,7 @@ export function renderCampHole(
     ctx.bezierCurveTo(4.2, 3.6, 3.8, -1.2, sway, -6.2 - breathe * 1.4);
     ctx.bezierCurveTo(-3.8, -1.2, -4.2, 3.6, 0, 4.2);
     ctx.closePath();
-    ctx.fillStyle = '#ff9234';
+    ctx.fillStyle = isPrepReady ? '#ffd166' : '#ff9234';
     ctx.fill();
 
     ctx.beginPath();
@@ -349,13 +413,15 @@ export function renderCampHole(
   }
   ctx.restore();
 
+  const tagLabel = isPrepReady ? '整备' : isPrepCooldown ? '蓄能' : isHeal ? '回血' : '上射';
+  const tagTone = isPrepReady || isHeal ? 'loot' : 'muted';
   drawGimmickTag(
     ctx,
     x,
     y + radius + 9,
-    dimmed ? '上射' : '回血',
-    dimmed ? 'muted' : 'loot',
-    '#ff9f43',
+    tagLabel,
+    tagTone,
+    isPrepReady ? '#ffd166' : isHeal ? '#5bd1a4' : '#ff9f43',
   );
 }
 

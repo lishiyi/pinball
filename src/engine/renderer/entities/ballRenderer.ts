@@ -27,6 +27,7 @@ export function renderBall(
   ambientLightStrength = 0,
   hasRampSurge = false,
   hasDivertedStrike = false,
+  hasCampPrepBuff = false,
 ): void {
   if (ball.respawnTimer > 0) return;
 
@@ -336,6 +337,23 @@ export function renderBall(
         ctx.arc(0, 0, outerFlowR + (hasRampSurge ? 0.6 : 0), a0, a0 + 0.95);
         ctx.stroke();
       }
+    }
+    ctx.restore();
+  }
+
+  // Restrained warm-gold sharpened edge rim when Camp Prep (+20% ballDirect) is active
+  if (hasCampPrepBuff && !isElevated) {
+    const prepSpin = -elapsedSeconds * 4.4;
+    const prepR = r + (tempered ? 3.2 : 2.1);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(255, 214, 102, 0.74)';
+    for (let i = 0; i < 2; i += 1) {
+      const a0 = prepSpin + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(0, 0, prepR, a0, a0 + 1.25);
+      ctx.stroke();
     }
     ctx.restore();
   }

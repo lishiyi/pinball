@@ -30,7 +30,16 @@ import {
   handleOrbitCrossShot,
   triggerCrossShot,
 } from './echoAndShots';
-import { DMG_TABLE, EMPTY_DECK_FALLBACK_ENERGY, type RoomSimulation } from './types';
+import {
+  DMG_TABLE,
+  EMPTY_DECK_FALLBACK_ENERGY,
+  type RoomSimulation,
+  SKILL_SHOT_COINS,
+  SKILL_SHOT_COMBO,
+  SKILL_SHOT_ENERGY,
+  SKILL_SHOT_EXTRA_COINS,
+  SKILL_SHOT_FLASH_SECONDS,
+} from './types';
 
 export interface ColliderHitContext {
   sim: RoomSimulation;
@@ -57,6 +66,28 @@ function activateGuardPost(sim: RoomSimulation): void {
     ejectBallsFromGuardPost(sim.world, gpVis.x, gpVis.y, gpVis.radius);
   }
   sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, dur, 0, sim.guardPost.id);
+}
+
+/**
+ * Arms the first relightable outlane kickback (prioritizing left then right) without
+ * granting fallback coins/energy. Used by Skill Shot & Camp Prep tactical rewards.
+ */
+export function armUnlitKickback(sim: RoomSimulation): boolean {
+  const target =
+    sim.kickbacks.find((k) => k.side === 'left' && k.canRelight()) ??
+    sim.kickbacks.find((k) => k.side === 'right' && k.canRelight());
+  if (target?.arm(false)) {
+    sim.eventBus.push(
+      'kickback-armed',
+      target.x,
+      target.y,
+      1,
+      target.side === 'left' ? 0 : 1,
+      target.id,
+    );
+    return true;
+  }
+  return false;
 }
 
 export function tryArmKickback(sim: RoomSimulation, side: 'left' | 'right' | 'auto'): boolean {
@@ -317,11 +348,34 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     const litCount = sim.rollovers.filter((r) => r.isLit()).length;
     sim.eventBus.push('rollover-lit', collider.x, collider.y, litCount, 3, collider.id);
 
-    if (sim.skillShotReady && laneIdx === sim.skillShotLaneIndex) {
+    if (
+      sim.skillShot.active &&
+      sim.skillShot.launched &&
+      sim.skillShot.windowTimer > 0 &&
+      laneIdx === sim.skillShot.targetLaneIndex
+    ) {
+      sim.skillShot.active = false;
+      sim.skillShot.launched = false;
+      sim.skillShot.windowTimer = 0;
+      sim.skillShot.flashTimer = SKILL_SHOT_FLASH_SECONDS;
       sim.skillShotReady = false;
-      addCombo(sim, 3, { deck: 'upper' });
-      addSquadEnergy(sim, 16);
-      sim.eventBus.push('skill-shot', collider.x, collider.y, 1, laneIdx, collider.id);
+
+      addSquadEnergy(sim, SKILL_SHOT_ENERGY);
+      sim.chestBonusCoins += SKILL_SHOT_COINS;
+      addCombo(sim, SKILL_SHOT_COMBO, { deck: 'upper' });
+
+      const armedKickback = armUnlitKickback(sim);
+      if (!armedKickback) {
+        sim.chestBonusCoins += SKILL_SHOT_EXTRA_COINS;
+      }
+      sim.eventBus.push(
+        'skill-shot',
+        collider.x,
+        collider.y,
+        armedKickback ? 1 : 0,
+        laneIdx,
+        collider.id,
+      );
     }
 
     if (sim.rollovers.length > 0 && sim.rollovers.every((r) => r.isLit())) {

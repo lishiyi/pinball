@@ -25,7 +25,7 @@ function getFirstVisitCards(tableNumber: TableNumber): readonly GuideCard[] {
       icon: '🚀',
       accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
       title: '发球：按住蓄力或轻点发射',
-      body: `按住右侧发球槽蓄力松手（或轻点）即可发射弹珠，瞄准顶部发光 ${topIcon} 通道可触发破防加分。`,
+      body: `按住右侧发球槽蓄力松手（或轻点）即可发射弹珠；发球前可按挡板切换顶部高亮 ${topIcon} 星灯，开球直入触发精准发球奖励。`,
     },
     {
       icon: '🕹️',
@@ -74,7 +74,7 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
           ? 'bg-[#ff8c2e]/25 border-[#ff8c2e]/65'
           : 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
       title: `第 ${tableNumber} 台 · 3 波连续作战`,
-      body: `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接；每清一波回 1❤ 并自动存档，整台通关后进跨台营地整备。`,
+      body: `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接；每清一波回 1❤ 并自动存档，整台通关后进跨台营地整备。发球前可按挡板切换顶部高亮星灯，开球直入触发精准发球奖励。`,
     },
     {
       icon: '⬆️',
@@ -101,7 +101,7 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
       icon: '❤️',
       accent: 'bg-[#ff7eb6]/22 border-[#ff7eb6]/60',
       title: '生命与捕获规则',
-      body: '单球下层漏底或同层敌怪红圈蓄满会扣心；左右外道配单次救球弹射（左路默认就绪），清侧靶、破降靶门或亮满顶部通道灯可重充，与中缝护柱共同防漏球。上层怪冒粉色 💖 时撞击捕获环即可收服，捕获瞬间即永久入图鉴！',
+      body: '单球下层漏底或同层敌怪红圈蓄满会扣心；左右外道配单次救球弹射（左路默认就绪），清侧靶、破降靶门或亮满顶部通道灯可重充，与中缝护柱共同防漏球。满血进入右下营地洞可触发营地整备（点亮救球或短暂强化撞击）。上层怪冒粉色 💖 时撞击捕获环即可收服，捕获瞬间即永久入图鉴！',
     },
   ];
 }

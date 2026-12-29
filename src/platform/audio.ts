@@ -1260,6 +1260,28 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp ascending triad chord pluck celebrating a manual Skill Shot hit. */
+  playSkillShot(): void {
+    if (!this.canPlayThrottled('skill-shot', 140)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const degrees = [0, 4, 7, 12];
+      degrees.forEach((deg, idx) => {
+        const f = this.getActiveScaleFreq(deg, 1);
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.015, idx * 0.038, 0.16, 0.17);
+        this.scheduleSfxTone(ctx, dest, 'sine', f * 2, f * 2.02, idx * 0.038, 0.11, 0.09);
+      });
+    });
+  }
+
+  /** Ultra-light acrylic light-pane switch tick when cycling Skill Shot target lanes pre-launch. */
+  playLaneSwitchClick(): void {
+    if (!this.canPlayThrottled('lane-switch', 45)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'triangle', 1320, 920, 0, 0.028, 0.09);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1980, 1680, 0.004, 0.024, 0.06);
+    });
+  }
+
   private scheduleBgmWindow(): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmGain || !this.bgmRuntime || this.ctx.state !== 'running') {

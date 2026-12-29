@@ -33,7 +33,12 @@ import {
 } from './dungeonObjects';
 import { findPriorityAliveEnemy } from './echoAndShots';
 import type { ColliderHitContext } from './tableColliderHandlers';
-import { DMG_TABLE, EMPTY_DECK_FALLBACK_ENERGY, type SimEnemy } from './types';
+import {
+  CAMP_PREP_DIRECT_DAMAGE_BONUS,
+  DMG_TABLE,
+  EMPTY_DECK_FALLBACK_ENERGY,
+  type SimEnemy,
+} from './types';
 
 export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
   const { sim, collider, impactSpeed, hitBall, hitDeck, triggered } = ctx;
@@ -365,6 +370,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       enemy.moltenVulnerableTimer = 4.0;
     }
     const hasMoltenVuln = enemy.moltenVulnerableTimer > 0;
+    const hasCampPrepBuff = sim.campPrepBuffTimer > 0;
     const isHighSpeedCrit = impactSpeed >= 940;
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
@@ -382,6 +388,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       moltenVulnBonus: hasMoltenVuln ? 0.25 : 0,
       rampSurgeBonus: appliedRampSurgeBonus + appliedVaultSurgeBonus,
       divertedStrikeBonus: appliedDivertedStrikeBonus,
+      campPrepBonus: hasCampPrepBuff ? CAMP_PREP_DIRECT_DAMAGE_BONUS : 0,
     });
 
     applyEnemyDamage(
@@ -395,7 +402,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hadRampSurge ||
         hadVaultSurge ||
         hadDivertedStrike ||
-        hasMoltenVuln,
+        hasMoltenVuln ||
+        hasCampPrepBuff,
       'ballDirect',
       {
         hitDirX: enemy.x - hitBall.x,

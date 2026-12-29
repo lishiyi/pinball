@@ -24,6 +24,8 @@ export function renderRollover(
   glowCache: OffscreenGlowCache,
   smoothedGlow?: number,
   highlightLit = false,
+  elapsedSeconds = 0,
+  skillShotFlash = 0,
 ): void {
   const label = visual.label ?? '★';
   const accent = label === '💎' ? '#6ec8ff' : label === '✦' ? '#cfa3ff' : '#ffbe55';
@@ -36,15 +38,17 @@ export function renderRollover(
         : visual.pulse * 0.6;
   const effectivePulse = highlightLit ? Math.max(visual.pulse, 0.45) : visual.pulse;
 
-  if (effectiveLit || effectiveIntensity > 0.05) {
+  if (effectiveLit || effectiveIntensity > 0.05 || skillShotFlash > 0) {
     drawGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
-      accent,
-      visual.radius * 2.2,
-      Math.max(effectiveIntensity * 0.52, effectiveLit ? 0.48 : 0) + effectivePulse * 0.35,
+      highlightLit || skillShotFlash > 0 ? '#ffd166' : accent,
+      visual.radius * (highlightLit || skillShotFlash > 0 ? 2.85 : 2.2),
+      Math.max(effectiveIntensity * 0.52, effectiveLit ? 0.48 : 0) +
+        effectivePulse * 0.35 +
+        skillShotFlash * 0.35,
     );
   }
 
@@ -53,7 +57,7 @@ export function renderRollover(
     x: visual.x,
     y: visual.y,
     radius: visual.radius,
-    color: accent,
+    color: highlightLit ? '#ffd166' : accent,
     lit: effectiveLit,
     intensity: effectiveIntensity,
     shape: 'circle',
@@ -62,6 +66,45 @@ export function renderRollover(
     scaleX: pulseScale,
     scaleY: pulseScale,
   });
+
+  // Active Skill Shot pulsing warm-gold guide chevron arrow & crisp outer ring above target lane
+  if (highlightLit || skillShotFlash > 0) {
+    const bob = Math.sin(elapsedSeconds * 8.2) * 2.2;
+    const pulse = 0.55 + 0.45 * Math.sin(elapsedSeconds * 8.2);
+    const ringAlpha = highlightLit ? 0.42 + pulse * 0.42 : Math.min(0.9, skillShotFlash);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(
+      visual.x,
+      visual.y,
+      visual.radius + 3.4 + (highlightLit ? pulse * 1.1 : 1.8),
+      0,
+      Math.PI * 2,
+    );
+    ctx.strokeStyle = hexToRgba('#ffd166', ringAlpha);
+    ctx.lineWidth = highlightLit ? 1.5 : 2.1;
+    ctx.stroke();
+
+    if (highlightLit) {
+      const ay = visual.y - visual.radius - 9.5 + bob;
+      ctx.translate(visual.x, ay);
+      ctx.fillStyle = hexToRgba('#ffd166', 0.78 + pulse * 0.22);
+      ctx.strokeStyle = '#24142c';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(0, 5.4);
+      ctx.lineTo(5.6, -2.2);
+      ctx.lineTo(2.1, -2.2);
+      ctx.lineTo(2.1, -5.8);
+      ctx.lineTo(-2.1, -5.8);
+      ctx.lineTo(-2.1, -2.2);
+      ctx.lineTo(-5.6, -2.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 export function renderMushroomBumper(
@@ -688,13 +731,17 @@ export function renderPlunger(
   ctx.roundRect(cx - 9.5 + 1.8, headY - 4.5 + 2.5, 19, 8.5, 3.5);
   ctx.fill();
 
+  const inSweetSpot = inLaunchLane && plunger.charge >= 0.65 && plunger.charge <= 0.85;
   const headGrad = ctx.createLinearGradient(cx - 10, headY - 5, cx + 10, headY + 4);
-  headGrad.addColorStop(0, theme.metalHighlight);
-  headGrad.addColorStop(0.45, plunger.charge > 0.65 ? '#ff7b6b' : theme.metalLight);
+  headGrad.addColorStop(0, inSweetSpot ? '#fff6d0' : theme.metalHighlight);
+  headGrad.addColorStop(
+    0.45,
+    inSweetSpot ? '#ffd166' : plunger.charge > 0.65 ? '#ff7b6b' : theme.metalLight,
+  );
   headGrad.addColorStop(1, theme.metalDark);
   ctx.fillStyle = headGrad;
-  ctx.strokeStyle = '#1a1122';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = inSweetSpot ? '#ffd166' : '#1a1122';
+  ctx.lineWidth = inSweetSpot ? 1.65 : 1.4;
   ctx.beginPath();
   ctx.roundRect(cx - 10, headY - 5, 20, 8, 3.5);
   ctx.fill();

@@ -15,6 +15,7 @@ import {
   SHADOW_OFFSET_Y,
   type TableArtTheme,
 } from './playfieldInserts';
+import { drawCampLandmarkStatic, drawPlayfieldShotGuideRibbons } from './tableGuidesRenderer';
 import {
   applyProceduralMicroTexture,
   drawInnerCabinetSideBlades,
@@ -1047,6 +1048,25 @@ function drawApronAndLaunchLane(
     ctx.stroke();
   }
 
+  // Skill Shot sweet-spot warm-gold gauge bracket (65%-85% plunger pull zone)
+  const sweetTopY = ll.restY + 12 + 0.65 * 18;
+  const sweetBotY = ll.restY + 12 + 0.85 * 18;
+  ctx.fillStyle = 'rgba(255, 209, 102, 0.24)';
+  ctx.fillRect(ll.dividerX + 1.5, sweetTopY, 5.5, sweetBotY - sweetTopY);
+  ctx.fillRect(ll.rightX - 7, sweetTopY, 5.5, sweetBotY - sweetTopY);
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.82)';
+  ctx.lineWidth = 1.35;
+  ctx.beginPath();
+  ctx.moveTo(ll.dividerX + 2, sweetTopY);
+  ctx.lineTo(ll.dividerX + 8.5, sweetTopY);
+  ctx.moveTo(ll.dividerX + 2, sweetBotY);
+  ctx.lineTo(ll.dividerX + 8.5, sweetBotY);
+  ctx.moveTo(ll.rightX - 8.5, sweetTopY);
+  ctx.lineTo(ll.rightX - 2, sweetTopY);
+  ctx.moveTo(ll.rightX - 8.5, sweetBotY);
+  ctx.lineTo(ll.rightX - 2, sweetBotY);
+  ctx.stroke();
+
   // Floor end-stop metallic plate inside launch lane
   const floorGrad = ctx.createLinearGradient(ll.dividerX, ll.floorY, ll.rightX, h);
   floorGrad.addColorStop(0, theme.metalLight);
@@ -1436,6 +1456,9 @@ export function renderStaticTableBackdrop(
   // 2. Under-glass perimeter vignette & center focus depth
   drawUnderGlassVignette(ctx, layout);
 
+  // 2b. Embedded low-saturation floor shot-guide ribbons (above base/wear/scrim, below walls & entities)
+  drawPlayfieldShotGuideRibbons(ctx, layout, theme);
+
   // 3. Solid cabinet outer frame, arch surround, rivets & 2.5D inner cabinet side blades
   drawCabinetOuterFrame(ctx, layout, theme);
   drawInnerCabinetSideBlades(ctx, layout, theme);
@@ -1461,6 +1484,9 @@ export function renderStaticTableBackdrop(
   if (layout.diverter) {
     renderUpperDiverterStatic(ctx, layout.diverter, layout.tableNumber);
   }
+
+  // 7d. Miniature 2.5D Camp Landmark outside campHole safe outer flank (zero collision)
+  drawCampLandmarkStatic(ctx, layout, theme);
 
   // 8. Four-layer 3D static walls & dome-head metallic post caps
   drawFourLayerStaticWalls(ctx, layout, theme);

@@ -3,6 +3,8 @@ import {
   CAMP_HOLE_HEAL_HP,
   CAMP_HOLE_REPEAT_ENERGY,
   DRAIN_DAMAGE_HP,
+  HP_PER_HALF_HEART,
+  roundToHalfHeart,
 } from '../../data/biomes';
 import { getCreature, getScaledSkillEnergyCost } from '../../data/creatures';
 import { computeAutoFlipperInput } from '../autoFlipperBot';
@@ -46,15 +48,27 @@ import {
   spawnSealedDungeonChest,
 } from './dungeonObjects';
 import { handleGimmickOrEnemyHit } from './gimmickColliderHandlers';
-import { type ColliderHitContext, handleTableColliderHit } from './tableColliderHandlers';
 import {
+  armUnlitKickback,
+  type ColliderHitContext,
+  handleTableColliderHit,
+} from './tableColliderHandlers';
+import {
+  CAMP_PREP_BUFF_COINS,
+  CAMP_PREP_BUFF_SECONDS,
+  CAMP_PREP_COOLDOWN_COINS,
+  CAMP_PREP_COOLDOWN_SECONDS,
   type RoomSimulation,
+  SKILL_SHOT_WINDOW_SECONDS,
   SPINNER_MAX_BASE_ENERGY_NORMAL,
   SPINNER_MAX_BASE_ENERGY_OVERDRIVE,
 } from './types';
 import {
+  armManualSkillShot,
   checkRoomOrWaveCleared,
   clearSingleBallTrail,
+  clearSkillShot,
+  cycleSkillShotTargetLane,
   handleDiverterFrontDeflect,
   handleDiverterOrbitPass,
   handleElevatedRampComplete,
@@ -150,26 +164,34 @@ export function stepRoomFrame(
     return 0;
   }
 
-  // Re-arm Skill Shot when sole ball returns to plunger rest
-  if (sim.world.ball.atPlungerRest) {
-    sim.skillShotReady = true;
+  // Re-arm Skill Shot ONLY on rising edge when a sole primary ball settles at manual plunger rest
+  // (never triggered by Lock 1 or 5s Ball Saver auto-plunge, which spawn with atPlungerRest === false)
+  const atManualPlungerRest =
+    sim.world.balls.length === 1 && sim.world.ball.atPlungerRest && !sim.world.ball.isGhost;
+  if (atManualPlungerRest && !sim.prevMainBallAtPlungerRest && !sim.skillShot.active) {
+    armManualSkillShot(sim);
   }
 
-  // Lane Change: rising edge of left/right input rotates top ★ rollovers & Skill Shot target
-  if (!sim.autoFlipperBot && !sim.world.ball.atPlungerRest) {
-    if (sim.controlMode === 'one-hand') {
-      if (
-        (manualInput.leftPressed && !sim.prevLeftPressed) ||
-        (manualInput.rightPressed && !sim.prevRightPressed)
-      ) {
-        rotateRollovers(sim, 1);
+  // Lane Change: rising edge of left/right input rotates top ★ rollovers & Skill Shot target.
+  // While waiting at plunger rest (skillShot.active && !skillShot.launched), flipper taps cycle targetLaneIndex.
+  const leftRising = manualInput.leftPressed && !sim.prevLeftPressed;
+  const rightRising = manualInput.rightPressed && !sim.prevRightPressed;
+  if (!sim.autoFlipperBot && (leftRising || rightRising)) {
+    const preLaunchCycleOnly =
+      sim.world.ball.atPlungerRest && sim.skillShot.active && !sim.skillShot.launched;
+    if (preLaunchCycleOnly) {
+      if (sim.controlMode === 'one-hand') {
+        cycleSkillShotTargetLane(sim, 1);
+      } else {
+        if (leftRising) cycleSkillShotTargetLane(sim, -1);
+        if (rightRising) cycleSkillShotTargetLane(sim, 1);
       }
-    } else {
-      if (manualInput.leftPressed && !sim.prevLeftPressed) {
-        rotateRollovers(sim, -1);
-      }
-      if (manualInput.rightPressed && !sim.prevRightPressed) {
+    } else if (!sim.world.ball.atPlungerRest) {
+      if (sim.controlMode === 'one-hand') {
         rotateRollovers(sim, 1);
+      } else {
+        if (leftRising) rotateRollovers(sim, -1);
+        if (rightRising) rotateRollovers(sim, 1);
       }
     }
   }
@@ -211,6 +233,7 @@ export function stepRoomFrame(
 
   const { mechanicByColliderId } = sim;
   const prevDrainCount = sim.world.drainCount;
+  const wasSkillShotLaunchedPreStep = sim.skillShot.active && sim.skillShot.launched;
 
   let steps = 0;
   sim.isSteppingPhysics = true;
@@ -230,15 +253,56 @@ export function stepRoomFrame(
           sim.gravityWell?.applyForceToBall(ball, subDt);
           stepOutlaneKickbacksForBall(sim, ball, subDt);
         },
+        onFlipperContact: (_side, isLower) => {
+          if (isLower && sim.skillShot.active && sim.skillShot.launched) {
+            clearSkillShot(sim);
+          }
+        },
+        onLaunchLaneExit: (ball) => {
+          if (sim.skillShot.active && !sim.skillShot.launched && ball.respawnTimer <= 0) {
+            sim.skillShot.launched = true;
+            sim.skillShot.windowTimer = SKILL_SHOT_WINDOW_SECONDS;
+          }
+        },
         onCampHoleTrigger: (_ball, isFirstHealMode) => {
           if (sim.status !== 'playing') return;
-          if (isFirstHealMode && !sim.campHoleHealedThisStage) {
-            sim.hp = Math.min(sim.maxHp, sim.hp + CAMP_HOLE_HEAL_HP);
-            addSquadEnergy(sim, CAMP_HOLE_FIRST_ENERGY);
-            sim.campHoleHealedThisStage = true;
-            sim.world.campHoleInstantEject = true;
+          const hole = sim.layout.campHole;
+          const hx = hole?.x ?? 268;
+          const hy = hole?.y ?? 956;
+          const hid = hole?.id ?? 'camp-hole';
+
+          if (sim.hp < sim.maxHp) {
+            // Preserve existing 5-HP atomic (+10 HP / +1 heart) first-visit heal per stage
+            if (isFirstHealMode && !sim.campHoleHealedThisStage) {
+              const healHp = roundToHalfHeart(CAMP_HOLE_HEAL_HP, HP_PER_HALF_HEART);
+              sim.hp = Math.min(sim.maxHp, sim.hp + healHp);
+              addSquadEnergy(sim, CAMP_HOLE_FIRST_ENERGY);
+              sim.campHoleHealedThisStage = true;
+              sim.world.campHoleInstantEject = true;
+              sim.eventBus.push('camp-hole-enter', hx, hy, healHp, CAMP_HOLE_FIRST_ENERGY, hid);
+            } else {
+              addSquadEnergy(sim, CAMP_HOLE_REPEAT_ENERGY);
+              sim.eventBus.push('camp-hole-repeat', hx, hy, CAMP_HOLE_REPEAT_ENERGY, 0, hid);
+            }
+            return;
+          }
+
+          // Full HP: Camp Prep (20s cooldown) -> arm 1 unlit kickback OR grant 6s +20% ballDirect buff +5 coins
+          if (sim.campPrepCooldown <= 0) {
+            sim.campPrepCooldown = CAMP_PREP_COOLDOWN_SECONDS;
+            const armedKickback = armUnlitKickback(sim);
+            if (armedKickback) {
+              sim.eventBus.push('camp-hole-prep', hx, hy, 1, 0, hid);
+            } else {
+              sim.campPrepBuffTimer = CAMP_PREP_BUFF_SECONDS;
+              sim.chestBonusCoins += CAMP_PREP_BUFF_COINS;
+              sim.eventBus.push('camp-hole-prep', hx, hy, 2, CAMP_PREP_BUFF_COINS, hid);
+            }
           } else {
-            addSquadEnergy(sim, CAMP_HOLE_REPEAT_ENERGY);
+            // Cooling down at full HP: lightweight +2 coins & +1 combo feedback without resetting buff
+            sim.chestBonusCoins += CAMP_PREP_COOLDOWN_COINS;
+            addCombo(sim, 1, { deck: 'lower' });
+            sim.eventBus.push('camp-hole-prep', hx, hy, 0, CAMP_PREP_COOLDOWN_COINS, hid);
           }
         },
         onRampEnter: (ball, ramp, approachSpeed) => {
@@ -356,6 +420,21 @@ export function stepRoomFrame(
   }
   if (sim.temperedBallTimer > 0) {
     sim.temperedBallTimer = Math.max(0, sim.temperedBallTimer - simDt);
+  }
+  if (sim.campPrepCooldown > 0) {
+    sim.campPrepCooldown = Math.max(0, sim.campPrepCooldown - simDt);
+  }
+  if (sim.campPrepBuffTimer > 0) {
+    sim.campPrepBuffTimer = Math.max(0, sim.campPrepBuffTimer - simDt);
+  }
+  if (sim.skillShot.flashTimer > 0) {
+    sim.skillShot.flashTimer = Math.max(0, sim.skillShot.flashTimer - simDt);
+  }
+  if (wasSkillShotLaunchedPreStep && sim.skillShot.active && sim.skillShot.launched) {
+    sim.skillShot.windowTimer = Math.max(0, sim.skillShot.windowTimer - simDt);
+    if (sim.skillShot.windowTimer === 0) {
+      clearSkillShot(sim);
+    }
   }
   if (sim.bellowsBoostTimer > 0) {
     sim.bellowsBoostTimer = Math.max(0, sim.bellowsBoostTimer - simDt);
@@ -563,6 +642,7 @@ export function stepRoomFrame(
 
   // Handle lower-deck drain penalty (with bubble_charm free drain save)
   if (sim.world.drainCount > prevDrainCount) {
+    clearSkillShot(sim);
     if (sim.freeDrainSavesLeft > 0) {
       sim.freeDrainSavesLeft -= 1;
       sim.eventBus.push('bubble-saved', sim.layout.playfieldCenterX, sim.layout.height - 20, 1);
@@ -801,10 +881,11 @@ export function stepRoomFrame(
   sim.lockedCaptureTargetId = postTarget?.id ?? null;
   sim.captureRing.setAvailable(postTarget !== null);
 
-  // Clear Skill Shot grace once ball drops to lower half of upper deck
-  if (sim.skillShotReady && !sim.world.ball.inLaunchLane && sim.world.ball.y > 260) {
-    sim.skillShotReady = false;
-  }
+  // Mirror Skill Shot state for legacy HUD/debug fields and track manual plunger rest edge
+  sim.skillShotLaneIndex = sim.skillShot.targetLaneIndex;
+  sim.skillShotReady = sim.skillShot.active;
+  sim.prevMainBallAtPlungerRest =
+    sim.world.balls.length === 1 && sim.world.ball.atPlungerRest && !sim.world.ball.isGhost;
 
   // Update twin-deck camera with hysteresis & one-way launch climb
   updateCameraState(sim.camera, sim.world.balls, simDt);

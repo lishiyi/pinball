@@ -173,6 +173,10 @@ export interface PhysicsContactCallback {
     ball: BallState,
   ) => void;
   onFlipperHit?: (side: 'left' | 'right', shotZone: ShotZone, exitSpeed: number) => void;
+  /** Observational callback firing on any ball-flipper contact (active or resting) without altering physics. */
+  onFlipperContact?: (side: 'left' | 'right', isLower: boolean, ball: BallState) => void;
+  /** Observational callback firing at the exact 480Hz substep a ball exits the launch lane. */
+  onLaunchLaneExit?: (ball: BallState) => void;
   onCampHoleTrigger?: (ball: BallState, isFirstHealMode: boolean) => void;
   /** Optional 480Hz substep force hook for pure force fields (Spore Geyser, Gravity Well). */
   onSubstepForce?: (ball: BallState, dt: number) => void;
@@ -1266,6 +1270,9 @@ function collideBallWithFlipper(
     return;
   }
 
+  const isLowerFlipper = !world.layout.isTwinDeck || flipper.pivot.y >= 640;
+  callback?.onFlipperContact?.(flipper.side, isLowerFlipper, ball);
+
   const tx = -ny;
   const ty = nx;
   const relVt = relVx * tx + relVy * ty;
@@ -2061,7 +2068,9 @@ export function stepPhysics(
           ball.vy = 0;
           ball.campHoldTimer = campHole.holdSeconds;
           resetBallLoopTracker(ball);
-          eventBus?.push('camp-hole-enter', campHole.x, campHole.y, 12, 20, campHole.id);
+          if (!callback?.onCampHoleTrigger) {
+            eventBus?.push('camp-hole-enter', campHole.x, campHole.y, 12, 20, campHole.id);
+          }
         } else {
           ball.vx = campHole.ejectVx + world.rng.range(-22, 22);
           ball.vy = campHole.ejectVy + world.rng.range(-25, 25);
@@ -2069,7 +2078,9 @@ export function stepPhysics(
           ball.campHoldTimer = 0;
           ball.campHoleCooldown = campHole.cooldownSeconds;
           recordKickerHit(world, ball, campHole.id, 'camp-hole');
-          eventBus?.push('camp-hole-repeat', campHole.x, campHole.y, 5, 0, campHole.id);
+          if (!callback?.onCampHoleTrigger) {
+            eventBus?.push('camp-hole-repeat', campHole.x, campHole.y, 5, 0, campHole.id);
+          }
         }
         callback?.onCampHoleTrigger?.(ball, isFirstHealMode);
         continue;
@@ -2080,6 +2091,7 @@ export function stepPhysics(
     if (ball.inLaunchLane && ball.x < layout.launchLane.dividerX - ball.radius * 0.65) {
       ball.inLaunchLane = false;
       ball.atPlungerRest = false;
+      callback?.onLaunchLaneExit?.(ball);
     }
 
     // Outer containment safety clamp

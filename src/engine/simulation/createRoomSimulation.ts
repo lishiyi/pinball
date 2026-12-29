@@ -609,6 +609,8 @@ export function createRoomSimulation(
     damageBySource: createDamageBySourceStats(),
     chestBonusCoins: initialChestBonusCoins,
     campHoleHealedThisStage: false,
+    campPrepCooldown: 0,
+    campPrepBuffTimer: 0,
     teamDamageFlashSeq: 0,
     lastDamageAmount: 0,
     elapsedSeconds: 0,
@@ -625,8 +627,22 @@ export function createRoomSimulation(
     captureProjectile: null,
     bossSummonCounter: 0,
     waveRespawnTimer: 0,
-    skillShotLaneIndex: 1,
-    skillShotReady: true,
+    ...(() => {
+      const initialManualReady = world.balls.length === 1 && world.ball.atPlungerRest;
+      const targetLaneIndex = (Math.floor(combatRng.next() * 3) % 3) as 0 | 1 | 2;
+      return {
+        skillShot: {
+          active: initialManualReady,
+          targetLaneIndex,
+          launched: false,
+          windowTimer: 0,
+          flashTimer: 0,
+        },
+        skillShotLaneIndex: targetLaneIndex,
+        skillShotReady: initialManualReady,
+        prevMainBallAtPlungerRest: world.ball.atPlungerRest,
+      };
+    })(),
     prevLeftPressed: false,
     prevRightPressed: false,
     ballInReturnRailIds: new Set<number>(),

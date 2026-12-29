@@ -292,6 +292,7 @@ export function handleVaultCaptureComplete(
   if (sim.status !== 'playing') return;
 
   if (mode === 'lock1') {
+    clearSkillShot(sim);
     sim.chestBonusCoins += 3;
     addSquadEnergy(sim, 4);
     sim.eventBus.push('vault-lock', vault.scoopPos.x, vault.scoopPos.y, 1, 2, vault.id);
@@ -349,6 +350,7 @@ export function handleVaultBallSaved(
   ball: BallState,
   vault: LockVaultDef,
 ): void {
+  clearSkillShot(sim);
   sim.eventBus.push('vault-ball-saved', ball.x, ball.y, 1, 0, vault.id);
 }
 
@@ -585,6 +587,41 @@ export function respawnWave(sim: RoomSimulation): void {
   sim.activeEnemyIndex = 0;
 }
 
+export function armManualSkillShot(sim: RoomSimulation): void {
+  const laneCount = Math.max(1, sim.rollovers.length || 3);
+  const nextIdx = (Math.floor(sim.combatRng.next() * laneCount) % 3) as 0 | 1 | 2;
+  sim.skillShot.active = true;
+  sim.skillShot.targetLaneIndex = nextIdx;
+  sim.skillShot.launched = false;
+  sim.skillShot.windowTimer = 0;
+  sim.skillShotLaneIndex = nextIdx;
+  sim.skillShotReady = true;
+}
+
+export function clearSkillShot(sim: RoomSimulation): void {
+  sim.skillShot.active = false;
+  sim.skillShot.launched = false;
+  sim.skillShot.windowTimer = 0;
+  sim.skillShotReady = false;
+}
+
+export function cycleSkillShotTargetLane(sim: RoomSimulation, direction: -1 | 1): void {
+  const count = Math.max(1, Math.min(3, sim.rollovers.length || 3));
+  const nextIdx = ((sim.skillShot.targetLaneIndex + direction + count) % count) as 0 | 1 | 2;
+  sim.skillShot.targetLaneIndex = nextIdx;
+  sim.skillShotLaneIndex = nextIdx;
+  const rollover = sim.rollovers[nextIdx];
+  const vis = rollover?.getVisualState();
+  sim.eventBus.push(
+    'skill-shot-cycle',
+    vis ? vis.x : sim.layout.playfieldCenterX,
+    vis ? vis.y : 68,
+    nextIdx,
+    direction,
+    rollover?.id ?? 'skill-shot',
+  );
+}
+
 export function resetRoomBall(sim: RoomSimulation): void {
   const hadUnopenedChest = sim.dungeonChest !== null;
   clearDynamicAftermath(sim);
@@ -598,6 +635,10 @@ export function resetRoomBall(sim: RoomSimulation): void {
     sim.dungeonChestSpawnedThisStage = false;
   }
   resetBallToLaunchLane(sim.world);
+  sim.campPrepCooldown = 0;
+  sim.campPrepBuffTimer = 0;
+  armManualSkillShot(sim);
+  sim.prevMainBallAtPlungerRest = true;
   sim.ballTrail.length = 0;
   sim.ballTrails.clear();
 }
@@ -629,7 +670,21 @@ export function rotateRollovers(sim: RoomSimulation, direction: -1 | 1): void {
     const fromIdx = (i - direction + count) % count;
     sim.rollovers[i]!.setLit(prevLit[fromIdx]!);
   }
-  sim.skillShotLaneIndex = (sim.skillShotLaneIndex + direction + count) % count;
+  const nextIdx = ((sim.skillShot.targetLaneIndex + direction + count) % count) as 0 | 1 | 2;
+  sim.skillShot.targetLaneIndex = nextIdx;
+  sim.skillShotLaneIndex = nextIdx;
+  if (sim.skillShot.active && !sim.skillShot.launched) {
+    const rollover = sim.rollovers[nextIdx];
+    const vis = rollover?.getVisualState();
+    sim.eventBus.push(
+      'skill-shot-cycle',
+      vis ? vis.x : sim.layout.playfieldCenterX,
+      vis ? vis.y : 68,
+      nextIdx,
+      direction,
+      rollover?.id ?? 'skill-shot',
+    );
+  }
 }
 
 export function isInReturnRailZone(x: number, y: number): boolean {

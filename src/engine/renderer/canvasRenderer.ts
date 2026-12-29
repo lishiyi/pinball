@@ -1,6 +1,10 @@
 import { DECK_SPLIT_Y } from '../cameraController';
 import { getRankProgressFraction } from '../rankSystem';
-import { getActiveBallDecks, type RoomSimulation } from '../tableSimulation';
+import {
+  CAMP_PREP_COOLDOWN_SECONDS,
+  getActiveBallDecks,
+  type RoomSimulation,
+} from '../tableSimulation';
 import {
   renderBrazier,
   renderCurseTile,
@@ -52,6 +56,11 @@ import type { OffscreenGlowCache } from './offscreenCache';
 import { drawPlayfieldInsert, getTableArtTheme } from './playfieldInserts';
 import { renderOverpassLayer, renderPlayfieldGlassGlare } from './realismEffects';
 import { renderStaticTableBackdrop, type TableBackdropCache } from './tableBackdropCache';
+import {
+  renderCenterDungeonProgressRing,
+  renderDynamicShotLaneHighlights,
+  renderPetBallSaveInsert,
+} from './tableGuidesRenderer';
 
 const AMBIENT_SPOTS = [
   { x: 64, y: 170, r: 44, phase: 0.2 },
@@ -67,7 +76,7 @@ const AMBIENT_SPOTS = [
  * viewport frame highlight, and live ball dots) without per-frame shadowBlur.
  */
 function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
-  const { camera, world, rollovers, skillShotLaneIndex, skillShotReady } = sim;
+  const { camera, world, rollovers, skillShot } = sim;
   const barX = 2.5;
   const barW = 9;
   const barY = 48;
@@ -80,7 +89,7 @@ function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): 
   for (let i = 0; i < Math.min(3, rollovers.length); i += 1) {
     const pipX = barX + 1.5 + i * 3;
     const pipY = barY - 7;
-    const isTarget = skillShotReady && i === skillShotLaneIndex;
+    const isTarget = skillShot.active && i === skillShot.targetLaneIndex;
     const isLit = rollovers[i]!.isLit();
     ctx.beginPath();
     ctx.arc(pipX, pipY, isTarget ? 2.1 : 1.5, 0, Math.PI * 2);
@@ -332,8 +341,20 @@ export function renderPinballFrame(
     }
   }
 
-  // Lower-deck embedded Rank Star Medallion & Cross-Shot Combo Chevron Inserts (with incandescent decay & GI bleed)
+  // Lower-deck embedded Shot-Lane Dynamic Highlights, Center Dungeon Progress Ring,
+  // Rank Star Medallion, Pet Ball-Save Insert & Cross-Shot Combo Chevron Inserts
   if (layout.isTwinDeck) {
+    renderDynamicShotLaneHighlights(ctx, sim, glowCache);
+
+    renderCenterDungeonProgressRing(
+      ctx,
+      sim,
+      glowCache,
+      (id, target) => realism.sampleIncandescent(id, target),
+      (x, y, color, radius, alpha) =>
+        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
+    );
+
     renderRankFloorEmblem(
       ctx,
       layout.playfieldCenterX,
@@ -344,6 +365,15 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       glowCache,
       sim.tableNumber,
+    );
+
+    renderPetBallSaveInsert(
+      ctx,
+      sim,
+      glowCache,
+      (id, target) => realism.sampleIncandescent(id, target),
+      (x, y, color, radius, alpha) =>
+        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
     );
 
     renderComboShotInserts(
@@ -411,11 +441,23 @@ export function renderPinballFrame(
   // 2. Built-in mechanics with additive GI light bleed & ~100ms incandescent filament decay
   for (let i = 0; i < sim.rollovers.length; i += 1) {
     const vis = sim.rollovers[i]!.getVisualState();
-    const highlightSkillShot = sim.skillShotReady && i === sim.skillShotLaneIndex;
-    const targetGlow = vis.lit || highlightSkillShot ? 0.92 + vis.pulse * 0.08 : vis.pulse * 0.6;
+    const highlightSkillShot = sim.skillShot.active && i === sim.skillShot.targetLaneIndex;
+    const skillShotFlash =
+      i === sim.skillShot.targetLaneIndex ? Math.min(1, sim.skillShot.flashTimer / 1.2) : 0;
+    const targetGlow =
+      vis.lit || highlightSkillShot || skillShotFlash > 0
+        ? 0.92 + vis.pulse * 0.08
+        : vis.pulse * 0.6;
     const smoothedGlow = realism.sampleIncandescent(vis.id, targetGlow);
     if (smoothedGlow > 0.12) {
-      const accent = vis.label === '💎' ? '#6ec8ff' : vis.label === '✦' ? '#cfa3ff' : '#ffbe55';
+      const accent =
+        highlightSkillShot || skillShotFlash > 0
+          ? '#ffd166'
+          : vis.label === '💎'
+            ? '#6ec8ff'
+            : vis.label === '✦'
+              ? '#cfa3ff'
+              : '#ffbe55';
       realism.emitGiLightBleed(
         ctx,
         glowCache,
@@ -426,7 +468,15 @@ export function renderPinballFrame(
         0.12 + smoothedGlow * 0.12,
       );
     }
-    renderRollover(ctx, vis, glowCache, smoothedGlow, highlightSkillShot);
+    renderRollover(
+      ctx,
+      vis,
+      glowCache,
+      smoothedGlow,
+      highlightSkillShot,
+      sim.elapsedSeconds,
+      skillShotFlash,
+    );
   }
   for (const mech of sim.mechanics) {
     const vis = mech.getVisualState();
@@ -604,6 +654,18 @@ export function renderPinballFrame(
     }
   }
   if (layout.campHole) {
+    const campStatus =
+      sim.hp < sim.maxHp
+        ? sim.campHoleHealedThisStage
+          ? 'dimmed'
+          : 'heal'
+        : sim.campPrepCooldown <= 0
+          ? 'prep-ready'
+          : 'prep-cooldown';
+    const prepRechargeFraction =
+      sim.campPrepCooldown <= 0
+        ? 1
+        : Math.max(0, Math.min(1, 1 - sim.campPrepCooldown / CAMP_PREP_COOLDOWN_SECONDS));
     renderCampHole(
       ctx,
       layout.campHole.x,
@@ -614,6 +676,8 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       glowCache,
       sim.tableNumber,
+      campStatus,
+      prepRechargeFraction,
     );
   }
   renderCaptureRing(
@@ -733,6 +797,7 @@ export function renderPinballFrame(
   const isBallTempered = sim.temperedBallTimer > 0;
   const hasRampSurge = sim.rampSurgeTimer > 0 || sim.vaultSurgeTimer > 0;
   const hasDivertedStrike = sim.divertedStrikeTimer > 0;
+  const hasCampPrepBuff = sim.campPrepBuffTimer > 0;
   let hasElevatedBall = false;
   for (let i = 0; i < world.balls.length; i += 1) {
     const b = world.balls[i]!;
@@ -768,6 +833,7 @@ export function renderPinballFrame(
         ambient.strength,
         hasRampSurge,
         hasDivertedStrike,
+        hasCampPrepBuff,
       );
       ctx.restore();
       continue;
@@ -788,6 +854,7 @@ export function renderPinballFrame(
       ambient.strength,
       hasRampSurge,
       hasDivertedStrike,
+      hasCampPrepBuff,
     );
   }
 

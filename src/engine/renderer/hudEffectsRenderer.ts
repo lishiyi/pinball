@@ -242,7 +242,11 @@ export class HudEffectsRenderer {
     }
   }
 
-  onCombatEvent(event: Readonly<CombatEventSlot>, tableNumber: TableNumber = 1): void {
+  onCombatEvent(
+    event: Readonly<CombatEventSlot>,
+    tableNumber: TableNumber = 1,
+    leaderColor = '#6ec8ff',
+  ): void {
     switch (event.kind) {
       case 'bumper-hit':
         this.spawnBurst(event.x, event.y, 7, '#ffbe55', 145);
@@ -532,13 +536,14 @@ export class HudEffectsRenderer {
       case 'kickback-fired': {
         const isLeft = event.secondaryValue === 0;
         const textX = isLeft ? Math.max(76, event.x) : Math.min(256, event.x);
-        this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 210);
-        this.spawnRing(event.x, event.y, 10, 38, '#fff3c4', 0.28, 2.6);
+        this.spawnBurst(event.x, event.y, 12, leaderColor, 210);
+        this.spawnRing(event.x, event.y - 8, 9, 40, leaderColor, 0.45, 2.6, 'starburst');
+        this.spawnRing(event.x, event.y, 10, 34, '#fff3c4', 0.28, 2.2);
         this.spawnText(
           textX,
           event.y - 22,
           isLeft ? '⚡ 左外道救球！' : '⚡ 右外道救球！',
-          '#6ec8ff',
+          leaderColor,
           1.12,
         );
         break;
@@ -591,12 +596,34 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 6, '#ffbe55', 120);
         this.spawnText(224, event.y - 16, '🔥 营地余温 +5能量', '#f7ebd4', 0.9, 0.8);
         break;
+      case 'camp-hole-prep': {
+        const mode = Math.round(event.value);
+        if (mode === 1) {
+          this.spawnBurst(event.x, event.y, 10, '#5bd1a4', 155);
+          this.spawnRing(event.x, event.y, 10, 44, '#5bd1a4', 0.36, 2.8);
+          this.spawnText(206, event.y - 18, '⛺ 营地整备 · 救球就绪！', '#5bd1a4', 0.98, 1.05);
+        } else if (mode === 2) {
+          this.spawnBurst(event.x, event.y, 12, '#ffd166', 170);
+          this.spawnRing(event.x, event.y, 10, 46, '#ffd166', 0.38, 2.8, 'starburst');
+          this.spawnText(204, event.y - 18, '⛺ 营地整备 · 撞击 +20%！', '#ffd166', 0.98, 1.08);
+        } else {
+          this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
+          this.spawnText(224, event.y - 16, '⛺ 营地小憩 +2星币', '#f7ebd4', 0.88, 0.78);
+        }
+        break;
+      }
       case 'skill-shot': {
-        const icon =
-          tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '🔥' : '★';
-        this.spawnBurst(event.x, event.y, 12, '#ffbe55', 190);
-        this.spawnRing(event.x, event.y, 12, 44, '#ffbe55', 0.32, 2.8);
-        this.spawnText(event.x, event.y + 18, `${icon} Skill Shot!`, '#ffbe55', 1.16);
+        const armedKickback = event.value > 0;
+        this.spawnBurst(event.x, event.y, 14, '#ffd166', 200);
+        this.spawnRing(event.x, event.y, 12, 48, '#ffd166', 0.36, 3.0, 'starburst');
+        this.spawnText(
+          166,
+          event.y + 20,
+          armedKickback ? '🎯 精准发球 · 救球就绪！' : '🎯 精准发球 · +6星币！',
+          '#ffd166',
+          1.12,
+          1.1,
+        );
         break;
       }
       case 'mycelium-charge': {
@@ -1024,8 +1051,9 @@ export class HudEffectsRenderer {
         break;
       }
       case 'vault-ball-saved': {
-        this.spawnRing(event.x, event.y, 10, 44, '#6ec8ff', 0.34, 2.6);
-        this.spawnText(event.x - 42, event.y - 24, '🛡️ 护球重发！', '#9be4ff', 1.08, 1.05);
+        this.spawnBurst(event.x, event.y - 6, 10, leaderColor, 165);
+        this.spawnRing(event.x, event.y - 8, 10, 44, leaderColor, 0.45, 2.8, 'starburst');
+        this.spawnText(event.x - 42, event.y - 24, '🛡️ 护球重发！', leaderColor, 1.08, 1.05);
         break;
       }
       case 'vault-reset': {

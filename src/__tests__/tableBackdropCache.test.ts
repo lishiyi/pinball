@@ -909,15 +909,83 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
         },
         tbl,
       );
+      // Exercise high-value lane highlights, Boss progress ring, Camp Prep states, Skill Shot arrow, and Pet Ball Save insert
+      sim.waveIndex = 2;
+      sim.rampComboCount = 2;
+      sim.rampComboTimer = 4;
+      sim.comboShotTarget.target = 'left-orbit';
+      sim.comboShotTarget.timer = 4;
+      sim.ballEnchantTimer = 5;
+      sim.campPrepBuffTimer = 5;
+      sim.skillShot.active = true;
+      sim.skillShot.flashTimer = 0.6;
+      if (sim.vaultState) {
+        sim.vaultState.gateOpen = true;
+        sim.vaultState.lockedCount = 1;
+        sim.vaultState.ballSaverTimer = 3.5;
+      }
+
+      // Exercise Camp Prep cooldown ring state + full-HP ready state + pet rescue events
+      sim.hp = sim.maxHp;
+      sim.campPrepCooldown = 8;
+      effects.onCombatEvent(
+        {
+          kind: 'skill-shot',
+          x: 166,
+          y: 68,
+          value: 1,
+          secondaryValue: sim.skillShot.targetLaneIndex,
+          targetId: 'rollover-1',
+        },
+        tbl,
+        sim.leaderColor,
+      );
+      effects.onCombatEvent(
+        {
+          kind: 'camp-hole-prep',
+          x: 268,
+          y: 956,
+          value: 2,
+          secondaryValue: 5,
+          targetId: 'camp-hole',
+        },
+        tbl,
+        sim.leaderColor,
+      );
+      effects.onCombatEvent(
+        {
+          kind: 'kickback-fired',
+          x: 30,
+          y: 1148,
+          value: 1000,
+          secondaryValue: 0,
+          targetId: 'kickback-left',
+        },
+        tbl,
+        sim.leaderColor,
+      );
+      effects.onCombatEvent(
+        {
+          kind: 'vault-ball-saved',
+          x: 333,
+          y: 1200,
+          value: 1,
+          secondaryValue: 0,
+          targetId: 'lock-vault',
+        },
+        tbl,
+        sim.leaderColor,
+      );
       effects.update(0.08);
 
-      // Cached/DOM render pass (retracted guard post + raised guard post)
+      // Cached/DOM render pass (retracted guard post + raised guard post + Camp Prep cooldown)
       const { ctx, calls } = createMock2dContext();
       expect(() =>
         renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2, undefined, backdropCache),
       ).not.toThrow();
       expect(calls.setLineDash ?? 0).toBe(0);
 
+      sim.campPrepCooldown = 0;
       sim.guardPost?.activate();
       const { ctx: raisedCtx, calls: raisedCalls } = createMock2dContext();
       expect(() =>
