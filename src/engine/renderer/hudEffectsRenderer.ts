@@ -432,8 +432,9 @@ export class HudEffectsRenderer {
         break;
       case 'skill-pulse': {
         const cfg = event.targetId ? getCreature(event.targetId) : null;
-        const primary = cfg?.color ?? '#ffbe55';
-        const accent = cfg?.accentColor ?? '#fff8ec';
+        const isFreeze = cfg?.skill.kind === 'freeze_control';
+        const primary = isFreeze ? '#7ce2ff' : (cfg?.color ?? '#ffbe55');
+        const accent = isFreeze ? '#e8fbff' : (cfg?.accentColor ?? '#fff8ec');
         this.ultOverlayDuration = 0.45;
         this.ultOverlayTimer = 0.45;
         this.ultOverlayDeckY = event.y < DECK_SPLIT_Y ? 0 : DECK_SPLIT_Y;
@@ -445,9 +446,16 @@ export class HudEffectsRenderer {
         this.triggerShake(6.5, 0.24);
         this.spawnBurst(event.x, event.y, 20, primary, 260);
         this.spawnRing(event.x, event.y, 18, 148, primary, 0.36, 4.4);
-        this.spawnRing(event.x, event.y, 12, 108, '#fff8ec', 0.28, 3.0);
+        this.spawnRing(event.x, event.y, 12, 108, accent, 0.28, 3.0);
         if (event.secondaryValue > 0) {
-          this.spawnText(event.x, event.y - 26, '⚡ 破招重击！', '#ffe58f', 1.38, 0.92);
+          this.spawnText(
+            event.x,
+            event.y - 26,
+            isFreeze ? '❄️ 冰封破招！' : '⚡ 破招重击！',
+            isFreeze ? '#bfefff' : '#ffe58f',
+            1.38,
+            0.92,
+          );
           this.spawnText(
             event.x,
             event.y - 4,
@@ -460,8 +468,12 @@ export class HudEffectsRenderer {
           this.spawnText(
             event.x,
             event.y - 16,
-            cfg ? `⚡ ${cfg.skill.name}!` : '⚡ 萌宠必杀!',
-            '#ffe58f',
+            cfg
+              ? `${isFreeze ? '❄️' : '⚡'} ${cfg.skill.name}!`
+              : isFreeze
+                ? '❄️ 冻结蓄力!'
+                : '⚡ 萌宠必杀!',
+            isFreeze ? '#bfefff' : '#ffe58f',
             1.32,
             0.84,
           );
@@ -854,30 +866,20 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 6, color, 110);
         if (kind === 'combo_bolt') {
           this.spawnRing(event.x, event.y, 8, 28, color, 0.24, 2.0);
-          this.spawnText(event.x, Math.max(88, event.y - 16), `✨追弹 -${val}`, color, 0.9, 0.65);
-        } else if (kind === 'mech_synergy') {
-          this.spawnRing(event.x, event.y, 8, 30, color, 0.24, 2.0);
-          this.spawnText(
-            event.x,
-            Math.max(88, event.y - 16),
-            val > 0 ? `✨共鸣 -${val}` : '✨机关共鸣',
-            color,
-            0.88,
-            0.65,
-          );
+          this.spawnText(event.x, Math.max(88, event.y - 16), `✨追击 -${val}`, color, 0.9, 0.65);
         } else if (kind === 'heart_sustain') {
           const hearts = val % 10 === 0 ? `${val / 10}` : (val / 10).toFixed(1);
           this.spawnRing(event.x, event.y, 10, 34, '#6ec8ff', 0.28, 2.2);
           this.spawnText(
             event.x,
             Math.max(88, event.y - 16),
-            `💧助战护心 ${hearts}❤`,
+            `❤️回心 +${hearts}❤`,
             '#6ec8ff',
             0.92,
             0.75,
           );
         } else if (kind === 'break_power') {
-          this.spawnText(event.x, Math.max(88, event.y - 18), `💥破防+${val}%`, color, 0.82, 0.55);
+          this.spawnText(event.x, Math.max(88, event.y - 18), `💥重击+${val}%`, color, 0.82, 0.55);
         }
         break;
       }

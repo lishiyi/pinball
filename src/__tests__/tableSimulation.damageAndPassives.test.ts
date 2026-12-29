@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { HP_PER_HALF_HEART, WAVE_CLEAR_HEAL_HP, WAVE_TRANSITION_DURATION } from '../data/biomes';
-import { MECH_SYNERGY_COOLDOWN_SECONDS, MECH_SYNERGY_EMPTY_DECK_ENERGY } from '../data/creatures';
+import {
+  DRAIN_DAMAGE_HP,
+  HP_PER_HALF_HEART,
+  WAVE_CLEAR_HEAL_HP,
+  WAVE_TRANSITION_DURATION,
+} from '../data/biomes';
+import { FREEZE_CONTROL_DURATIONS } from '../data/creatures';
 import {
   createTableSimulation,
   stepRoomFrame,
@@ -11,13 +16,13 @@ import {
 
 const IDLE = { leftPressed: false, rightPressed: false, plungerHeld: false };
 
-describe('TableSimulation: damage attribution and support passive edge invariants', () => {
-  it('tracks damageBySource accurately across ballDirect, leaderUltimate, assistComboBolt, assistMechSynergy, and tableMechanic', () => {
+describe('TableSimulation: damage attribution, 3 ultimate archetypes, and 4 support passives', () => {
+  it('tracks damageBySource accurately across ballDirect, leaderUltimate, assistComboBolt, and tableMechanic', () => {
     const sim = createTableSimulation(640, 9401, {
       mode: 'dungeon',
       tableNumber: 2,
       stage: 3, // Boss + upper enemies
-      squadIds: ['ember_fox', 'ember_fox', 'shroom_calf'],
+      squadIds: ['ember_fox', 'shroom_calf', 'leaf_hedgehog'],
       disableBreezeNudge: true,
     });
     for (const e of sim.enemies) {
@@ -50,16 +55,11 @@ describe('TableSimulation: damage attribution and support passive edge invariant
     expect(sim.damageBySource.leaderUltimate).toBe(afterBallHp - afterUltHp);
     expect(sim.damageBySource.leaderUltimate).toBeGreaterThan(0);
 
-    // 3. Table mechanic (Table 2 Crystal Prism) + mech_synergy passive -> tableMechanic + assistMechSynergy
-    const mech = sim.supportPassives.find((p) => p.kind === 'mech_synergy')!;
-    mech.cooldownTimer = 0;
+    // 3. Table mechanic (Table 2 Crystal Prism) -> tableMechanic only (mech_synergy removed)
     triggerCrystalPrismResonance(sim, boss.x, boss.y + 40);
     const afterPrismHp = totalEnemyHp();
     expect(sim.damageBySource.tableMechanic).toBeGreaterThan(0);
-    expect(sim.damageBySource.assistMechSynergy).toBeGreaterThan(0);
-    expect(sim.damageBySource.tableMechanic + sim.damageBySource.assistMechSynergy).toBe(
-      afterUltHp - afterPrismHp,
-    );
+    expect(sim.damageBySource.tableMechanic).toBe(afterUltHp - afterPrismHp);
 
     // 4. combo_bolt passive -> assistComboBolt
     const bolt = sim.supportPassives.find((p) => p.kind === 'combo_bolt')!;
@@ -76,79 +76,123 @@ describe('TableSimulation: damage attribution and support passive edge invariant
 
     // Total consistency: sum of 4 main buckets === total effective HP deducted
     const d = sim.damageBySource;
-    expect(d.assistPassive).toBe(d.assistComboBolt + d.assistMechSynergy);
+    expect(d.assistPassive).toBe(d.assistComboBolt);
     const totalTracked = d.ballDirect + d.leaderUltimate + d.assistPassive + d.tableMechanic;
     expect(totalTracked).toBe(initialTotalHp - totalEnemyHp());
   });
 
-  it('enforces mech_synergy 1.10s throttle and single-effect split (damage-only vs +2 energy-only on empty deck)', () => {
-    // 1. Same-deck alive target: fires pulse damage, grants 0 ult energy, and respects 1.10s cooldown
-    const simHit = createTableSimulation(640, 9402, {
-      mode: 'dungeon',
-      tableNumber: 2,
-      stage: 3,
-      squadIds: ['ember_fox', 'shroom_calf'],
-      disableBreezeNudge: true,
-    });
-    const boss = simHit.enemies.find((e) => e.isBoss)!;
-    boss.hp = 5000;
-    const mech = simHit.supportPassives[0]!;
-    expect(mech.kind).toBe('mech_synergy');
-    expect(mech.cooldown).toBeCloseTo(MECH_SYNERGY_COOLDOWN_SECONDS, 5);
+  it('blocks ALL ultimate archetypes (including freeze_control) on empty decks without burning energy or cooldown', () => {
+    for (const leaderId of ['ember_fox', 'leaf_hedgehog', 'bubble_otter', 'cotton_sheep']) {
+      const sim = createTableSimulation(640, 9402, {
+        mode: 'dungeon',
+        tableNumber: 1,
+        stage: 3, // Upper-deck Boss + summon only; lower deck is empty
+        squadIds: [leaderId],
+        hp: 50,
+        maxHp: 100,
+        disableBreezeNudge: true,
+      });
+      sim.camera.activeDeck = 'lower';
+      sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+      let blockedCount = 0;
+      sim.eventBus.subscribe((ev) => {
+        if (ev.kind === 'skill-blocked') blockedCount += 1;
+      });
 
-    simHit.squad[0]!.energy = 0;
-    triggerCrystalPrismResonance(simHit, boss.x, boss.y + 40);
-    expect(mech.procCount).toBe(1);
-    expect(mech.cooldownTimer).toBeCloseTo(MECH_SYNERGY_COOLDOWN_SECONDS, 4);
-    expect(simHit.damageBySource.assistMechSynergy).toBeGreaterThan(0);
-    // Prism hit enemies so prism itself granted 0 empty-deck energy, and mech_synergy must NOT double-dip energy
-    expect(simHit.squad[0]!.energy).toBe(0);
+      expect(triggerSquadSkill(sim, 0), `${leaderId} should be blocked on empty deck`).toBe(false);
+      sim.eventBus.flush();
 
-    // Repeating mechanic trigger immediately while cooldownTimer > 0 must NOT proc mech_synergy again
-    const mechDmgAfterFirst = simHit.damageBySource.assistMechSynergy;
-    triggerCrystalPrismResonance(simHit, boss.x, boss.y + 40);
-    expect(mech.procCount).toBe(1);
-    expect(simHit.damageBySource.assistMechSynergy).toBe(mechDmgAfterFirst);
+      expect(blockedCount).toBe(1);
+      expect(sim.squad[0]!.energy).toBe(sim.squad[0]!.maxEnergy);
+      expect(sim.ultCooldownTimer).toBe(0);
+      expect(sim.hp).toBe(50);
+    }
+  });
 
-    // 2. Empty trigger deck: grants +2 leader energy only, deals 0 cross-deck damage
-    const simEmpty = createTableSimulation(640, 9403, {
+  it('freezes same-deck enemy charge progress for 2.0/2.3/2.6/3.0s on freeze_control ult without affecting the opposite deck or healing', () => {
+    for (const [idx, expectedSec] of FREEZE_CONTROL_DURATIONS.entries()) {
+      const lv = idx + 1;
+      const sim = createTableSimulation(640, 9403 + lv, {
+        mode: 'dungeon',
+        tableNumber: 1,
+        stage: 1, // Both upper & lower enemies present
+        squadIds: ['bubble_otter'],
+        skillLevels: { bubble_otter: lv },
+        hp: 50,
+        maxHp: 100,
+        disableBreezeNudge: true,
+      });
+      for (const e of sim.enemies) {
+        e.hp = 5000;
+        e.chargeProgress = 0.25;
+      }
+      sim.camera.activeDeck = 'upper';
+      sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+      expect(triggerSquadSkill(sim, 0)).toBe(true);
+      sim.eventBus.flush();
+
+      // Zero active heal from freeze_control ult
+      expect(sim.hp).toBe(50);
+
+      const upperEnemies = sim.enemies.filter((e) => e.deck === 'upper');
+      const lowerEnemies = sim.enemies.filter((e) => e.deck === 'lower');
+      for (const u of upperEnemies) {
+        expect(u.freezeTimer).toBeCloseTo(expectedSec, 4);
+      }
+      for (const l of lowerEnemies) {
+        expect(l.freezeTimer).toBe(0);
+        expect(l.hp).toBe(5000);
+      }
+
+      // Verify frozen enemy's chargeProgress stays paused during freeze window
+      const frozenUpper = upperEnemies[0]!;
+      sim.activeEnemyIndex = sim.enemies.indexOf(frozenUpper);
+      frozenUpper.broken = false;
+      frozenUpper.breakTimer = 0;
+      const chargeBeforeStep = frozenUpper.chargeProgress;
+      const ball = sim.world.ball;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = 166;
+      ball.y = 480;
+      ball.vx = 0;
+      ball.vy = 0;
+      sim.ultHitstopTimer = 0;
+      for (let f = 0; f < 30; f += 1) {
+        ball.x = 166;
+        ball.y = 480;
+        ball.vx = 0;
+        ball.vy = 0;
+        stepRoomFrame(sim, 1 / 60, IDLE);
+      }
+      expect(frozenUpper.chargeProgress).toBe(chargeBeforeStep);
+      expect(frozenUpper.freezeTimer).toBeLessThan(expectedSec);
+      expect(frozenUpper.freezeTimer).toBeGreaterThan(0);
+    }
+  });
+
+  it('hits strictly 1 priority enemy on the active deck for single_snipe ultimates', () => {
+    const sim = createTableSimulation(640, 9410, {
       mode: 'dungeon',
       tableNumber: 1,
       stage: 1,
-      squadIds: ['ember_fox', 'shroom_calf'],
+      squadIds: ['leaf_hedgehog'],
       disableBreezeNudge: true,
     });
-    // Clear upper-deck enemies so upper deck is empty while lower-deck enemies remain alive
-    for (const e of simEmpty.enemies) {
-      if (e.deck === 'upper') {
-        e.alive = false;
-        e.hp = 0;
-        e.collider.active = false;
-      }
+    for (const e of sim.enemies) {
+      e.hp = 5000;
     }
-    const lowerTarget = simEmpty.enemies.find((e) => e.deck === 'lower' && e.alive)!;
-    const lowerHpBefore = lowerTarget.hp;
-    const upperPlate = simEmpty.pressurePlates.find((p) => p.deck === 'upper')!;
-    const upVis = upperPlate.getVisualState();
-    simEmpty.squad[0]!.energy = 0;
-    const b = simEmpty.world.ball;
-    b.inLaunchLane = false;
-    b.atPlungerRest = false;
-    b.x = upVis.x;
-    b.y = upVis.y;
-    b.vx = 0;
-    b.vy = 0;
-    stepRoomFrame(simEmpty, 1 / 60, IDLE);
-    simEmpty.eventBus.flush();
+    sim.camera.activeDeck = 'upper';
+    sim.squad[0]!.energy = sim.squad[0]!.maxEnergy;
+    expect(triggerSquadSkill(sim, 0)).toBe(true);
 
-    expect(lowerTarget.hp).toBe(lowerHpBefore);
-    expect(simEmpty.damageBySource.assistMechSynergy).toBe(0);
-    expect(simEmpty.supportPassives[0]!.procCount).toBe(1);
-    // Pressure plate empty-deck (+4) + mech_synergy empty-deck (+2) = 6 energy
-    expect(simEmpty.squad[0]!.energy).toBeCloseTo(4 + MECH_SYNERGY_EMPTY_DECK_ENERGY, 3);
+    const upperDamaged = sim.enemies.filter((e) => e.deck === 'upper' && e.hp < 5000);
+    const lowerDamaged = sim.enemies.filter((e) => e.deck === 'lower' && e.hp < 5000);
+    expect(upperDamaged.length).toBe(1);
+    expect(lowerDamaged.length).toBe(0);
   });
 
-  it('enforces combo_bolt 12-combo Lv.1 threshold, 0.55x baseAtk damage, assistComboBolt attribution, and same-deck targeting', () => {
+  it('enforces combo_bolt 12-combo Lv.1 threshold, 0.55x baseAtk damage, and holds counter without consuming on empty deck', () => {
     const sim = createTableSimulation(640, 9404, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -194,7 +238,7 @@ describe('TableSimulation: damage attribution and support passive edge invariant
     expect(sim.damageBySource.assistComboBolt).toBe(expectedBoltDmg);
     expect(sim.damageBySource.assistPassive).toBe(expectedBoltDmg);
 
-    // Triggering 12 combos on empty lower deck must NEVER deal cross-deck damage to upper enemies
+    // Triggering 12 combos on empty lower deck must NEVER deal cross-deck damage AND must NOT consume counter
     const upperHpBeforeLower = sim.enemies
       .filter((e) => e.deck === 'upper')
       .reduce((sum, e) => sum + e.hp, 0);
@@ -212,133 +256,142 @@ describe('TableSimulation: damage attribution and support passive edge invariant
       .reduce((sum, e) => sum + e.hp, 0);
     expect(upperHpAfterLower).toBe(upperHpBeforeLower);
     expect(sim.damageBySource.assistComboBolt).toBe(expectedBoltDmg);
+    expect(bolt.procCount).toBe(1);
+    expect(bolt.comboAccumulator).toBe(bolt.triggerEvery);
+
+    // Returning to upper deck and scoring 1 hit fires the held bolt immediately!
+    ball.x = upperBumper.x;
+    ball.y = upperBumper.y + upperBumper.radius + ball.radius - 1;
+    ball.vx = 0;
+    ball.vy = -420;
+    stepRoomFrame(sim, 1 / 60, IDLE);
+    sim.eventBus.flush();
     expect(bolt.procCount).toBe(2);
+    expect(sim.damageBySource.assistComboBolt).toBe(expectedBoltDmg * 2);
   });
 
-  it('settles heart_sustain clear heal strictly once per full table (never on Wave 1->2 or Wave 2->3) and preserves once-per-table drain shield', () => {
-    const sim = createTableSimulation(640, 9405, {
-      mode: 'dungeon',
-      tableNumber: 1,
-      stage: 1, // Continuous 3-wave table starting at Wave 1
-      squadIds: ['ember_fox', 'bubble_otter'], // bubble_otter Lv.1 => +5 HP table-clear heal, 5 HP first-drain shield
-      hp: 60,
-      maxHp: 100,
-      disableBreezeNudge: true,
-    });
-    const sustain = sim.supportPassives[0]!;
-    expect(sustain.kind).toBe('heart_sustain');
+  it('settles heart_sustain heal strictly once on full table clear (5/10/15/20 HP for Lv.1-4, capped at maxHp) and never on Wave 1->2, Wave 2->3, drain, or ult', () => {
+    for (const [lv, expectedHeal] of [
+      [1, 5],
+      [2, 10],
+      [3, 15],
+      [4, 20],
+    ] as const) {
+      const sim = createTableSimulation(640, 9405 + lv, {
+        mode: 'dungeon',
+        tableNumber: 1,
+        stage: 1,
+        squadIds: ['ember_fox', 'bubble_otter'],
+        skillLevels: { bubble_otter: lv },
+        hp: 60,
+        maxHp: 100,
+        disableBreezeNudge: true,
+      });
+      const sustain = sim.supportPassives[0]!;
+      expect(sustain.kind).toBe('heart_sustain');
 
-    // Consume the once-per-table first-drain shield in Wave 1
-    const ball = sim.world.ball;
-    ball.inLaunchLane = false;
-    ball.atPlungerRest = false;
-    ball.x = sim.layout.playfieldCenterX;
-    ball.y = sim.layout.height + 24;
-    ball.vx = 0;
-    ball.vy = 400;
-    stepRoomFrame(sim, 1 / 60, IDLE);
-    sim.eventBus.flush();
-    expect(sim.hp).toBe(55); // 60 - (10 - 5)
-    expect(sustain.firstDrainShieldAvailable).toBe(false);
-    const procsBeforeWaveClear = sustain.procCount;
-
-    // Clear Wave 1 -> should heal ONLY base WAVE_CLEAR_HEAL_HP (+5), NOT heart_sustain
-    for (const e of sim.enemies) {
-      e.alive = false;
-      e.hp = 0;
-      e.collider.active = false;
-    }
-    // Trigger checkRoomOrWaveCleared via stepRoomFrame after reviving 1 enemy with 1 HP and hitting via ult?
-    // Simpler: revive 1 enemy on upper deck, unlock it, and defeat it with a direct ball collision (avoiding ult resonance)
-    const w1 = sim.enemies[0]!;
-    w1.alive = true;
-    w1.hp = 1;
-    w1.collider.active = true;
-    sim.unlockedSet.add(w1.creatureId);
-    ball.respawnTimer = 0;
-    ball.inLaunchLane = false;
-    ball.atPlungerRest = false;
-    ball.x = w1.x;
-    ball.y = w1.y + w1.radius + ball.radius - 2;
-    ball.vx = 0;
-    ball.vy = -520;
-    stepRoomFrame(sim, 1 / 60, IDLE);
-    sim.eventBus.flush();
-
-    expect(sim.waveTransitionTimer).toBeGreaterThan(0);
-    expect(sim.hp).toBe(55 + WAVE_CLEAR_HEAL_HP); // 60 HP (no heart_sustain bonus on Wave 1 clear)
-    expect(sustain.procCount).toBe(procsBeforeWaveClear);
-
-    // Advance past Wave 1->2 transition; firstDrainShieldAvailable must remain false (not reset)
-    for (let f = 0; f < Math.ceil(WAVE_TRANSITION_DURATION * 60) + 5; f += 1) {
-      ball.x = 166;
-      ball.y = 480;
+      // Drain deals full DRAIN_DAMAGE_HP (first-drain mitigation removed)
+      const ball = sim.world.ball;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = sim.layout.playfieldCenterX;
+      ball.y = sim.layout.height + 24;
       ball.vx = 0;
-      ball.vy = 0;
+      ball.vy = 400;
       stepRoomFrame(sim, 1 / 60, IDLE);
       sim.eventBus.flush();
-    }
-    expect(sim.waveIndex).toBe(1);
-    expect(sustain.firstDrainShieldAvailable).toBe(false);
+      const hpAfterDrain = 60 - DRAIN_DAMAGE_HP; // 50
+      expect(sim.hp).toBe(hpAfterDrain);
+      expect(sustain.procCount).toBe(0);
 
-    // Clear Wave 2 -> again ONLY base WAVE_CLEAR_HEAL_HP (+5), NOT heart_sustain
-    for (let i = 1; i < sim.enemies.length; i += 1) {
-      sim.enemies[i]!.alive = false;
-      sim.enemies[i]!.hp = 0;
-      sim.enemies[i]!.collider.active = false;
-    }
-    const w2 = sim.enemies[0]!;
-    w2.hp = 1;
-    sim.unlockedSet.add(w2.creatureId);
-    ball.x = w2.x;
-    ball.y = w2.y + w2.radius + ball.radius - 2;
-    ball.vx = 0;
-    ball.vy = -520;
-    stepRoomFrame(sim, 1 / 60, IDLE);
-    sim.eventBus.flush();
-
-    expect(sim.hp).toBe(55 + WAVE_CLEAR_HEAL_HP * 2);
-    expect(sustain.procCount).toBe(procsBeforeWaveClear);
-
-    // Advance into Wave 3 (Boss) and defeat Boss via direct ball hit -> triggers heart_sustain ONCE (+5 HP)
-    for (let f = 0; f < Math.ceil(WAVE_TRANSITION_DURATION * 60) + 5; f += 1) {
-      ball.x = 166;
-      ball.y = 480;
+      // Clear Wave 1 -> ONLY base WAVE_CLEAR_HEAL_HP (+10), NOT heart_sustain
+      for (const e of sim.enemies) {
+        e.alive = false;
+        e.hp = 0;
+        e.collider.active = false;
+      }
+      const w1 = sim.enemies[0]!;
+      w1.alive = true;
+      w1.hp = 1;
+      w1.collider.active = true;
+      sim.unlockedSet.add(w1.creatureId);
+      ball.respawnTimer = 0;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.x = w1.x;
+      ball.y = w1.y + w1.radius + ball.radius - 2;
       ball.vx = 0;
-      ball.vy = 0;
+      ball.vy = -520;
       stepRoomFrame(sim, 1 / 60, IDLE);
       sim.eventBus.flush();
-    }
-    expect(sim.waveIndex).toBe(2);
-    const boss = sim.enemies.find((e) => e.isBoss)!;
-    boss.hp = 1;
-    ball.x = boss.x;
-    ball.y = boss.y + boss.radius + ball.radius - 2;
-    ball.vx = 0;
-    ball.vy = -520;
-    stepRoomFrame(sim, 1 / 60, IDLE);
-    sim.eventBus.flush();
 
-    expect(sim.status).toBe('victory');
-    expect(sim.hp).toBe(55 + WAVE_CLEAR_HEAL_HP * 2 + 5); // strictly 1 heart_sustain table-clear heal, multiple of 5
-    expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
-    expect(sustain.procCount).toBe(procsBeforeWaveClear + 1);
+      expect(sim.waveTransitionTimer).toBeGreaterThan(0);
+      expect(sim.hp).toBe(hpAfterDrain + WAVE_CLEAR_HEAL_HP);
+      expect(sustain.procCount).toBe(0);
+
+      // Advance into Wave 2 and clear Wave 2 -> ONLY base WAVE_CLEAR_HEAL_HP
+      for (let f = 0; f < Math.ceil(WAVE_TRANSITION_DURATION * 60) + 5; f += 1) {
+        ball.x = 166;
+        ball.y = 480;
+        ball.vx = 0;
+        ball.vy = 0;
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+      expect(sim.waveIndex).toBe(1);
+      for (let i = 1; i < sim.enemies.length; i += 1) {
+        sim.enemies[i]!.alive = false;
+        sim.enemies[i]!.hp = 0;
+        sim.enemies[i]!.collider.active = false;
+      }
+      const w2 = sim.enemies[0]!;
+      w2.hp = 1;
+      sim.unlockedSet.add(w2.creatureId);
+      ball.x = w2.x;
+      ball.y = w2.y + w2.radius + ball.radius - 2;
+      ball.vx = 0;
+      ball.vy = -520;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+
+      expect(sim.hp).toBe(hpAfterDrain + WAVE_CLEAR_HEAL_HP * 2);
+      expect(sustain.procCount).toBe(0);
+
+      // Advance into Wave 3 (Boss) and defeat Boss -> triggers heart_sustain ONCE for expectedHeal
+      for (let f = 0; f < Math.ceil(WAVE_TRANSITION_DURATION * 60) + 5; f += 1) {
+        ball.x = 166;
+        ball.y = 480;
+        ball.vx = 0;
+        ball.vy = 0;
+        stepRoomFrame(sim, 1 / 60, IDLE);
+        sim.eventBus.flush();
+      }
+      expect(sim.waveIndex).toBe(2);
+      const boss = sim.enemies.find((e) => e.isBoss)!;
+      boss.hp = 1;
+      ball.x = boss.x;
+      ball.y = boss.y + boss.radius + ball.radius - 2;
+      ball.vx = 0;
+      ball.vy = -520;
+      stepRoomFrame(sim, 1 / 60, IDLE);
+      sim.eventBus.flush();
+
+      expect(sim.status).toBe('victory');
+      expect(sim.hp).toBe(Math.min(100, hpAfterDrain + WAVE_CLEAR_HEAL_HP * 2 + expectedHeal));
+      expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
+      expect(sustain.procCount).toBe(1);
+    }
+    expect(ULT_BOSS_CHARGE_CUT).toBeCloseTo(0.55, 5);
   });
 
-  it('activates coin_rank_boost direct ball damage conversion strictly at Rank Lv.5 and attributes it to ballDirect', () => {
-    // Compare identical baseAtk teams: clover_cat (baseAtk 18, coin_rank_boost) vs cotton_sheep (baseAtk 18, heart_sustain)
-    const runHitAtRank = (
-      supportId: 'clover_cat' | 'cotton_sheep',
-      rankLevel: number,
-      skillLevel = 1,
-    ) => {
-      const sim = createTableSimulation(640, 9406, {
+  it('scales break_power direct ball hit damage by +20%..+35% strictly attributed to ballDirect', () => {
+    const runHit = (supportId: 'leaf_hedgehog' | 'bubble_otter', skillLevel: number) => {
+      const sim = createTableSimulation(640, 9420, {
         mode: 'dungeon',
         tableNumber: 1,
         stage: 3,
-        squadIds: ['ember_fox', supportId],
+        squadIds: ['ember_fox', supportId], // both leaf_hedgehog and bubble_otter have baseAtk 15
         skillLevels: { [supportId]: skillLevel },
-        rankLevel,
         disableBreezeNudge: true,
       });
       const boss = sim.enemies.find((e) => e.isBoss)!;
@@ -359,21 +412,12 @@ describe('TableSimulation: damage attribution and support passive edge invariant
       };
     };
 
-    // Before Rank Lv.5 (Rank Lv.4): coin_rank_boost must NOT trigger ball damage conversion early
-    const r4Neutral = runHitAtRank('cotton_sheep', 4, 4);
-    const r4Clover = runHitAtRank('clover_cat', 4, 4);
-    expect(r4Clover.dmg).toBe(r4Neutral.dmg);
-
-    // At Rank Lv.5: Lv.1 grants +6%, Lv.4 grants +12%, all attributed strictly to ballDirect
-    const r5Neutral = runHitAtRank('cotton_sheep', 5, 1);
-    const r5CloverLv1 = runHitAtRank('clover_cat', 5, 1);
-    const r5CloverLv4 = runHitAtRank('clover_cat', 5, 4);
-    expect(r5CloverLv1.dmg).toBeGreaterThan(r5Neutral.dmg);
-    expect(r5CloverLv4.dmg).toBeGreaterThan(r5CloverLv1.dmg);
-    expect(r5CloverLv1.dmg / r5Neutral.dmg).toBeCloseTo(1.06, 1);
-    expect(r5CloverLv4.dmg / r5Neutral.dmg).toBeCloseTo(1.12, 1);
-    expect(r5CloverLv4.ballDirect).toBe(r5CloverLv4.dmg);
-    expect(r5CloverLv4.assistPassive).toBe(0);
-    expect(ULT_BOSS_CHARGE_CUT).toBeCloseTo(0.55, 5);
+    const neutral = runHit('bubble_otter', 1);
+    const bpLv1 = runHit('leaf_hedgehog', 1);
+    const bpLv4 = runHit('leaf_hedgehog', 4);
+    expect(bpLv1.dmg / neutral.dmg).toBeCloseTo(1.2, 1);
+    expect(bpLv4.dmg / neutral.dmg).toBeCloseTo(1.35, 1);
+    expect(bpLv4.ballDirect).toBe(bpLv4.dmg);
+    expect(bpLv4.assistPassive).toBe(0);
   });
 });

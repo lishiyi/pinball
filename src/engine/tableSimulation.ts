@@ -35,8 +35,6 @@ export {
   type DamageBySourceStats,
   type DamageSource,
   EMPTY_DECK_FALLBACK_ENERGY,
-  getScaledSkillHealHp,
-  getScaledSkillShieldDuration,
   getScaledSkillStagger,
   type LeaderUltimateHud,
   MAX_ULT_CHARGE_RATE_BONUS,

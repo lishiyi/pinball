@@ -12,7 +12,6 @@ import {
   deckFromY,
   spawnArcProjectile,
   spawnResonanceWave,
-  triggerMechSynergyPassives,
 } from './coreHelpers';
 import { armComboShot } from './echoAndShots';
 import {
@@ -405,7 +404,6 @@ export function unsealDungeonChest(
   cy: number,
   forcedRoll?: 0 | 1 | 2,
 ): ChestUnsealRewardKind {
-  triggerMechSynergyPassives(sim, cx, cy);
   const rawRoll = forcedRoll ?? Math.floor(sim.combatRng.next() * 3);
   let branch = rawRoll;
   if (branch === 0 && sim.world.balls.length >= MAX_ACTIVE_BALLS) {
@@ -598,7 +596,6 @@ export function triggerCrystalPrismResonance(
   }
 
   sim.eventBus.push('prism-laser-fire', originX, originY, hitEnemies, litTargets, 'prism-turret');
-  triggerMechSynergyPassives(sim, originX, originY);
   return { hitEnemies, litTargets, shardsLaunched };
 }
 

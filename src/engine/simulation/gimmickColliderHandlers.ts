@@ -5,7 +5,7 @@ import {
   computeCaptureRate,
   selectCaptureTarget,
 } from '../captureSystem';
-import { getRankDmgMultiplier, MAX_RANK_LEVEL } from '../rankSystem';
+import { getRankDmgMultiplier } from '../rankSystem';
 import { DIVERTER_BOSS_EXTRA_STAGGER } from '../upperDiverter';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
@@ -17,7 +17,6 @@ import {
   spawnArcProjectile,
   spawnFrostArc,
   spawnResonanceWave,
-  triggerMechSynergyPassives,
 } from './coreHelpers';
 import {
   BALL_ENCHANT_DURATION,
@@ -85,7 +84,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         sim.chestBonusCoins += 2;
         sim.eventBus.push('echo-bumper-burst', ex, ey, burstEnergy, 0, 'empty');
       }
-      triggerMechSynergyPassives(sim, ex, ey);
     }
   } else if (collider.tag === 'pressure-plate' && collider.kind === 'circle') {
     if (!triggered) return;
@@ -116,7 +114,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       hitCount,
       plate.id,
     );
-    triggerMechSynergyPassives(sim, collider.x, collider.y);
   } else if (collider.tag === 'curse-tile' && collider.kind === 'circle') {
     const curse = sim.curseTileById.get(collider.id);
     if (!curse || curse.dispelled) return;
@@ -150,7 +147,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       target ? 1 : 0,
       target?.id ?? casterId,
     );
-    triggerMechSynergyPassives(sim, cx, cy);
   } else if (collider.tag === 'brazier' && collider.kind === 'circle') {
     if (!triggered) return;
     addCombo(sim, 1, { deck: hitDeck });
@@ -183,7 +179,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         sim.tableNumber,
         enchantKind,
       );
-      triggerMechSynergyPassives(sim, collider.x, collider.y);
     }
   } else if (collider.tag === 'dungeon-chest' && collider.kind === 'circle') {
     const chest = sim.dungeonChest;
@@ -259,7 +254,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hitCount,
         collider.id,
       );
-      triggerMechSynergyPassives(sim, collider.x, collider.y);
     } else {
       sim.forgeAnvilHeat = nextHeat as 1 | 2;
       sim.forgeAnvil.setHeat(sim.forgeAnvilHeat);
@@ -358,7 +352,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.divertedStrikeBoost = 0;
     }
     const staggerAmount =
-      (0.12 + sim.pipeline.relicSummary.extraStaggerFraction) * (1 + sim.supportBreakPowerBonus) +
+      0.12 +
+      sim.pipeline.relicSummary.extraStaggerFraction +
       (hadTemperedBall ? 0.15 : 0) +
       (hadRampSurge ? 0.12 : 0) +
       (hadDivertedStrike && enemy.isBoss ? DIVERTER_BOSS_EXTRA_STAGGER : 0);
@@ -371,7 +366,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     }
     const hasMoltenVuln = enemy.moltenVulnerableTimer > 0;
     const isHighSpeedCrit = impactSpeed >= 940;
-    const coinRankMaxBonus = sim.rankLevel >= MAX_RANK_LEVEL ? sim.supportMaxRankBallDmgBonus : 0;
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
       impactSpeed,
@@ -382,7 +376,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       isBossOrElite: enemy.isBoss || enemy.isElite,
       rankDmgMult: getRankDmgMultiplier(sim.rankLevel),
       breakPowerBonus: sim.supportBreakPowerBonus,
-      coinRankMaxBonus,
       isCrit: isHighSpeedCrit,
       enchantBreakCritBonus: activeEnchant === 'starfall' ? 0.35 : 0,
       temperedBonus: hadTemperedBall ? 0.2 : 0,
@@ -503,11 +496,11 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       }
     }
 
-    if (sim.supportBreakPowerBonus > 0 || coinRankMaxBonus > 0) {
+    if (sim.supportBreakPowerBonus > 0) {
       for (let i = 0; i < sim.supportPassives.length; i += 1) {
         const p = sim.supportPassives[i]!;
         if (p.cooldownTimer > 0) continue;
-        if (p.kind === 'break_power' && sim.supportBreakPowerBonus > 0) {
+        if (p.kind === 'break_power') {
           p.procFlashTimer = 0.7;
           p.cooldownTimer = 0.75;
           p.procCount += 1;
@@ -519,10 +512,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
             p.slotIndex,
             p.creatureId,
           );
-        } else if (p.kind === 'coin_rank_boost' && coinRankMaxBonus > 0) {
-          p.procFlashTimer = 0.7;
-          p.cooldownTimer = 2.0;
-          p.procCount += 1;
         }
       }
     }

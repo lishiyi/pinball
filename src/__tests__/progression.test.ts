@@ -19,7 +19,6 @@ import {
   EGG_RARE_POOL,
   FLOOR1_EGG_POOL,
   getCreature,
-  getSquadSupportCoinMultiplier,
   MAX_CREATURE_STARS,
   MAX_SKILL_LEVEL,
   STARTER_IDS,
@@ -158,12 +157,8 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       chestBonusCoins: CHEST_BONUS_COINS,
     });
     expect(save.activeRun!.squad).toEqual(['ember_fox', 'slime_drop', 'clover_cat']);
-    const supportCoinMult = getSquadSupportCoinMultiplier(
-      save.activeRun!.squad,
-      save.activeRun!.skillLevels,
-    );
     expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(
-      Math.round((table1.stageCoins[2] + CHEST_BONUS_COINS) * supportCoinMult),
+      table1.stageCoins[2] + CHEST_BONUS_COINS,
     );
 
     // Unified Stage 2 Rest: heal +35%
@@ -612,7 +607,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(crossRes.campSummary).toContain('❤');
   });
 
-  it('swaps support directly with leader via swapSquadLeader and scales stage coins via coin_rank_boost support', () => {
+  it('swaps support directly with leader via swapSquadLeader and preserves relic coin bonuses plus legacy save migration', () => {
     expect(
       swapSquadLeader(['ember_fox', 'bubble_otter', 'leaf_hedgehog'], 'leaf_hedgehog'),
     ).toEqual(['leaf_hedgehog', 'bubble_otter', 'ember_fox']);
@@ -622,12 +617,13 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     ]);
 
     const baseSave = startNewRun(createInitialSaveWithStarter('ember_fox'), 9192);
-    const boostedSave: typeof baseSave = {
+    const relicSave: typeof baseSave = {
       ...baseSave,
       activeRun: {
         ...baseSave.activeRun!,
         squad: ['ember_fox', 'clover_cat'],
         skillLevels: { ember_fox: 1, clover_cat: 1 },
+        relicIds: ['lucky_coin'],
         rankLevel: 1,
         rankEnergy: 0,
       },
@@ -638,51 +634,40 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       rankLevel: 1,
       rankEnergy: 0,
     });
-    const boostRes = resolveStageCleared(boostedSave, {
+    const relicRes = resolveStageCleared(relicSave, {
       endingHp: 90,
       capturedIds: [],
       rankLevel: 1,
       rankEnergy: 0,
     });
 
-    const boostPending = boostRes.activeRun!.pendingStageRest!;
-    expect(boostPending.coinsEarned).toBeGreaterThan(
+    const relicPending = relicRes.activeRun!.pendingStageRest!;
+    const table1Base = getExpeditionTable(1).stageCoins[1];
+    expect(relicPending.coinsEarned).toBeGreaterThan(
       baseRes.activeRun!.pendingStageRest!.coinsEarned,
     );
-    expect(boostPending.relicBonusCoins).toBe(0);
-    expect(boostPending.supportBonusCoins).toBe(
-      boostPending.coinsEarned - baseRes.activeRun!.pendingStageRest!.coinsEarned,
-    );
-
-    // Combined lucky_coin relic + clover_cat support attributes each bonus separately
-    const bothSave: typeof baseSave = {
-      ...boostedSave,
-      activeRun: {
-        ...boostedSave.activeRun!,
-        relicIds: ['lucky_coin'],
-      },
-    };
-    const bothRes = resolveStageCleared(bothSave, {
-      endingHp: 90,
-      capturedIds: [],
-      rankLevel: 1,
-      rankEnergy: 0,
-    });
-    const bothPending = bothRes.activeRun!.pendingStageRest!;
-    const table1Base = getExpeditionTable(1).stageCoins[1];
-    expect(bothPending.relicBonusCoins).toBeGreaterThan(0);
-    expect(bothPending.supportBonusCoins).toBeGreaterThan(0);
+    expect(relicPending.relicBonusCoins).toBeGreaterThan(0);
+    expect(relicPending.supportBonusCoins).toBe(0);
     expect(
       table1Base +
-        (bothPending.rankBonusCoins ?? 0) +
-        (bothPending.relicBonusCoins ?? 0) +
-        (bothPending.supportBonusCoins ?? 0),
-    ).toBe(bothPending.coinsEarned);
+        (relicPending.rankBonusCoins ?? 0) +
+        (relicPending.relicBonusCoins ?? 0) +
+        (relicPending.supportBonusCoins ?? 0),
+    ).toBe(relicPending.coinsEarned);
 
-    const migrated = migrateSave(bothRes);
-    expect(migrated?.activeRun?.pendingStageRest?.supportBonusCoins).toBe(
-      bothPending.supportBonusCoins,
-    );
+    // Legacy saves carrying supportBonusCoins remain cleanly migratable
+    const legacySave = {
+      ...relicRes,
+      activeRun: {
+        ...relicRes.activeRun!,
+        pendingStageRest: {
+          ...relicPending,
+          supportBonusCoins: 7,
+        },
+      },
+    };
+    const migrated = migrateSave(legacySave);
+    expect(migrated?.activeRun?.pendingStageRest?.supportBonusCoins).toBe(7);
   });
 
   it('persists captures and wave checkpoints immediately without losing rewards on defeat or double-counting on clear', () => {

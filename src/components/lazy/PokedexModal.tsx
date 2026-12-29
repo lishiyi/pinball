@@ -157,9 +157,7 @@ export default function PokedexModal({ save, onEvolve, onStarUp, onClose }: Poke
               </div>
               <div>
                 <span className="font-extrabold">✨ 作助战 · 被动：</span>
-                <span className="font-bold">
-                  {selected.passive.name}（{selected.passive.shortLabel}）
-                </span>
+                <span className="font-bold">{selected.passive.shortLabel}</span>
                 <span className="text-[#5a385e]"> — {selected.passive.description}</span>
               </div>
             </div>

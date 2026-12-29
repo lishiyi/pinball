@@ -11,15 +11,13 @@ export const SPEED_FACTOR_MAX = 2.05;
 export const BALL_MULT_HARD_CAP = 5.0;
 export const SKILL_MULT_HARD_CAP = 3.5;
 
-export type DamageSource =
-  'ballDirect' | 'leaderUltimate' | 'assistComboBolt' | 'assistMechSynergy' | 'tableMechanic';
+export type DamageSource = 'ballDirect' | 'leaderUltimate' | 'assistComboBolt' | 'tableMechanic';
 
 export interface DamageBySourceStats {
   ballDirect: number;
   leaderUltimate: number;
   assistPassive: number;
   assistComboBolt: number;
-  assistMechSynergy: number;
   tableMechanic: number;
 }
 
@@ -29,7 +27,6 @@ export function createDamageBySourceStats(): DamageBySourceStats {
     leaderUltimate: 0,
     assistPassive: 0,
     assistComboBolt: 0,
-    assistMechSynergy: 0,
     tableMechanic: 0,
   };
 }
@@ -41,7 +38,7 @@ export function recordDamageBySource(
 ): void {
   if (amount <= 0) return;
   stats[source] += amount;
-  if (source === 'assistComboBolt' || source === 'assistMechSynergy') {
+  if (source === 'assistComboBolt') {
     stats.assistPassive += amount;
   }
 }
@@ -58,7 +55,6 @@ export interface DamageContext {
   readonly skillPowerMult?: number;
   readonly rankDmgMult?: number;
   readonly breakPowerBonus?: number;
-  readonly coinRankMaxBonus?: number;
   readonly isCrit?: boolean;
   readonly enchantBreakCritBonus?: number;
   readonly temperedBonus?: number;
@@ -222,9 +218,6 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.breakPowerBonus && ctx.breakPowerBonus > 0) {
       modifierMult *= 1 + ctx.breakPowerBonus;
-    }
-    if (!ctx.isSkill && ctx.coinRankMaxBonus && ctx.coinRankMaxBonus > 0) {
-      modifierMult *= 1 + ctx.coinRankMaxBonus;
     }
     if (
       !ctx.isSkill &&

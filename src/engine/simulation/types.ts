@@ -1,10 +1,8 @@
-import {
-  HP_PER_HALF_HEART,
-  type MapNodeType,
-  roundToHalfHeart,
-  type StageEnemySpawn,
-  type TableNumber,
-  type TableStageNumber,
+import type {
+  MapNodeType,
+  StageEnemySpawn,
+  TableNumber,
+  TableStageNumber,
 } from '../../data/biomes';
 import {
   type CreaturePassiveKind,
@@ -71,20 +69,6 @@ export function getScaledSkillStagger(baseStagger: number, skillLevel: number): 
   if (baseStagger <= 0) return 0;
   const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
   return Math.min(0.95, Number((baseStagger * (1 + (clamped - 1) * 0.12)).toFixed(3)));
-}
-
-/** Scales ultimate heal HP in strict 5-HP (0.5 heart) increments per level (+5 HP per level). */
-export function getScaledSkillHealHp(baseHeal: number, skillLevel: number): number {
-  if (baseHeal <= 0) return 0;
-  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
-  return roundToHalfHeart(baseHeal + (clamped - 1) * HP_PER_HALF_HEART, HP_PER_HALF_HEART);
-}
-
-/** Scales ultimate bottom bubble shield duration across Lv.1 -> Lv.4 (+20% per level). */
-export function getScaledSkillShieldDuration(baseDuration: number, skillLevel: number): number {
-  if (baseDuration <= 0) return 0;
-  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
-  return Number((baseDuration * (1 + (clamped - 1) * 0.2)).toFixed(2));
 }
 
 export interface SimEnemy {
@@ -169,13 +153,9 @@ export interface SupportPassiveState {
   readonly level: number;
   readonly effectiveValue: number;
   readonly triggerEvery: number;
-  readonly cooldown: number;
-  readonly bonusEnergy: number;
-  readonly firstDrainMitigationHp: number;
   comboAccumulator: number;
   cooldownTimer: number;
   procFlashTimer: number;
-  firstDrainShieldAvailable: boolean;
   procCount: number;
 }
 
@@ -550,8 +530,6 @@ export interface RoomSimulation extends BotTimerState {
   starChargeMult: number;
   supportUltChargeMult: number;
   supportBreakPowerBonus: number;
-  supportRankMult: number;
-  supportMaxRankBallDmgBonus: number;
   readonly campCaptureBonus: number;
   rankLevel: number;
   rankEnergy: number;

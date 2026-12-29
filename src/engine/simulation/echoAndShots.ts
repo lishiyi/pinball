@@ -9,7 +9,6 @@ import {
   deckFromY,
   getDefaultArcStyle,
   spawnArcProjectile,
-  triggerMechSynergyPassives,
 } from './coreHelpers';
 import {
   ECHO_BUMPER_KICK_SPEED,
@@ -364,8 +363,6 @@ export function triggerCrossShot(
     chain,
     hitKind,
   );
-
-  triggerMechSynergyPassives(sim, originX, originY);
 
   // Chain-light the next target guide point (orbit -> center-pad -> opposite orbit)
   if (sim.status === 'playing') {

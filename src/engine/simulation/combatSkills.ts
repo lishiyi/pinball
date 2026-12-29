@@ -3,9 +3,13 @@ import {
   CHEST_BONUS_ENERGY,
   CHEST_SHIELD_SECONDS,
   getExpeditionTable,
-  HP_PER_HALF_HEART,
 } from '../../data/biomes';
-import { getCreature, getCreatureStarLevel, getScaledSkillPowerMult } from '../../data/creatures';
+import {
+  getCreature,
+  getCreatureStarLevel,
+  getScaledSkillFreezeDuration,
+  getScaledSkillPowerMult,
+} from '../../data/creatures';
 import { evaluateMercyBreak, MERCY_BREAK_DURATION, MERCY_INVULN_DURATION } from '../captureSystem';
 import { recordDamageBySource } from '../combatPipeline';
 import { grantBottomShield } from '../physics';
@@ -18,12 +22,14 @@ import {
   triggerMultiball,
 } from './coreHelpers';
 import { buildEnemyFromStageSpawn } from './createRoomSimulation';
-import { spawnBossMilestoneEcho, spawnEchoBumperWithMotes } from './echoAndShots';
+import {
+  findPriorityAliveEnemy,
+  spawnBossMilestoneEcho,
+  spawnEchoBumperWithMotes,
+} from './echoAndShots';
 import {
   DANGER_CHARGE_THRESHOLD,
   type DamageSource,
-  getScaledSkillHealHp,
-  getScaledSkillShieldDuration,
   getScaledSkillStagger,
   type RoomSimulation,
   type SimEnemy,
@@ -263,26 +269,16 @@ export function spawnBossSporeling(sim: RoomSimulation): void {
   sim.eventBus.push('boss-summon', spawned.x, spawned.y, 1, 0, spawned.id);
 }
 
-export function isPureDefensiveSkill(skill: ReturnType<typeof getCreature>['skill']): boolean {
-  return (
-    skill.damageMult <= 0 &&
-    !skill.forceBreak &&
-    skill.staggerFraction <= 0 &&
-    (skill.healAmount > 0 || skill.shieldDuration > 0)
-  );
-}
-
-export function hasLeaderUltimateTarget(sim: RoomSimulation, creatureId: string): boolean {
-  const skill = getCreature(creatureId).skill;
-  if (isPureDefensiveSkill(skill)) return true;
+export function hasLeaderUltimateTarget(sim: RoomSimulation, _creatureId?: string): boolean {
   const activeDeck = sim.camera.activeDeck;
   return sim.enemies.some((e) => e.alive && e.deck === activeDeck);
 }
 
 /**
  * Triggers the Leader's active ultimate skill manually (slot 0 only).
- * Strictly scoped to `sim.camera.activeDeck`: offensive/control ultimates refuse to fire
- * (without consuming energy or starting cooldown) if no alive enemy exists on the current active deck.
+ * Strictly scoped to `sim.camera.activeDeck`: all ultimates refuse to fire
+ * (without consuming energy or starting cooldown) if no alive enemy exists on the active deck.
+ * Supports 3 archetypes: `single_snipe`, `deck_aoe`, and `freeze_control`.
  */
 export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boolean {
   if (sim.status !== 'playing') return false;
@@ -297,10 +293,9 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const skill = cfg.skill;
   const activeDeck = sim.camera.activeDeck;
   const sameDeckEnemies = sim.enemies.filter((e) => e.alive && e.deck === activeDeck);
-  const isPureDefensive = isPureDefensiveSkill(skill);
 
   // Anti-whiff protection: never cross-deck attack, never burn energy, and never start cooldown
-  if (!isPureDefensive && sameDeckEnemies.length === 0) {
+  if (sameDeckEnemies.length === 0) {
     sim.eventBus.push(
       'skill-blocked',
       sim.layout.playfieldCenterX,
@@ -312,11 +307,21 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     return false;
   }
 
+  const targets: SimEnemy[] =
+    skill.kind === 'single_snipe'
+      ? (() => {
+          const primary = findPriorityAliveEnemy(sim, activeDeck);
+          return primary ? [primary] : [];
+        })()
+      : sameDeckEnemies;
+
+  if (targets.length === 0) return false;
+
   // Snapshot tactical counter targets BEFORE forceBreak / stagger alters enemy state
   const tacticalEnemyIds = new Set<string>();
   if (skill.damageMult > 0) {
-    for (let i = 0; i < sameDeckEnemies.length; i += 1) {
-      const e = sameDeckEnemies[i]!;
+    for (let i = 0; i < targets.length; i += 1) {
+      const e = targets[i]!;
       if (e.broken || e.chargeProgress >= DANGER_CHARGE_THRESHOLD) {
         tacticalEnemyIds.add(e.id);
       }
@@ -334,61 +339,35 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
   const starLevel = getCreatureStarLevel(sim.creatureStars, member.creatureId);
   const scaledMult = getScaledSkillPowerMult(skill.damageMult, member.skillLevel, starLevel);
   const scaledStagger = getScaledSkillStagger(skill.staggerFraction, member.skillLevel);
+  const freezeSeconds = getScaledSkillFreezeDuration(skill, member.skillLevel);
 
   if (skill.bonusCombo > 0) {
     addCombo(sim, skill.bonusCombo, { grantRelicEnergy: false, deck: activeDeck });
   }
 
-  if (skill.healAmount > 0) {
-    const heal = getScaledSkillHealHp(skill.healAmount, member.skillLevel);
-    sim.hp = Math.min(sim.maxHp, sim.hp + heal);
-  }
-
-  // Support `heart_sustain` resonance: gently heals +5 HP (0.5❤) on Leader Ult cast (15s cooldown)
-  if (sim.hp < sim.maxHp) {
-    for (let i = 0; i < sim.supportPassives.length; i += 1) {
-      const p = sim.supportPassives[i]!;
-      if (p.kind === 'heart_sustain' && p.cooldownTimer <= 0 && sim.hp < sim.maxHp) {
-        p.cooldownTimer = 15;
-        p.procFlashTimer = 0.7;
-        p.procCount += 1;
-        const resonanceHeal = HP_PER_HALF_HEART;
-        sim.hp = Math.min(sim.maxHp, sim.hp + resonanceHeal);
-        sim.eventBus.push(
-          'passive-proc',
-          sim.layout.playfieldCenterX,
-          sim.camera.cameraY + sim.camera.viewportHeight * 0.52,
-          resonanceHeal,
-          p.slotIndex,
-          p.creatureId,
-        );
-      }
-    }
-  }
-
-  if (skill.shieldDuration > 0) {
-    const shieldSec = getScaledSkillShieldDuration(skill.shieldDuration, member.skillLevel);
-    grantBottomShield(sim.world, shieldSec);
-  }
-
-  // Force break strictly on active deck's non-Boss enemy (Bosses use fixed charge cut below)
-  if (skill.forceBreak && sameDeckEnemies.length > 0) {
-    const active = sim.enemies[sim.activeEnemyIndex];
-    const target =
-      active?.alive && active.deck === activeDeck && !active.isBoss
-        ? active
-        : sameDeckEnemies.find((e) => !e.isBoss);
-    if (target) {
-      interruptOrStaggerEnemy(sim, target, 0, true, true);
+  // Force break strictly on active deck's non-Boss primary target (Bosses use fixed 55% charge cut)
+  if (skill.forceBreak) {
+    const breakTarget =
+      skill.kind === 'single_snipe'
+        ? targets.find((e) => !e.isBoss)
+        : (() => {
+            const active = sim.enemies[sim.activeEnemyIndex];
+            return active?.alive && active.deck === activeDeck && !active.isBoss
+              ? active
+              : targets.find((e) => !e.isBoss);
+          })();
+    if (breakTarget) {
+      interruptOrStaggerEnemy(sim, breakTarget, 0, true, true);
     }
   }
 
   let totalSkillDmg = 0;
   let tacticalCounterHits = 0;
   const rankDmgMult = getRankDmgMultiplier(sim.rankLevel);
-  for (let i = 0; i < sim.enemies.length; i += 1) {
-    const enemy = sim.enemies[i]!;
+  for (let i = 0; i < targets.length; i += 1) {
+    const enemy = targets[i]!;
     if (!enemy.alive || enemy.deck !== activeDeck) continue;
+
     // Normal/Elite enemies in the red danger zone are reliably interrupted & broken;
     // Bosses retain charge pressure via a fixed 55% bar cut instead of instant full clear.
     if (enemy.isBoss) {
@@ -403,6 +382,12 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     } else {
       interruptOrStaggerEnemy(sim, enemy, scaledStagger, true, false);
     }
+
+    // Freeze control pauses enemy charge bar growth on the same deck for 2.0 / 2.3 / 2.6 / 3.0s
+    if (freezeSeconds > 0) {
+      enemy.freezeTimer = Math.max(enemy.freezeTimer, freezeSeconds);
+    }
+
     const isTacticalCounter = tacticalEnemyIds.has(enemy.id);
     if (isTacticalCounter) {
       tacticalCounterHits += 1;
@@ -435,8 +420,8 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     );
   }
 
-  // Upward playful boost for fire/star skills only when ball is descending in mid/lower playfield
-  if (skill.kind === 'aoe_scorch' || skill.kind === 'star_burst') {
+  // Upward playful boost for deck_aoe skills only when ball is descending in mid/lower playfield
+  if (skill.kind === 'deck_aoe') {
     for (let i = 0; i < sim.world.balls.length; i += 1) {
       const b = sim.world.balls[i]!;
       if (!b.inLaunchLane && b.respawnTimer <= 0 && b.y > 240 && b.vy > 0) {

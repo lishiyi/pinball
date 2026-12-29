@@ -75,7 +75,6 @@ function makeEmptyDamageStats(): DamageBySourceStats {
     leaderUltimate: 0,
     assistPassive: 0,
     assistComboBolt: 0,
-    assistMechSynergy: 0,
     tableMechanic: 0,
   };
 }
@@ -89,7 +88,6 @@ function addDamageStats(target: DamageBySourceStats, src: DamageBySourceStats): 
   target.leaderUltimate += src.leaderUltimate;
   target.assistPassive += src.assistPassive;
   target.assistComboBolt += src.assistComboBolt;
-  target.assistMechSynergy += src.assistMechSynergy;
   target.tableMechanic += src.tableMechanic;
 }
 
@@ -541,8 +539,8 @@ function formatDamageShareLine(prefix: string, d: DamageBySourceStats): string {
   if (total <= 0) return `${prefix}: no damage`;
   const pct = (v: number) => ((v / total) * 100).toFixed(1);
   const petPct = ((d.leaderUltimate + d.assistPassive) / total) * 100;
-  const petFlag = petPct > 40 ? ' [HIGH >40%]' : '';
-  return `${prefix}: ball=${pct(d.ballDirect)}% | ult=${pct(d.leaderUltimate)}% | assist=${pct(d.assistPassive)}%(bolt:${pct(d.assistComboBolt)}% mech:${pct(d.assistMechSynergy)}%) | table=${pct(d.tableMechanic)}% | petTotal=${petPct.toFixed(1)}%${petFlag}`;
+  const petFlag = petPct > 35 ? ' [HIGH >35%]' : '';
+  return `${prefix}: ball=${pct(d.ballDirect)}% | ult=${pct(d.leaderUltimate)}% | assist=${pct(d.assistPassive)}%(bolt:${pct(d.assistComboBolt)}%) | table=${pct(d.tableMechanic)}% | petTotal=${petPct.toFixed(1)}%${petFlag}`;
 }
 
 function formatDamageShareCompact(d: DamageBySourceStats): string {
@@ -692,7 +690,7 @@ if (INCLUDE_CAMP_PRESET && (!SIM_ONLY || SIM_ONLY === 'camp')) {
 if (process.env.SIM_BOLT !== '0' && (!SIM_ONLY || SIM_ONLY === 'bolt')) {
   summarySections.push(
     printBatch(
-      'bolt+mech:skill',
+      'combo-bolt:skill',
       runBatch('skilled', Math.min(12, RUNS_PER_PROFILE), undefined, 1, [
         'bubble_otter',
         'ember_fox',

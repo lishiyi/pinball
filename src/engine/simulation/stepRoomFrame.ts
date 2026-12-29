@@ -3,8 +3,6 @@ import {
   CAMP_HOLE_HEAL_HP,
   CAMP_HOLE_REPEAT_ENERGY,
   DRAIN_DAMAGE_HP,
-  HP_PER_HALF_HEART,
-  roundToHalfHeart,
 } from '../../data/biomes';
 import { getCreature, getScaledSkillEnergyCost } from '../../data/creatures';
 import { computeAutoFlipperInput } from '../autoFlipperBot';
@@ -16,7 +14,6 @@ import {
   BALL_RADIUS,
   type BallState,
   type FlipperInput,
-  grantBottomShield,
   SUB_DT,
 } from '../physics';
 import {
@@ -39,7 +36,6 @@ import {
   getActiveBallDecks,
   recomputeSquadStats,
   syncLeaderUltReadyCue,
-  triggerMechSynergyPassives,
 } from './coreHelpers';
 import {
   flushPendingDynamicColliderRemovals,
@@ -435,7 +431,6 @@ export function stepRoomFrame(
         addTableRankEnergy(sim, spinnerMult);
         sim.eventBus.push('spinner-tick', vis.x, vis.y, spinnerMult, sp.pendingTicks, sp.id);
       }
-      triggerMechSynergyPassives(sim, vis.x, vis.y);
     }
   }
 
@@ -566,7 +561,7 @@ export function stepRoomFrame(
     sim.prevBallDeck = curDeck;
   }
 
-  // Handle lower-deck drain penalty (with bubble_charm free drain save & heart_sustain first-drain shield)
+  // Handle lower-deck drain penalty (with bubble_charm free drain save)
   if (sim.world.drainCount > prevDrainCount) {
     if (sim.freeDrainSavesLeft > 0) {
       sim.freeDrainSavesLeft -= 1;
@@ -576,39 +571,9 @@ export function stepRoomFrame(
       if (sim.waveTransitionTimer <= 0) {
         sim.combo = 0;
       }
-      let drainDamage = DRAIN_DAMAGE_HP;
-      for (let i = 0; i < sim.supportPassives.length; i += 1) {
-        const p = sim.supportPassives[i]!;
-        if (
-          p.kind === 'heart_sustain' &&
-          p.firstDrainShieldAvailable &&
-          p.firstDrainMitigationHp > 0 &&
-          drainDamage > 0
-        ) {
-          const mitigation = roundToHalfHeart(
-            Math.min(drainDamage, p.firstDrainMitigationHp),
-            HP_PER_HALF_HEART,
-          );
-          p.firstDrainShieldAvailable = false;
-          p.procFlashTimer = 0.7;
-          p.procCount += 1;
-          drainDamage = roundToHalfHeart(Math.max(0, drainDamage - mitigation), 0);
-          grantBottomShield(sim.world, 3);
-          sim.eventBus.push(
-            'passive-proc',
-            sim.layout.playfieldCenterX,
-            sim.layout.height - 32,
-            mitigation,
-            p.slotIndex,
-            p.creatureId,
-          );
-        }
-      }
-      if (drainDamage > 0) {
-        applyTeamDamage(sim, drainDamage);
-        for (const kb of sim.kickbacks) {
-          kb.resetForNewBall();
-        }
+      applyTeamDamage(sim, DRAIN_DAMAGE_HP);
+      for (const kb of sim.kickbacks) {
+        kb.resetForNewBall();
       }
     }
   }

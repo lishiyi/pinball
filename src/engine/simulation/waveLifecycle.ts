@@ -47,7 +47,6 @@ import {
   requestDiverterOpen,
   spawnArcProjectile,
   spawnResonanceWave,
-  triggerMechSynergyPassives,
 } from './coreHelpers';
 import { buildEnemyFromStageSpawn } from './createRoomSimulation';
 import {
@@ -179,7 +178,6 @@ export function handleElevatedRampComplete(
   sim.totalHits += 1;
   sim.chestBonusCoins += Math.min(6, 2 + sim.rampComboCount);
   addSquadEnergy(sim, 4);
-  triggerMechSynergyPassives(sim, ramp.exitX, ramp.exitY);
 
   const surgeBonus = sim.rampComboCount >= 3 ? 0.4 : sim.rampComboCount === 2 ? 0.3 : 0.2;
   sim.rampSurgeBonus = Math.max(sim.rampSurgeBonus, surgeBonus);
@@ -261,7 +259,6 @@ export function handleVaultTargetHit(
     sim.chestBonusCoins += 5;
     addSquadEnergy(sim, 4);
     tryArmKickback(sim, 'right');
-    triggerMechSynergyPassives(sim, vault.center.x, vault.center.y);
     sim.eventBus.push(
       'vault-gate-open',
       vault.center.x,
@@ -318,7 +315,6 @@ export function handleVaultCaptureComplete(
   sim.totalHits += 1;
   sim.chestBonusCoins += 6;
   addSquadEnergy(sim, 4);
-  triggerMechSynergyPassives(sim, vault.scoopPos.x, vault.scoopPos.y);
 
   const firstLower = findPriorityAliveEnemy(sim, 'lower');
   if (firstLower) {
@@ -721,7 +717,6 @@ export function handleDiverterFrontDeflect(
   sim.totalHits += 1;
   sim.chestBonusCoins += 5;
   addSquadEnergy(sim, 4);
-  triggerMechSynergyPassives(sim, contactX, contactY);
 
   const hasUpperEnemy = sim.enemies.some((e) => e.alive && e.deck === 'upper');
   sim.divertedStrikeBoost = wasFullCharge

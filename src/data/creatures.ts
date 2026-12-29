@@ -26,60 +26,55 @@ export type CreatureVectorShape =
   | 'wisp'
   | 'chest';
 
+export type CreatureSkillKind = 'single_snipe' | 'deck_aoe' | 'freeze_control';
+
+/** Charge freeze durations (seconds) for freeze_control ultimates across Lv.1 -> Lv.4. */
+export const FREEZE_CONTROL_DURATIONS = [2.0, 2.3, 2.6, 3.0] as const;
+
 export interface CreatureSkillConfig {
   readonly id: string;
   readonly name: string;
   readonly description: string;
-  readonly kind: 'aoe_scorch' | 'bubble_heal' | 'thorn_break' | 'star_burst' | 'splash_wave';
+  readonly kind: CreatureSkillKind;
   /** Base damage multiplier applied to squad baseAtk at Lv.1. */
   readonly damageMult: number;
-  /** Optional team HP heal at Lv.1. */
-  readonly healAmount: number;
-  /** Optional bottom bubble shield duration in seconds at Lv.1. */
-  readonly shieldDuration: number;
   /** Charge stagger fraction subtracted from active enemies [0..1]. */
   readonly staggerFraction: number;
-  /** If true, forces Break stun on the highest-priority target. */
+  /** If true, forces Break stun on the primary non-Boss target. */
   readonly forceBreak: boolean;
   /** Bonus combo added on cast. */
   readonly bonusCombo: number;
 }
 
 export type CreaturePassiveKind =
-  | 'combo_bolt'
-  | 'ult_charge_boost'
-  | 'break_power'
-  | 'mech_synergy'
-  | 'heart_sustain'
-  | 'coin_rank_boost';
+  'combo_bolt' | 'ult_charge_boost' | 'break_power' | 'heart_sustain';
+
+export const PASSIVE_SHORT_LABELS: Readonly<Record<CreaturePassiveKind, string>> = {
+  break_power: '重击',
+  ult_charge_boost: '充能',
+  combo_bolt: '追击',
+  heart_sustain: '回心',
+};
 
 export interface CreaturePassive {
   readonly id: string;
   readonly name: string;
-  /** 2-4 Chinese chars for compact battle HUD & squad tags. */
+  /** Fixed 2-character Chinese badge for compact battle HUD & squad cards. */
   readonly shortLabel: string;
   readonly description: string;
   readonly kind: CreaturePassiveKind;
   /**
    * Lv.1 base value:
-   * - combo_bolt: homing bolt damage multiplier on squad baseAtk
-   * - ult_charge_boost: fractional charge efficiency bonus (+0.15 = +15%)
-   * - break_power: fractional ball hit damage & stagger bonus (+0.15 = +15%)
-   * - mech_synergy: pulse damage multiplier on squad baseAtk
-   * - heart_sustain: stage-clear bonus heal HP (strictly multiple of 5)
-   * - coin_rank_boost: fractional coin & rank gain bonus (+0.15 = +15%)
+   * - break_power: direct ball hit damage bonus (+0.20 / +0.25 / +0.30 / +0.35)
+   * - ult_charge_boost: leader ult charge efficiency bonus (+0.15 / +0.20 / +0.25 / +0.30)
+   * - combo_bolt: homing bolt damage multiplier on squad baseAtk (0.55..0.75)
+   * - heart_sustain: full-table-clear heal HP (5 / 10 / 15 / 20 HP, strictly multiple of 5)
    */
   readonly baseValue: number;
   /** Growth per skill level (Lv.1 -> Lv.4). */
   readonly perLevelValue: number;
-  /** For combo_bolt: combo hits required per bolt at Lv.1 (-1 per level, min 6). */
+  /** For combo_bolt: combo hits required per bolt at Lv.1 (12 -> 11 -> 10 -> 9). */
   readonly triggerEvery?: number;
-  /** Optional proc cooldown in seconds (e.g. 0.4s for mech_synergy). */
-  readonly cooldown?: number;
-  /** For mech_synergy: bonus leader ult energy on proc at Lv.1 (+1 per level). */
-  readonly bonusEnergy?: number;
-  /** For heart_sustain: first-drain damage reduction in HP (strictly multiple of 5). */
-  readonly firstDrainMitigationHp?: number;
 }
 
 export interface CreatureConfig {
@@ -146,24 +141,22 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'fox',
     spritePath: 'assets/creatures/ember_fox.webp',
     evolvesTo: 'flame_tail_fox',
-    tagline: '高爆发火苗队长，炽焰扑击打断蓄力',
+    tagline: '高爆发火苗队长，炽焰扑击清场破招',
     skill: {
       id: 'flame_pounce',
       name: '炽焰扑击',
-      description: '全体火苗冲击并击退蓄力条，同时助推弹珠上冲',
-      kind: 'aoe_scorch',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 2.28,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0.63,
       forceBreak: false,
       bonusCombo: 3,
     },
     passive: {
       id: 'ember_combo_bolt',
-      name: '炽焰连弹',
-      shortLabel: '连击追弹',
-      description: '累计12连击（满级9）向同层发射55%–73%攻击追踪弹并削蓄力',
+      name: '炽焰追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
       baseValue: 0.55,
       perLevelValue: 0.06,
@@ -184,24 +177,22 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'fox',
     spritePath: 'assets/creatures/flame_tail_fox.webp',
     evolvedFrom: 'ember_fox',
-    tagline: '小火狐进化终阶，双尾烈焰席卷全场',
+    tagline: '小火狐进化终阶，双尾烈焰席卷同层',
     skill: {
       id: 'twin_flame_rush',
       name: '双尾烈焰冲',
-      description: '强力全体烈焰冲击、大幅击退蓄力并助推弹珠冲顶',
-      kind: 'aoe_scorch',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 2.8,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0.73,
       forceBreak: false,
       bonusCombo: 4,
     },
     passive: {
       id: 'twin_flame_combo_bolt',
-      name: '双尾连焰弹',
-      shortLabel: '连击追弹',
-      description: '累计12连击（满级9）向同层发射59%–74%攻击追踪弹并削蓄力',
+      name: '双尾追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
       baseValue: 0.59,
       perLevelValue: 0.05,
@@ -226,20 +217,18 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'ember_sneeze',
       name: '火花喷嚏',
-      description: '强力火系爆裂并提升弹珠速度',
-      kind: 'aoe_scorch',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 2.15,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0.45,
       forceBreak: false,
       bonusCombo: 3,
     },
     passive: {
       id: 'coal_combo_bolt',
-      name: '余烬连弹',
-      shortLabel: '连击追弹',
-      description: '累计12连击（满级9）向同层发射56%–71%攻击追踪弹并削蓄力',
+      name: '余烬追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
       baseValue: 0.56,
       perLevelValue: 0.05,
@@ -264,20 +253,18 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'magma_mochi_burst',
       name: '熔岩糯米爆',
-      description: '全体熔岩轰炸并强力震退敌方蓄力',
-      kind: 'aoe_scorch',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 2.66,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0.59,
       forceBreak: false,
       bonusCombo: 4,
     },
     passive: {
       id: 'magma_combo_bolt',
-      name: '熔岩连射',
-      shortLabel: '连击追弹',
-      description: '累计12连击（满级9）向同层发射60%–75%攻击追踪弹并削蓄力',
+      name: '熔岩追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
       baseValue: 0.6,
       perLevelValue: 0.05,
@@ -297,24 +284,22 @@ export const CREATURES: Record<string, CreatureConfig> = {
     accentColor: '#fff1a8',
     shape: 'lantern',
     spritePath: 'assets/creatures/lantern_wisp.webp',
-    tagline: '稀有单形态暖光灯灵，照亮全场同时回血爆发',
+    tagline: '稀有单形态暖光灯灵，炽光横扫同层敌怪',
     skill: {
       id: 'lantern_flare',
       name: '暖灯辉光爆',
-      description: '全体火光冲击，恢复 0.5❤ 并击退蓄力',
-      kind: 'aoe_scorch',
-      damageMult: 2.4,
-      healAmount: 5,
-      shieldDuration: 0,
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
+      damageMult: 2.45,
       staggerFraction: 0.63,
       forceBreak: false,
       bonusCombo: 3,
     },
     passive: {
       id: 'lantern_combo_bolt',
-      name: '幽火连弹',
-      shortLabel: '连击追弹',
-      description: '累计12连击（满级9）向同层发射58%–73%攻击追踪弹并削蓄力',
+      name: '幽火追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
       baseValue: 0.58,
       perLevelValue: 0.05,
@@ -337,29 +322,25 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'otter',
     spritePath: 'assets/creatures/bubble_otter.webp',
     evolvesTo: 'wave_otter',
-    tagline: '稳健续航队长，展开泡泡护盾兼回复生命',
+    tagline: '稳健控场队长，寒泡冻结敌方蓄力',
     skill: {
-      id: 'bubble_shield',
-      name: '泡泡护盾',
-      description: '溅射泡泡伤害、恢复 1❤ 并展开 8 秒底部防掉球护盾',
-      kind: 'bubble_heal',
-      damageMult: 1.5,
-      healAmount: 10,
-      shieldDuration: 8,
-      staggerFraction: 0.42,
+      id: 'bubble_freeze',
+      name: '寒泡冰封',
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 1.75,
+      staggerFraction: 0.45,
       forceBreak: false,
       bonusCombo: 2,
     },
     passive: {
       id: 'bubble_heart_sustain',
-      name: '暖心泡泡护',
-      shortLabel: '暖心续航',
-      description:
-        '每整台首次掉球减免 0.5❤ 并展开 3s 护盾，整台通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
+      name: '暖心泡泡',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
-      firstDrainMitigationHp: 5,
     },
   },
   wave_otter: {
@@ -376,29 +357,25 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'otter',
     spritePath: 'assets/creatures/wave_otter.webp',
     evolvedFrom: 'bubble_otter',
-    tagline: '泡泡獭进化终阶，卷起治愈浪花护佑全队',
+    tagline: '泡泡獭进化终阶，卷起寒潮封锁敌方攻势',
     skill: {
-      id: 'tidal_bubble_wall',
-      name: '浪花守护幕',
-      description: '全体水浪冲击、恢复 1.5❤ 并展开 9.5 秒底部护盾',
-      kind: 'bubble_heal',
-      damageMult: 1.95,
-      healAmount: 15,
-      shieldDuration: 9.5,
-      staggerFraction: 0.48,
+      id: 'tidal_freeze_wave',
+      name: '浪花冰潮',
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.15,
+      staggerFraction: 0.55,
       forceBreak: false,
       bonusCombo: 3,
     },
     passive: {
       id: 'wave_heart_sustain',
-      name: '潮汐护航',
-      shortLabel: '暖心续航',
-      description:
-        '每整台首次掉球减免 0.5❤ 并展开 3s 护盾，整台通关额外回 +1❤（每级 +0.5❤，满级 +2.5❤）',
+      name: '潮汐回心',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
       kind: 'heart_sustain',
-      baseValue: 10,
+      baseValue: 5,
       perLevelValue: 5,
-      firstDrainMitigationHp: 5,
     },
   },
   slime_drop: {
@@ -415,29 +392,25 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'slime',
     spritePath: 'assets/creatures/slime_drop.webp',
     evolvesTo: 'pearl_spirit',
-    tagline: '圆滚滚的清凉水珠，轻盈弹跳不减速',
+    tagline: '圆滚滚的清凉水珠，轻盈控场稳步前行',
     skill: {
       id: 'dew_splash',
       name: '水珠飞溅',
-      description: '全体水系溅射、恢复 1❤ 并展开 5.5 秒护盾',
-      kind: 'splash_wave',
-      damageMult: 1.45,
-      healAmount: 10,
-      shieldDuration: 5.5,
-      staggerFraction: 0.34,
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 1.65,
+      staggerFraction: 0.4,
       forceBreak: false,
       bonusCombo: 2,
     },
     passive: {
       id: 'dew_heart_sustain',
-      name: '清露滋养',
-      shortLabel: '通关回血',
-      description:
-        '每整台通关额外回复 +0.5❤（每级 +0.5❤，满级 +2❤），且每整台首次掉球减免 0.5❤ 并展开 3s 护盾',
+      name: '清露回心',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
-      firstDrainMitigationHp: 5,
     },
   },
   pearl_spirit: {
@@ -454,29 +427,25 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'slime',
     spritePath: 'assets/creatures/pearl_spirit.webp',
     evolvedFrom: 'slime_drop',
-    tagline: '水滴史莱姆进化终阶，珍珠清辉治愈全队',
+    tagline: '水滴史莱姆进化终阶，冰潮清辉稳控同层',
     skill: {
       id: 'pearl_tide',
       name: '珍珠潮汐歌',
-      description: '全体净水冲击、恢复 1.5❤ 并展开 7.5 秒底部护盾',
-      kind: 'splash_wave',
-      damageMult: 1.92,
-      healAmount: 15,
-      shieldDuration: 7.5,
-      staggerFraction: 0.45,
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.08,
+      staggerFraction: 0.5,
       forceBreak: false,
       bonusCombo: 3,
     },
     passive: {
       id: 'pearl_heart_sustain',
-      name: '珍珠圣露',
-      shortLabel: '通关回血',
-      description:
-        '每整台通关额外回复 +1❤（每级 +0.5❤，满级 +2.5❤），且每整台首次掉球减免 0.5❤ 并展开 3s 护盾',
+      name: '珍珠回心',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
       kind: 'heart_sustain',
-      baseValue: 10,
+      baseValue: 5,
       perLevelValue: 5,
-      firstDrainMitigationHp: 5,
     },
   },
   snowball_penguin: {
@@ -492,26 +461,24 @@ export const CREATURES: Record<string, CreatureConfig> = {
     accentColor: '#ffffff',
     shape: 'penguin',
     spritePath: 'assets/creatures/snowball_penguin.webp',
-    tagline: '稀有单形态冰滑企鹅，冻结蓄力并展开冰盾',
+    tagline: '稀有单形态冰滑企鹅，冻结蓄力兼强力直撞',
     skill: {
       id: 'frost_slide',
       name: '雪团滑行冲',
-      description: '全体冰浪冲击、恢复 1❤、强行破防蓄力目标并展开 7 秒护盾',
-      kind: 'bubble_heal',
-      damageMult: 1.95,
-      healAmount: 10,
-      shieldDuration: 7,
-      staggerFraction: 0.63,
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.05,
+      staggerFraction: 0.65,
       forceBreak: true,
       bonusCombo: 3,
     },
     passive: {
       id: 'frost_break_power',
-      name: '寒冰脆击',
-      shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +32%（满级 +47%）',
+      name: '寒冰重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
       kind: 'break_power',
-      baseValue: 0.32,
+      baseValue: 0.2,
       perLevelValue: 0.05,
     },
   },
@@ -532,25 +499,21 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'crystal_aegis',
       name: '晶壳折射波',
-      description: '全体棱镜折射爆发，恢复 1.5❤ 并展开 9.5 秒防掉球护盾',
-      kind: 'bubble_heal',
-      damageMult: 2.73,
-      healAmount: 15,
-      shieldDuration: 9.5,
-      staggerFraction: 0.63,
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.45,
+      staggerFraction: 0.65,
       forceBreak: false,
       bonusCombo: 3,
     },
     passive: {
-      id: 'crystal_mech_synergy',
-      name: '晶壳折射',
-      shortLabel: '机关共鸣',
-      description: '机关爆发（1.1s冷却）同层有怪发射66%攻击脉冲；无怪充能+2',
-      kind: 'mech_synergy',
-      baseValue: 0.66,
-      perLevelValue: 0.02,
-      cooldown: 1.1,
-      bonusEnergy: 2,
+      id: 'crystal_break_power',
+      name: '晶壳重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
+      kind: 'break_power',
+      baseValue: 0.2,
+      perLevelValue: 0.05,
     },
   },
 
@@ -569,26 +532,24 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'hedgehog',
     spritePath: 'assets/creatures/leaf_hedgehog.webp',
     evolvesTo: 'crown_hedgehog',
-    tagline: '破防捕获专家，荆棘连弹直接眩晕敌人',
+    tagline: '精准狙击专家，荆棘连弹直接击晕强敌',
     skill: {
       id: 'thorn_volley',
       name: '荆棘连弹',
-      description: '发射嫩叶飞刺，强行破防蓄力中的敌人并叠加 4 连击',
-      kind: 'thorn_break',
-      damageMult: 1.76,
-      healAmount: 0,
-      shieldDuration: 0,
-      staggerFraction: 0.77,
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 2.65,
+      staggerFraction: 0.85,
       forceBreak: true,
       bonusCombo: 4,
     },
     passive: {
       id: 'leaf_break_power',
-      name: '锐刺破防',
-      shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +28%（满级 +43%）',
+      name: '锐刺重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
       kind: 'break_power',
-      baseValue: 0.28,
+      baseValue: 0.2,
       perLevelValue: 0.05,
     },
   },
@@ -606,26 +567,24 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'hedgehog',
     spritePath: 'assets/creatures/crown_hedgehog.webp',
     evolvedFrom: 'leaf_hedgehog',
-    tagline: '嫩叶刺猬进化终阶，花瓣荆棘精准眩晕破防',
+    tagline: '嫩叶刺猬进化终阶，花瓣荆棘精准狙击强敌',
     skill: {
       id: 'blossom_quill_storm',
       name: '花冠飞针雨',
-      description: '强力花刺齐射，强制破防、叠加 5 连击并恢复 0.5❤',
-      kind: 'thorn_break',
-      damageMult: 2.28,
-      healAmount: 5,
-      shieldDuration: 0,
-      staggerFraction: 0.84,
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 3.15,
+      staggerFraction: 0.9,
       forceBreak: true,
       bonusCombo: 5,
     },
     passive: {
       id: 'crown_break_power',
-      name: '花冠锐刺',
-      shortLabel: '破防重击',
-      description: '弹珠撞怪伤害与蓄力削减提升 +34%（满级 +49%）',
+      name: '花冠重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
       kind: 'break_power',
-      baseValue: 0.34,
+      baseValue: 0.2,
       perLevelValue: 0.05,
     },
   },
@@ -643,29 +602,26 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'shroom',
     spritePath: 'assets/creatures/shroom_calf.webp',
     evolvesTo: 'umbrella_elephant',
-    tagline: '头顶圆伞的小象，撞击可震晕敌怪',
+    tagline: '头顶圆伞的小象，重踏狙击兼连击追弹',
     skill: {
       id: 'spore_stomp',
       name: '菌伞震地',
-      description: '震击全场敌人并令蓄力目标破防',
-      kind: 'thorn_break',
-      damageMult: 1.7,
-      healAmount: 0,
-      shieldDuration: 0,
-      staggerFraction: 0.59,
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 2.55,
+      staggerFraction: 0.8,
       forceBreak: true,
       bonusCombo: 3,
     },
     passive: {
-      id: 'shroom_mech_synergy',
-      name: '菌伞回响',
-      shortLabel: '机关共鸣',
-      description: '机关爆发（1.1s冷却）同层有怪发射63%攻击脉冲；无怪充能+2',
-      kind: 'mech_synergy',
-      baseValue: 0.63,
-      perLevelValue: 0.03,
-      cooldown: 1.1,
-      bonusEnergy: 2,
+      id: 'shroom_combo_bolt',
+      name: '菌伞追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
+      kind: 'combo_bolt',
+      baseValue: 0.56,
+      perLevelValue: 0.05,
+      triggerEvery: 12,
     },
   },
   umbrella_elephant: {
@@ -682,29 +638,26 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'shroom',
     spritePath: 'assets/creatures/umbrella_elephant.webp',
     evolvedFrom: 'shroom_calf',
-    tagline: '蘑菇小象进化终阶，巨型菌伞震裂全场防线',
+    tagline: '蘑菇小象进化终阶，巨型菌伞重踏破阵',
     skill: {
       id: 'canopy_quake',
       name: '巨伞大震击',
-      description: '重磅孢子震波，强制破防蓄力怪并恢复 0.5❤',
-      kind: 'thorn_break',
-      damageMult: 2.24,
-      healAmount: 5,
-      shieldDuration: 0,
-      staggerFraction: 0.77,
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 3.05,
+      staggerFraction: 0.85,
       forceBreak: true,
       bonusCombo: 4,
     },
     passive: {
-      id: 'umbrella_mech_synergy',
-      name: '巨伞共鸣',
-      shortLabel: '机关共鸣',
-      description: '机关爆发（1.1s冷却）同层有怪发射66%攻击脉冲；无怪充能+2',
-      kind: 'mech_synergy',
-      baseValue: 0.66,
-      perLevelValue: 0.02,
-      cooldown: 1.1,
-      bonusEnergy: 2,
+      id: 'umbrella_combo_bolt',
+      name: '巨伞追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
+      kind: 'combo_bolt',
+      baseValue: 0.6,
+      perLevelValue: 0.05,
+      triggerEvery: 12,
     },
   },
   clover_cat: {
@@ -720,26 +673,24 @@ export const CREATURES: Record<string, CreatureConfig> = {
     accentColor: '#fff5b8',
     shape: 'cat',
     spritePath: 'assets/creatures/clover_cat.webp',
-    tagline: '稀有单形态幸运猫，擅长高连击破防',
+    tagline: '稀有单形态幸运猫，疾爪狙击兼加速充能',
     skill: {
       id: 'lucky_claw',
       name: '幸运草连爪',
-      description: '高速连击并强制破防蓄力怪，恢复 0.5❤',
-      kind: 'thorn_break',
-      damageMult: 2.02,
-      healAmount: 5,
-      shieldDuration: 0,
-      staggerFraction: 0.67,
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 2.85,
+      staggerFraction: 0.85,
       forceBreak: true,
       bonusCombo: 5,
     },
     passive: {
-      id: 'clover_coin_rank_boost',
-      name: '幸运四叶',
-      shortLabel: '星运加成',
-      description: '星币与Rank+22%（满级+37%）；满 Rank 后弹珠撞击+6%（满级+12%）',
-      kind: 'coin_rank_boost',
-      baseValue: 0.22,
+      id: 'clover_ult_charge',
+      name: '四叶充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
+      kind: 'ult_charge_boost',
+      baseValue: 0.15,
       perLevelValue: 0.05,
     },
   },
@@ -760,24 +711,21 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'royal_spore',
       name: '菇王孢子雨',
-      description: '大范围孢子冲击并破防敌怪，恢复 1❤',
-      kind: 'thorn_break',
-      damageMult: 2.92,
-      healAmount: 10,
-      shieldDuration: 0,
-      staggerFraction: 0.77,
-      forceBreak: true,
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.4,
+      staggerFraction: 0.65,
+      forceBreak: false,
       bonusCombo: 4,
     },
     passive: {
-      id: 'shroom_baby_combo_bolt',
-      name: '孢子连射',
-      shortLabel: '连击追弹',
-      description: '累计12连击（满级9）向同层发射60%–75%攻击追踪弹并削蓄力',
-      kind: 'combo_bolt',
-      baseValue: 0.6,
+      id: 'shroom_baby_break_power',
+      name: '孢子重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
+      kind: 'break_power',
+      baseValue: 0.2,
       perLevelValue: 0.05,
-      triggerEvery: 12,
     },
   },
 
@@ -800,22 +748,20 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'star_cheer',
       name: '星尘应援',
-      description: '星光扫射全场，额外提升连击并恢复 0.5❤',
-      kind: 'star_burst',
-      damageMult: 1.76,
-      healAmount: 5,
-      shieldDuration: 0,
-      staggerFraction: 0.42,
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
+      damageMult: 1.95,
+      staggerFraction: 0.5,
       forceBreak: false,
-      bonusCombo: 5,
+      bonusCombo: 4,
     },
     passive: {
       id: 'stardust_ult_charge',
       name: '星尘充能',
-      shortLabel: '充能加速',
-      description: '队长必杀充能获取效率额外提升 +25%（满级 +40%）',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
       kind: 'ult_charge_boost',
-      baseValue: 0.25,
+      baseValue: 0.15,
       perLevelValue: 0.05,
     },
   },
@@ -833,26 +779,24 @@ export const CREATURES: Record<string, CreatureConfig> = {
     shape: 'hamster',
     spritePath: 'assets/creatures/galaxy_hamster.webp',
     evolvedFrom: 'stardust_hamster',
-    tagline: '星尘仓鼠进化终阶，披着星海披风的连击大师',
+    tagline: '星尘仓鼠进化终阶，披着星海披风的充能大师',
     skill: {
       id: 'galaxy_encore',
       name: '银河星轨舞',
-      description: '星芒风暴扫射全场，叠加 7 连击并恢复 0.5❤',
-      kind: 'star_burst',
-      damageMult: 2.28,
-      healAmount: 5,
-      shieldDuration: 0,
-      staggerFraction: 0.53,
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
+      damageMult: 2.45,
+      staggerFraction: 0.6,
       forceBreak: false,
-      bonusCombo: 7,
+      bonusCombo: 5,
     },
     passive: {
       id: 'galaxy_ult_charge',
-      name: '星海加速',
-      shortLabel: '充能加速',
-      description: '队长必杀充能获取效率额外提升 +32%（满级 +47%）',
+      name: '星海充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
       kind: 'ult_charge_boost',
-      baseValue: 0.32,
+      baseValue: 0.15,
       perLevelValue: 0.05,
     },
   },
@@ -869,29 +813,25 @@ export const CREATURES: Record<string, CreatureConfig> = {
     accentColor: '#ffe799',
     shape: 'sheep',
     spritePath: 'assets/creatures/cotton_sheep.webp',
-    tagline: '稀有单形态星云小羊，柔云护体兼充能助战',
+    tagline: '稀有单形态星云小羊，催眠冻场兼过台回心',
     skill: {
       id: 'cloud_lullaby',
       name: '软云摇篮曲',
-      description: '星光波纹冲击全场、恢复 1.5❤ 并展开 7.5 秒护盾',
-      kind: 'star_burst',
-      damageMult: 2.02,
-      healAmount: 15,
-      shieldDuration: 7.5,
-      staggerFraction: 0.59,
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.0,
+      staggerFraction: 0.5,
       forceBreak: false,
-      bonusCombo: 5,
+      bonusCombo: 3,
     },
     passive: {
       id: 'cotton_heart_sustain',
-      name: '柔云庇护',
-      shortLabel: '暖心续航',
-      description:
-        '每整台首次掉球减免 0.5❤ 并展开 3s 护盾，整台通关额外回 +0.5❤（每级 +0.5❤，满级 +2❤）',
+      name: '柔云回心',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
-      firstDrainMitigationHp: 5,
     },
   },
   sleepy_dragon_baby: {
@@ -907,31 +847,29 @@ export const CREATURES: Record<string, CreatureConfig> = {
     accentColor: '#ffdf78',
     shape: 'dragon',
     spritePath: 'assets/creatures/sleepy_dragon_baby.webp',
-    tagline: '第 3 台首通赠礼，爱打盹的星月幼龙，助战星运飙升',
+    tagline: '第 3 台首通赠礼，爱打盹的星月幼龙',
     skill: {
       id: 'starlight_meteor_nap',
       name: '星月流星梦',
-      description: '呼唤星月流星雨爆发全场、恢复 0.5❤、破防蓄力并叠加 6 连击',
-      kind: 'star_burst',
-      damageMult: 3.05,
-      healAmount: 5,
-      shieldDuration: 7,
-      staggerFraction: 0.77,
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 3.3,
+      staggerFraction: 0.9,
       forceBreak: true,
-      bonusCombo: 6,
+      bonusCombo: 4,
     },
     passive: {
-      id: 'sleepy_coin_rank_boost',
-      name: '星月福泽',
-      shortLabel: '星运加成',
-      description: '星币与Rank+26%（满级+41%）；满 Rank 后弹珠撞击+6%（满级+12%）',
-      kind: 'coin_rank_boost',
-      baseValue: 0.26,
+      id: 'sleepy_ult_charge',
+      name: '星月充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
+      kind: 'ult_charge_boost',
+      baseValue: 0.15,
       perLevelValue: 0.05,
     },
   },
 
-  // ================= 3 FLOOR BOSSES (non-collectible) =================
+  // ================= 4 FLOOR BOSSES (non-collectible) =================
   boss_shroom_king: {
     id: 'boss_shroom_king',
     name: '呆萌大菇王',
@@ -949,25 +887,22 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'boss_noop',
       name: '孢子召唤',
-      description: 'Boss 专属行为',
-      kind: 'thorn_break',
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'boss_shroom_passive',
-      name: '领主菌伞',
-      shortLabel: '机关共鸣',
-      description: 'Boss 专属被动占位',
-      kind: 'mech_synergy',
+      name: '领主追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
+      kind: 'combo_bolt',
       baseValue: 0.58,
-      perLevelValue: 0.04,
-      cooldown: 1.1,
-      bonusEnergy: 2,
+      perLevelValue: 0.05,
+      triggerEvery: 12,
     },
   },
   boss_gem_tortoise: {
@@ -987,20 +922,18 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'boss_gem_noop',
       name: '晶壳召唤',
-      description: 'Boss 专属行为',
-      kind: 'bubble_heal',
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'boss_gem_passive',
-      name: '领主晶壳',
-      shortLabel: '破防重击',
-      description: 'Boss 专属被动占位',
+      name: '领主重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
       kind: 'break_power',
       baseValue: 0.2,
       perLevelValue: 0.05,
@@ -1023,22 +956,20 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'boss_star_noop',
       name: '星尘召唤',
-      description: 'Boss 专属行为',
-      kind: 'star_burst',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'boss_star_passive',
-      name: '领主星潮',
-      shortLabel: '充能加速',
-      description: 'Boss 专属被动占位',
+      name: '领主充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
       kind: 'ult_charge_boost',
-      baseValue: 0.2,
+      baseValue: 0.15,
       perLevelValue: 0.05,
     },
   },
@@ -1059,20 +990,18 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'boss_magma_noop',
       name: '锻炉召唤',
-      description: 'Boss 专属行为',
-      kind: 'aoe_scorch',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'boss_magma_passive',
-      name: '熔核重锻',
-      shortLabel: '破防重击',
-      description: 'Boss 专属被动占位',
+      name: '熔核重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
       kind: 'break_power',
       baseValue: 0.2,
       perLevelValue: 0.05,
@@ -1097,22 +1026,20 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'summon_noop',
       name: '孢子撞击',
-      description: '召唤怪行为',
-      kind: 'thorn_break',
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'summon_sporeling_passive',
-      name: '微光孢子',
-      shortLabel: '破防重击',
-      description: '召唤怪被动占位',
+      name: '微光重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
       kind: 'break_power',
-      baseValue: 0.1,
+      baseValue: 0.2,
       perLevelValue: 0.05,
     },
   },
@@ -1133,24 +1060,21 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'summon_mite_noop',
       name: '晶壳突刺',
-      description: '召唤怪行为',
-      kind: 'bubble_heal',
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'summon_mite_passive',
-      name: '晶壳微护',
-      shortLabel: '暖心续航',
-      description: '召唤怪被动占位',
+      name: '晶壳回心',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
       kind: 'heart_sustain',
       baseValue: 5,
-      perLevelValue: 0,
-      firstDrainMitigationHp: 5,
+      perLevelValue: 5,
     },
   },
   summon_star_wisp: {
@@ -1170,22 +1094,20 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'summon_wisp_noop',
       name: '星芒闪烁',
-      description: '召唤怪行为',
-      kind: 'star_burst',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'summon_wisp_passive',
-      name: '星屑微充',
-      shortLabel: '充能加速',
-      description: '召唤怪被动占位',
+      name: '星屑充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
       kind: 'ult_charge_boost',
-      baseValue: 0.1,
+      baseValue: 0.15,
       perLevelValue: 0.05,
     },
   },
@@ -1206,20 +1128,18 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'summon_ember_golem_noop',
       name: '火星冲撞',
-      description: '召唤怪行为',
-      kind: 'aoe_scorch',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'summon_ember_golem_passive',
-      name: '余烬炉渣',
-      shortLabel: '连击追弹',
-      description: '召唤怪被动占位',
+      name: '余烬追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
       baseValue: 0.55,
       perLevelValue: 0.05,
@@ -1245,21 +1165,19 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'chest_stardust_noop',
       name: '星尘金币雨',
-      description: '宝箱怪专属行为',
-      kind: 'star_burst',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'chest_stardust_passive',
-      name: '宝箱星运',
-      shortLabel: '星运加成',
-      description: '宝箱怪被动占位',
-      kind: 'coin_rank_boost',
+      name: '宝箱充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
+      kind: 'ult_charge_boost',
       baseValue: 0.15,
       perLevelValue: 0.05,
     },
@@ -1281,23 +1199,21 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'chest_crystal_noop',
       name: '晶糖宝藏爆',
-      description: '宝箱怪专属行为',
-      kind: 'star_burst',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'chest_crystal_passive',
-      name: '晶石星运',
-      shortLabel: '星运加成',
-      description: '宝箱怪被动占位',
-      kind: 'coin_rank_boost',
-      baseValue: 0.15,
-      perLevelValue: 0.05,
+      name: '晶石回心',
+      shortLabel: '回心',
+      description: '每过一台回复+0.5❤',
+      kind: 'heart_sustain',
+      baseValue: 5,
+      perLevelValue: 5,
     },
   },
   chest_starlight: {
@@ -1317,21 +1233,19 @@ export const CREATURES: Record<string, CreatureConfig> = {
     skill: {
       id: 'chest_starlight_noop',
       name: '星辉宝库启',
-      description: '宝箱怪专属行为',
-      kind: 'star_burst',
+      description: '冲击同层全体敌人',
+      kind: 'deck_aoe',
       damageMult: 1,
-      healAmount: 0,
-      shieldDuration: 0,
       staggerFraction: 0,
       forceBreak: false,
       bonusCombo: 0,
     },
     passive: {
       id: 'chest_starlight_passive',
-      name: '星辉星运',
-      shortLabel: '星运加成',
-      description: '宝箱怪被动占位',
-      kind: 'coin_rank_boost',
+      name: '星辉充能',
+      shortLabel: '充能',
+      description: '必杀充能效率+15%',
+      kind: 'ult_charge_boost',
       baseValue: 0.15,
       perLevelValue: 0.05,
     },
@@ -1493,23 +1407,31 @@ export function getScaledSkillEnergyCost(baseMaxEnergy: number, skillLevel: numb
 }
 
 /**
+ * Returns freeze duration (seconds) for `freeze_control` ultimates across Lv.1..4 (2.0 / 2.3 / 2.6 / 3.0s).
+ */
+export function getScaledSkillFreezeDuration(
+  skill: Pick<CreatureSkillConfig, 'kind'>,
+  skillLevel: number,
+): number {
+  if (skill.kind !== 'freeze_control') return 0;
+  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
+  return FREEZE_CONTROL_DURATIONS[clamped - 1] ?? FREEZE_CONTROL_DURATIONS[0];
+}
+
+/**
  * Evaluates a support passive's scaled numeric value for Lv.1..4.
- * For `heart_sustain`, always quantizes strictly to 5-HP (0.5❤) increments capped at 25 HP (2.5❤).
+ * For `heart_sustain`, always quantizes strictly to 5-HP (0.5❤) increments capped at 20 HP (2❤).
  */
 export function getPassiveEffectiveValue(passive: CreaturePassive, skillLevel: number): number {
   const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
   const raw = passive.baseValue + (clamped - 1) * passive.perLevelValue;
   if (passive.kind === 'heart_sustain') {
-    return roundToHalfHeart(Math.min(25, raw), HP_PER_HALF_HEART);
+    return roundToHalfHeart(Math.min(20, raw), HP_PER_HALF_HEART);
   }
-  return raw;
+  return Number(raw.toFixed(3));
 }
 
 export const COMBO_BOLT_THRESHOLD_OFFSETS = [0, 1, 2, 3] as const;
-export const MECH_SYNERGY_COOLDOWN_SECONDS = 1.1;
-export const MECH_SYNERGY_EMPTY_DECK_ENERGY = 2;
-export const COIN_RANK_MAX_BALL_BONUS_BASE = 0.06;
-export const COIN_RANK_MAX_BALL_BONUS_PER_LEVEL = 0.02;
 
 /**
  * Combo threshold for `combo_bolt` support passives (Lv.1->4: 12 / 11 / 10 / 9, min 9).
@@ -1522,53 +1444,36 @@ export function getPassiveTriggerEvery(passive: CreaturePassive, skillLevel: num
 }
 
 /**
- * First-drain HP damage mitigation for `heart_sustain` support passives (strictly multiple of 5 HP).
+ * Formats a concise single-sentence leader ultimate description (<= 14 chars) for the given skill level.
  */
-export function getPassiveFirstDrainMitigation(
-  passive: CreaturePassive,
-  _skillLevel: number,
-): number {
-  if (passive.kind !== 'heart_sustain' || !passive.firstDrainMitigationHp) return 0;
-  return roundToHalfHeart(passive.firstDrainMitigationHp, HP_PER_HALF_HEART);
-}
-
-/**
- * Empty-deck fallback leader ult energy granted by `mech_synergy` when no same-deck enemy is alive (+2).
- */
-export function getPassiveMechBonusEnergy(passive: CreaturePassive, _skillLevel: number): number {
-  if (passive.kind !== 'mech_synergy') return 0;
-  return passive.bonusEnergy ?? MECH_SYNERGY_EMPTY_DECK_ENERGY;
-}
-
-/**
- * Direct ball hit damage bonus (+6% / +8% / +10% / +12% across Lv.1..4) granted by
- * `coin_rank_boost` support passives once table Rank reaches max (Lv.5).
- */
-export function getPassiveMaxRankBallDmgBonus(
-  passive: CreaturePassive,
-  skillLevel: number,
-): number {
-  if (passive.kind !== 'coin_rank_boost') return 0;
-  const clamped = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevel)));
-  return Number(
-    (COIN_RANK_MAX_BALL_BONUS_BASE + (clamped - 1) * COIN_RANK_MAX_BALL_BONUS_PER_LEVEL).toFixed(3),
-  );
-}
-
-/**
- * Aggregate star-coin multiplier granted by support slots (squad[1..2]) with `coin_rank_boost`.
- */
-export function getSquadSupportCoinMultiplier(
-  squadIds: readonly string[],
-  skillLevels: Readonly<Record<string, number>> = {},
-): number {
-  let bonus = 0;
-  for (let i = 1; i < Math.min(3, squadIds.length); i += 1) {
-    const id = squadIds[i]!;
-    const cfg = getCreature(id);
-    if (cfg.passive.kind === 'coin_rank_boost') {
-      bonus += getPassiveEffectiveValue(cfg.passive, skillLevels[id] ?? 1);
-    }
+export function formatSkillDescription(
+  skill: Pick<CreatureSkillConfig, 'kind'>,
+  skillLevel = 1,
+): string {
+  if (skill.kind === 'single_snipe') return '狙击同层单个强敌';
+  if (skill.kind === 'freeze_control') {
+    const sec = getScaledSkillFreezeDuration(skill, skillLevel);
+    const secText = Number.isInteger(sec) ? String(sec) : sec.toFixed(1);
+    return `冲击同层，冻结蓄力${secText}秒`;
   }
-  return 1 + bonus;
+  return '冲击同层全体敌人';
+}
+
+/**
+ * Formats a concise single-sentence support passive description (<= 12 chars) for the given skill level.
+ */
+export function formatPassiveDescription(passive: CreaturePassive, skillLevel = 1): string {
+  const val = getPassiveEffectiveValue(passive, skillLevel);
+  if (passive.kind === 'break_power') {
+    return `弹珠直撞伤害+${Math.round(val * 100)}%`;
+  }
+  if (passive.kind === 'ult_charge_boost') {
+    return `必杀充能效率+${Math.round(val * 100)}%`;
+  }
+  if (passive.kind === 'combo_bolt') {
+    const hits = getPassiveTriggerEvery(passive, skillLevel);
+    return `每${hits}连击射1枚追踪弹`;
+  }
+  const heartsText = val % 10 === 0 ? `${val / 10}❤` : `${(val / 10).toFixed(1)}❤`;
+  return `每过一台回复+${heartsText}`;
 }

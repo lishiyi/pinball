@@ -135,20 +135,17 @@ describe('TableSimulation: mercy protection, continuous 3-wave combat, and same-
     expect(sim.rankEnergy - rankBefore).toBe(RANK_ENERGY_REWARDS.eliteOrChest);
   });
 
-  it('accumulates fractional Rank energy so small spinner ticks preserve support rank bonuses', () => {
+  it('accumulates Rank energy deterministically across repeated spinner ticks', () => {
     const sim = createTableSimulation(640, 9203, {
       mode: 'dungeon',
       tableNumber: 1,
       stage: 1,
-      squadIds: ['ember_fox', 'clover_cat'], // clover_cat Lv.1 => +22% rank energy boost
+      squadIds: ['ember_fox', 'clover_cat'],
     });
-    expect(sim.supportRankMult).toBeCloseTo(1.22, 4);
-
-    // 50 single-point spinner ticks * 1.22 = 61 exact energy (previously rounded to 50)
     for (let i = 0; i < 50; i += 1) {
       addTableRankEnergy(sim, 1);
     }
-    expect(sim.rankEnergy).toBe(61);
+    expect(sim.rankEnergy).toBe(50);
   });
 
   it('respawns an unopened Sealed Dungeon Chest after resetRoomBall without duplicating an opened chest', () => {
@@ -406,7 +403,7 @@ describe('TableSimulation: mercy protection, continuous 3-wave combat, and same-
       mode: 'dungeon',
       tableNumber: 1,
       stage: 3,
-      squadIds: ['bubble_otter', 'ember_fox', 'crystal_crab'], // combo_bolt + mech_synergy
+      squadIds: ['bubble_otter', 'ember_fox', 'leaf_hedgehog'], // combo_bolt + break_power
       disableBreezeNudge: true,
     });
 
@@ -521,12 +518,10 @@ describe('TableSimulation: mercy protection, continuous 3-wave combat, and same-
     }
     expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
 
-    // 1e. Lower-deck combo_bolt & mech_synergy support passives -> 0 upper damage
+    // 1e. Lower-deck combo_bolt support passive -> 0 upper damage
     const upperPassivesBefore = simPassives.enemies.map((e) => e.hp);
     const boltSupport = simPassives.supportPassives.find((p) => p.kind === 'combo_bolt');
-    const mechSupport = simPassives.supportPassives.find((p) => p.kind === 'mech_synergy');
     if (boltSupport) boltSupport.comboAccumulator = boltSupport.triggerEvery - 1;
-    if (mechSupport) mechSupport.cooldownTimer = 0;
     const lowerTarget = simPassives.dropTargets.find((t) => t.getVisualState().y > 640)!;
     const ltVis = lowerTarget.getVisualState();
     const bp = simPassives.world.ball;

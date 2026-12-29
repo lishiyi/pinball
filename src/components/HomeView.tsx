@@ -340,7 +340,7 @@ export function HomeView({
                 👑 必杀：{preview.skill.name} — {preview.skill.description}
               </div>
               <div className="mt-0.5 font-bold text-[#5a385e]">
-                ✨ 被动：{preview.passive.name}（{preview.passive.shortLabel}）
+                ✨ 被动：{preview.passive.shortLabel} — {preview.passive.description}
               </div>
             </div>
           );

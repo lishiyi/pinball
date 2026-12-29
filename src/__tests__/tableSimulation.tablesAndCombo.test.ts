@@ -500,27 +500,9 @@ describe('TableSimulation: Tables 2-3 mechanics, Echo Bumper, Spinner, Overdrive
     expect(drainSim.hp).toBe(70);
     expect(drainEventValues).toEqual([10]);
 
-    // 2. Every creature in catalog has healAmount as a multiple of 5, and scaled Lv.1-4 heals stay multiples of 5
+    // 2. Every creature in catalog deals combat/freeze effects only with zero active skill healing
     for (const creature of Object.values(CREATURES)) {
-      expect(creature.skill.healAmount % HP_PER_HALF_HEART).toBe(0);
-      if (creature.skill.healAmount > 0) {
-        for (const skillLevel of [1, 2, 3, 4]) {
-          const healSim = createTableSimulation(640, 9200 + skillLevel, {
-            mode: 'dungeon',
-            tableNumber: 1,
-            stage: 1,
-            hp: 40,
-            maxHp: 100,
-            squadIds: [creature.id],
-            skillLevels: { [creature.id]: skillLevel },
-          });
-          healSim.squad[0]!.energy = healSim.squad[0]!.maxEnergy;
-          expect(triggerSquadSkill(healSim, 0)).toBe(true);
-          const healed = healSim.hp - 40;
-          expect(healed).toBeGreaterThan(0);
-          expect(healed % HP_PER_HALF_HEART).toBe(0);
-        }
-      }
+      expect('healAmount' in creature.skill).toBe(false);
     }
 
     // 3. Every Table 1-3 x Stage 1-3 x variant enemy attackDamage is a strict multiple of 5

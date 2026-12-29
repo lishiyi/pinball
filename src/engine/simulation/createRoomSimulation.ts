@@ -584,8 +584,6 @@ export function createRoomSimulation(
     starChargeMult: hasStarElementBonus(squadIds) ? STAR_ELEMENT_ENERGY_BONUS : 1,
     supportUltChargeMult: initialPassiveBonuses.ultChargeMult,
     supportBreakPowerBonus: initialPassiveBonuses.breakPowerBonus,
-    supportRankMult: initialPassiveBonuses.rankMult,
-    supportMaxRankBallDmgBonus: initialPassiveBonuses.maxRankBallDmgBonus,
     campCaptureBonus: options?.campCaptureBonus ?? 0,
     rankLevel: initialRankLevel,
     rankEnergy: initialRankEnergy,

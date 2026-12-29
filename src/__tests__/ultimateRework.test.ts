@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { HP_PER_HALF_HEART } from '../data/biomes';
 import {
   COLLECTIBLE_CREATURE_IDS,
   CREATURES,
   getCreature,
   getScaledSkillEnergyCost,
+  getScaledSkillFreezeDuration,
   getScaledSkillPowerMult,
   MAX_SKILL_LEVEL,
 } from '../data/creatures';
@@ -14,8 +14,6 @@ import {
   EMPTY_DECK_FALLBACK_ENERGY,
   getEffectiveUltChargeMultiplier,
   getRoomHudSnapshot,
-  getScaledSkillHealHp,
-  getScaledSkillShieldDuration,
   getScaledSkillStagger,
   MAX_ULT_CHARGE_RATE_BONUS,
   MULTIBALL_CHARGE_MULTIPLIER,
@@ -58,25 +56,16 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
           getScaledSkillStagger(c.skill.staggerFraction, 1),
         );
       }
-      if (c.skill.healAmount > 0) {
-        for (let lv = 1; lv <= MAX_SKILL_LEVEL; lv += 1) {
-          const heal = getScaledSkillHealHp(c.skill.healAmount, lv);
-          expect(heal % HP_PER_HALF_HEART).toBe(0);
-        }
-        expect(getScaledSkillHealHp(c.skill.healAmount, MAX_SKILL_LEVEL)).toBeGreaterThan(
-          getScaledSkillHealHp(c.skill.healAmount, 1),
+      if (c.skill.kind === 'freeze_control') {
+        expect(getScaledSkillFreezeDuration(c.skill, MAX_SKILL_LEVEL)).toBeGreaterThan(
+          getScaledSkillFreezeDuration(c.skill, 1),
         );
-      }
-      if (c.skill.shieldDuration > 0) {
-        expect(
-          getScaledSkillShieldDuration(c.skill.shieldDuration, MAX_SKILL_LEVEL),
-        ).toBeGreaterThan(getScaledSkillShieldDuration(c.skill.shieldDuration, 1));
       }
     }
   });
 
   it('uses additive charge efficiency capped at 1.6x and discounts secondary ult_charge_boost by 50%', () => {
-    // 1. Single ult_charge_boost support (stardust_hamster Lv.1: +0.25 + Star +0.20 = 1.45x additive, NOT 1.50x multiplicative)
+    // 1. Single ult_charge_boost support (stardust_hamster Lv.1: +0.15 + Star +0.20 = 1.35x additive)
     const singleBoostSim = createTableSimulation(640, 5101, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -85,10 +74,10 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
       skillLevels: { stardust_hamster: 1 },
       rankLevel: 1,
     });
-    expect(getEffectiveUltChargeMultiplier(singleBoostSim)).toBeCloseTo(1.45, 5);
+    expect(getEffectiveUltChargeMultiplier(singleBoostSim)).toBeCloseTo(1.35, 5);
 
-    // 2. Dual ult_charge_boost supports (galaxy_hamster Lv.1 +0.32 & stardust_hamster Lv.1 +0.25 -> 0.32 + 0.125 = 0.445)
-    // Plus Star (+0.20) + Rank 2 (+0.10) => raw 0.745, hard-capped at +0.60 => 1.60x
+    // 2. Dual ult_charge_boost supports at Lv.4 (+0.30 + 0.30 * 0.5 = +0.45)
+    // Plus Star (+0.20) + Rank 5 (+0.25) => raw +0.90, hard-capped at +0.60 => 1.60x
     const dualBoostSim = createTableSimulation(640, 5102, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -97,25 +86,24 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
       skillLevels: { galaxy_hamster: 4, stardust_hamster: 4 },
       rankLevel: 5,
     });
-    expect(dualBoostSim.supportUltChargeMult).toBeCloseTo(1 + 0.47 + 0.4 * 0.5, 5);
+    expect(dualBoostSim.supportUltChargeMult).toBeCloseTo(1 + 0.3 + 0.3 * 0.5, 5);
     expect(getEffectiveUltChargeMultiplier(dualBoostSim)).toBeCloseTo(
       1 + MAX_ULT_CHARGE_RATE_BONUS,
       5,
     );
     expect(getEffectiveUltChargeMultiplier(dualBoostSim)).toBeLessThanOrEqual(1.6 + 1e-6);
 
-    // Verify secondary discount directly before hitting the global 1.6x ceiling using summon_star_wisp (+0.10) + boss_star_dragon (+0.20)
+    // 3. Verify secondary 50% discount directly before hitting global 1.6x cap (Lv.1 +0.15 + 0.15*0.5 = +0.225; + Star +0.20 = 1.425x)
     const subCapDualSim = createTableSimulation(640, 5103, {
       mode: 'dungeon',
       tableNumber: 1,
       stage: 1,
-      squadIds: ['ember_fox', 'boss_star_dragon', 'summon_star_wisp'],
-      skillLevels: { boss_star_dragon: 1, summon_star_wisp: 1 },
+      squadIds: ['ember_fox', 'stardust_hamster', 'clover_cat'],
+      skillLevels: { stardust_hamster: 1, clover_cat: 1 },
       rankLevel: 1,
     });
-    // Support: 0.20 + 0.10 * 0.5 = 0.25; Star: +0.20 -> total 1.45x
-    expect(subCapDualSim.supportUltChargeMult).toBeCloseTo(1.25, 5);
-    expect(getEffectiveUltChargeMultiplier(subCapDualSim)).toBeCloseTo(1.45, 5);
+    expect(subCapDualSim.supportUltChargeMult).toBeCloseTo(1.225, 5);
+    expect(getEffectiveUltChargeMultiplier(subCapDualSim)).toBeCloseTo(1.425, 5);
   });
 
   it('caps Spinner at <= 6 even in Overdrive, lowers PickupMote to +1, EchoBumper to +2, and empty-deck fallback to +4', () => {

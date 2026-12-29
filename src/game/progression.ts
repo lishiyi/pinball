@@ -31,7 +31,6 @@ import {
   getCreature,
   getCreatureStarLevel,
   getLineCandyCount,
-  getSquadSupportCoinMultiplier,
   getStarUpCandyCost,
   isFinalFormCreature,
   MAX_SKILL_LEVEL,
@@ -744,14 +743,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const stageBaseCoins = (tableCfg.stageCoins[clearedStage] ?? 20) + waveBonusCoins;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
-  const supportCoinMult = getSquadSupportCoinMultiplier(squad, skillLevels);
   const coinsAfterRank = Math.round(rawCoins * rankCoinMult);
   const rankBonusCoins = Math.max(0, coinsAfterRank - rawCoins);
-  const coinsAfterRelic = Math.round(rawCoins * rankCoinMult * relicBonuses.coinRewardMult);
-  const relicBonusCoins = Math.max(0, coinsAfterRelic - coinsAfterRank);
-  const coinMult = rankCoinMult * relicBonuses.coinRewardMult * supportCoinMult;
-  const coinsEarned = Math.round(rawCoins * coinMult);
-  const supportBonusCoins = Math.max(0, coinsEarned - coinsAfterRelic);
+  const coinsEarned = Math.round(rawCoins * rankCoinMult * relicBonuses.coinRewardMult);
+  const relicBonusCoins = Math.max(0, coinsEarned - coinsAfterRank);
+  const supportBonusCoins = 0;
   const alreadyBankedCoins = run.tableBankedCoins ?? 0;
   const remainingCoinsDelta = Math.max(0, coinsEarned - alreadyBankedCoins);
 

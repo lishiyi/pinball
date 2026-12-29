@@ -75,7 +75,7 @@ export function StarterPickerView({ onSelectStarter }: StarterPickerViewProps) {
                     👑 队长必杀：{creature.skill.name} — {creature.skill.description}
                   </div>
                   <div className="text-[#5a385e]">
-                    ✨ 助战被动：{creature.passive.name}（{creature.passive.shortLabel}）
+                    ✨ 助战被动：{creature.passive.shortLabel} — {creature.passive.description}
                   </div>
                 </div>
               </div>

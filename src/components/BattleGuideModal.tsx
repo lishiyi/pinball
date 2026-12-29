@@ -85,8 +85,8 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
     {
       icon: '👑',
       accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
-      title: '手动必杀同层生效 · 2 助战自动触发',
-      body: '底栏居中「队长必杀」满能时手动点击释放，仅作用于当前所在层目标并打断红圈（无目标不耗能）；助战被动同层自动触发。',
+      title: '手动必杀同层生效 · 4 类助战被动',
+      body: '底栏居中「队长必杀」满能时手动释放（狙击/群攻/冻结蓄力），仅打当前层敌人、本层无怪不耗能；助战位自动生效（重击/充能/追击/过台回心）。',
     },
     {
       icon: '✨',

@@ -402,7 +402,7 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
       mode: 'dungeon',
       tableNumber: 2,
       stage: 1,
-      squadIds: ['ember_fox', 'ember_fox', 'shroom_calf'], // combo_bolt + mech_synergy
+      squadIds: ['ember_fox', 'ember_fox', 'shroom_calf'], // dual combo_bolt
     });
     for (const e of t2.enemies) {
       if (e.deck === 'upper') {

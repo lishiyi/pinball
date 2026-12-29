@@ -23,7 +23,6 @@ import {
   requestDiverterOpen,
   spawnArcProjectile,
   spawnResonanceWave,
-  triggerMechSynergyPassives,
 } from './coreHelpers';
 import {
   armComboShot,
@@ -339,7 +338,6 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
       sim.eventBus.push('rollover-all-lit', sim.layout.playfieldCenterX, 108, 20, 0, 'rollovers');
       requestDiverterOpen(sim, 1);
       tryArmKickback(sim, 'auto');
-      triggerMechSynergyPassives(sim, sim.layout.playfieldCenterX, 108);
       for (const r of sim.rollovers) r.resetLit();
     }
   } else if (collider.tag === 'mycelium-ring' && collider.kind === 'circle') {
@@ -409,7 +407,6 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
           'upward-boost',
         );
       }
-      triggerMechSynergyPassives(sim, collider.x, collider.y);
     } else {
       sim.eventBus.push(
         'mycelium-charge',

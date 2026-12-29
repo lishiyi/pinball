@@ -121,20 +121,19 @@ describe('TableSimulation: support passives, Pressure Plate, CurseTile, Enchante
     expect(boostSim.squad[0]!.energy).toBeGreaterThan(baseSim.squad[0]!.energy);
   });
 
-  it('applies heart_sustain first-drain mitigation and stage-clear heal in strict 5-HP multiples', () => {
+  it('applies heart_sustain table-clear heal in strict 5-HP multiples without drain mitigation or ult resonance', () => {
     const sim = createTableSimulation(640, 8104, {
       mode: 'dungeon',
       tableNumber: 1,
       stage: 3,
-      squadIds: ['ember_fox', 'bubble_otter'], // bubble_otter support => heart_sustain (5 HP drain shield + 5 HP stage heal)
+      squadIds: ['ember_fox', 'bubble_otter'], // bubble_otter support => heart_sustain (+5 HP table clear at Lv.1)
       hp: 80,
       maxHp: 100,
     });
     const support = sim.supportPassives[0]!;
     expect(support.kind).toBe('heart_sustain');
-    expect(support.firstDrainShieldAvailable).toBe(true);
 
-    // 1. Trigger first drain -> should lose only 5 HP (10 - 5) instead of 10 HP
+    // 1. Drain deals full DRAIN_DAMAGE_HP (first-drain shield removed)
     const ball = sim.world.ball;
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
@@ -145,11 +144,10 @@ describe('TableSimulation: support passives, Pressure Plate, CurseTile, Enchante
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
 
-    expect(sim.hp).toBe(80 - (DRAIN_DAMAGE_HP - HP_PER_HALF_HEART)); // 75 HP
+    expect(sim.hp).toBe(80 - DRAIN_DAMAGE_HP); // 70 HP
     expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
-    expect(support.firstDrainShieldAvailable).toBe(false);
 
-    // 2. Defeat Wave 3 Boss via leader ultimate on upper deck -> stage-clear sustain heal adds +5 HP (strictly multiple of 5)
+    // 2. Defeat Wave 3 Boss via leader ultimate -> strictly +5 HP from table-clear heart_sustain (no ult resonance)
     for (const enemy of sim.enemies) {
       enemy.hp = 1;
     }
@@ -159,7 +157,7 @@ describe('TableSimulation: support passives, Pressure Plate, CurseTile, Enchante
     sim.eventBus.flush();
 
     expect(sim.status).toBe('victory');
-    expect(sim.hp).toBe(85); // 75 + 5 (ult resonance) + 5 (stage clear) = 85
+    expect(sim.hp).toBe(75); // 70 + 5 (table clear)
     expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
   });
 
@@ -304,7 +302,7 @@ describe('TableSimulation: support passives, Pressure Plate, CurseTile, Enchante
     expect(triggerEvents).toBe(2);
   });
 
-  it('spawns CurseTile at Elite/Boss 0.5 charge, counters on ball dispel with mech_synergy, and boosts caster charge on timeout without HP loss', () => {
+  it('spawns CurseTile at Elite/Boss 0.5 charge, counters on ball dispel, and boosts caster charge on timeout without HP loss', () => {
     const sim = createTableSimulation(640, 9102, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -330,7 +328,7 @@ describe('TableSimulation: support passives, Pressure Plate, CurseTile, Enchante
     const curse = sim.curseTiles[0]!;
     expect(curse.deck).toBe('upper');
 
-    // Roll ball onto CurseTile -> immediate dispel, counter-damage, charge cut, +10 energy, mech_synergy proc
+    // Roll ball onto CurseTile -> immediate dispel, counter-damage, charge cut, +10 energy
     const hpBefore = boss.hp;
     const chargeBefore = boss.chargeProgress;
     const energyBefore = sim.squad[0]!.energy;

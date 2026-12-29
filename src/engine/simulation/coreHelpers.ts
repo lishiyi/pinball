@@ -2,13 +2,8 @@ import type { TableNumber } from '../../data/biomes';
 import {
   getCreature,
   getPassiveEffectiveValue,
-  getPassiveFirstDrainMitigation,
-  getPassiveMaxRankBallDmgBonus,
-  getPassiveMechBonusEnergy,
   getPassiveTriggerEvery,
   hasStarElementBonus,
-  MECH_SYNERGY_COOLDOWN_SECONDS,
-  MECH_SYNERGY_EMPTY_DECK_ENERGY,
   STAR_ELEMENT_ENERGY_BONUS,
 } from '../../data/creatures';
 import { type ActiveDeck, DECK_SPLIT_Y } from '../cameraController';
@@ -145,7 +140,6 @@ export function buildSupportPassiveState(
   const cfg = getCreature(creatureId);
   const p = cfg.passive;
   const clampedLevel = Math.max(1, Math.min(4, Math.floor(level)));
-  const firstDrainMitigationHp = getPassiveFirstDrainMitigation(p, clampedLevel);
   return {
     slotIndex,
     creatureId,
@@ -159,13 +153,9 @@ export function buildSupportPassiveState(
     level: clampedLevel,
     effectiveValue: getPassiveEffectiveValue(p, clampedLevel),
     triggerEvery: getPassiveTriggerEvery(p, clampedLevel),
-    cooldown: p.cooldown ?? MECH_SYNERGY_COOLDOWN_SECONDS,
-    bonusEnergy: getPassiveMechBonusEnergy(p, clampedLevel),
-    firstDrainMitigationHp,
     comboAccumulator: 0,
     cooldownTimer: 0,
     procFlashTimer: 0,
-    firstDrainShieldAvailable: p.kind === 'heart_sustain' && firstDrainMitigationHp > 0,
     procCount: 0,
   };
 }
@@ -173,25 +163,15 @@ export function buildSupportPassiveState(
 export function computeSupportPassiveAggregates(passives: readonly SupportPassiveState[]): {
   ultChargeMult: number;
   breakPowerBonus: number;
-  rankMult: number;
-  maxRankBallDmgBonus: number;
 } {
   const ultBoosts: number[] = [];
   let breakPowerBonus = 0;
-  let rankBonus = 0;
-  let maxRankBallDmgBonus = 0;
   for (let i = 0; i < passives.length; i += 1) {
     const p = passives[i]!;
     if (p.kind === 'ult_charge_boost') {
       ultBoosts.push(p.effectiveValue);
     } else if (p.kind === 'break_power') {
       breakPowerBonus += p.effectiveValue;
-    } else if (p.kind === 'coin_rank_boost') {
-      rankBonus += p.effectiveValue;
-      maxRankBallDmgBonus += getPassiveMaxRankBallDmgBonus(
-        getCreature(p.creatureId).passive,
-        p.level,
-      );
     }
   }
   ultBoosts.sort((a, b) => b - a);
@@ -202,8 +182,6 @@ export function computeSupportPassiveAggregates(passives: readonly SupportPassiv
   return {
     ultChargeMult: 1 + ultBonus,
     breakPowerBonus,
-    rankMult: 1 + rankBonus,
-    maxRankBallDmgBonus,
   };
 }
 
@@ -218,8 +196,6 @@ export function recomputeSquadStats(sim: RoomSimulation): void {
   const agg = computeSupportPassiveAggregates(sim.supportPassives);
   sim.supportUltChargeMult = agg.ultChargeMult;
   sim.supportBreakPowerBonus = agg.breakPowerBonus;
-  sim.supportRankMult = agg.rankMult;
-  sim.supportMaxRankBallDmgBonus = agg.maxRankBallDmgBonus;
 }
 
 export function deckFromY(y: number): ActiveDeck {
@@ -252,17 +228,17 @@ export function addCombo(sim: RoomSimulation, delta: number, options?: AddComboO
     if (p.kind !== 'combo_bolt') continue;
     p.comboAccumulator += delta;
     while (p.comboAccumulator >= p.triggerEvery && sim.status === 'playing') {
-      p.comboAccumulator -= p.triggerEvery;
       const target = findPriorityAliveEnemy(sim, comboDeck);
+      if (!target) {
+        // Strict same-deck guard: never cross-deck fire or consume counter on empty deck
+        p.comboAccumulator = Math.min(p.comboAccumulator, p.triggerEvery);
+        break;
+      }
+      p.comboAccumulator -= p.triggerEvery;
       p.procFlashTimer = 0.7;
       p.procCount += 1;
       const originX = p.slotIndex === 1 ? 64 : sim.layout.width - 64;
       const originY = comboDeck === 'upper' ? 560 : 1200;
-      if (!target) {
-        addSquadEnergy(sim, 2);
-        sim.eventBus.push('passive-proc', originX, originY, 0, p.slotIndex, p.creatureId);
-        break;
-      }
       const dmg = Math.max(
         1,
         Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
@@ -281,56 +257,6 @@ export function addCombo(sim: RoomSimulation, delta: number, options?: AddComboO
       applyEnemyDamage(sim, target, dmg, true, 'assistComboBolt');
       sim.eventBus.push('passive-proc', target.x, target.y, dmg, p.slotIndex, p.creatureId);
     }
-  }
-}
-
-export function triggerMechSynergyPassives(
-  sim: RoomSimulation,
-  originX: number,
-  originY: number,
-): void {
-  if (sim.status !== 'playing') return;
-  const triggerDeck = deckFromY(originY);
-  for (let i = 0; i < sim.supportPassives.length; i += 1) {
-    const p = sim.supportPassives[i]!;
-    if (p.kind !== 'mech_synergy' || p.cooldownTimer > 0) continue;
-    p.cooldownTimer = p.cooldown;
-    p.procFlashTimer = 0.7;
-    p.procCount += 1;
-
-    // Single-effect split (no double-dipping damage + energy):
-    // - Same-deck alive target: fire 1 lightweight pulse (no ult energy)
-    // - Empty deck: grant +2 leader ult energy only (respecting 3s lock, 0.6x multiball, 1.6x cap)
-    const target = findPriorityAliveEnemy(sim, triggerDeck);
-    let dmg = 0;
-    if (target) {
-      dmg = Math.max(
-        1,
-        Math.round(sim.baseAtk * p.effectiveValue * getRankDmgMultiplier(sim.rankLevel)),
-      );
-      spawnArcProjectile(
-        sim,
-        originX,
-        originY,
-        target.x,
-        target.y,
-        getDefaultArcStyle(sim.tableNumber),
-        0.23,
-      );
-      interruptOrStaggerEnemy(sim, target, 0.15, true, false);
-      applyEnemyDamage(sim, target, dmg, false, 'assistMechSynergy');
-    } else {
-      const energyGain = p.bonusEnergy > 0 ? p.bonusEnergy : MECH_SYNERGY_EMPTY_DECK_ENERGY;
-      addSquadEnergy(sim, energyGain);
-    }
-    sim.eventBus.push(
-      'passive-proc',
-      target ? target.x : originX,
-      target ? target.y : originY,
-      dmg,
-      p.slotIndex,
-      p.creatureId,
-    );
   }
 }
 
@@ -497,27 +423,16 @@ export function triggerMultiball(
 }
 
 /**
- * Adds table Rank energy (scaled by support `coin_rank_boost` passives) and triggers
- * Rank Lv.2 -> Lv.5 mechanic evolutions without ever resetting on ball drain.
+ * Adds table Rank energy and triggers Rank Lv.2 -> Lv.5 mechanic evolutions
+ * without ever resetting on ball drain.
  */
 export function addTableRankEnergy(sim: RoomSimulation, amount: number): void {
   if (amount <= 0 || sim.status !== 'playing') return;
-  const exactGain = sim.supportRankMult > 1 ? amount * sim.supportRankMult : amount;
-  const total = sim.rankEnergyFraction + exactGain;
+  const total = sim.rankEnergyFraction + amount;
   const wholeGain = Math.floor(total + 1e-9);
   sim.rankEnergyFraction = Math.max(0, total - wholeGain);
   if (wholeGain > 0) {
     sim.rankEnergy += wholeGain;
-  }
-  if (sim.supportRankMult > 1 && amount >= 5) {
-    for (let i = 0; i < sim.supportPassives.length; i += 1) {
-      const p = sim.supportPassives[i]!;
-      if (p.kind === 'coin_rank_boost' && p.cooldownTimer <= 0) {
-        p.procFlashTimer = 0.7;
-        p.cooldownTimer = 2.0;
-        p.procCount += 1;
-      }
-    }
   }
   const nextLevel = computeRankLevelFromEnergy(sim.rankEnergy);
   if (nextLevel <= sim.rankLevel) return;

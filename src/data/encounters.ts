@@ -544,7 +544,7 @@ export function buildTable3StageEncounter(
 /**
  * Deterministic Table 4 (熔岩锻炉) 3-stage twin-deck encounter presets.
  * Core 3-wave HP = 10,760 (W1: 780x2 + 640x2 = 2,840; W2: 1580 + 810x2 + 920 = 4,120; W3 Boss: 3,800).
- * Reuses collectible fire/forge-themed wild creatures covering combo_bolt, break_power, and mech_synergy.
+ * Reuses collectible fire/forge-themed wild creatures covering combo_bolt, break_power, and ult_charge_boost.
  */
 export function buildTable4StageEncounter(
   stage: TableStageNumber,

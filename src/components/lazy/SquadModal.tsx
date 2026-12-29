@@ -202,8 +202,8 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
             👑 作队长（必杀）：{previewCreature.skill.name} — {previewCreature.skill.description}
           </div>
           <div className="mt-0.5 font-bold text-[#5a385e]">
-            ✨ 作助战（被动）：{previewCreature.passive.name}（{previewCreature.passive.shortLabel}
-            ）— {previewCreature.passive.description}
+            ✨ 作助战（被动）：{previewCreature.passive.shortLabel} —{' '}
+            {previewCreature.passive.description}
           </div>
         </div>
 

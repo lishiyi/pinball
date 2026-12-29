@@ -6,7 +6,15 @@ import {
   roundToHalfHeart,
   STAGE_REST_HEAL_PERCENT,
 } from '../data/biomes';
-import { getCreature, MAX_SKILL_LEVEL, SKILL_POWER_PER_LEVEL } from '../data/creatures';
+import {
+  getCreature,
+  getCreatureStarLevel,
+  getPassiveEffectiveValue,
+  getPassiveTriggerEvery,
+  getScaledSkillFreezeDuration,
+  getScaledSkillPowerMult,
+  MAX_SKILL_LEVEL,
+} from '../data/creatures';
 import { getRelic } from '../data/relics';
 import { getNextPlayableTable } from '../game/expeditionPlan';
 import type { CampSupplyAction } from '../game/progression';
@@ -417,14 +425,61 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                   if (selectedIdx < 0) return null;
                   const selectedCreature = getCreature(selectedSkillCreatureId);
                   const selectedIsLeader = selectedIdx === 0;
+                  const curLv = run.skillLevels[selectedSkillCreatureId] ?? 1;
+                  const nextLv = Math.min(MAX_SKILL_LEVEL, curLv + 1);
+                  const stars = getCreatureStarLevel(run.creatureStars, selectedSkillCreatureId);
+
+                  let previewText: string;
+                  if (selectedIsLeader) {
+                    const curMult = getScaledSkillPowerMult(
+                      selectedCreature.skill.damageMult,
+                      curLv,
+                      stars,
+                    ).toFixed(1);
+                    const nextMult = getScaledSkillPowerMult(
+                      selectedCreature.skill.damageMult,
+                      nextLv,
+                      stars,
+                    ).toFixed(1);
+                    if (selectedCreature.skill.kind === 'freeze_control') {
+                      const curFreeze = getScaledSkillFreezeDuration(
+                        selectedCreature.skill,
+                        curLv,
+                      ).toFixed(1);
+                      const nextFreeze = getScaledSkillFreezeDuration(
+                        selectedCreature.skill,
+                        nextLv,
+                      ).toFixed(1);
+                      previewText = `👑 ${selectedCreature.skill.name} · 伤害 ${curMult}× → ${nextMult}× · 冻结 ${curFreeze}s → ${nextFreeze}s`;
+                    } else {
+                      previewText = `👑 ${selectedCreature.skill.name} · 必杀伤害 ${curMult}× → ${nextMult}×`;
+                    }
+                  } else {
+                    const p = selectedCreature.passive;
+                    if (p.kind === 'break_power') {
+                      const curPct = Math.round(getPassiveEffectiveValue(p, curLv) * 100);
+                      const nextPct = Math.round(getPassiveEffectiveValue(p, nextLv) * 100);
+                      previewText = `✨ ${p.shortLabel} · 直撞 +${curPct}% → +${nextPct}%`;
+                    } else if (p.kind === 'ult_charge_boost') {
+                      const curPct = Math.round(getPassiveEffectiveValue(p, curLv) * 100);
+                      const nextPct = Math.round(getPassiveEffectiveValue(p, nextLv) * 100);
+                      previewText = `✨ ${p.shortLabel} · 充能 +${curPct}% → +${nextPct}%`;
+                    } else if (p.kind === 'combo_bolt') {
+                      const curHits = getPassiveTriggerEvery(p, curLv);
+                      const nextHits = getPassiveTriggerEvery(p, nextLv);
+                      previewText = `✨ ${p.shortLabel} · ${curHits} 连击 → ${nextHits} 连击`;
+                    } else {
+                      const curHp = getPassiveEffectiveValue(p, curLv);
+                      const nextHp = getPassiveEffectiveValue(p, nextLv);
+                      previewText = `✨ ${p.shortLabel} · 过台 +${formatHeartsText(curHp)} → +${formatHeartsText(nextHp)}`;
+                    }
+                  }
                   return (
                     <div
                       data-testid="rest-skill-preview"
                       className="mt-1.5 rounded-lg bg-[#3b2747]/75 px-2 py-1 text-center text-[10px] font-bold leading-snug text-[#f7ebd4]/95"
                     >
-                      {selectedIsLeader
-                        ? `👑 ${selectedCreature.skill.name} · 必杀威力 +${Math.round(SKILL_POWER_PER_LEVEL * 100)}%`
-                        : `✨ ${selectedCreature.passive.name}：${selectedCreature.passive.description}`}
+                      {previewText}
                     </div>
                   );
                 })()}
