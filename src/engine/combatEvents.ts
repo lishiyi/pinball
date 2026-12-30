@@ -48,6 +48,7 @@ export type CombatEventKind =
   | 'multiball-overflow'
   | 'squad-joined'
   | 'bond-stack-up'
+  | 'full-squad-bonus'
   | 'echo-bumper-hit'
   | 'echo-bumper-burst'
   | 'pickup-mote'

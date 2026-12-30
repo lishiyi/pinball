@@ -93,7 +93,8 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
     );
     expect(getEffectiveUltChargeMultiplier(dualBoostSim)).toBeLessThanOrEqual(1.6 + 1e-6);
 
-    // 3. Verify secondary 50% discount directly before hitting global 1.6x cap (Lv.1 +0.15 + 0.15*0.5 = +0.225; + Star +0.20 = 1.425x)
+    // 3. Verify secondary 50% discount directly before hitting global 1.6x cap
+    // (Lv.1 +0.15 + 0.15*0.5 = +0.225; + Star +0.20 + tri-element synergy +0.10 = 1.525x)
     const subCapDualSim = createTableSimulation(640, 5103, {
       mode: 'dungeon',
       tableNumber: 1,
@@ -103,7 +104,7 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
       rankLevel: 1,
     });
     expect(subCapDualSim.supportUltChargeMult).toBeCloseTo(1.225, 5);
-    expect(getEffectiveUltChargeMultiplier(subCapDualSim)).toBeCloseTo(1.425, 5);
+    expect(getEffectiveUltChargeMultiplier(subCapDualSim)).toBeCloseTo(1.525, 5);
   });
 
   it('caps Spinner at <= 6 even in Overdrive, lowers PickupMote to +1, EchoBumper to +2, and empty-deck fallback to +4', () => {

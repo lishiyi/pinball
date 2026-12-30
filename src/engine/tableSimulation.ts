@@ -1,5 +1,9 @@
 export type { KickbackSideState } from './mechanics/builtInMechanics';
-export { triggerSkillPulse, triggerSquadSkill } from './simulation/combatSkills';
+export {
+  triggerLeaderUltimate,
+  triggerSkillPulse,
+  triggerSquadSkill,
+} from './simulation/combatSkills';
 export {
   addTableRankEnergy,
   getActiveBallDecks,

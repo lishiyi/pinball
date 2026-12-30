@@ -7,6 +7,7 @@ import {
   type TableStageNumber,
 } from '../../data/biomes';
 import {
+  evaluateSquadSynergy,
   getCreature,
   getScaledSkillEnergyCost,
   hasStarElementBonus,
@@ -591,6 +592,9 @@ export function createRoomSimulation(
     starChargeMult: hasStarElementBonus(squadIds) ? STAR_ELEMENT_ENERGY_BONUS : 1,
     supportUltChargeMult: initialPassiveBonuses.ultChargeMult,
     supportBreakPowerBonus: initialPassiveBonuses.breakPowerBonus,
+    synergyBallDirectBonus: evaluateSquadSynergy(squadIds)?.ballDirectBonus ?? 0,
+    synergyCoinBonus: evaluateSquadSynergy(squadIds)?.coinBonusMult ?? 0,
+    synergyUltChargeBonus: evaluateSquadSynergy(squadIds)?.ultChargeBonus ?? 0,
     campCaptureBonus: options?.campCaptureBonus ?? 0,
     rankLevel: initialRankLevel,
     rankEnergy: initialRankEnergy,
@@ -605,6 +609,7 @@ export function createRoomSimulation(
     ultCooldownMax: ULT_COOLDOWN_SECONDS,
     ultChargeLockTimer: 0,
     ultHitstopTimer: 0,
+    lastUltBlockedReason: null,
     relicComboEnergyAccumulator: 0,
     railBoostTimer: 0,
     wireframe: options?.wireframe ?? false,
@@ -615,6 +620,7 @@ export function createRoomSimulation(
     damageTaken: 0,
     damageBySource: createDamageBySourceStats(),
     chestBonusCoins: initialChestBonusCoins,
+    sustainOverflowCoins: 0,
     campHoleHealedThisStage: false,
     campPrepCooldown: 0,
     campPrepBuffTimer: 0,

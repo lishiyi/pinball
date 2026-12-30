@@ -1,5 +1,6 @@
 import type { TableNumber } from '../../data/biomes';
 import {
+  evaluateSquadSynergy,
   getCreature,
   getPassiveEffectiveValue,
   getPassiveTriggerEvery,
@@ -201,6 +202,10 @@ export function recomputeSquadStats(sim: RoomSimulation): void {
   const agg = computeSupportPassiveAggregates(sim.supportPassives);
   sim.supportUltChargeMult = agg.ultChargeMult;
   sim.supportBreakPowerBonus = agg.breakPowerBonus;
+  const synergy = evaluateSquadSynergy(ids);
+  sim.synergyBallDirectBonus = synergy?.ballDirectBonus ?? 0;
+  sim.synergyCoinBonus = synergy?.coinBonusMult ?? 0;
+  sim.synergyUltChargeBonus = synergy?.ultChargeBonus ?? 0;
 }
 
 export function deckFromY(y: number): ActiveDeck {
@@ -343,13 +348,18 @@ export function syncLeaderUltReadyCue(sim: RoomSimulation): void {
 
 /**
  * Computes the effective Leader ultimate charge efficiency using additive stacking
- * (Star element + support `ult_charge_boost` + Rank bonus) hard-capped at +60% (1.6x).
+ * (Star element + support `ult_charge_boost` + tri-element synergy + Rank bonus)
+ * hard-capped at +60% (1.6x).
  */
 export function getEffectiveUltChargeMultiplier(sim: RoomSimulation): number {
   const starBonus = Math.max(0, sim.starChargeMult - 1);
   const supportBonus = Math.max(0, sim.supportUltChargeMult - 1);
+  const synergyBonus = Math.max(0, sim.synergyUltChargeBonus);
   const rankBonus = Math.max(0, getRankChargeMultiplier(sim.rankLevel) - 1);
-  const totalBonus = Math.min(MAX_ULT_CHARGE_RATE_BONUS, starBonus + supportBonus + rankBonus);
+  const totalBonus = Math.min(
+    MAX_ULT_CHARGE_RATE_BONUS,
+    starBonus + supportBonus + synergyBonus + rankBonus,
+  );
   return 1 + totalBonus;
 }
 
@@ -366,19 +376,22 @@ export function addSquadEnergy(sim: RoomSimulation, baseGain: number): void {
     sim.energy = 0;
     return;
   }
+  const prevRatio = leader.maxEnergy > 0 ? leader.energy / leader.maxEnergy : 0;
   const multiballScale = sim.world.balls.length > 1 ? MULTIBALL_CHARGE_MULTIPLIER : 1;
   const gain = baseGain * getEffectiveUltChargeMultiplier(sim) * multiballScale;
   leader.energy = Math.min(leader.maxEnergy, leader.energy + gain);
-  sim.energy = Math.min(100, Math.floor((leader.energy / leader.maxEnergy) * 100));
+  const nextRatio = leader.maxEnergy > 0 ? leader.energy / leader.maxEnergy : 0;
+  sim.energy = Math.min(100, Math.floor(nextRatio * 100));
   syncLeaderUltReadyCue(sim);
 
-  // Briefly flash ult_charge_boost support badges on significant charge gains (throttled)
-  if (baseGain >= 4 && sim.supportUltChargeMult > 1) {
+  // Flash `ult_charge_boost` support badges when leader energy crosses 50% or reaches 100%
+  const crossedHalf = prevRatio < 0.5 && nextRatio >= 0.5;
+  const reachedFull = prevRatio < 1 && nextRatio >= 1;
+  if ((crossedHalf || reachedFull) && sim.supportUltChargeMult > 1) {
     for (let i = 0; i < sim.supportPassives.length; i += 1) {
       const p = sim.supportPassives[i]!;
-      if (p.kind === 'ult_charge_boost' && p.cooldownTimer <= 0) {
-        p.procFlashTimer = 0.7;
-        p.cooldownTimer = 2.0;
+      if (p.kind === 'ult_charge_boost') {
+        p.procFlashTimer = 0.65;
         p.procCount += 1;
       }
     }

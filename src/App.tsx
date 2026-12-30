@@ -43,6 +43,7 @@ import {
   resolveStageCleared,
   startNewRun,
   starUpCreature,
+  swapActiveRunLeader,
   updateMetaSquad,
   upgradeCampFacility,
 } from './game/progression';
@@ -598,6 +599,14 @@ export function App() {
     commitSave(rerollStageRelics(save));
   }, [commitSave, save]);
 
+  const handleSwapRunLeader = useCallback(
+    (slotIndex: number) => {
+      if (!save) return;
+      commitSave(swapActiveRunLeader(save, slotIndex));
+    },
+    [commitSave, save],
+  );
+
   const handleEnterActiveTable = useCallback(() => {
     const current = saveRef.current;
     if (!current?.activeRun) return;
@@ -658,6 +667,7 @@ export function App() {
           capturedIds: outcome.capturedIds,
           chestBonusCoins: outcome.chestBonusCoins,
           waveCoinsEarned: outcome.waveCoinsEarned,
+          sustainOverflowCoins: outcome.sustainOverflowCoins,
           clearedStage: outcome.stage,
           wavesCleared: outcome.wavesCleared,
           rankLevel: outcome.rankLevel,
@@ -1183,6 +1193,7 @@ export function App() {
               reward={save.activeRun.pendingStageRest}
               run={save.activeRun}
               onRerollRelics={handleRerollRelics}
+              onSwapLeader={handleSwapRunLeader}
               onClaim={handleClaimStageRest}
             />
           </Suspense>

@@ -202,10 +202,12 @@ export interface SquadMemberSim {
   readonly shape: CreatureVectorShape;
   readonly skillName: string;
   readonly passiveShortLabel: string;
-  readonly skillLevel: number;
-  readonly maxEnergy: number;
+  skillLevel: number;
+  maxEnergy: number;
   energy: number;
 }
+
+export type UltBlockedReason = 'no-target-upper' | 'no-target-lower' | 'no-target';
 
 export interface SupportPassiveState {
   readonly slotIndex: 1 | 2;
@@ -217,9 +219,9 @@ export interface SupportPassiveState {
   readonly passiveName: string;
   readonly shortLabel: string;
   readonly kind: CreaturePassiveKind;
-  readonly level: number;
-  readonly effectiveValue: number;
-  readonly triggerEvery: number;
+  level: number;
+  effectiveValue: number;
+  triggerEvery: number;
   comboAccumulator: number;
   cooldownTimer: number;
   procFlashTimer: number;
@@ -613,6 +615,9 @@ export interface RoomSimulation extends BotTimerState {
   starChargeMult: number;
   supportUltChargeMult: number;
   supportBreakPowerBonus: number;
+  synergyBallDirectBonus: number;
+  synergyCoinBonus: number;
+  synergyUltChargeBonus: number;
   readonly campCaptureBonus: number;
   rankLevel: number;
   rankEnergy: number;
@@ -627,6 +632,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly ultCooldownMax: number;
   ultChargeLockTimer: number;
   ultHitstopTimer: number;
+  lastUltBlockedReason: UltBlockedReason | null;
   relicComboEnergyAccumulator: number;
   railBoostTimer: number;
   wireframe: boolean;
@@ -637,6 +643,7 @@ export interface RoomSimulation extends BotTimerState {
   damageTaken: number;
   readonly damageBySource: DamageBySourceStats;
   chestBonusCoins: number;
+  sustainOverflowCoins: number;
   campHoleHealedThisStage: boolean;
   /** Remaining cooldown (seconds) before full-HP Camp Prep can trigger again (default 20s). */
   campPrepCooldown: number;

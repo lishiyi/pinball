@@ -7,6 +7,7 @@ import {
   STAGE_REST_HEAL_PERCENT,
 } from '../data/biomes';
 import {
+  evaluateSquadSynergy,
   getCreature,
   getCreatureStarLevel,
   getPassiveEffectiveValue,
@@ -28,14 +29,22 @@ interface RewardModalProps {
   reward: PendingStageRestState;
   run: ActiveRunState;
   onRerollRelics?: () => void;
+  onSwapLeader?: (slotIndex: number) => void;
   onClaim: (chosenRelicId: string | null, campAction: CampSupplyAction | null) => void;
 }
 
-export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModalProps) {
+export function RewardModal({
+  reward,
+  run,
+  onRerollRelics,
+  onSwapLeader,
+  onClaim,
+}: RewardModalProps) {
   const tableCfg = getExpeditionTable(reward.tableNumber);
   const nextTableNum = reward.isTableBoss ? getNextPlayableTable(reward.tableNumber) : null;
   const nextTableCfg = nextTableNum ? getExpeditionTable(nextTableNum) : null;
   const showRestChoices = !reward.isTableBoss || nextTableCfg !== null;
+  const squadSynergy = evaluateSquadSynergy(run.squad);
 
   const upgradableSquadIds = run.squad.filter((id) => (run.skillLevels[id] ?? 1) < MAX_SKILL_LEVEL);
   const allSkillsMaxed = upgradableSquadIds.length === 0;
@@ -142,6 +151,14 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
                 助战 +{reward.supportBonusCoins}
               </span>
             )}
+            {(reward.sustainOverflowCoins ?? 0) > 0 && (
+              <span
+                data-testid="reward-sustain-overflow"
+                className="rounded-full bg-[#ffbe55]/35 px-2.5 py-0.5 text-[#5a385e]"
+              >
+                ❤ 回心溢出转 +{reward.sustainOverflowCoins} 星币
+              </span>
+            )}
             {reward.hpHealed > 0 && (
               <span className="rounded-full bg-[#5bd1a4]/30 px-2.5 py-0.5 text-[#1d543e]">
                 ❤️ 战后回血 +{formatHeartsText(reward.hpHealed)}
@@ -205,6 +222,83 @@ export function RewardModal({ reward, run, onRerollRelics, onClaim }: RewardModa
             </div>
           )}
         </div>
+
+        {/* Cross-Table Rest Squad Lineup & One-Click Leader Swap */}
+        {showRestChoices && run.squad.length > 0 && (
+          <section
+            data-testid="rest-squad-section"
+            className="rounded-2xl border border-white/15 bg-[#24182c]/90 p-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
+              <h3 className="text-[11px] font-extrabold text-[#f7ebd4]">
+                🐾 出战阵容（1队长必杀 · 2助战被动）
+              </h3>
+              {squadSynergy && (
+                <span
+                  data-testid="rest-squad-synergy"
+                  className="rounded-full bg-[#ffbe55]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#ffbe55]"
+                >
+                  {squadSynergy.label} · {squadSynergy.shortEffect}
+                </span>
+              )}
+            </div>
+            <div
+              className={`mt-1.5 grid gap-1.5 ${
+                run.squad.length <= 1
+                  ? 'grid-cols-1'
+                  : run.squad.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-3'
+              }`}
+            >
+              {run.squad.map((id, idx) => {
+                const creature = getCreature(id);
+                const lv = run.skillLevels[id] ?? 1;
+                const isLeader = idx === 0;
+                return (
+                  <div
+                    key={id}
+                    data-testid={`rest-squad-slot-${idx}`}
+                    className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center ${
+                      isLeader
+                        ? 'border-[#ffbe55]/80 bg-[#462c49]/95 text-[#fff8ec]'
+                        : 'border-white/15 bg-[#3b2747]/80 text-[#f7ebd4]'
+                    }`}
+                  >
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none ${
+                        isLeader ? 'bg-[#ffbe55] text-[#23152a]' : 'bg-black/30 text-[#f7ebd4]/85'
+                      }`}
+                    >
+                      {isLeader ? '1号位 · 👑 队长' : `${idx + 1}号位 · ✨ 助战`}
+                    </span>
+                    <CreatureBadge creatureId={id} size={24} />
+                    <span className="w-full truncate text-[10.5px] font-extrabold leading-tight">
+                      {creature.name}
+                    </span>
+                    <span className="w-full truncate text-[9.5px] font-bold opacity-80">
+                      {isLeader ? `必杀 Lv.${lv}` : `${creature.passive.shortLabel} Lv.${lv}`}
+                    </span>
+                    {run.squad.length > 1 && !isLeader && onSwapLeader && (
+                      <button
+                        type="button"
+                        data-testid={`rest-set-leader-${idx}`}
+                        onClick={() => {
+                          void audioEngine.unlock();
+                          audioEngine.playFlipperClick();
+                          onSwapLeader(idx);
+                        }}
+                        className="mt-0.5 rounded-full bg-[#ffbe55]/25 px-2 py-0.5 text-[9.5px] font-extrabold text-[#ffbe55] ring-1 ring-[#ffbe55]/50 active:scale-95"
+                      >
+                        👑 换队长
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Part 1: 3-Choice Relic Picker (Cross-Table Rest after Table 1 & Table 2) */}
         {showRestChoices && reward.relicChoices.length > 0 && (

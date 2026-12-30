@@ -7,6 +7,7 @@ import {
   WAVE_TRANSITION_DURATION,
   WAVES_PER_TABLE,
 } from '../../data/biomes';
+import { HEART_SUSTAIN_OVERFLOW_COINS_PER_HALF_HEART } from '../../data/creatures';
 import { buildTableStageEncounter } from '../../data/encounters';
 import type { TableHeightOption } from '../../game/debugProbe';
 import { type CameraMode, updateCameraState } from '../cameraController';
@@ -504,21 +505,31 @@ export function checkRoomOrWaveCleared(sim: RoomSimulation): void {
     sim.wavesCleared += 1;
 
     // Apply support `heart_sustain` table-clear heal (strictly quantized to 5-HP / 0.5❤ increments)
+    // Any overflow above maxHp silently converts into +4 star coins per 5 HP (0.5❤)
     let sustainRaw = 0;
     for (let i = 0; i < sim.supportPassives.length; i += 1) {
       const p = sim.supportPassives[i]!;
       if (p.kind === 'heart_sustain' && p.effectiveValue > 0) {
         sustainRaw += p.effectiveValue;
-        p.procFlashTimer = 0.7;
+        p.procFlashTimer = 0.9;
         p.procCount += 1;
       }
     }
-    const sustainHeal = sustainRaw > 0 ? roundToHalfHeart(sustainRaw, 0) : 0;
-    if (sustainHeal > 0) {
-      const beforeHp = sim.hp;
-      sim.hp = Math.min(sim.maxHp, sim.hp + sustainHeal);
-      const actualHeal = Math.max(0, sim.hp - beforeHp);
+    const rawHeal = sustainRaw > 0 ? roundToHalfHeart(sustainRaw, 0) : 0;
+    if (rawHeal > 0) {
+      const actualHeal = Math.min(rawHeal, Math.max(0, sim.maxHp - sim.hp));
+      const overflowHp = Math.max(0, rawHeal - actualHeal);
       if (actualHeal > 0) {
+        sim.hp = Math.min(sim.maxHp, sim.hp + actualHeal);
+      }
+      const overflowCoins =
+        overflowHp > 0
+          ? Math.floor(overflowHp / HP_PER_HALF_HEART) * HEART_SUSTAIN_OVERFLOW_COINS_PER_HALF_HEART
+          : 0;
+      if (overflowCoins > 0) {
+        sim.sustainOverflowCoins += overflowCoins;
+      }
+      if (actualHeal > 0 || overflowCoins > 0) {
         const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
         sim.eventBus.push(
           'passive-proc',

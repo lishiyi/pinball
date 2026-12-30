@@ -28,12 +28,15 @@ import {
   EGG_COMMON_POOL,
   EGG_RARE_POOL,
   EVOLVE_CANDY_COST,
+  evaluateSquadSynergy,
+  FULL_SQUAD_CAPTURE_FALLBACK_COINS,
   getCreature,
   getCreatureStarLevel,
   getLineCandyCount,
   getStarUpCandyCost,
   isFinalFormCreature,
   MAX_SKILL_LEVEL,
+  pickFullSquadCaptureUpgradeTarget,
   type StarterId,
 } from '../data/creatures';
 import { ALL_RELICS, type RelicConfig, summarizeRelicPostBattleBonuses } from '../data/relics';
@@ -191,6 +194,39 @@ export function swapSquadLeader(squad: readonly string[], creatureId: string): s
   next[0] = creatureId;
   next[idx] = prevLeader;
   return next.slice(0, 3);
+}
+
+/**
+ * Swaps an active run's support slot (`slotIndex` >= 1) with the Leader slot (0).
+ * Because `run.skillLevels` is keyed by creatureId, every creature's skill level follows it automatically.
+ */
+export function swapRunSquadLeader(run: ActiveRunState, slotIndex: number): ActiveRunState {
+  if (!Number.isInteger(slotIndex) || slotIndex <= 0 || slotIndex >= run.squad.length) {
+    return run;
+  }
+  const nextSquad = [...run.squad];
+  const prevLeader = nextSquad[0]!;
+  nextSquad[0] = nextSquad[slotIndex]!;
+  nextSquad[slotIndex] = prevLeader;
+  return {
+    ...run,
+    squad: nextSquad,
+  };
+}
+
+/**
+ * Persists a cross-table rest leader swap onto `save.activeRun`.
+ */
+export function swapActiveRunLeader(save: SaveData, slotIndex: number): SaveData {
+  const run = save.activeRun;
+  if (!run) return save;
+  const nextRun = swapRunSquadLeader(run, slotIndex);
+  if (nextRun === run) return save;
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    activeRun: nextRun,
+  };
 }
 
 export function updateMetaSquad(save: SaveData, nextSquad: readonly string[]): SaveData {
@@ -405,6 +441,7 @@ export interface StageClearInput {
   readonly capturedIds: readonly string[];
   readonly chestBonusCoins?: number;
   readonly waveCoinsEarned?: number;
+  readonly sustainOverflowCoins?: number;
   readonly clearedStage?: TableStageNumber;
   readonly wavesCleared?: number;
   readonly rankLevel?: number;
@@ -440,6 +477,7 @@ export function recordMidBattleCapture(save: SaveData, creatureId: string): Save
   const skillLevels: Record<string, number> = { ...run.skillLevels };
   let tableBondStacks = Math.max(0, Math.min(MAX_TABLE_BOND_STACKS, run.tableBondStacks));
   let tableBondStacksGained = run.tableBondStacksGained ?? 0;
+  let tableChestCoins = run.tableChestCoins ?? 0;
 
   if (!unlocked.has(creatureId)) {
     unlocked.add(creatureId);
@@ -455,9 +493,22 @@ export function recordMidBattleCapture(save: SaveData, creatureId: string): Save
   if (squad.length < 3 && !squad.includes(creatureId)) {
     squad.push(creatureId);
     skillLevels[creatureId] = 1;
-  } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
-    tableBondStacks += 1;
-    tableBondStacksGained = Math.min(MAX_TABLE_BOND_STACKS, tableBondStacksGained + 1);
+  } else {
+    if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
+      tableBondStacks += 1;
+      tableBondStacksGained = Math.min(MAX_TABLE_BOND_STACKS, tableBondStacksGained + 1);
+    }
+    if (squad.length >= 3) {
+      const upgradeTargetId = pickFullSquadCaptureUpgradeTarget(squad, skillLevels);
+      if (upgradeTargetId) {
+        skillLevels[upgradeTargetId] = Math.min(
+          MAX_SKILL_LEVEL,
+          (skillLevels[upgradeTargetId] ?? 1) + 1,
+        );
+      } else {
+        tableChestCoins += FULL_SQUAD_CAPTURE_FALLBACK_COINS;
+      }
+    }
   }
 
   const metaSquad = [...save.meta.squad];
@@ -481,6 +532,7 @@ export function recordMidBattleCapture(save: SaveData, creatureId: string): Save
       squad,
       skillLevels,
       tableBondStacks,
+      tableChestCoins,
       capturedInRun: [...run.capturedInRun, creatureId],
       tableCapturedIds: [...(run.tableCapturedIds ?? []), creatureId],
       tableNewUnlocks,
@@ -661,6 +713,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   }
 
   let bondStacksGained = run.tableBondStacksGained ?? 0;
+  let extraFullSquadCoins = 0;
   const newUnlocks: string[] = [...(run.tableNewUnlocks ?? [])];
   const candiesEarned: Record<string, number> = { ...(run.tableCandiesEarned ?? {}) };
   const newlyProcessedCaptures: string[] = [];
@@ -685,13 +738,26 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       candiesEarned[creatureId] = (candiesEarned[creatureId] ?? 0) + DUPLICATE_CAPTURE_CANDIES;
     }
 
-    // 2. In-run squad auto-join (< 3 & unique ID) OR in-table +8% bond stack (max 3)
+    // 2. In-run squad auto-join (< 3 & unique ID) OR in-table +8% bond stack + full-squad growth
     if (squad.length < 3 && !squad.includes(creatureId)) {
       squad.push(creatureId);
       skillLevels[creatureId] = 1;
-    } else if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
-      tableBondStacks += 1;
-      bondStacksGained = Math.min(MAX_TABLE_BOND_STACKS, bondStacksGained + 1);
+    } else {
+      if (tableBondStacks < MAX_TABLE_BOND_STACKS) {
+        tableBondStacks += 1;
+        bondStacksGained = Math.min(MAX_TABLE_BOND_STACKS, bondStacksGained + 1);
+      }
+      if (squad.length >= 3) {
+        const upgradeTargetId = pickFullSquadCaptureUpgradeTarget(squad, skillLevels);
+        if (upgradeTargetId) {
+          skillLevels[upgradeTargetId] = Math.min(
+            MAX_SKILL_LEVEL,
+            (skillLevels[upgradeTargetId] ?? 1) + 1,
+          );
+        } else {
+          extraFullSquadCoins += FULL_SQUAD_CAPTURE_FALLBACK_COINS;
+        }
+      }
     }
   }
 
@@ -736,17 +802,23 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   );
 
   const chestBonusCoins = Math.max(
-    run.tableChestCoins ?? 0,
+    (run.tableChestCoins ?? 0) + extraFullSquadCoins,
     Math.floor(input.chestBonusCoins ?? 0),
   );
   const waveBonusCoins = Math.max(run.tableWaveCoins ?? 0, Math.floor(input.waveCoinsEarned ?? 0));
+  const sustainOverflowCoins = Math.max(0, Math.floor(input.sustainOverflowCoins ?? 0));
   const stageBaseCoins = (tableCfg.stageCoins[clearedStage] ?? 20) + waveBonusCoins;
   const rawCoins = stageBaseCoins + chestBonusCoins;
   const rankCoinMult = getRankCoinMultiplier(nextRankLevel);
+  const synergy = evaluateSquadSynergy(squad);
+  const synergyCoinMult = 1 + (synergy?.coinBonusMult ?? 0);
   const coinsAfterRank = Math.round(rawCoins * rankCoinMult);
   const rankBonusCoins = Math.max(0, coinsAfterRank - rawCoins);
-  const coinsEarned = Math.round(rawCoins * rankCoinMult * relicBonuses.coinRewardMult);
-  const relicBonusCoins = Math.max(0, coinsEarned - coinsAfterRank);
+  const coinsAfterRelic = Math.round(rawCoins * rankCoinMult * relicBonuses.coinRewardMult);
+  const relicBonusCoins = Math.max(0, coinsAfterRelic - coinsAfterRank);
+  const coinsAfterSynergy = Math.round(coinsAfterRelic * synergyCoinMult);
+  const synergyBonusCoins = Math.max(0, coinsAfterSynergy - coinsAfterRelic);
+  const coinsEarned = coinsAfterSynergy + sustainOverflowCoins;
   const supportBonusCoins = 0;
   const alreadyBankedCoins = run.tableBankedCoins ?? 0;
   const remainingCoinsDelta = Math.max(0, coinsEarned - alreadyBankedCoins);
@@ -772,6 +844,8 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
     rankBonusCoins,
     relicBonusCoins,
     supportBonusCoins,
+    synergyBonusCoins,
+    sustainOverflowCoins,
     bondStacksGained,
     hpHealed: actualHealed,
     capturedIds: allTableCapturedIds,

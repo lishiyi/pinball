@@ -1477,3 +1477,88 @@ export function formatPassiveDescription(passive: CreaturePassive, skillLevel = 
   const heartsText = val % 10 === 0 ? `${val / 10}❤` : `${(val / 10).toFixed(1)}❤`;
   return `每过一台回复+${heartsText}`;
 }
+
+export type SquadSynergyKind = 'same_element' | 'tri_element';
+
+export interface SquadSynergyResult {
+  readonly kind: SquadSynergyKind;
+  readonly element?: ElementType;
+  readonly icon: string;
+  readonly label: string;
+  readonly shortEffect: string;
+  readonly ballDirectBonus: number;
+  readonly coinBonusMult: number;
+  readonly ultChargeBonus: number;
+}
+
+export const SAME_ELEMENT_SYNERGY_BALL_BONUS = 0.08;
+export const TRI_ELEMENT_SYNERGY_COIN_BONUS = 0.15;
+export const TRI_ELEMENT_SYNERGY_CHARGE_BONUS = 0.1;
+export const HEART_SUSTAIN_OVERFLOW_COINS_PER_HALF_HEART = 4;
+export const FULL_SQUAD_CAPTURE_FALLBACK_COINS = 8;
+
+/**
+ * Evaluates at most one lightweight squad synergy from the active lineup's elements.
+ * Priority:
+ * 1. Same-element resonance (>= 2 creatures share an element): +8% ballDirect damage.
+ * 2. Tri-element resonance (3 creatures with 3 distinct elements): +15% star coins & +10% ult charge.
+ */
+export function evaluateSquadSynergy(squad: readonly string[]): SquadSynergyResult | null {
+  if (squad.length < 2) return null;
+  const counts = new Map<ElementType, number>();
+  for (let i = 0; i < squad.length; i += 1) {
+    const id = squad[i];
+    if (!id) continue;
+    const elem = getCreature(id).element;
+    counts.set(elem, (counts.get(elem) ?? 0) + 1);
+  }
+  for (const [elem, count] of counts) {
+    if (count >= 2) {
+      const meta = ELEMENT_META[elem];
+      return {
+        kind: 'same_element',
+        element: elem,
+        icon: meta.icon,
+        label: `${meta.icon} 同系共鸣`,
+        shortEffect: '直撞+8%',
+        ballDirectBonus: SAME_ELEMENT_SYNERGY_BALL_BONUS,
+        coinBonusMult: 0,
+        ultChargeBonus: 0,
+      };
+    }
+  }
+  if (squad.length === 3 && counts.size === 3) {
+    return {
+      kind: 'tri_element',
+      icon: '🌈',
+      label: '🌈 三系齐鸣',
+      shortEffect: '星币+15% 充能+10%',
+      ballDirectBonus: 0,
+      coinBonusMult: TRI_ELEMENT_SYNERGY_COIN_BONUS,
+      ultChargeBonus: TRI_ELEMENT_SYNERGY_CHARGE_BONUS,
+    };
+  }
+  return null;
+}
+
+/**
+ * Deterministically picks the best non-maxed teammate to receive +1 skill level on a full-squad capture.
+ * Prefers the lowest skill level, breaking ties by slot order (Leader slot 0 first).
+ */
+export function pickFullSquadCaptureUpgradeTarget(
+  squad: readonly string[],
+  skillLevels: Readonly<Record<string, number>>,
+): string | null {
+  let chosenId: string | null = null;
+  let lowestLevel = MAX_SKILL_LEVEL;
+  for (let i = 0; i < squad.length; i += 1) {
+    const id = squad[i];
+    if (!id) continue;
+    const lv = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(skillLevels[id] ?? 1)));
+    if (lv < lowestLevel) {
+      lowestLevel = lv;
+      chosenId = id;
+    }
+  }
+  return chosenId;
+}

@@ -3,6 +3,7 @@ import { formatHeartsValue, TOTAL_TABLES } from '../data/biomes';
 import {
   COLLECTIBLE_CREATURE_IDS,
   ELEMENT_META,
+  evaluateSquadSynergy,
   getCreature,
   getCreatureStarLevel,
   isFinalFormCreature,
@@ -255,8 +256,22 @@ export function HomeView({
 
       {/* Active Squad Quick-Swap (1-3 slots) */}
       <section className="sticker-card p-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-extrabold text-[#462c49]">{zhCN.m2.homeSquadTitle}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="text-xs font-extrabold text-[#462c49]">{zhCN.m2.homeSquadTitle}</h3>
+            {(() => {
+              const synergy = evaluateSquadSynergy(squad);
+              if (!synergy) return null;
+              return (
+                <span
+                  data-testid="home-squad-synergy"
+                  className="rounded-full bg-[#ffbe55]/35 px-2 py-0.5 text-[10px] font-extrabold text-[#462c49]"
+                >
+                  {synergy.label} · {synergy.shortEffect}
+                </span>
+              );
+            })()}
+          </div>
           <span className="text-[11px] font-bold text-[#5a385e]">已编成 {squad.length}/3</span>
         </div>
         <p className="mt-0.5 text-[11px] text-[#5a385e]/85">{zhCN.m2.homeSquadHint}</p>

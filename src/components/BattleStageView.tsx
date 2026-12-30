@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraMode } from '../engine/cameraConfig';
 import type { StageBox } from '../engine/stageFit';
 import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from '../engine/tableSimulation';
@@ -85,6 +85,32 @@ export function BattleStageView({
   const battleSurfaceRef = useRef<HTMLDivElement | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const [ultBlockedShaking, setUltBlockedShaking] = useState(false);
+  const ultShakeTimerRef = useRef<number | null>(null);
+
+  const triggerUltBlockedShake = useCallback(() => {
+    if (ultShakeTimerRef.current !== null) {
+      window.clearTimeout(ultShakeTimerRef.current);
+      ultShakeTimerRef.current = null;
+    }
+    setUltBlockedShaking(false);
+    window.requestAnimationFrame(() => {
+      setUltBlockedShaking(true);
+      ultShakeTimerRef.current = window.setTimeout(() => {
+        ultShakeTimerRef.current = null;
+        setUltBlockedShaking(false);
+      }, 260);
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (ultShakeTimerRef.current !== null) {
+        window.clearTimeout(ultShakeTimerRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const surface = battleSurfaceRef.current;
@@ -170,6 +196,7 @@ export function BattleStageView({
         onWaveCheckpoint={onWaveCheckpoint}
         onHpDropped={onHpDropped}
         onRoomFinished={onRoomFinished}
+        onUltBlocked={triggerUltBlockedShake}
         onSelectTableHeight={onSelectTableHeight}
         onToggleAutoFlipperBot={onToggleAutoFlipperBot}
         onToggleWireframe={onToggleWireframe}
@@ -295,6 +322,8 @@ export function BattleStageView({
                     canvasHandleRef.current?.triggerSkill();
                   }}
                   className={`ult-bevel-shell sticker-btn relative flex h-[54px] w-[118px] items-center gap-1.5 overflow-hidden px-1.5 text-left transition-transform ${
+                    ultBlockedShaking ? 'ult-blocked-shake ' : ''
+                  }${
                     leaderCastable
                       ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
                       : leaderStandby

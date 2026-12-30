@@ -17,11 +17,16 @@ import {
   COLLECTIBLE_CREATURE_IDS,
   EGG_COMMON_POOL,
   EGG_RARE_POOL,
+  evaluateSquadSynergy,
   FLOOR1_EGG_POOL,
+  FULL_SQUAD_CAPTURE_FALLBACK_COINS,
   getCreature,
   MAX_CREATURE_STARS,
   MAX_SKILL_LEVEL,
+  SAME_ELEMENT_SYNERGY_BALL_BONUS,
   STARTER_IDS,
+  TRI_ELEMENT_SYNERGY_CHARGE_BONUS,
+  TRI_ELEMENT_SYNERGY_COIN_BONUS,
 } from '../data/creatures';
 import { buildTableStageEncounter } from '../data/encounters';
 import { ALL_RELICS } from '../data/relics';
@@ -42,6 +47,7 @@ import {
   resolveStageCleared,
   startNewRun,
   starUpCreature,
+  swapRunSquadLeader,
   swapSquadLeader,
   toggleSquadMember,
   upgradeCampFacility,
@@ -158,7 +164,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     });
     expect(save.activeRun!.squad).toEqual(['ember_fox', 'slime_drop', 'clover_cat']);
     expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(
-      table1.stageCoins[2] + CHEST_BONUS_COINS,
+      Math.round((table1.stageCoins[2] + CHEST_BONUS_COINS) * (1 + TRI_ELEMENT_SYNERGY_COIN_BONUS)),
     );
 
     // Unified Stage 2 Rest: heal +35%
@@ -351,8 +357,11 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.squad).toEqual(['ember_fox', 'bubble_otter', 'leaf_hedgehog']);
     expect(save.activeRun!.tableBondStacks).toBe(3);
 
-    // 3. Rank Lv.5 grants +20% coin bonus & persists Rank + carryMultiball into next stage
-    const expectedCoins = Math.round((table1.stageCoins[1] + CHEST_BONUS_COINS) * 1.2);
+    // 3. Rank Lv.5 grants +20% coin bonus & tri-element synergy grants +15% coin bonus
+    const expectedCoins = Math.round(
+      Math.round((table1.stageCoins[1] + CHEST_BONUS_COINS) * 1.2) *
+        (1 + TRI_ELEMENT_SYNERGY_COIN_BONUS),
+    );
     expect(save.activeRun!.pendingStageRest!.coinsEarned).toBe(expectedCoins);
     expect(save.activeRun!.rankLevel).toBe(5);
     expect(save.activeRun!.rankEnergy).toBe(600);
@@ -795,5 +804,75 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(advanced.save.activeRun?.stage).toBe(1);
     expect(advanced.save.activeRun?.tableBankedCoins).toBeUndefined();
     expect(advanced.save.activeRun?.tableCapturedIds).toBeUndefined();
+  });
+
+  it('swapRunSquadLeader swaps slot 0 with support slot while preserving skillLevels per creatureId', () => {
+    let save = createInitialSaveWithStarter('ember_fox');
+    save = startNewRun(save, 202605);
+    const run = {
+      ...save.activeRun!,
+      squad: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+      skillLevels: { ember_fox: 3, bubble_otter: 2, leaf_hedgehog: 4 },
+    };
+
+    const swapped = swapRunSquadLeader(run, 2);
+    expect(swapped.squad).toEqual(['leaf_hedgehog', 'bubble_otter', 'ember_fox']);
+    expect(swapped.skillLevels).toEqual({ ember_fox: 3, bubble_otter: 2, leaf_hedgehog: 4 });
+
+    // Invalid slot indices are no-ops
+    expect(swapRunSquadLeader(run, 0)).toBe(run);
+    expect(swapRunSquadLeader(run, 3)).toBe(run);
+  });
+
+  it('evaluateSquadSynergy returns null for single/2-distinct, +8% ballDirect for same-element, and +15% coins/+10% charge for 3-distinct', () => {
+    expect(evaluateSquadSynergy(['ember_fox'])).toBeNull();
+    expect(evaluateSquadSynergy(['ember_fox', 'bubble_otter'])).toBeNull();
+
+    // Two fire creatures -> same-element resonance
+    const sameElem = evaluateSquadSynergy(['ember_fox', 'flame_cub', 'bubble_otter']);
+    expect(sameElem?.kind).toBe('same_element');
+    expect(sameElem?.element).toBe('fire');
+    expect(sameElem?.ballDirectBonus).toBe(SAME_ELEMENT_SYNERGY_BALL_BONUS);
+    expect(sameElem?.coinBonusMult).toBe(0);
+    expect(sameElem?.ultChargeBonus).toBe(0);
+
+    // Three distinct elements -> tri-element resonance
+    const triElem = evaluateSquadSynergy(['ember_fox', 'bubble_otter', 'leaf_hedgehog']);
+    expect(triElem?.kind).toBe('tri_element');
+    expect(triElem?.ballDirectBonus).toBe(0);
+    expect(triElem?.coinBonusMult).toBe(TRI_ELEMENT_SYNERGY_COIN_BONUS);
+    expect(triElem?.ultChargeBonus).toBe(TRI_ELEMENT_SYNERGY_CHARGE_BONUS);
+  });
+
+  it('recordMidBattleCapture grants +1 skill level to lowest non-maxed teammate or +8 coins when all maxed on full squad', () => {
+    let save = createInitialSaveWithStarter('ember_fox');
+    save = startNewRun(save, 202606);
+    save = {
+      ...save,
+      activeRun: {
+        ...save.activeRun!,
+        squad: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+        skillLevels: { ember_fox: 2, bubble_otter: 1, leaf_hedgehog: 2 },
+      },
+    };
+
+    const afterCap1 = recordMidBattleCapture(save, 'slime_drop');
+    expect(afterCap1.activeRun!.skillLevels.bubble_otter).toBe(2);
+    expect(afterCap1.activeRun!.tableChestCoins ?? 0).toBe(0);
+
+    // When all 3 teammates are maxed, capture awards +8 coins
+    const maxedSave = {
+      ...afterCap1,
+      activeRun: {
+        ...afterCap1.activeRun!,
+        skillLevels: {
+          ember_fox: MAX_SKILL_LEVEL,
+          bubble_otter: MAX_SKILL_LEVEL,
+          leaf_hedgehog: MAX_SKILL_LEVEL,
+        },
+      },
+    };
+    const afterCapMax = recordMidBattleCapture(maxedSave, 'slime_drop');
+    expect(afterCapMax.activeRun!.tableChestCoins).toBe(FULL_SQUAD_CAPTURE_FALLBACK_COINS);
   });
 });

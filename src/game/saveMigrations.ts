@@ -65,6 +65,8 @@ export interface PendingStageRestState {
   readonly rankBonusCoins?: number;
   readonly relicBonusCoins?: number;
   readonly supportBonusCoins?: number;
+  readonly synergyBonusCoins?: number;
+  readonly sustainOverflowCoins?: number;
   readonly bondStacksGained?: number;
   readonly hpHealed: number;
   readonly capturedIds: readonly string[];
@@ -207,6 +209,8 @@ function parsePendingStageRest(raw: unknown): PendingStageRestState | null {
     rankBonusCoins: parseNonNegInt(raw.rankBonusCoins, 0),
     relicBonusCoins: parseNonNegInt(raw.relicBonusCoins, 0),
     supportBonusCoins: parseNonNegInt(raw.supportBonusCoins, 0),
+    synergyBonusCoins: parseNonNegInt(raw.synergyBonusCoins, 0),
+    sustainOverflowCoins: parseNonNegInt(raw.sustainOverflowCoins, 0),
     bondStacksGained: Math.min(MAX_TABLE_BOND_STACKS, parseNonNegInt(raw.bondStacksGained, 0)),
     hpHealed: parseNonNegInt(raw.hpHealed, 0),
     capturedIds: parseUniqueKnownIds(raw.capturedIds, isKnownCreatureId),

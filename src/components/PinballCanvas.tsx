@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { getExpeditionTable, type TableNumber, type TableStageNumber } from '../data/biomes';
+import { getCreature } from '../data/creatures';
 import { buildTableStageEncounter } from '../data/encounters';
 import { type ActiveDeck, type CameraMode, DECK_SPLIT_Y } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
@@ -56,6 +57,7 @@ export interface RoomFinishedOutcome {
   readonly capturedIds: readonly string[];
   readonly chestBonusCoins: number;
   readonly waveCoinsEarned: number;
+  readonly sustainOverflowCoins?: number;
   readonly stage: TableStageNumber;
   readonly wavesCleared: number;
   readonly damageTaken: number;
@@ -121,6 +123,7 @@ interface PinballCanvasProps {
   onWaveCheckpoint?: (checkpoint: WaveCheckpointEvent) => void;
   onHpDropped?: (hp: number, chestBonusCoins: number) => void;
   onRoomFinished?: (outcome: RoomFinishedOutcome) => void;
+  onUltBlocked?: () => void;
   onSelectTableHeight: (height: TableHeightOption) => void;
   onToggleAutoFlipperBot: (enabled: boolean) => void;
   onToggleWireframe: (enabled: boolean) => void;
@@ -184,6 +187,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       onWaveCheckpoint,
       onHpDropped,
       onRoomFinished,
+      onUltBlocked,
       onSelectTableHeight,
       onToggleAutoFlipperBot,
       onToggleWireframe,
@@ -226,6 +230,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const onWaveCheckpointRef = useRef(onWaveCheckpoint);
     const onHpDroppedRef = useRef(onHpDropped);
     const onRoomFinishedRef = useRef(onRoomFinished);
+    const onUltBlockedRef = useRef(onUltBlocked);
+    const lastUltBlockedToastAtRef = useRef<number>(-9999);
     const battleConfigRef = useRef(battleConfig);
     const pausedRef = useRef(paused);
 
@@ -290,6 +296,19 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       }
     });
 
+    const enqueueBannerToast = useRef(
+      (key: string, text: string, priority: 'normal' | 'high' = 'high', durationMs = 2400) => {
+        const hadActive = bannerQueueRef.current.getActive();
+        const nextActive = bannerQueueRef.current.enqueue(key, text, {
+          priority,
+          durationMs,
+        });
+        if (!hadActive || hadActive.id !== nextActive?.id) {
+          scheduleBannerAdvance.current();
+        }
+      },
+    );
+
     const [localHud, setLocalHud] = useState<RoomHudSnapshot>(() => {
       const initial = createRoomSimulation(tableHeight, seed, {
         ...battleConfig,
@@ -325,6 +344,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     onWaveCheckpointRef.current = onWaveCheckpoint;
     onHpDroppedRef.current = onHpDropped;
     onRoomFinishedRef.current = onRoomFinished;
+    onUltBlockedRef.current = onUltBlocked;
     battleConfigRef.current = battleConfig;
     pausedRef.current = paused;
 
@@ -586,12 +606,44 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'bond-stack-up':
             audioEngine.playCaptureHeart();
             break;
+          case 'full-squad-bonus': {
+            if (event.secondaryValue === 1) {
+              enqueueBannerToast.current(
+                `full-squad-coins-${Math.round(sim.elapsedSeconds * 10)}`,
+                `✨ 满队羁绊！获得 +${Math.round(event.value)} 星币`,
+                'high',
+                2400,
+              );
+            } else if (event.targetId) {
+              const name = getCreature(event.targetId).name;
+              enqueueBannerToast.current(
+                `full-squad-skill-${event.targetId}-${Math.round(event.value)}`,
+                `✨ 满队羁绊！${name} 技能 Lv.${Math.round(event.value)}`,
+                'high',
+                2400,
+              );
+            }
+            break;
+          }
           case 'skill-ready':
             audioEngine.playSkillReady();
             break;
-          case 'skill-blocked':
+          case 'skill-blocked': {
             audioEngine.playInvalidAction();
+            onUltBlockedRef.current?.();
+            const nowMs = performance.now();
+            if (nowMs - lastUltBlockedToastAtRef.current >= 800) {
+              lastUltBlockedToastAtRef.current = nowMs;
+              const msg =
+                event.secondaryValue === 1
+                  ? '⬆️ 目标在上层 · 打左右轨道冲锋'
+                  : event.secondaryValue === 2
+                    ? '⬇️ 目标在下层'
+                    : '⏳ 当前无存活目标';
+              enqueueBannerToast.current('ult-blocked-dir', msg, 'high', 1800);
+            }
             break;
+          }
           case 'skill-pulse':
           case 'overdrive-start':
           case 'ball-enchant-start':
@@ -930,6 +982,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               capturedIds: [...sim.capturedCreatureIds],
               chestBonusCoins: sim.chestBonusCoins,
               waveCoinsEarned: sim.waveCoinsEarned,
+              sustainOverflowCoins: sim.sustainOverflowCoins,
               stage: sim.stage,
               wavesCleared: sim.wavesCleared,
               damageTaken: sim.damageTaken,
@@ -1277,6 +1330,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             capturedIds: [...sim.capturedCreatureIds],
             chestBonusCoins: sim.chestBonusCoins,
             waveCoinsEarned: sim.waveCoinsEarned,
+            sustainOverflowCoins: sim.sustainOverflowCoins,
             stage: sim.stage,
             wavesCleared: sim.wavesCleared,
             damageTaken: sim.damageTaken,

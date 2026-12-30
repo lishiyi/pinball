@@ -1421,7 +1421,7 @@ export class AudioEngine {
 
   /** Subtle muted double-blip when manual ultimate is blocked (no valid target on current deck). */
   playInvalidAction(): void {
-    if (!this.canPlayThrottled('inv', 180)) return;
+    if (!this.canPlayThrottled('inv', 400)) return;
     this.withReadySfxContext((ctx, dest) => {
       this.scheduleSfxTone(ctx, dest, 'triangle', 220, 185, 0, 0.07, 0.15);
       this.scheduleSfxTone(ctx, dest, 'triangle', 175, 145, 0.075, 0.09, 0.14);

@@ -301,12 +301,21 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
 
   // Anti-whiff protection: never cross-deck attack, never burn energy, and never start cooldown
   if (sameDeckEnemies.length === 0) {
+    const hasUpperAlive = sim.enemies.some((e) => e.alive && e.deck === 'upper');
+    const hasLowerAlive = sim.enemies.some((e) => e.alive && e.deck === 'lower');
+    const blockedReason =
+      activeDeck === 'lower' && hasUpperAlive
+        ? 'no-target-upper'
+        : activeDeck === 'upper' && hasLowerAlive
+          ? 'no-target-lower'
+          : 'no-target';
+    sim.lastUltBlockedReason = blockedReason;
     sim.eventBus.push(
       'skill-blocked',
       sim.layout.playfieldCenterX,
       sim.camera.cameraY + sim.camera.viewportHeight * 0.48,
       0,
-      activeDeck === 'lower' ? 1 : 2,
+      blockedReason === 'no-target-upper' ? 1 : blockedReason === 'no-target-lower' ? 2 : 0,
       member.creatureId,
     );
     return false;
@@ -333,6 +342,7 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
     }
   }
 
+  sim.lastUltBlockedReason = null;
   member.energy = 0;
   sim.energy = 0;
   sim.wasLeaderUltReady = false;
@@ -453,4 +463,20 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
  */
 export function triggerSkillPulse(sim: RoomSimulation): boolean {
   return triggerSquadSkill(sim, 0);
+}
+
+/**
+ * Triggers the Leader's active ultimate skill and returns a structured result with
+ * directional `blockedReason` when anti-whiff protection blocks an empty-deck cast.
+ */
+export function triggerLeaderUltimate(sim: RoomSimulation): {
+  readonly triggered: boolean;
+  readonly blockedReason: RoomSimulation['lastUltBlockedReason'];
+} {
+  sim.lastUltBlockedReason = null;
+  const triggered = triggerSquadSkill(sim, 0);
+  return {
+    triggered,
+    blockedReason: triggered ? null : sim.lastUltBlockedReason,
+  };
 }

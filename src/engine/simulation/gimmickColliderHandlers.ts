@@ -393,7 +393,14 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       (impactSpeed >= 1080 || (hadDivertedStrike && !enemy.isBoss));
     const prevEnemyCharge = enemy.chargeProgress;
     const allowDangerInterrupt = !(hadBallistaPierce && enemy.isBoss);
-    interruptOrStaggerEnemy(sim, enemy, staggerAmount, allowDangerInterrupt, highSpeedBreak);
+    const brokeEnemy = interruptOrStaggerEnemy(
+      sim,
+      enemy,
+      staggerAmount,
+      allowDangerInterrupt,
+      highSpeedBreak,
+    );
+    const interruptedCharge = brokeEnemy || prevEnemyCharge > enemy.chargeProgress + 0.01;
     if (hadBallistaPierce && prevEnemyCharge > enemy.chargeProgress + 0.01) {
       enemy.chargeCutFrom = prevEnemyCharge;
       enemy.chargeCutTimer = 0.35;
@@ -427,6 +434,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       wizardDirectBonus: hasWizardDirectBuff ? WIZARD_DIRECT_DAMAGE_BONUS : 0,
       ballistaPierceBonus: hadBallistaPierce ? BALLISTA_PIERCE_DAMAGE_BONUS : 0,
       saucerChargeBonus: hadSaucerCharge ? SAUCER_CHARGE_DAMAGE_BONUS : 0,
+      synergyBallDirectBonus: sim.synergyBallDirectBonus,
     });
 
     applyEnemyDamage(
@@ -556,13 +564,13 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       }
     }
 
-    if (sim.supportBreakPowerBonus > 0) {
+    if (sim.supportBreakPowerBonus > 0 && (impactSpeed >= 780 || interruptedCharge)) {
       for (let i = 0; i < sim.supportPassives.length; i += 1) {
         const p = sim.supportPassives[i]!;
         if (p.cooldownTimer > 0) continue;
         if (p.kind === 'break_power') {
-          p.procFlashTimer = 0.7;
-          p.cooldownTimer = 0.75;
+          p.procFlashTimer = 0.55;
+          p.cooldownTimer = 0.8;
           p.procCount += 1;
           sim.eventBus.push(
             'passive-proc',
