@@ -206,6 +206,8 @@ export interface PlungerState {
   charge: number;
   wasHeld: boolean;
   lastLaunchSpeed: number;
+  /** Raw plunger charge (0..1) captured at manual release for lower-diverter sweet-spot detection. */
+  lastLaunchCharge: number;
 }
 
 export interface PhysicsContactCallback {
@@ -221,6 +223,8 @@ export interface PhysicsContactCallback {
   onFlipperContact?: (side: 'left' | 'right', isLower: boolean, ball: BallState) => void;
   /** Observational callback firing at the exact 480Hz substep a ball exits the launch lane. */
   onLaunchLaneExit?: (ball: BallState) => void;
+  /** Fires when an ascending launch-lane ball is diverted one-way into the lower deck. */
+  onLowerLaunchExit?: (ball: BallState, exitSpeed: number, sweetSpot: boolean) => void;
   onCampHoleTrigger?: (ball: BallState, isFirstHealMode: boolean) => void;
   /** Optional 480Hz substep force hook for pure force fields (Spore Geyser, Gravity Well). */
   onSubstepForce?: (ball: BallState, dt: number) => void;
@@ -308,6 +312,8 @@ export interface PhysicsWorld {
   upperFastDropActive: boolean;
   /** True when lower deck has 0 alive enemies and upper deck has alive enemies (strengthens return-rail updraft). */
   lowerEmptyBoostActive: boolean;
+  /** True when upper deck has 0 alive enemies and lower deck has alive enemies (auto-enables lower launch diverter). */
+  lowerLaunchDiverterActive: boolean;
   vaultState: VaultState | null;
   diverterState: DiverterState | null;
   upperBallistaState: UpperBallistaState | null;
@@ -442,6 +448,7 @@ export function createPhysicsWorld(
       charge: 0,
       wasHeld: false,
       lastLaunchSpeed: 0,
+      lastLaunchCharge: 0,
     },
     dynamicColliders: [...dynamicColliders],
     enemyExtraHitRadius: 0,
@@ -450,6 +457,7 @@ export function createPhysicsWorld(
     wizardSaverActive: false,
     upperFastDropActive: false,
     lowerEmptyBoostActive: false,
+    lowerLaunchDiverterActive: false,
     vaultState: layout.lockVault ? createVaultState() : null,
     diverterState: layout.diverter ? createDiverterState() : null,
     upperBallistaState: layout.upperBallista
@@ -506,6 +514,7 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   world.balls = [ball];
   world.plunger.charge = 0;
   world.plunger.wasHeld = false;
+  world.plunger.lastLaunchCharge = 0;
   world.stuckTimer = 0;
 }
 
@@ -605,6 +614,7 @@ export function autoPlungeBallFromLaunchLane(
   world.plunger.charge = 0;
   world.plunger.wasHeld = false;
   world.plunger.lastLaunchSpeed = launchSpeed;
+  world.plunger.lastLaunchCharge = 0;
   eventBus?.push('ball-launched', fresh.x, fresh.y, launchSpeed);
   return fresh;
 }
@@ -1621,6 +1631,7 @@ function updatePlunger(
     plunger.charge = 0;
     plunger.wasHeld = false;
     plunger.lastLaunchSpeed = launchSpeed;
+    plunger.lastLaunchCharge = 0;
     ball.bubbleShieldTimer = Math.max(ball.bubbleShieldTimer, BUBBLE_SHIELD_DURATION);
     eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     return;
@@ -1633,7 +1644,8 @@ function updatePlunger(
     ball.vy = 0;
   } else if (plunger.wasHeld) {
     plunger.wasHeld = false;
-    const effectiveCharge = Math.max(0.45, plunger.charge);
+    const rawCharge = plunger.charge;
+    const effectiveCharge = Math.max(0.45, rawCharge);
     const launchSpeed = layout.isTwinDeck
       ? 840 + effectiveCharge * 420 + world.rng.range(-12, 12)
       : 820 + effectiveCharge * 420 + world.rng.range(-15, 18);
@@ -1643,6 +1655,7 @@ function updatePlunger(
       ball.vx = 0;
       ball.atPlungerRest = false;
       plunger.lastLaunchSpeed = launchSpeed;
+      plunger.lastLaunchCharge = rawCharge;
       ball.bubbleShieldTimer = Math.max(ball.bubbleShieldTimer, BUBBLE_SHIELD_DURATION);
       eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     }
@@ -2066,8 +2079,57 @@ export function stepPhysics(
     ball.vy *= drag;
     clampBallSpeed(ball);
 
+    const prevY = ball.y;
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
+
+    // 480Hz one-way lower-deck launch-lane diverter:
+    // Only intercepts ascending launch-lane balls crossing triggerY from below (prevY > triggerY),
+    // so balls already past triggerY toward the upper arch are never pulled back mid-flight.
+    // The divider wall remains 100% continuous & solid for playfield balls (!ball.inLaunchLane).
+    if (
+      ball.inLaunchLane &&
+      world.lowerLaunchDiverterActive &&
+      layout.lowerLaunchExit &&
+      ball.vy < 0 &&
+      prevY > layout.lowerLaunchExit.triggerY &&
+      ball.y <= layout.lowerLaunchExit.triggerY
+    ) {
+      const exitDef = layout.lowerLaunchExit;
+      const speedNorm = clamp((Math.abs(ball.vy) - 650) / 550, 0, 1);
+      const exitSpeed =
+        exitDef.minExitSpeed + speedNorm * (exitDef.maxExitSpeed - exitDef.minExitSpeed);
+      const angle = exitDef.exitAngle + world.rng.range(-0.045, 0.045);
+      const dirX = Math.cos(angle);
+      const dirY = Math.sin(angle);
+      let ex = exitDef.exitPos.x;
+      let ey = exitDef.exitPos.y;
+      const maxExitX = layout.launchLane.dividerX - ball.radius - 2;
+      for (let cIdx = 0; cIdx < world.dynamicColliders.length; cIdx += 1) {
+        const col = world.dynamicColliders[cIdx]!;
+        if (!col.active || col.kind !== 'circle') continue;
+        const minDist = ball.radius + col.radius + 3;
+        const dist = Math.hypot(ex - col.x, ey - col.y);
+        if (dist < minDist) {
+          const push = minDist - dist;
+          ex = Math.min(maxExitX, ex + dirX * push);
+          ey += dirY * push;
+        }
+      }
+      ball.x = Math.min(maxExitX, ex);
+      ball.y = ey;
+      ball.vx = dirX * exitSpeed;
+      ball.vy = dirY * exitSpeed;
+      ball.inLaunchLane = false;
+      ball.atPlungerRest = false;
+      ball.stuckTimer = 0;
+      if (ball === world.ball) world.stuckTimer = 0;
+      resetBallLoopTracker(ball);
+      const sweetSpot =
+        world.plunger.lastLaunchCharge >= 0.65 && world.plunger.lastLaunchCharge <= 0.85;
+      world.plunger.lastLaunchCharge = 0;
+      callback?.onLowerLaunchExit?.(ball, exitSpeed, sweetSpot);
+    }
 
     // 480Hz edge-triggered elevated ramp entrance & half-ramp reject detection (per-ball state)
     if (elevatedRamps && elevatedRamps.length > 0 && !ball.inLaunchLane) {

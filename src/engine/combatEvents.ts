@@ -96,7 +96,8 @@ export type CombatEventKind =
   | 'ballista-fire'
   | 'ballista-pierce-hit'
   | 'saucer-capture'
-  | 'saucer-eject';
+  | 'saucer-eject'
+  | 'lower-launch-divert';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

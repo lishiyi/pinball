@@ -549,6 +549,11 @@ export function createRoomSimulation(
     vaultSurgeTimer: 0,
     vaultSurgeBonus: 0,
     diverter: world.diverterState,
+    lowerLaunchDiverter: {
+      active: false,
+      flapAnim: 0,
+      gateKickAnim: 0,
+    },
     upperBallista: world.upperBallistaState,
     upperBallistaPostFireTimer: 0,
     cameraManualOverrideDeck: null,

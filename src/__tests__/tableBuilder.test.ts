@@ -1680,4 +1680,61 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       }
     }
   });
+
+  it('places Lower Launch Diverter exit in verified open lower-deck space with >= 28u clearance on all 4 tables', () => {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
+      const layout = buildTwinDeckTableLayout(tableNumber);
+      const exit = layout.lowerLaunchExit;
+      expect(exit).toBeDefined();
+      if (!exit) continue;
+
+      // 1. Trigger & exit strictly in lower deck, inside dividerX with safe wall margin
+      expect(exit.triggerY).toBeGreaterThan(640);
+      expect(exit.exitPos.y).toBeGreaterThan(640);
+      expect(exit.exitPos.x).toBeLessThanOrEqual(layout.launchLane.dividerX - BALL_RADIUS - 5);
+      expect(exit.minExitSpeed).toBeGreaterThanOrEqual(560);
+      expect(exit.maxExitSpeed).toBeLessThanOrEqual(700);
+      expect(exit.minExitSpeed).toBeLessThan(exit.maxExitSpeed);
+
+      // 2. Exit direction feeds left / slightly down-left into lower combat zone (never upward into return rail or straight down)
+      expect(Math.cos(exit.exitAngle)).toBeLessThan(-0.9);
+      expect(Math.sin(exit.exitAngle)).toBeGreaterThanOrEqual(0);
+      expect(Math.sin(exit.exitAngle)).toBeLessThan(0.35);
+
+      // 3. Zero static overlap with walls, post caps, bumpers, campHole, and lockVault
+      for (const w of layout.walls) {
+        const d = pointToSegmentDist(exit.exitPos.x, exit.exitPos.y, w.ax, w.ay, w.bx, w.by);
+        expect(d).toBeGreaterThanOrEqual(BALL_RADIUS + 5);
+      }
+      for (const cap of layout.postCaps) {
+        const clear =
+          Math.hypot(exit.exitPos.x - cap.x, exit.exitPos.y - cap.y) - BALL_RADIUS - cap.radius;
+        expect(clear).toBeGreaterThanOrEqual(28);
+      }
+      for (const b of layout.bumpers) {
+        const clear =
+          Math.hypot(exit.exitPos.x - b.x, exit.exitPos.y - b.y) - BALL_RADIUS - b.radius;
+        expect(clear).toBeGreaterThanOrEqual(28);
+      }
+      if (layout.campHole) {
+        const clear =
+          Math.hypot(exit.exitPos.x - layout.campHole.x, exit.exitPos.y - layout.campHole.y) -
+          BALL_RADIUS -
+          layout.campHole.radius;
+        expect(clear).toBeGreaterThanOrEqual(28);
+      }
+      if (layout.lockVault) {
+        for (const hw of layout.lockVault.housingWalls) {
+          const d = pointToSegmentDist(exit.exitPos.x, exit.exitPos.y, hw.ax, hw.ay, hw.bx, hw.by);
+          expect(d - BALL_RADIUS).toBeGreaterThanOrEqual(28);
+        }
+      }
+
+      // 4. Launch lane divider remains 100% continuous across triggerY (no bidirectional wall gap)
+      const dividerWall = layout.walls.find((w) => w.id === 'wall-launch-divider');
+      expect(dividerWall).toBeDefined();
+      expect(dividerWall!.ay).toBeLessThan(exit.triggerY - 50);
+      expect(dividerWall!.by).toBeGreaterThan(exit.triggerY + 50);
+    }
+  });
 });

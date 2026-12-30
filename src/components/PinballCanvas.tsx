@@ -498,6 +498,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'diverter-deflect':
             audioEngine.playDiverterDeflect();
             break;
+          case 'lower-launch-divert':
+            audioEngine.playLowerLaunchDiverter(event.value > 0);
+            break;
           case 'ballista-load':
             audioEngine.playBallistaLoad();
             break;
@@ -1623,9 +1626,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                   className="pointer-events-none absolute right-10 bottom-[16%] left-3 z-10 flex justify-center transition-opacity duration-150"
                 >
                   <span className="max-w-full truncate rounded-full border border-[#ffbe55]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
-                    {controlMode === 'one-hand'
-                      ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
-                      : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
+                    {localHud.lowerLaunchDiverterActive
+                      ? '发球 · 直入下层'
+                      : controlMode === 'one-hand'
+                        ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
+                        : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
                   </span>
                 </div>
               )}

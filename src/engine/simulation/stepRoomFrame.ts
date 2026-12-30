@@ -221,6 +221,23 @@ export function stepRoomFrame(
   const lowerEmptyBoost = sim.waveTransitionTimer <= 0 && !hasLowerAlivePre && hasUpperAlivePre;
   sim.world.upperFastDropActive = upperFastDrop;
   sim.world.lowerEmptyBoostActive = lowerEmptyBoost;
+  sim.lowerLaunchDiverter.active = upperFastDrop;
+  sim.world.lowerLaunchDiverterActive = upperFastDrop;
+  const preAnimDt =
+    Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, 1 / 20) : 0;
+  const flapTarget = upperFastDrop ? 1 : 0;
+  const flapDelta = 8 * preAnimDt;
+  if (sim.lowerLaunchDiverter.flapAnim < flapTarget) {
+    sim.lowerLaunchDiverter.flapAnim = Math.min(1, sim.lowerLaunchDiverter.flapAnim + flapDelta);
+  } else if (sim.lowerLaunchDiverter.flapAnim > flapTarget) {
+    sim.lowerLaunchDiverter.flapAnim = Math.max(0, sim.lowerLaunchDiverter.flapAnim - flapDelta);
+  }
+  if (sim.lowerLaunchDiverter.gateKickAnim > 0) {
+    sim.lowerLaunchDiverter.gateKickAnim = Math.max(
+      0,
+      sim.lowerLaunchDiverter.gateKickAnim - 5.5 * preAnimDt,
+    );
+  }
   if (sim.upperBallista) {
     sim.upperBallista.sleeping = !hasUpperAlivePre;
   }
@@ -308,6 +325,18 @@ export function stepRoomFrame(
             sim.skillShot.launched = true;
             sim.skillShot.windowTimer = SKILL_SHOT_WINDOW_SECONDS;
           }
+        },
+        onLowerLaunchExit: (ball, exitSpeed, sweetSpot) => {
+          sim.lowerLaunchDiverter.gateKickAnim = 1.0;
+          if (!ball.isWizardBall && !ball.isGhost && sim.skillShot.active) {
+            clearSkillShot(sim);
+          }
+          if (sweetSpot && sim.status === 'playing') {
+            addCombo(sim, 2, { deck: 'lower' });
+            sim.chestBonusCoins += 3;
+            addSquadEnergy(sim, 6);
+          }
+          sim.eventBus.push('lower-launch-divert', ball.x, ball.y, sweetSpot ? 1 : 0, exitSpeed);
         },
         onCampHoleTrigger: (_ball, isFirstHealMode) => {
           if (sim.status !== 'playing') return;

@@ -544,4 +544,175 @@ describe('tableSimulation — multiball camera focus, manual override & same-dec
     expect(expirySim.captureWindow.active).toBe(false);
     expect(expirySim.captureWindow.timer).toBe(0);
   });
+
+  it('auto-activates Lower Launch Diverter ONLY when upper deck is empty and lower deck has alive enemies (25% & 100% pull)', () => {
+    for (const chargeTarget of [0.25, 0.75, 1.0]) {
+      const sim = createRoomSimulation(640, 2026, {
+        mode: 'dungeon',
+        tableNumber: 1,
+        stage: 1,
+        disableBreezeNudge: true,
+      });
+      const exitDef = sim.layout.lowerLaunchExit!;
+      expect(exitDef).toBeDefined();
+
+      // Clear all upper enemies, keep lower enemies alive
+      for (const e of sim.enemies) {
+        if (e.deck === 'upper') {
+          e.hp = 0;
+          e.alive = false;
+          e.collider.active = false;
+        }
+      }
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      expect(sim.lowerLaunchDiverter.active).toBe(true);
+      expect(getRoomHudSnapshot(sim).lowerLaunchDiverterActive).toBe(true);
+
+      const coinsBefore = sim.chestBonusCoins;
+      const comboBefore = sim.combo;
+
+      // Hold plunger until chargeTarget, then release
+      while (sim.world.plunger.charge < chargeTarget) {
+        stepRoomFrame(sim, 1 / 60, { leftPressed: false, rightPressed: false, plungerHeld: true });
+      }
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+
+      let divertedEvent: { value: number; speed: number } | null = null;
+      sim.eventBus.subscribe((ev) => {
+        if (ev.kind === 'lower-launch-divert') {
+          divertedEvent = { value: ev.value, speed: ev.secondaryValue };
+        }
+      });
+      let everEnteredUpper = false;
+      for (let f = 0; f < 90; f += 1) {
+        stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+        if (sim.camera.activeDeck === 'upper') everEnteredUpper = true;
+        sim.eventBus.flush();
+        if (divertedEvent) break;
+      }
+
+      expect(divertedEvent).not.toBeNull();
+      expect(sim.world.ball.inLaunchLane).toBe(false);
+      expect(sim.world.ball.y).toBeGreaterThan(640);
+      expect(divertedEvent!.speed).toBeGreaterThanOrEqual(exitDef.minExitSpeed);
+      expect(divertedEvent!.speed).toBeLessThanOrEqual(exitDef.maxExitSpeed);
+      expect(everEnteredUpper).toBe(false);
+      expect(sim.camera.activeDeck).toBe('lower');
+
+      if (chargeTarget === 0.75) {
+        expect(divertedEvent!.value).toBe(1);
+        expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + 2);
+        expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 3);
+      } else {
+        expect(divertedEvent!.value).toBe(0);
+      }
+    }
+  });
+
+  it('keeps Lower Launch Diverter inactive when upper enemies exist, both decks have enemies, or both decks are empty', () => {
+    // Case A: Both decks alive (default Stage 1) -> launches normally to upper deck
+    const simBoth = createRoomSimulation(640, 303, {
+      mode: 'dungeon',
+      tableNumber: 2,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    stepRoomFrame(simBoth, 1 / 60, IDLE_INPUT);
+    expect(simBoth.lowerLaunchDiverter.active).toBe(false);
+    stepRoomFrame(simBoth, 1 / 60, {
+      leftPressed: false,
+      rightPressed: false,
+      plungerHeld: false,
+      plungerQuickLaunch: true,
+    });
+    let reachedUpper = false;
+    for (let f = 0; f < 140; f += 1) {
+      stepRoomFrame(simBoth, 1 / 60, IDLE_INPUT);
+      if (!simBoth.world.ball.inLaunchLane && simBoth.world.ball.y < 640) {
+        reachedUpper = true;
+        break;
+      }
+    }
+    expect(reachedUpper).toBe(true);
+
+    // Case B: Only upper alive -> inactive
+    const simUpperOnly = createRoomSimulation(640, 304, {
+      mode: 'dungeon',
+      tableNumber: 3,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    for (const e of simUpperOnly.enemies) {
+      if (e.deck === 'lower') {
+        e.hp = 0;
+        e.alive = false;
+        e.collider.active = false;
+      }
+    }
+    stepRoomFrame(simUpperOnly, 1 / 60, IDLE_INPUT);
+    expect(simUpperOnly.lowerLaunchDiverter.active).toBe(false);
+
+    // Case C: Both decks empty (wave transition) -> inactive
+    for (const e of simUpperOnly.enemies) {
+      e.hp = 0;
+      e.alive = false;
+      e.collider.active = false;
+    }
+    stepRoomFrame(simUpperOnly, 1 / 60, IDLE_INPUT);
+    expect(simUpperOnly.lowerLaunchDiverter.active).toBe(false);
+  });
+
+  it('never pulls back a launch-lane ball that has already passed triggerY, and blocks free playfield balls from entering the launch lane', () => {
+    const sim = createRoomSimulation(640, 405, {
+      mode: 'dungeon',
+      tableNumber: 4,
+      stage: 1,
+      disableBreezeNudge: true,
+    });
+    const exitDef = sim.layout.lowerLaunchExit!;
+
+    // 1. Place ascending ball ABOVE triggerY (already passed lower exit) while upper enemies die mid-flight
+    sim.world.ball.inLaunchLane = true;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = sim.layout.launchLane.centerX;
+    sim.world.ball.y = exitDef.triggerY - 40;
+    sim.world.ball.vx = 0;
+    sim.world.ball.vy = -900;
+    for (const e of sim.enemies) {
+      if (e.deck === 'upper') {
+        e.hp = 0;
+        e.alive = false;
+        e.collider.active = false;
+      }
+    }
+
+    let divertedMidFlight = false;
+    sim.eventBus.subscribe((ev) => {
+      if (ev.kind === 'lower-launch-divert') {
+        divertedMidFlight = true;
+      }
+    });
+    for (let f = 0; f < 90; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      sim.eventBus.flush();
+      if (!sim.world.ball.inLaunchLane) break;
+    }
+    expect(divertedMidFlight).toBe(false);
+    expect(sim.world.ball.y).toBeLessThan(640);
+
+    // 2. Fire a free playfield ball directly rightward at (dividerX, triggerY) -> strictly blocked by solid divider wall
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = sim.layout.launchLane.dividerX - 24;
+    sim.world.ball.y = exitDef.triggerY;
+    sim.world.ball.vx = 720;
+    sim.world.ball.vy = 0;
+
+    for (let f = 0; f < 10; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      expect(sim.world.ball.inLaunchLane).toBe(false);
+      expect(sim.world.ball.x).toBeLessThan(sim.layout.launchLane.dividerX);
+    }
+    expect(sim.world.ball.vx).toBeLessThan(0);
+  });
 });

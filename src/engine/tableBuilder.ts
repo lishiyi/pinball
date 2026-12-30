@@ -27,6 +27,7 @@ import {
   type BoostZone,
   buildTwinDeckPresetForTable,
   type CampHoleConfig,
+  type LowerLaunchExitDef,
   type StaticPostCap,
   TWIN_DECK_WORLD_HEIGHT,
   type TwinDeckGeometryMetrics,
@@ -129,6 +130,7 @@ export interface TableLayout {
   readonly diverter?: DiverterDef;
   readonly upperBallista?: UpperBallistaDef;
   readonly upperSaucer?: UpperSaucerDef;
+  readonly lowerLaunchExit?: LowerLaunchExitDef;
   readonly enemyAnchors: readonly EnemyAnchorConfig[];
   readonly archPoints: readonly Vec2[];
   readonly metrics?: TwinDeckGeometryMetrics;
@@ -292,6 +294,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     diverter: preset.diverter,
     upperBallista: preset.upperBallista,
     upperSaucer: preset.upperSaucer,
+    lowerLaunchExit: preset.lowerLaunchExit,
     enemyAnchors,
     archPoints: preset.archPoints,
     metrics: preset.metrics,

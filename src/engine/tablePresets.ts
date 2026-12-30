@@ -79,6 +79,19 @@ export interface TwinDeckGeometryMetrics {
   readonly lowerCenterDrainGap: number;
 }
 
+export interface LowerLaunchExitDef {
+  /** Launch lane Y coordinate where an ascending ball triggers one-way diversion into the lower deck. */
+  readonly triggerY: number;
+  /** Safe lower-deck playfield entry position just inside dividerX (zero static overlap). */
+  readonly exitPos: Vec2;
+  /** Exit launch angle in radians (pointing left / slightly down-left into lower-deck combat zone). */
+  readonly exitAngle: number;
+  /** Minimum normalized exit speed (u/s). */
+  readonly minExitSpeed: number;
+  /** Maximum normalized exit speed (u/s). */
+  readonly maxExitSpeed: number;
+}
+
 export interface TwinDeckPresetData {
   readonly id: string;
   readonly name: string;
@@ -141,6 +154,7 @@ export interface TwinDeckPresetData {
   readonly diverter: DiverterDef;
   readonly upperBallista: UpperBallistaDef;
   readonly upperSaucer: UpperSaucerDef;
+  readonly lowerLaunchExit: LowerLaunchExitDef;
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -1080,7 +1094,53 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
     diverter: buildUpperArchDiverter(1),
     upperBallista: buildUpperBallista(1),
     upperSaucer: buildUpperSaucer(1),
+    lowerLaunchExit: buildLowerLaunchExit(1, dividerX),
     metrics,
+  };
+}
+
+/**
+ * Builds the verified lower-deck launch-lane one-way diverter exit for Tables 1–4.
+ * Placed directly below the right upward return rail mouth (railBottomY = 836, post at 287,836 r=2)
+ * and well above campHole (268,956 r=16) & right drop targets (y=986), so the ball exits straight
+ * through dividerX=318 into open lower playfield (x=302) with >= 29u clearance and feeds left/slightly
+ * down-left across the lower combat zone without ever entering the right upward return rail.
+ */
+function buildLowerLaunchExit(tableNumber: TableNumber, dividerX: number): LowerLaunchExitDef {
+  const exitX = dividerX - 16; // 302 (BALL_RADIUS + safe wall clearance)
+  if (tableNumber === 2) {
+    return {
+      triggerY: 876,
+      exitPos: { x: exitX, y: 876 },
+      exitAngle: Math.PI - 0.1,
+      minExitSpeed: 590,
+      maxExitSpeed: 700,
+    };
+  }
+  if (tableNumber === 3) {
+    return {
+      triggerY: 880,
+      exitPos: { x: exitX, y: 880 },
+      exitAngle: Math.PI - 0.14,
+      minExitSpeed: 570,
+      maxExitSpeed: 680,
+    };
+  }
+  if (tableNumber === 4) {
+    return {
+      triggerY: 882,
+      exitPos: { x: exitX, y: 882 },
+      exitAngle: Math.PI - 0.11,
+      minExitSpeed: 585,
+      maxExitSpeed: 695,
+    };
+  }
+  return {
+    triggerY: 878,
+    exitPos: { x: exitX, y: 878 },
+    exitAngle: Math.PI - 0.12,
+    minExitSpeed: 575,
+    maxExitSpeed: 685,
   };
 }
 
@@ -1105,6 +1165,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
     diverter: buildUpperArchDiverter(2),
     upperBallista: buildUpperBallista(2),
     upperSaucer: buildUpperSaucer(2),
+    lowerLaunchExit: buildLowerLaunchExit(2, base.dividerX),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1220,6 +1281,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
     diverter: buildUpperArchDiverter(3),
     upperBallista: buildUpperBallista(3),
     upperSaucer: buildUpperSaucer(3),
+    lowerLaunchExit: buildLowerLaunchExit(3, base.dividerX),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {
@@ -1322,6 +1384,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
     diverter: buildUpperArchDiverter(4),
     upperBallista: buildUpperBallista(4),
     upperSaucer: buildUpperSaucer(4),
+    lowerLaunchExit: buildLowerLaunchExit(4, base.dividerX),
     boostZones: base.boostZones.map((zone) =>
       zone.id.startsWith('boost-return-rail-')
         ? {

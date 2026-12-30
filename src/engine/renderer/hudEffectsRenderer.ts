@@ -1198,6 +1198,22 @@ export class HudEffectsRenderer {
         );
         break;
       }
+      case 'lower-launch-divert': {
+        const isSweetSpot = event.value > 0;
+        this.spawnBurst(event.x, event.y, isSweetSpot ? 12 : 8, '#ffd166', isSweetSpot ? 175 : 140);
+        this.spawnRing(event.x, event.y, 8, isSweetSpot ? 40 : 30, '#5bd1a4', 0.28, 2.2, 'ring');
+        if (isSweetSpot) {
+          this.spawnText(
+            Math.max(120, event.x - 48),
+            event.y - 20,
+            '🎯 下层精准切入！',
+            '#ffd166',
+            1.02,
+            0.95,
+          );
+        }
+        break;
+      }
       case 'ballista-load': {
         const color = getTableArtTheme(tableNumber).accentBright;
         this.spawnBurst(event.x, event.y, 8, color, 115);

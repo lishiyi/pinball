@@ -200,6 +200,7 @@ const INITIAL_HUD: RoomHudSnapshot = {
   wizardModeTimer: 0,
   wizardSaverTimer: 0,
   wizardCompletions: 0,
+  lowerLaunchDiverterActive: false,
 };
 
 export function App() {

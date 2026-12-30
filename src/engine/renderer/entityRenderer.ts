@@ -44,6 +44,8 @@ export {
   renderUpperSaucerStatic,
 } from './entities/upperBallistaSaucerRenderer';
 export {
+  renderLowerLaunchDiverterDynamic,
+  renderLowerLaunchDiverterStatic,
   renderUpperDiverterDynamic,
   renderUpperDiverterStatic,
 } from './entities/upperDiverterRenderer';

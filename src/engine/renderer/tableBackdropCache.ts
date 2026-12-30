@@ -7,7 +7,10 @@ import {
   renderUpperBallistaStatic,
   renderUpperSaucerStatic,
 } from './entities/upperBallistaSaucerRenderer';
-import { renderUpperDiverterStatic } from './entities/upperDiverterRenderer';
+import {
+  renderLowerLaunchDiverterStatic,
+  renderUpperDiverterStatic,
+} from './entities/upperDiverterRenderer';
 import { renderLockVaultStatic } from './lockVaultRenderer';
 import type { CanvasFactory, OffscreenCanvasLike } from './offscreenCache';
 import {
@@ -1455,6 +1458,14 @@ export function renderStaticTableBackdrop(
   // 7c. Upper Arch Mechanical Diverter static recessed swing track, stop pins & hinge pedestal
   if (layout.diverter) {
     renderUpperDiverterStatic(ctx, layout.diverter, layout.tableNumber);
+  }
+  if (layout.lowerLaunchExit) {
+    renderLowerLaunchDiverterStatic(
+      ctx,
+      layout.launchLane,
+      layout.lowerLaunchExit,
+      layout.tableNumber,
+    );
   }
   if (layout.upperBallista) {
     renderUpperBallistaStatic(ctx, layout.upperBallista, layout.tableNumber);

@@ -1975,6 +1975,18 @@ export class AudioEngine {
     });
   }
 
+  /** Crisp mechanical wire-gate flip + latch click when the lower launch diverter feeds the lower deck. */
+  playLowerLaunchDiverter(sweetSpot = false): void {
+    if (!this.canPlayThrottled('lower-launch-divert', 80)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleSfxTone(ctx, dest, 'square', 420, 780, 0, 0.032, 0.11);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 920, 1340, 0.012, 0.07, 0.15);
+      if (sweetSpot) {
+        this.scheduleSfxTone(ctx, dest, 'sine', 1320, 1760, 0.03, 0.11, 0.14);
+      }
+    });
+  }
+
   /** Mechanical ratchet click when a pinball locks into the Upper Sweeping Ballista. */
   playBallistaLoad(): void {
     if (!this.canPlayThrottled('ballista-load', 90)) return;

@@ -409,6 +409,16 @@ export interface RoomHudSnapshot {
   wizardModeTimer: number;
   wizardSaverTimer: number;
   wizardCompletions: number;
+  lowerLaunchDiverterActive: boolean;
+}
+
+export interface LowerLaunchDiverterState {
+  /** Automatically true ONLY when upperAliveCount === 0 && lowerAliveCount > 0. */
+  active: boolean;
+  /** Smooth 0 (retracted flush against divider wall) -> 1 (extended across launch lane) flap animation. */
+  flapAnim: number;
+  /** One-way spring wire gate kick animation (1 -> 0 decay on lower-deck exit). */
+  gateKickAnim: number;
 }
 
 export type BallEnchantKind = 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer';
@@ -602,6 +612,7 @@ export interface RoomSimulation extends BotTimerState {
   vaultSurgeTimer: number;
   vaultSurgeBonus: number;
   readonly diverter: DiverterState | null;
+  readonly lowerLaunchDiverter: LowerLaunchDiverterState;
   readonly upperBallista: UpperBallistaState | null;
   upperBallistaPostFireTimer: number;
   cameraManualOverrideDeck: ActiveDeck | null;

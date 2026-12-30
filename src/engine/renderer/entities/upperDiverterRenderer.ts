@@ -1,4 +1,7 @@
 import type { TableNumber } from '../../../data/biomes';
+import type { LowerLaunchDiverterState } from '../../simulation/types';
+import type { LaunchLaneConfig } from '../../tableBuilder';
+import type { LowerLaunchExitDef } from '../../tablePresets';
 import {
   DIVERTER_FLUTTER_SECONDS,
   type DiverterDef,
@@ -369,6 +372,260 @@ export function renderUpperDiverterDynamic(
       theme.accentBright,
       11,
       0.34 + 0.2 * Math.sin(elapsedSeconds * 10),
+    );
+  }
+}
+
+/**
+ * Static offscreen-baked mounting housing & recessed one-way lower exit chute
+ * for the Lower Launch Diverter (Tables 1–4 themed metal palettes).
+ * Zero shadowBlur / ctx.filter / setLineDash.
+ */
+export function renderLowerLaunchDiverterStatic(
+  ctx: CanvasRenderingContext2D,
+  launchLane: LaunchLaneConfig,
+  exitDef: LowerLaunchExitDef,
+  tableNumber: TableNumber,
+): void {
+  const pal = getDiverterPalette(tableNumber);
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
+  const ty = exitDef.triggerY;
+  const divX = launchLane.dividerX;
+  const rightX = launchLane.rightX;
+  const pivotX = rightX - 3.5;
+  const pivotY = ty - 14;
+
+  ctx.save();
+
+  // 1. Recessed one-way exit chute notch on the playfield side of dividerX (visual only; wall remains solid)
+  const slotGrad = ctx.createLinearGradient(divX - 11, ty, divX, ty);
+  slotGrad.addColorStop(0, 'rgba(6, 8, 12, 0.08)');
+  slotGrad.addColorStop(0.55, 'rgba(6, 8, 12, 0.56)');
+  slotGrad.addColorStop(1, 'rgba(0, 0, 0, 0.72)');
+  ctx.fillStyle = slotGrad;
+  ctx.beginPath();
+  ctx.roundRect(divX - 10, ty - 12, 10, 24, [4, 0, 0, 4]);
+  ctx.fill();
+
+  // Metallic frame trim around exit chute lips
+  ctx.strokeStyle = pal.mid;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(divX - 1, ty - 12.5);
+  ctx.lineTo(divX - 9, ty - 11.5);
+  ctx.moveTo(divX - 1, ty + 12.5);
+  ctx.lineTo(divX - 9, ty + 11.5);
+  ctx.stroke();
+
+  // 2. Curved swing groove inside the launch lane from right wall to dividerX
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, 22, Math.PI * 0.52, Math.PI * 0.86);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.52)';
+  ctx.lineWidth = 4.6;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.strokeStyle = hexToRgba(pal.light, 0.2);
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  // 3. Pivot hinge pedestal anchored on right outer launch wall
+  ctx.beginPath();
+  ctx.arc(pivotX + 0.8, pivotY + 1.2, 5.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fill();
+  const pedGrad = ctx.createLinearGradient(pivotX - 5, pivotY - 5, pivotX + 5, pivotY + 5);
+  pedGrad.addColorStop(0, pal.light);
+  pedGrad.addColorStop(0.5, pal.mid);
+  pedGrad.addColorStop(1, pal.dark);
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, 5.0, 0, Math.PI * 2);
+  ctx.fillStyle = pedGrad;
+  ctx.fill();
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  // Twin micro-rivets on top/bottom lips of exit chute
+  for (const ry of [ty - 14.5, ty + 14.5]) {
+    ctx.beginPath();
+    ctx.arc(divX - 3.5, ry, 1.8, 0, Math.PI * 2);
+    ctx.fillStyle = rivet.light;
+    ctx.fill();
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Dynamic Lower Launch Diverter renderer:
+ * - Oblique metallic flap animated by flapAnim (0=flush along right wall, 1=blocking launch lane diagonally)
+ * - Embedded left-pointing arrow insert + Glow Sprite Cache halo when active
+ * - Elastic one-way spring wire gate on playfield side oscillating via gateKickAnim
+ * Zero shadowBlur / ctx.filter / setLineDash.
+ */
+export function renderLowerLaunchDiverterDynamic(
+  ctx: CanvasRenderingContext2D,
+  launchLane: LaunchLaneConfig,
+  exitDef: LowerLaunchExitDef,
+  state: LowerLaunchDiverterState,
+  elapsedSeconds: number,
+  tableNumber: TableNumber,
+  glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
+): void {
+  const pal = getDiverterPalette(tableNumber);
+  const theme = getTableArtTheme(tableNumber);
+  const rivet = getTableRivetColors(theme);
+  const ty = exitDef.triggerY;
+  const divX = launchLane.dividerX;
+  const rightX = launchLane.rightX;
+  const pivotX = rightX - 3.5;
+  const pivotY = ty - 14;
+  const sample = (id: string, target: number) =>
+    sampleIncandescent ? sampleIncandescent(id, target) : target;
+
+  // 1. Embedded left-pointing directional arrow inserts beside the lower exit slot
+  const arrowPoints = [
+    { x: exitDef.exitPos.x + 1, y: exitDef.exitPos.y, r: 5.4 },
+    { x: exitDef.exitPos.x - 15, y: exitDef.exitPos.y + 2, r: 4.5 },
+  ] as const;
+  for (let i = 0; i < arrowPoints.length; i += 1) {
+    const pt = arrowPoints[i]!;
+    const rawLevel = state.active
+      ? 0.45 + 0.55 * Math.max(0, Math.sin(elapsedSeconds * 10 - i * 1.15))
+      : 0.08;
+    const level = sample(`lower-launch-arrow-${i}`, rawLevel);
+    if (level > 0.35) {
+      drawAdditiveGlow(
+        ctx,
+        glowCache,
+        pt.x,
+        pt.y,
+        pal.divertColor,
+        i === 0 ? 17 : 13,
+        0.14 + level * 0.24,
+      );
+    }
+    ctx.save();
+    ctx.translate(pt.x, pt.y);
+    // drawPlayfieldInsert 'chevron' points UP (-PI/2); rotate to match exitAngle (~left / slight down-left)
+    ctx.rotate(exitDef.exitAngle + Math.PI * 0.5);
+    drawPlayfieldInsert(ctx, {
+      x: 0,
+      y: 0,
+      radius: pt.r,
+      color: pal.divertColor,
+      lit: state.active || level > 0.4,
+      intensity: level,
+      shape: 'chevron',
+    });
+    ctx.restore();
+  }
+
+  // 2. Elastic one-way spring wire gate on the playfield side of dividerX
+  const kickWave =
+    state.gateKickAnim > 0
+      ? Math.sin(state.gateKickAnim * Math.PI * 2.5) * state.gateKickAnim * 0.55 +
+        state.gateKickAnim * 0.45
+      : 0;
+  const wireAngle = Math.PI * 0.5 + kickWave * 0.72; // hangs downward along dividerX, kicks leftward on exit
+  const wireAnchorX = divX - 2.2;
+  const wireAnchorY = ty - 10;
+  const wireLen = 20;
+  const wireTipX = wireAnchorX + Math.cos(wireAngle) * wireLen;
+  const wireTipY = wireAnchorY + Math.sin(wireAngle) * wireLen;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(wireAnchorX, wireAnchorY);
+  ctx.lineTo(wireTipX, wireTipY);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(wireAnchorX, wireAnchorY);
+  ctx.lineTo(wireTipX, wireTipY);
+  ctx.strokeStyle = state.active || state.gateKickAnim > 0.05 ? pal.light : pal.mid;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Wire hinge pin
+  ctx.beginPath();
+  ctx.arc(wireAnchorX, wireAnchorY, 2.2, 0, Math.PI * 2);
+  ctx.fillStyle = rivet.highlight;
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Oblique metallic diverter flap inside the launch lane
+  // flapAnim = 0 -> flush down along right wall (angle = PI/2); flapAnim = 1 -> diagonal across lane (angle = 2.32 rad)
+  const ease = state.flapAnim * state.flapAnim * (3 - 2 * state.flapAnim);
+  const flapAngle = Math.PI * 0.5 + ease * 0.78;
+  const flapLen = 28;
+  const tipX = pivotX + Math.cos(flapAngle) * flapLen;
+  const tipY = pivotY + Math.sin(flapAngle) * flapLen;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  // Drop shadow offset
+  ctx.beginPath();
+  ctx.moveTo(pivotX + 1.2, pivotY + 1.8);
+  ctx.lineTo(tipX + 1.2, tipY + 1.8);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
+  ctx.lineWidth = 6.0;
+  ctx.stroke();
+
+  // Metallic beveled blade
+  const bladeGrad = ctx.createLinearGradient(pivotX, pivotY, tipX, tipY);
+  bladeGrad.addColorStop(0, pal.light);
+  bladeGrad.addColorStop(0.5, pal.mid);
+  bladeGrad.addColorStop(1, pal.dark);
+  ctx.beginPath();
+  ctx.moveTo(pivotX, pivotY);
+  ctx.lineTo(tipX, tipY);
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 5.4;
+  ctx.stroke();
+  ctx.strokeStyle = bladeGrad;
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+
+  // Specular highlight ridge
+  ctx.beginPath();
+  ctx.moveTo(pivotX - 0.5, pivotY - 0.5);
+  ctx.lineTo(tipX - 0.5, tipY - 0.5);
+  ctx.strokeStyle = hexToRgba(pal.light, 0.62);
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Pivot dome cap & status LED
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, 4.2, 0, Math.PI * 2);
+  ctx.fillStyle = rivet.light;
+  ctx.fill();
+  ctx.strokeStyle = pal.rim;
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = state.active ? pal.ledOn : pal.ledOff;
+  ctx.fill();
+  ctx.restore();
+
+  if (state.active) {
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      pivotX,
+      pivotY,
+      pal.ledOn,
+      10,
+      0.28 + 0.16 * Math.sin(elapsedSeconds * 9),
     );
   }
 }

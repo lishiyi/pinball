@@ -36,6 +36,7 @@ import {
   renderFrostArc,
   renderGuardPost,
   renderKickback,
+  renderLowerLaunchDiverterDynamic,
   renderMasterMatrixDynamic,
   renderMushroomBumper,
   renderMyceliumRing,
@@ -406,8 +407,12 @@ export function renderPinballFrame(
 
   // Animated launch-lane chevron inserts when ball is staged for launch
   if (world.ball.inLaunchLane && world.ball.respawnTimer <= 0) {
+    const startCy =
+      sim.lowerLaunchDiverter.active && layout.lowerLaunchExit
+        ? layout.lowerLaunchExit.triggerY + 56
+        : 260;
     let idx = 0;
-    for (let cy = 260; cy < layout.launchLane.restY - 60; cy += 150) {
+    for (let cy = startCy; cy < layout.launchLane.restY - 60; cy += 150) {
       const wave = 0.45 + 0.55 * Math.sin(sim.elapsedSeconds * 7 - idx * 1.1);
       drawPlayfieldInsert(ctx, {
         x: layout.launchLane.centerX,
@@ -837,6 +842,18 @@ export function renderPinballFrame(
       ctx,
       layout.diverter,
       sim.diverter,
+      sim.elapsedSeconds,
+      sim.tableNumber,
+      glowCache,
+      sampleLamp,
+    );
+  }
+  if (layout.lowerLaunchExit) {
+    renderLowerLaunchDiverterDynamic(
+      ctx,
+      layout.launchLane,
+      layout.lowerLaunchExit,
+      sim.lowerLaunchDiverter,
       sim.elapsedSeconds,
       sim.tableNumber,
       glowCache,
