@@ -125,11 +125,13 @@ export interface PinballDebugActions {
   launchBall?: () => void;
   resetBall?: () => void;
   nudgeTable?: () => boolean;
-  startQuickBattle?: (tableNumber?: 1 | 2 | 3 | 4) => void;
+  startQuickBattle?: (tableNumber?: 1 | 2 | 3 | 4 | 5) => void;
   setCameraDeckForDebug?: (deck: ActiveDeck) => void;
   completeRoomForDebug?: (capturedIds?: string[]) => void;
   captureCreatureForDebug?: (creatureId?: string) => string | null;
   clearCurrentWaveForDebug?: () => boolean;
+  setBelfryPhaseForDebug?: (phase: 1 | 2 | 3) => boolean;
+  triggerBelfryBreakOrWeakpointForDebug?: () => boolean;
   grantRankEnergyForDebug?: (amount: number) => void;
   triggerMultiballForDebug?: () => void;
 }
@@ -146,6 +148,8 @@ declare global {
   }
 }
 
+export const LOCAL_DEBUG_STORAGE_KEY = 'pokopinball:debug_mode';
+
 /**
  * Checks whether `?debug=1` (or `?debug=true`) is present in a URL query string.
  */
@@ -159,8 +163,36 @@ export function isDebugQueryEnabled(search?: string): boolean {
 }
 
 /**
+ * Reads persisted hidden debug mode state from localStorage safely.
+ */
+export function isLocalDebugEnabled(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(LOCAL_DEBUG_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persists hidden debug mode state to localStorage safely.
+ */
+export function setLocalDebugEnabled(enabled: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (enabled) {
+      window.localStorage.setItem(LOCAL_DEBUG_STORAGE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(LOCAL_DEBUG_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore restricted storage environments (SSR / private browsing)
+  }
+}
+
+/**
  * Installs a lightweight, read-only debug probe at `window.__PINBALL_DEBUG__`.
- * Mutation helpers in `actions` are strictly gated behind `?debug=1`.
+ * Mutation helpers in `actions` are strictly gated behind `?debug=1` or explicit `forceEnabled`.
  */
 export function installPinballDebugProbe(
   getSnapshot: () => PinballDebugSnapshot,
@@ -169,10 +201,11 @@ export function installPinballDebugProbe(
     ? window
     : undefined,
   search?: string,
+  forceEnabled?: boolean,
 ): () => void {
   if (!target) return () => {};
 
-  const debugEnabled = isDebugQueryEnabled(search);
+  const debugEnabled = Boolean(forceEnabled) || isDebugQueryEnabled(search);
   const handle: PinballDebugHandle = {
     debugEnabled,
     getSnapshot: () => {

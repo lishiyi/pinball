@@ -567,3 +567,113 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
     }
   }
 }
+
+/**
+ * Debug-only helper that jumps Table 5 Belfry Boss directly to Phase 1 (>66% HP),
+ * Phase 2 (66% HP), or Phase 3 (33% HP) while running genuine phase transition logic.
+ */
+export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 | 2 | 3): boolean {
+  const state = sim.belfryBoss;
+  if (sim.tableNumber !== 5 || !state || sim.status !== 'playing') return false;
+  const boss = findBelfryBoss(sim);
+  if (!boss || boss.maxHp <= 0) return false;
+
+  const p2FloorHp = Math.max(1, Math.round(boss.maxHp * BELFRY_P2_HP_RATIO));
+  const p3FloorHp = Math.max(1, Math.round(boss.maxHp * BELFRY_P3_HP_RATIO));
+
+  closeBelfryWeakpoint(sim);
+  clearCurseTiles(sim);
+
+  if (targetPhase === 1) {
+    clearLowerEnemiesByPredicate(sim, (e) => !e.isBoss);
+    state.phase = 1;
+    state.phaseInvulnTimer = 0;
+    state.armorBreakResonanceTimer = 0;
+    state.interferenceTimer = BELFRY_P2_INTERFERENCE_INTERVAL;
+    state.lowerRefillTimer = 0;
+    state.chronoStasisHitCount = 0;
+
+    boss.hp = boss.maxHp;
+    boss.attackDamage = 10;
+    boss.chargeDuration = 10.0;
+    boss.chargeProgress = 0;
+    boss.broken = false;
+    boss.breakTimer = 0;
+
+    respawnP1Anchors(sim);
+    spawnResonanceWave(sim, boss.x, boss.y, 110, '#a879e6', '#d6b26e', 0.45);
+    return true;
+  }
+
+  if (targetPhase === 2) {
+    if (state.phase !== 1) {
+      clearLowerEnemiesByPredicate(sim, (e) => !e.isBoss);
+      state.phase = 1;
+    }
+    state.phaseInvulnTimer = 0;
+    boss.hp = p2FloorHp;
+    applyBelfryBossPhaseTransitions(sim, boss);
+    return true;
+  }
+
+  // targetPhase === 3
+  if (state.phase === 1) {
+    state.phaseInvulnTimer = 0;
+    boss.hp = p2FloorHp;
+    applyBelfryBossPhaseTransitions(sim, boss);
+  }
+  if (state.phase === 2) {
+    state.phaseInvulnTimer = 0;
+    boss.hp = p3FloorHp;
+    applyBelfryBossPhaseTransitions(sim, boss);
+    return true;
+  }
+
+  // Already in Phase 3: refresh HP threshold cleanly without duplicating adds
+  state.phaseInvulnTimer = 0;
+  state.lowerRefillTimer = 5.0;
+  boss.hp = p3FloorHp;
+  boss.chargeDuration = BELFRY_P3_CHARGE_SECONDS;
+  boss.attackDamage = BELFRY_P3_ATTACK_DAMAGE;
+  boss.chargeProgress = 0;
+  boss.broken = false;
+  boss.breakTimer = 0;
+  spawnResonanceWave(sim, boss.x, boss.y, 130, '#d6b26e', '#ff4d63', 0.5);
+  return true;
+}
+
+/**
+ * Debug-only helper for Table 5 Boss mechanics:
+ * - In Phase 1: shatters remaining Clock Anchors to immediately trigger 12s Armor-Break Resonance.
+ * - In Phase 2/3: ensures Phase 3 and immediately opens the 5s rear Weakpoint Breach sensor.
+ */
+export function triggerBelfryBreakOrWeakpointForDebug(sim: RoomSimulation): boolean {
+  const state = sim.belfryBoss;
+  if (sim.tableNumber !== 5 || !state || sim.status !== 'playing') return false;
+  const boss = findBelfryBoss(sim);
+  if (!boss) return false;
+
+  if (state.phase === 1) {
+    const anchors = sim.enemies.filter((e) => e.alive && e.creatureId === 'summon_belfry_anchor');
+    if (anchors.length > 0) {
+      for (let i = 0; i < anchors.length; i += 1) {
+        const anchor = anchors[i]!;
+        anchor.alive = false;
+        anchor.hp = 0;
+        anchor.collider.active = false;
+        removeDynamicCollider(sim, anchor.collider.id);
+        handleBelfryEnemyDefeated(sim, anchor);
+      }
+      return true;
+    }
+    state.armorBreakResonanceTimer = BELFRY_P1_RESONANCE_SECONDS;
+    spawnResonanceWave(sim, boss.x, boss.y, 115, '#d6b26e', '#a879e6', 0.45);
+    return true;
+  }
+
+  if (state.phase !== 3) {
+    setBelfryBossPhaseForDebug(sim, 3);
+  }
+  state.phaseInvulnTimer = 0;
+  return openBelfryP3WeakpointIfEligible(sim, boss);
+}

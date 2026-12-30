@@ -18,6 +18,8 @@ export {
   BELFRY_WEAKPOINT_POS,
   BELFRY_WEAKPOINT_RADIUS,
   handleBelfryWeakpointSensorHit,
+  setBelfryBossPhaseForDebug,
+  triggerBelfryBreakOrWeakpointForDebug,
 } from './simulation/belfryBoss';
 export {
   resetCaptureWindow,

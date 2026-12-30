@@ -422,6 +422,7 @@ export interface RoomHudSnapshot {
   wizardSaverTimer: number;
   wizardCompletions: number;
   lowerLaunchDiverterActive: boolean;
+  belfryPhase?: 1 | 2 | 3;
 }
 
 export interface LowerLaunchDiverterState {

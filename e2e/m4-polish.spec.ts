@@ -669,4 +669,79 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     expect(finalMeta.unlocked).toContain('slime_drop');
     expect(finalMeta.coins).toBe(startCoins + getExpeditionTable(1).stageCoins[1]);
   });
+
+  test('Hidden Settings 5-tap debug toggle unlocks stage-jump panel and Table 5 phase controls without ?debug=1', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto('./');
+    await expect(page.getByTestId('starter-picker-view')).toBeVisible();
+
+    // Without ?debug=1 and without localStorage flag, debug probe must stay strictly read-only
+    const initialProbe = await page.evaluate(() => ({
+      debugEnabled: window.__PINBALL_DEBUG__?.debugEnabled ?? null,
+      hasActions: Boolean(window.__PINBALL_DEBUG__?.actions),
+    }));
+    expect(initialProbe).toEqual({ debugEnabled: false, hasActions: false });
+
+    // Open Settings and reveal hidden debug section via 5 rapid taps on bottom footnote
+    await page.getByTestId('header-settings-btn').click();
+    await expect(page.getByTestId('settings-modal')).toBeVisible();
+    await expect(page.getByTestId('settings-debug-section')).toHaveCount(0);
+
+    const secretTrigger = page.getByTestId('settings-debug-secret-trigger');
+    await secretTrigger.scrollIntoViewIfNeeded();
+    for (let i = 0; i < 5; i += 1) {
+      await secretTrigger.click();
+    }
+    await expect(page.getByTestId('settings-debug-section')).toBeVisible();
+    await expect(page.getByTestId('settings-debug-jump-panel')).toHaveCount(0);
+
+    // Toggle debug mode ON -> immediately activates probe actions & jump panel without reload
+    await page.getByTestId('settings-debug-toggle').click();
+    await expect(page.getByTestId('settings-debug-jump-panel')).toBeVisible();
+    const enabledProbe = await page.evaluate(() => ({
+      debugEnabled: window.__PINBALL_DEBUG__?.debugEnabled ?? null,
+      hasActions: Boolean(window.__PINBALL_DEBUG__?.actions),
+      persisted: window.localStorage.getItem('pokopinball:debug_mode'),
+    }));
+    expect(enabledProbe).toEqual({ debugEnabled: true, hasActions: true, persisted: '1' });
+
+    // Jump to Table 4 Secret Choice -> verify leader swap, half-HP floor note, and enter Table 5
+    await page.getByTestId('settings-debug-jump-secret-choice').click();
+    await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+    await expect(page.getByTestId('secret-boss-choice-panel')).toBeVisible();
+    await expect(page.getByTestId('secret-prep-hp-note')).toContainText('战前保底');
+    await page.getByTestId('secret-prep-slot-1').click();
+    await page.getByTestId('enter-secret-boss').click();
+
+    await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+    await expect(page.getByTestId('m1-debug-panel')).toBeVisible();
+    await expect(page.getByTestId('debug-belfry-p2-btn')).toBeVisible();
+    await expect(page.getByTestId('debug-belfry-p3-btn')).toBeVisible();
+    await expect(page.getByTestId('debug-belfry-special-btn')).toBeVisible();
+
+    // Switch Belfry phases and verify zero horizontal overflow on iPhone SE
+    await page.getByTestId('debug-belfry-p2-btn').click();
+    await page.getByTestId('debug-belfry-p3-btn').click();
+    await page.getByTestId('debug-belfry-special-btn').click();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    );
+    expect(overflow).toBe(true);
+
+    // Clear Table 5 via combat debug strip -> True Victory result screen, then toggle debug OFF in Settings
+    await page.getByTestId('debug-clear-table-btn').click();
+    await expect(page.getByTestId('run-result-view')).toBeVisible();
+    await page.getByTestId('header-settings-btn').click();
+    await expect(page.getByTestId('settings-debug-section')).toBeVisible();
+    await page.getByTestId('settings-debug-toggle').click();
+    await page.getByTestId('settings-close-btn').click();
+    const disabledProbe = await page.evaluate(() => ({
+      debugEnabled: window.__PINBALL_DEBUG__?.debugEnabled ?? null,
+      hasActions: Boolean(window.__PINBALL_DEBUG__?.actions),
+      persisted: window.localStorage.getItem('pokopinball:debug_mode'),
+    }));
+    expect(disabledProbe).toEqual({ debugEnabled: false, hasActions: false, persisted: null });
+  });
 });

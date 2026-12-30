@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { TOTAL_TABLES } from '../../data/biomes';
+import { useEffect, useRef, useState } from 'react';
+import { type TableNumber, TOTAL_TABLES } from '../../data/biomes';
 import { COLLECTIBLE_CREATURE_IDS } from '../../data/creatures';
 import type { CameraMode } from '../../engine/cameraController';
 import type { ControlMode } from '../../engine/tableSimulation';
@@ -15,6 +15,10 @@ import {
   useModalEscape,
 } from '../uiUtils';
 
+const DEBUG_TRIGGER_TAPS = 5;
+const DEBUG_TRIGGER_WINDOW_MS = 2500;
+const DEBUG_STANDARD_TABLES: readonly TableNumber[] = [1, 2, 3, 4];
+
 export interface SettingsModalProps {
   save: SaveData | null;
   audioStatus: AudioStatus;
@@ -22,9 +26,15 @@ export interface SettingsModalProps {
   controlMode: ControlMode;
   cameraMode: CameraMode;
   showPerfOverlay: boolean;
+  debugEnabled: boolean;
+  localDebugMode: boolean;
+  debugQueryForced?: boolean;
   onToggleControlMode: () => void;
   onSelectCameraMode: (mode: CameraMode) => void;
   onTogglePerfOverlay: () => void;
+  onToggleDebugMode: () => void;
+  onDebugJumpTable: (tableNumber: TableNumber) => void;
+  onDebugJumpSecretChoice: () => void;
   onImportSave: (imported: SaveData) => void;
   onResetSave: () => void;
   onOpenChecklist: () => void;
@@ -38,9 +48,15 @@ export default function SettingsModal({
   controlMode,
   cameraMode,
   showPerfOverlay,
+  debugEnabled,
+  localDebugMode,
+  debugQueryForced = false,
   onToggleControlMode,
   onSelectCameraMode,
   onTogglePerfOverlay,
+  onToggleDebugMode,
+  onDebugJumpTable,
+  onDebugJumpSecretChoice,
   onImportSave,
   onResetSave,
   onOpenChecklist,
@@ -57,12 +73,31 @@ export default function SettingsModal({
   const [pendingImport, setPendingImport] = useState<SaveData | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const resetConfirmReady = useDelayedConfirm(confirmReset);
+  const [debugSectionRevealed, setDebugSectionRevealed] = useState(false);
+  const secretTapTimesRef = useRef<number[]>([]);
 
   useEffect(() => {
     return () => {
       audioEngine.stopPreviewBgm();
     };
   }, []);
+
+  const showDebugSection = debugEnabled || debugSectionRevealed;
+  const shortBuildId = updateState.currentBuildId
+    ? updateState.currentBuildId.slice(0, 7)
+    : 'local';
+
+  const handleSecretFooterTap = () => {
+    const now = Date.now();
+    const recent = secretTapTimesRef.current.filter((t) => now - t <= DEBUG_TRIGGER_WINDOW_MS);
+    recent.push(now);
+    secretTapTimesRef.current = recent;
+    if (recent.length >= DEBUG_TRIGGER_TAPS) {
+      secretTapTimesRef.current = [];
+      setDebugSectionRevealed(true);
+      audioEngine.playCoinChime();
+    }
+  };
 
   const activeBgmTrack = getBgmTrackMeta(audioStatus.bgmTheme);
 
@@ -558,6 +593,99 @@ export default function SettingsModal({
                 </div>
               )}
             </section>
+
+            {/* 5. Hidden Debug Mode & Stage-Jump Panel (stays inside lazy SettingsModal chunk) */}
+            {showDebugSection && (
+              <section
+                data-testid="settings-debug-section"
+                className="rounded-2xl border-2 border-[#a879e6]/55 bg-[#23152a] p-2.5 text-[#fff8ec]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-extrabold text-[#ffbe55]">🛠️ 调试模式</h3>
+                    {debugQueryForced && !localDebugMode && (
+                      <p className="text-[10px] font-bold text-[#c9c3de]">
+                        当前由 URL ?debug=1 启用
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-debug-toggle"
+                    onClick={() => {
+                      audioEngine.playFlipperClick();
+                      onToggleDebugMode();
+                    }}
+                    className={`sticker-btn min-h-[34px] shrink-0 px-3 py-1 text-[11px] font-extrabold ${
+                      localDebugMode ? 'bg-[#5bd1a4] text-[#1d3a2f]' : 'bg-[#f7ebd4] text-[#462c49]'
+                    }`}
+                  >
+                    {localDebugMode ? '✅ 已开启（关闭）' : '开启调试模式'}
+                  </button>
+                </div>
+
+                {debugEnabled && (
+                  <div
+                    data-testid="settings-debug-jump-panel"
+                    className="mt-2.5 border-t border-white/15 pt-2"
+                  >
+                    <div className="text-[10px] font-extrabold text-[#d6b26e]">
+                      🚀 跳关测试（完整地牢模式）
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                      {DEBUG_STANDARD_TABLES.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          data-testid={`settings-debug-jump-table-${t}`}
+                          onClick={() => {
+                            audioEngine.playFlipperClick();
+                            onDebugJumpTable(t);
+                          }}
+                          className="min-h-[34px] rounded-xl border border-[#ffbe55]/40 bg-white/10 px-1.5 py-1 text-[11px] font-extrabold text-[#fff8ec] active:scale-95"
+                        >
+                          台 {t}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="settings-debug-jump-table-5"
+                      onClick={() => {
+                        audioEngine.playCaptureHeart();
+                        onDebugJumpTable(5);
+                      }}
+                      className="mt-1.5 min-h-[36px] w-full rounded-xl border border-[#a879e6]/70 bg-[#a879e6]/25 px-2.5 py-1.5 text-[11px] font-extrabold text-[#f2ecff] active:scale-95"
+                    >
+                      🕰️ 直跳 台 5 幽影钟楼（满编 3 宠阵容）
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-debug-jump-secret-choice"
+                      onClick={() => {
+                        audioEngine.playCoinChime();
+                        onDebugJumpSecretChoice();
+                      }}
+                      className="mt-1.5 min-h-[36px] w-full rounded-xl border border-[#d6b26e]/65 bg-[#d6b26e]/20 px-2.5 py-1.5 text-[11px] font-extrabold text-[#ffe4b5] active:scale-95"
+                    >
+                      🏆 直达「台 4 通关 · 隐藏终局抉择页」
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Subtle version footnote — tap 5 times within 2.5s to reveal Debug Mode */}
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                data-testid="settings-debug-secret-trigger"
+                onClick={handleSecretFooterTap}
+                className="mx-auto inline-block select-none px-3 py-1 font-mono text-[10px] font-semibold text-[#5a385e]/45 transition-opacity active:opacity-75"
+              >
+                Poko Pinball · Build {shortBuildId}
+              </button>
+            </div>
           </div>
           <div
             aria-hidden="true"

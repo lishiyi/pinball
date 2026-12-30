@@ -20,8 +20,10 @@ import {
   type RoomSimulation,
   requestCameraDeckOverride,
   resetRoomBall,
+  setBelfryBossPhaseForDebug,
   setRoomCameraConfig,
   stepRoomFrame,
+  triggerBelfryBreakOrWeakpointForDebug,
   triggerMultiball,
   triggerSkillPulse,
   triggerTableNudge,
@@ -94,6 +96,8 @@ export interface PinballCanvasHandle {
   forceRoomClearForDebug: (capturedIds?: string[]) => void;
   captureCreatureForDebug: (creatureId?: string) => string | null;
   clearCurrentWaveForDebug: () => boolean;
+  setBelfryPhaseForDebug: (phase: 1 | 2 | 3) => boolean;
+  triggerBelfryBreakOrWeakpointForDebug: () => boolean;
   grantRankEnergyForDebug: (amount: number) => void;
   triggerMultiballForDebug: () => void;
   setCameraDeckForDebug: (deck: 'upper' | 'lower') => void;
@@ -1411,6 +1415,28 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           onHudUpdateRef.current(snap);
           return true;
         },
+        setBelfryPhaseForDebug: (phase: 1 | 2 | 3) => {
+          const sim = simRef.current;
+          if (!sim || finishedNotifiedRef.current) return false;
+          const ok = setBelfryBossPhaseForDebug(sim, phase);
+          if (!ok) return false;
+          sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdateRef.current(snap);
+          return true;
+        },
+        triggerBelfryBreakOrWeakpointForDebug: () => {
+          const sim = simRef.current;
+          if (!sim || finishedNotifiedRef.current) return false;
+          const ok = triggerBelfryBreakOrWeakpointForDebug(sim);
+          if (!ok) return false;
+          sim.eventBus.flush();
+          const snap = getRoomHudSnapshot(sim);
+          setLocalHud(snap);
+          onHudUpdateRef.current(snap);
+          return true;
+        },
         grantRankEnergyForDebug: (amount: number) => {
           const sim = simRef.current;
           if (!sim) return;
@@ -1454,6 +1480,73 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       [autoFlipperBot, cameraMode, controlMode, onHudUpdate, seed, tableHeight, wireframe],
     );
 
+    const handleDebugSkipWave = () => {
+      const sim = simRef.current;
+      if (!sim || finishedNotifiedRef.current) return;
+      if (!clearSimWaveForDebug(sim)) return;
+      sim.eventBus.flush();
+      const snap = getRoomHudSnapshot(sim);
+      setLocalHud(snap);
+      onHudUpdateRef.current(snap);
+    };
+
+    const handleDebugClearTable = () => {
+      const sim = simRef.current;
+      if (sim?.mode !== 'dungeon' || finishedNotifiedRef.current) return;
+      for (const e of sim.enemies) {
+        e.alive = false;
+        e.hp = 0;
+        e.collider.active = false;
+      }
+      if (sim.continuousWaves) {
+        const tableCfg = getExpeditionTable(sim.tableNumber);
+        for (let s = sim.stage; s < 3; s++) {
+          sim.waveCoinsEarned += tableCfg.stageCoins[s as TableStageNumber] ?? 20;
+        }
+        sim.wavesCleared += Math.max(1, 3 - sim.waveIndex);
+        sim.waveIndex = 2;
+        sim.stage = 3;
+      } else {
+        sim.wavesCleared += 1;
+      }
+      sim.status = 'victory';
+      finishedNotifiedRef.current = true;
+      onRoomFinishedRef.current?.({
+        status: 'victory',
+        hp: sim.hp,
+        capturedIds: [...sim.capturedCreatureIds],
+        chestBonusCoins: sim.chestBonusCoins,
+        waveCoinsEarned: sim.waveCoinsEarned,
+        sustainOverflowCoins: sim.sustainOverflowCoins,
+        stage: sim.stage,
+        wavesCleared: sim.wavesCleared,
+        damageTaken: sim.damageTaken,
+        rankLevel: sim.rankLevel,
+        rankEnergy: sim.rankEnergy,
+        activeBallCount: sim.world.balls.length,
+      });
+    };
+
+    const handleDebugBelfryPhase = (phase: 1 | 2 | 3) => {
+      const sim = simRef.current;
+      if (!sim || finishedNotifiedRef.current) return;
+      if (!setBelfryBossPhaseForDebug(sim, phase)) return;
+      sim.eventBus.flush();
+      const snap = getRoomHudSnapshot(sim);
+      setLocalHud(snap);
+      onHudUpdateRef.current(snap);
+    };
+
+    const handleDebugBelfrySpecial = () => {
+      const sim = simRef.current;
+      if (!sim || finishedNotifiedRef.current) return;
+      if (!triggerBelfryBreakOrWeakpointForDebug(sim)) return;
+      sim.eventBus.flush();
+      const snap = getRoomHudSnapshot(sim);
+      setLocalHud(snap);
+      onHudUpdateRef.current(snap);
+    };
+
     const zoneLabel =
       localHud.lastShotZone === 'tip'
         ? zhCN.m1.shotZoneTip
@@ -1476,7 +1569,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             data-no-flipper="true"
             className="pointer-events-auto mx-1.5 mt-1 flex shrink-0 flex-wrap items-center justify-between gap-1 rounded-xl border border-[#ffbe55]/50 bg-[#23152a]/95 px-2 py-1 text-[10px] font-bold text-[#fff8ec] shadow-md"
           >
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               <span className="rounded bg-white/10 px-1.5 py-0.5 text-[#5bd1a4]">
                 {localHud.fps}fps · {localHud.substeps}sub
               </span>
@@ -1508,6 +1601,54 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               >
                 🔄 重置球
               </button>
+              {battleConfig?.mode === 'dungeon' && localHud.tableNumber !== 5 && (
+                <button
+                  type="button"
+                  data-testid="debug-skip-wave-btn"
+                  disabled={localHud.waveIndex >= localHud.wavesPerTable - 1}
+                  onClick={handleDebugSkipWave}
+                  className="rounded border border-[#ffbe55]/45 bg-[#ffbe55]/20 px-1.5 py-0.5 font-extrabold text-[#ffe4b5] disabled:opacity-40"
+                >
+                  跳波
+                </button>
+              )}
+              {battleConfig?.mode === 'dungeon' && (
+                <button
+                  type="button"
+                  data-testid="debug-clear-table-btn"
+                  onClick={handleDebugClearTable}
+                  className="rounded border border-[#5bd1a4]/50 bg-[#5bd1a4]/20 px-1.5 py-0.5 font-extrabold text-[#b8ffe2]"
+                >
+                  过台
+                </button>
+              )}
+              {localHud.tableNumber === 5 && (
+                <span className="inline-flex items-center gap-0.5">
+                  {([1, 2, 3] as const).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      data-testid={`debug-belfry-p${p}-btn`}
+                      onClick={() => handleDebugBelfryPhase(p)}
+                      className={`rounded px-1.5 py-0.5 font-extrabold ${
+                        localHud.belfryPhase === p
+                          ? 'bg-[#a879e6] text-[#160f24]'
+                          : 'border border-[#a879e6]/45 bg-[#a879e6]/15 text-[#e4d4ff]'
+                      }`}
+                    >
+                      P{p}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    data-testid="debug-belfry-special-btn"
+                    onClick={handleDebugBelfrySpecial}
+                    className="rounded border border-[#d6b26e]/60 bg-[#d6b26e]/25 px-1.5 py-0.5 font-extrabold text-[#ffe4b5]"
+                  >
+                    {localHud.belfryPhase === 1 ? '破甲' : '贯穿'}
+                  </button>
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1">

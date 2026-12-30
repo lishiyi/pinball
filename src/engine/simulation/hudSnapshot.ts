@@ -212,5 +212,6 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     wizardSaverTimer: Number(sim.masterMatrix.wizardSaverTimer.toFixed(2)),
     wizardCompletions: sim.masterMatrix.wizardCompletions,
     lowerLaunchDiverterActive: sim.lowerLaunchDiverter.active,
+    ...(sim.belfryBoss ? { belfryPhase: sim.belfryBoss.phase } : {}),
   };
 }

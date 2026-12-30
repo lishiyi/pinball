@@ -1,9 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  BELFRY_P2_HP_RATIO,
+  BELFRY_P3_HP_RATIO,
+  createRoomSimulation,
+  getRoomHudSnapshot,
+  setBelfryBossPhaseForDebug,
+  triggerBelfryBreakOrWeakpointForDebug,
+} from '../engine/tableSimulation';
 import {
   installPinballDebugProbe,
   isDebugQueryEnabled,
+  isLocalDebugEnabled,
+  LOCAL_DEBUG_STORAGE_KEY,
   type PinballDebugHandle,
   type PinballDebugSnapshot,
+  setLocalDebugEnabled,
 } from '../game/debugProbe';
 
 function makeSnapshot(): PinballDebugSnapshot {
@@ -49,7 +60,29 @@ function makeSnapshot(): PinballDebugSnapshot {
   };
 }
 
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+  };
+}
+
 describe('debugProbe', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('parses ?debug=1 and ?debug=true accurately', () => {
     expect(isDebugQueryEnabled('')).toBe(false);
     expect(isDebugQueryEnabled('?debug=0')).toBe(false);
@@ -91,5 +124,118 @@ describe('debugProbe', () => {
     expect(setTableHeight).toHaveBeenCalledWith(540);
 
     dispose();
+  });
+
+  it('persists hidden local debug mode toggle and gates actions via forceEnabled', () => {
+    const localStorage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage, location: { search: '' } });
+
+    // Default without query or localStorage flag must stay strictly disabled
+    expect(isLocalDebugEnabled()).toBe(false);
+    const target: { __PINBALL_DEBUG__?: PinballDebugHandle } = {};
+    const setTableHeight = vi.fn();
+
+    const disposeOff = installPinballDebugProbe(
+      makeSnapshot,
+      { setTableHeight },
+      target,
+      '',
+      isLocalDebugEnabled(),
+    );
+    expect(target.__PINBALL_DEBUG__?.debugEnabled).toBe(false);
+    expect(target.__PINBALL_DEBUG__?.actions).toBeUndefined();
+    disposeOff();
+
+    // Turning on local debug mode persists key and unlocks actions
+    setLocalDebugEnabled(true);
+    expect(isLocalDebugEnabled()).toBe(true);
+    expect(localStorage.getItem(LOCAL_DEBUG_STORAGE_KEY)).toBe('1');
+
+    const disposeOn = installPinballDebugProbe(
+      makeSnapshot,
+      { setTableHeight },
+      target,
+      '',
+      isLocalDebugEnabled(),
+    );
+    expect(target.__PINBALL_DEBUG__?.debugEnabled).toBe(true);
+    expect(target.__PINBALL_DEBUG__?.getSnapshot().debugEnabled).toBe(true);
+    target.__PINBALL_DEBUG__?.actions?.setTableHeight?.(580);
+    expect(setTableHeight).toHaveBeenCalledWith(580);
+    disposeOn();
+
+    // Turning off resets cleanly
+    setLocalDebugEnabled(false);
+    expect(isLocalDebugEnabled()).toBe(false);
+    expect(localStorage.getItem(LOCAL_DEBUG_STORAGE_KEY)).toBeNull();
+
+    const disposeReset = installPinballDebugProbe(
+      makeSnapshot,
+      { setTableHeight },
+      target,
+      '',
+      isLocalDebugEnabled(),
+    );
+    expect(target.__PINBALL_DEBUG__?.debugEnabled).toBe(false);
+    expect(target.__PINBALL_DEBUG__?.actions).toBeUndefined();
+    disposeReset();
+  });
+
+  it('falls back safely when localStorage is unavailable or throws', () => {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => {
+          throw new Error('SecurityError');
+        },
+        setItem: () => {
+          throw new Error('SecurityError');
+        },
+        removeItem: () => {
+          throw new Error('SecurityError');
+        },
+      },
+      location: { search: '' },
+    });
+
+    expect(isLocalDebugEnabled()).toBe(false);
+    expect(() => setLocalDebugEnabled(true)).not.toThrow();
+    expect(() => setLocalDebugEnabled(false)).not.toThrow();
+  });
+
+  it('switches Table 5 Belfry Boss phases and special windows cleanly for debug testing', () => {
+    const sim = createRoomSimulation(640, 1337, {
+      mode: 'dungeon',
+      tableNumber: 5,
+      stage: 3,
+      squadIds: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
+    });
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+    expect(sim.belfryBoss?.phase).toBe(1);
+    expect(getRoomHudSnapshot(sim).belfryPhase).toBe(1);
+
+    // P1 -> P2 threshold transition
+    expect(setBelfryBossPhaseForDebug(sim, 2)).toBe(true);
+    expect(sim.belfryBoss?.phase).toBe(2);
+    expect(boss.hp).toBe(Math.max(1, Math.round(boss.maxHp * BELFRY_P2_HP_RATIO)));
+    expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')).toBe(true);
+    expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_anchor')).toBe(false);
+
+    // P2 -> P3 threshold transition + rear weakpoint breach open
+    expect(setBelfryBossPhaseForDebug(sim, 3)).toBe(true);
+    expect(sim.belfryBoss?.phase).toBe(3);
+    expect(boss.hp).toBe(Math.max(1, Math.round(boss.maxHp * BELFRY_P3_HP_RATIO)));
+    expect(triggerBelfryBreakOrWeakpointForDebug(sim)).toBe(true);
+    expect(sim.belfryBoss?.weakpointTimer).toBeGreaterThan(0);
+    expect(sim.belfryBoss?.weakpointCollider?.active).toBe(true);
+
+    // Jump back to P1 and shatter both Clock Anchors for Armor-Break Resonance
+    expect(setBelfryBossPhaseForDebug(sim, 1)).toBe(true);
+    expect(sim.belfryBoss?.phase).toBe(1);
+    expect(boss.hp).toBe(boss.maxHp);
+    expect(
+      sim.enemies.filter((e) => e.alive && e.creatureId === 'summon_belfry_anchor').length,
+    ).toBe(2);
+    expect(triggerBelfryBreakOrWeakpointForDebug(sim)).toBe(true);
+    expect(sim.belfryBoss?.armorBreakResonanceTimer).toBeGreaterThan(0);
   });
 });

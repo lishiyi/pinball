@@ -10,20 +10,24 @@ import type { RunSummaryInfo } from './components/RunResultView';
 import { UpdateBanner } from './components/UpdateBanner';
 import {
   formatHeartsValue,
+  getSecretBossHalfHpFloor,
   HP_PER_HEART,
+  roundToHalfHeart,
   type TableNumber,
   type TableStageNumber,
 } from './data/biomes';
 import { type CampUpgradeId, getCampCaptureBonus, getCampWaxMultiplier } from './data/campUpgrades';
-import type { StarterId } from './data/creatures';
+import { STARTER_IDS, type StarterId } from './data/creatures';
 import { type CameraMode, DECK_SPLIT_Y, resolveViewportHeight } from './engine/cameraConfig';
 import { computeAspectFit, type StageBox, TABLE_WIDTH } from './engine/stageFit';
 import type { ControlMode, RoomBattleConfig, RoomHudSnapshot } from './engine/tableSimulation';
 import {
   installPinballDebugProbe,
   isDebugQueryEnabled,
+  isLocalDebugEnabled,
   type PinballDebugSnapshot,
   type PinballPhase,
+  setLocalDebugEnabled,
   type TableHeightOption,
 } from './game/debugProbe';
 import { deriveStageSeed, getNextPlayableTable } from './game/expeditionPlan';
@@ -255,7 +259,9 @@ export function App() {
   const canvasHandleRef = useRef<PinballCanvasHandle | null>(null);
   const activeUnpausedBattleRef = useRef(false);
   const { safeProbeRef, metrics, isLandscapeBlocked } = useViewportMetrics();
-  const debugEnabled = isDebugQueryEnabled();
+  const [localDebugMode, setLocalDebugMode] = useState<boolean>(() => isLocalDebugEnabled());
+  const debugQueryEnabled = isDebugQueryEnabled();
+  const debugEnabled = debugQueryEnabled || localDebugMode;
   const tableHeight = resolveViewportHeight(
     cameraMode,
     stageBox.height,
@@ -798,6 +804,168 @@ export function App() {
     setPhase('battle');
   }, [commitSave]);
 
+  const handleToggleDebugMode = useCallback(() => {
+    setLocalDebugMode((prev) => {
+      const next = !prev;
+      setLocalDebugEnabled(next);
+      return next;
+    });
+  }, []);
+
+  const ensureDebugRunSave = useCallback((requireFullSquad: boolean): SaveData => {
+    let baseSave = saveRef.current;
+    if (!baseSave) {
+      const initial = createInitialSaveWithStarter('ember_fox');
+      baseSave = {
+        ...initial,
+        meta: {
+          ...initial.meta,
+          tutorialSeen: true,
+        },
+      };
+    }
+    if (!baseSave.activeRun) {
+      const runSeed =
+        ((Date.now() & 0xfffffff) ^ ((baseSave.meta.totalRuns + 1) * 2654435761)) >>> 0;
+      baseSave = startNewRun(baseSave, runSeed || 1337);
+    }
+    const run = baseSave.activeRun!;
+    const squad = [...run.squad];
+    if (requireFullSquad) {
+      for (const id of STARTER_IDS) {
+        if (squad.length >= 3) break;
+        if (!squad.includes(id)) squad.push(id);
+      }
+    }
+    const skillLevels: Record<string, number> = { ...run.skillLevels };
+    for (const id of squad) {
+      skillLevels[id] = Math.max(skillLevels[id] ?? 1, requireFullSquad ? 2 : 1);
+    }
+    const unlockedSet = new Set(baseSave.meta.unlockedCreatures);
+    for (const id of squad) unlockedSet.add(id);
+
+    return {
+      ...baseSave,
+      updatedAt: Date.now(),
+      meta: {
+        ...baseSave.meta,
+        tutorialSeen: true,
+        unlockedCreatures: Array.from(unlockedSet),
+      },
+      activeRun: {
+        ...run,
+        squad,
+        skillLevels,
+      },
+    };
+  }, []);
+
+  const handleDebugJumpTable = useCallback(
+    (targetTable: TableNumber) => {
+      const prepared = ensureDebugRunSave(targetTable === 5);
+      const run = prepared.activeRun!;
+      const targetStage: TableStageNumber = targetTable === 5 ? 3 : 1;
+      const halfFloor = getSecretBossHalfHpFloor(run.maxHp);
+      const targetHp =
+        targetTable === 5
+          ? Math.min(run.maxHp, Math.max(run.hp, roundToHalfHeart(run.maxHp * 0.8), halfFloor))
+          : Math.min(run.maxHp, Math.max(run.hp, halfFloor));
+      const nextSeed = (run.runSeed + 1) >>> 0 || 1337;
+
+      const nextSave: SaveData = {
+        ...prepared,
+        updatedAt: Date.now(),
+        activeRun: {
+          ...run,
+          runSeed: nextSeed,
+          tableNumber: targetTable,
+          stage: targetStage,
+          hp: targetHp,
+          rankLevel: 1,
+          rankEnergy: 0,
+          tableBondStacks: 0,
+          carryMultiball: false,
+          tableCapturedIds: undefined,
+          tableNewUnlocks: undefined,
+          tableCandiesEarned: undefined,
+          tableBondStacksGained: undefined,
+          tableBankedCoins: undefined,
+          tableWaveCoins: undefined,
+          tableChestCoins: undefined,
+          tableWavesClearedCount: undefined,
+          awaitingSecretBossChoice: false,
+          pendingStageRest: null,
+        },
+      };
+
+      audioEngine.stopPreviewBgm();
+      commitSave(nextSave);
+      setSettingsOpen(false);
+      setActiveMetaModal(null);
+      setGuideOpen(false);
+      setManualPause(false);
+      setQuickSandboxBattle(false);
+      setRunSummary(null);
+      setBattleEntryStage(targetStage);
+      lastDamageSeqRef.current = 0;
+      setPhase('battle');
+    },
+    [commitSave, ensureDebugRunSave],
+  );
+
+  const handleDebugJumpSecretChoice = useCallback(() => {
+    const prepared = ensureDebugRunSave(true);
+    const run = prepared.activeRun!;
+    const halfFloor = getSecretBossHalfHpFloor(run.maxHp);
+    const testHp = Math.min(run.hp, Math.max(10, roundToHalfHeart(halfFloor - 15)));
+    const stagesCleared = Math.max(run.stagesCleared, 12);
+
+    const nextSave: SaveData = {
+      ...prepared,
+      updatedAt: Date.now(),
+      activeRun: {
+        ...run,
+        tableNumber: 4,
+        stage: 3,
+        clearedTables: [1, 2, 3, 4],
+        stagesCleared,
+        hp: testHp,
+        awaitingSecretBossChoice: true,
+        pendingStageRest: {
+          tableNumber: 4,
+          clearedStage: 3,
+          coinsEarned: 0,
+          chestBonusCoins: 0,
+          hpHealed: 0,
+          capturedIds: [],
+          newUnlocks: [],
+          candiesEarned: {},
+          relicChoices: [],
+          bossFirstClearBabyId: null,
+          bossRepeatCandyId: null,
+          isTableBoss: true,
+        },
+      },
+    };
+
+    audioEngine.stopPreviewBgm();
+    commitSave(nextSave);
+    setSettingsOpen(false);
+    setActiveMetaModal(null);
+    setGuideOpen(false);
+    setManualPause(false);
+    setQuickSandboxBattle(false);
+    setRunSummary({
+      victory: true,
+      tableNumber: 4,
+      stagesCleared,
+      coinsEarned: run.coinsEarned,
+      capturedIds: run.capturedInRun,
+      bossBabiesUnlocked: run.bossBabiesUnlockedInRun ?? [],
+    });
+    setPhase('result');
+  }, [commitSave, ensureDebugRunSave]);
+
   const handleClaimStageRest = useCallback(
     (chosenRelicId: string | null, campAction: CampSupplyAction | null) => {
       const current = saveRef.current;
@@ -986,55 +1154,66 @@ export function App() {
   debugSnapshotFnRef.current = buildDebugSnapshot;
 
   useEffect(() => {
-    return installPinballDebugProbe(() => debugSnapshotFnRef.current(), {
-      setTableHeight: (height) => setDebugHeightOverride(height),
-      setCameraMode: (mode) => handleSelectCameraMode(mode),
-      setPhase: (nextPhase) => {
-        if (nextPhase === 'battle') {
+    return installPinballDebugProbe(
+      () => debugSnapshotFnRef.current(),
+      {
+        setTableHeight: (height) => setDebugHeightOverride(height),
+        setCameraMode: (mode) => handleSelectCameraMode(mode),
+        setPhase: (nextPhase) => {
+          if (nextPhase === 'battle') {
+            setQuickSandboxBattle(true);
+          }
+          setPhase(nextPhase);
+        },
+        startQuickBattle: (tableNumber) => {
+          setQuickSandboxTable(tableNumber ?? 1);
           setQuickSandboxBattle(true);
-        }
-        setPhase(nextPhase);
+          setManualPause(false);
+          setGuideOpen(false);
+          setPhase('battle');
+        },
+        setCameraDeckForDebug: (deck) => {
+          canvasHandleRef.current?.setCameraDeckForDebug(deck);
+        },
+        completeRoomForDebug: (capturedIds) => {
+          canvasHandleRef.current?.forceRoomClearForDebug(capturedIds);
+        },
+        captureCreatureForDebug: (creatureId) =>
+          canvasHandleRef.current?.captureCreatureForDebug(creatureId) ?? null,
+        clearCurrentWaveForDebug: () =>
+          canvasHandleRef.current?.clearCurrentWaveForDebug() ?? false,
+        setBelfryPhaseForDebug: (targetPhase) =>
+          canvasHandleRef.current?.setBelfryPhaseForDebug(targetPhase) ?? false,
+        triggerBelfryBreakOrWeakpointForDebug: () =>
+          canvasHandleRef.current?.triggerBelfryBreakOrWeakpointForDebug() ?? false,
+        grantRankEnergyForDebug: (amount) => {
+          canvasHandleRef.current?.grantRankEnergyForDebug(amount);
+        },
+        triggerMultiballForDebug: () => {
+          canvasHandleRef.current?.triggerMultiballForDebug();
+        },
+        setAutoFlipperBot: (enabled) => setAutoFlipperBot(enabled),
+        setWireframe: (enabled) => setWireframe(enabled),
+        setControlMode: (mode) => {
+          setSave((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  meta: { ...prev.meta, settings: { ...prev.meta.settings, controlMode: mode } },
+                }
+              : prev,
+          );
+        },
+        setSeed: (nextSeed) => setSeed(nextSeed >>> 0),
+        launchBall: () => canvasHandleRef.current?.launchBall(),
+        resetBall: () => canvasHandleRef.current?.resetBall(),
+        nudgeTable: () => canvasHandleRef.current?.nudgeTable() ?? false,
       },
-      startQuickBattle: (tableNumber) => {
-        setQuickSandboxTable(tableNumber ?? 1);
-        setQuickSandboxBattle(true);
-        setManualPause(false);
-        setGuideOpen(false);
-        setPhase('battle');
-      },
-      setCameraDeckForDebug: (deck) => {
-        canvasHandleRef.current?.setCameraDeckForDebug(deck);
-      },
-      completeRoomForDebug: (capturedIds) => {
-        canvasHandleRef.current?.forceRoomClearForDebug(capturedIds);
-      },
-      captureCreatureForDebug: (creatureId) =>
-        canvasHandleRef.current?.captureCreatureForDebug(creatureId) ?? null,
-      clearCurrentWaveForDebug: () => canvasHandleRef.current?.clearCurrentWaveForDebug() ?? false,
-      grantRankEnergyForDebug: (amount) => {
-        canvasHandleRef.current?.grantRankEnergyForDebug(amount);
-      },
-      triggerMultiballForDebug: () => {
-        canvasHandleRef.current?.triggerMultiballForDebug();
-      },
-      setAutoFlipperBot: (enabled) => setAutoFlipperBot(enabled),
-      setWireframe: (enabled) => setWireframe(enabled),
-      setControlMode: (mode) => {
-        setSave((prev) =>
-          prev
-            ? {
-                ...prev,
-                meta: { ...prev.meta, settings: { ...prev.meta.settings, controlMode: mode } },
-              }
-            : prev,
-        );
-      },
-      setSeed: (nextSeed) => setSeed(nextSeed >>> 0),
-      launchBall: () => canvasHandleRef.current?.launchBall(),
-      resetBall: () => canvasHandleRef.current?.resetBall(),
-      nudgeTable: () => canvasHandleRef.current?.nudgeTable() ?? false,
-    });
-  }, [handleSelectCameraMode]);
+      undefined,
+      undefined,
+      debugEnabled,
+    );
+  }, [debugEnabled, handleSelectCameraMode]);
 
   const iconUrl = updateManager.resolveMediaUrl('assets/icons/icon-192.png');
   const displayHp = phase === 'battle' ? hud.hp : (save?.activeRun?.hp ?? 100);
@@ -1455,9 +1634,15 @@ export function App() {
             controlMode={controlMode}
             cameraMode={cameraMode}
             showPerfOverlay={showPerfOverlay}
+            debugEnabled={debugEnabled}
+            localDebugMode={localDebugMode}
+            debugQueryForced={debugQueryEnabled}
             onToggleControlMode={handleToggleControlMode}
             onSelectCameraMode={handleSelectCameraMode}
             onTogglePerfOverlay={handleTogglePerfOverlay}
+            onToggleDebugMode={handleToggleDebugMode}
+            onDebugJumpTable={handleDebugJumpTable}
+            onDebugJumpSecretChoice={handleDebugJumpSecretChoice}
             onImportSave={handleImportSave}
             onResetSave={handleResetSave}
             onOpenChecklist={() => setPhase('m0-checklist')}
