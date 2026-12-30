@@ -18,6 +18,7 @@ import {
   drawRecessedWell,
   drawSolidProgressArc,
   getTableArtTheme,
+  getTableRivetColors,
   hexToRgba,
   SHADOW_COLOR,
   SHADOW_OFFSET_X,
@@ -91,15 +92,17 @@ export function renderKickback(
     ctx.restore();
   }
 
-  // 3. Relight confirmation ring pulse
+  // 3. Relight confirmation ring pulse (cache-free 2-pass direct shockwave ring)
   if (relightFlash > 0.04) {
     const ringR = 11 + (1 - relightFlash) * 14;
-    drawRingGlow(ctx, glowCache, visual.x, visual.y, accent, ringR, relightFlash * 0.72);
     ctx.save();
-    ctx.strokeStyle = hexToRgba('#fff4d6', relightFlash * 0.85);
-    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(visual.x, visual.y, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(accent, relightFlash * 0.38);
+    ctx.lineWidth = 4.0;
+    ctx.stroke();
+    ctx.strokeStyle = hexToRgba('#fff4d6', relightFlash * 0.88);
+    ctx.lineWidth = 1.6;
     ctx.stroke();
     ctx.restore();
   }
@@ -157,6 +160,12 @@ export function renderKickback(
       }
     }
   }
+
+  // Bottom-right contact shadow beneath domed striker cap (top-left 35 deg lighting)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.beginPath();
+  ctx.roundRect(cx - 6.8 + 1.5, headY - 3.2 + 2.2, 13.6, 5.8, 2.4);
+  ctx.fill();
 
   // Domed metallic striker head cap (always seated at slot top, pops upward when firing)
   const capGrad = ctx.createLinearGradient(cx - 7, headY - 3, cx + 7, headY + 3);
@@ -456,15 +465,21 @@ export function renderGuardPost(
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
   elapsedSeconds = 0,
+  smoothedGlow?: number,
 ): void {
   const r = visual.radius;
   const remaining = visual.remainingFraction ?? 0;
   const theme = getTableArtTheme(tableNumber);
   const isForge = tableNumber === 4;
   const themeColor = isForge ? '#ff8c2e' : theme.accent;
+  const glowLvl =
+    smoothedGlow !== undefined ? Math.max(smoothedGlow, visual.pulse) : visual.lit ? 0.85 : 0;
 
   if (!visual.lit) {
     // Retracted flush embedded metallic mechanical manhole cover (4-table craft + rivets, zero dashes)
+    if (glowLvl > 0.08) {
+      drawAdditiveGlow(ctx, glowCache, visual.x, visual.y, themeColor, r * 2.2, glowLvl * 0.34);
+    }
     ctx.save();
     ctx.translate(visual.x, visual.y);
 
@@ -472,7 +487,7 @@ export function renderGuardPost(
       rivetCount: 4,
       rivetRadius: 1.1,
       rivetOffset: r + 0.25,
-      lit: false,
+      lit: glowLvl > 0.28,
       outerLip: 1.4,
     });
 
@@ -497,7 +512,7 @@ export function renderGuardPost(
       ctx.stroke();
     }
 
-    // Inner circular mechanical seam + dormant core indicator
+    // Inner circular mechanical seam + dormant core indicator (with ~100ms thermal afterglow)
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.44, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
@@ -506,7 +521,7 @@ export function renderGuardPost(
 
     ctx.beginPath();
     ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
-    ctx.fillStyle = hexToRgba(themeColor, 0.34);
+    ctx.fillStyle = hexToRgba(themeColor, Math.min(0.95, 0.34 + glowLvl * 0.6));
     ctx.fill();
 
     ctx.restore();
@@ -522,7 +537,7 @@ export function renderGuardPost(
     visual.y,
     themeColor,
     r * (isForge ? 3.1 : 2.7),
-    Math.min(0.72, 0.32 + pulseWave * 0.14 + visual.pulse * 0.35),
+    Math.min(0.72, 0.32 + pulseWave * 0.14 + Math.max(visual.pulse, glowLvl * 0.25) * 0.35),
   );
 
   // Ground contact shadow beneath raised pillar
@@ -546,21 +561,20 @@ export function renderGuardPost(
     );
   }
 
-  // Impact shock-ring & iron spark burst when ball rebounds off the guard post
+  // Impact shock-ring & iron spark burst when ball rebounds off the guard post (cache-free 2-pass ring)
   if (visual.pulse > 0.08) {
     const p = Math.min(1, visual.pulse);
     const ringR = r + 3.5 + (1 - p) * 14;
-    drawRingGlow(
-      ctx,
-      glowCache,
-      0,
-      0,
-      isForge ? '#ffd166' : theme.accentBright,
-      ringR,
-      p * 0.72,
-      2.2,
-    );
+    const ringCol = isForge ? '#ffd166' : theme.accentBright;
     ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(ringCol, p * 0.36);
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+    ctx.strokeStyle = hexToRgba(ringCol, p * 0.88);
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
     ctx.lineCap = 'round';
     for (let i = 0; i < 6; i += 1) {
       const a = (i * Math.PI) / 3 + elapsedSeconds * 2.4;
@@ -665,7 +679,6 @@ export function renderGuardPost(
  * Renders the Space-Cadet-style lower-deck floor center Rank Star Emblem (Lv.1-5),
  * progress ring to next Rank, and active in-table bond badge (zero shadowBlur).
  */
-
 export function renderRankFloorEmblem(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -683,8 +696,8 @@ export function renderRankFloorEmblem(
   const ringColor = isMax ? '#ffbe55' : rankLevel >= 3 ? '#ffd447' : theme.accent;
 
   if (rankLevel >= 2) {
-    const pulse = isMax ? 0.3 + Math.sin(elapsedSeconds * 5) * 0.08 : 0.16 + rankLevel * 0.03;
-    drawGlow(ctx, glowCache, x, y, ringColor, r * 1.9, pulse);
+    const pulse = isMax ? 0.28 + Math.sin(elapsedSeconds * 5) * 0.08 : 0.14 + rankLevel * 0.03;
+    drawAdditiveGlow(ctx, glowCache, x, y, ringColor, r * 1.9, pulse);
   }
   if (rankLevel >= 3) {
     drawRingGlow(
@@ -738,7 +751,7 @@ export function renderRankFloorEmblem(
     ctx.stroke();
   }
 
-  // 5 Rank star pips arranged in a gentle arc along top half (embedded jewel LEDs)
+  // 5 Rank star pips arranged in a gentle arc along top half (embedded jewel LEDs + specular pinpoints)
   for (let i = 0; i < 5; i += 1) {
     const angle = -Math.PI * 0.82 + (Math.PI * 0.64 * i) / 4;
     const px = Math.cos(angle) * (r - 10.5);
@@ -752,9 +765,15 @@ export function renderRankFloorEmblem(
     ctx.arc(px, py, lit ? 2.4 : 1.5, 0, Math.PI * 2);
     ctx.fillStyle = lit ? '#ffbe55' : 'rgba(255, 248, 236, 0.24)';
     ctx.fill();
+    if (lit) {
+      ctx.beginPath();
+      ctx.arc(px - 0.7, py - 0.7, 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = '#fffdf5';
+      ctx.fill();
+    }
   }
 
-  // Center Rank label
+  // Center Rank label (>= 8px readability floor)
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = isMax ? '#fff4cc' : '#fff8ec';
@@ -766,8 +785,8 @@ export function renderRankFloorEmblem(
     ctx.font = 'bold 8px sans-serif';
     ctx.fillText(`💞+${tableBondStacks * 8}%`, 0, 14);
   } else {
-    ctx.fillStyle = 'rgba(255, 248, 236, 0.52)';
-    ctx.font = 'bold 7.5px sans-serif';
+    ctx.fillStyle = 'rgba(255, 248, 236, 0.56)';
+    ctx.font = 'bold 8px sans-serif';
     ctx.fillText('RANK', 0, 13.5);
   }
 
@@ -792,17 +811,18 @@ export function renderSpinner(
   const absCos = Math.abs(cosA);
   const isOverdrive = visual.overdrive === true;
   const artTheme = getTableArtTheme(tableNumber);
+  const rivet = getTableRivetColors(artTheme);
   const theme = getTableThemeColors(tableNumber);
 
   if (visual.lit || isOverdrive || visual.pulse > 0.05) {
-    drawGlow(
+    drawAdditiveGlow(
       ctx,
       glowCache,
       cx,
       cy,
       isOverdrive ? '#ffbe55' : theme.primary,
       19,
-      (isOverdrive ? 0.44 : 0.24) + visual.pulse * 0.35,
+      Math.min(0.65, (isOverdrive ? 0.36 : 0.2) + visual.pulse * 0.35),
     );
   }
 
@@ -879,7 +899,7 @@ export function renderSpinner(
     }
   }
 
-  // 4. Dual side metallic mounting bracket posts
+  // 4. Dual side metallic mounting bracket posts (antique bronze rivets on Table 4)
   for (const pt of [p0, p1]) {
     ctx.fillStyle = '#181020';
     ctx.beginPath();
@@ -890,9 +910,9 @@ export function renderSpinner(
       pt.x,
       pt.y,
       2.6,
-      isOverdrive ? '#ffbe55' : artTheme.metalLight,
-      artTheme.metalDark,
-      artTheme.metalHighlight,
+      isOverdrive ? '#ffbe55' : rivet.light,
+      rivet.dark,
+      rivet.highlight,
     );
   }
   ctx.restore();

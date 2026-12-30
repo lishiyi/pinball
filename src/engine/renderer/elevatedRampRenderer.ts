@@ -11,7 +11,7 @@ import {
 } from '../elevatedRamp';
 import type { TableLayout } from '../tableBuilder';
 import type { RoomSimulation } from '../tableSimulation';
-import { drawAdditiveGlow, drawCachedGlow, type OffscreenGlowCache } from './offscreenCache';
+import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
 import { drawPlayfieldInsert } from './playfieldInserts';
 
 const GANTRY_SAMPLE_SCRATCH: ElevatedRampSampleOut = {
@@ -154,6 +154,7 @@ function drawSupportPillar(
   ctx: CanvasRenderingContext2D,
   sample: ElevatedRampLutSample,
   palette: RampMaterialPalette,
+  tableNumber: TableNumber,
 ): void {
   const shadowOffX = 6 + sample.z * 3;
   const shadowOffY = 10 + sample.z * 4;
@@ -175,6 +176,10 @@ function drawSupportPillar(
   ctx.lineWidth = 1.1;
   ctx.strokeStyle = palette.railMid;
   ctx.stroke();
+
+  // Countersunk mounting flange rivets (antique bronze on Table 4)
+  drawCountersunkRivet(ctx, baseX - 3.6, baseY + 0.4, palette, tableNumber);
+  drawCountersunkRivet(ctx, baseX + 3.6, baseY + 0.4, palette, tableNumber);
 
   // Diagonal metallic strut rising from floor mount up to the elevated track spine
   ctx.lineCap = 'round';
@@ -229,12 +234,17 @@ function drawTransverseClamp(
   ctx.strokeStyle = palette.railHighlight;
   ctx.stroke();
 
-  // Side fastener rivets on outer rail junctions
-  ctx.fillStyle = palette.clampRim;
-  ctx.beginPath();
-  ctx.arc(-2.2, -halfSpan, 1.5, 0, Math.PI * 2);
-  ctx.arc(-2.2, halfSpan, 1.5, 0, Math.PI * 2);
-  ctx.fill();
+  // Side fastener rivets on outer rail junctions with crisp top-left specular glints
+  for (const ry of [-halfSpan, halfSpan] as const) {
+    ctx.fillStyle = palette.clampRim;
+    ctx.beginPath();
+    ctx.arc(-2.2, ry, 1.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.railHighlight;
+    ctx.beginPath();
+    ctx.arc(-2.6, ry - 0.4, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -663,7 +673,7 @@ export function renderElevatedRampUnderLayer(
       const idx = Math.min(lut.length - 1, Math.round(pillarFractions[p]! * (lut.length - 1)));
       const sample = lut[idx]!;
       if (sample.z >= 0.2) {
-        drawSupportPillar(ctx, sample, palette);
+        drawSupportPillar(ctx, sample, palette, layout.tableNumber);
       }
     }
 
@@ -836,6 +846,7 @@ export function renderRampGantryLights(
   layout: TableLayout,
   sim: RoomSimulation,
   glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const ramps = layout.elevatedRamps;
   if (!ramps || ramps.length === 0) return;
@@ -844,7 +855,8 @@ export function renderRampGantryLights(
   const chainActive = sim.rampComboCount > 0 || sim.rampSurgeTimer > 0;
   const flash = Math.min(1, Math.max(0, sim.rampEntryFlashTimer / RAMP_ENTRY_FLASH_DURATION));
   const idlePulse = 0.55 + 0.25 * Math.sin(sim.elapsedSeconds * (chainActive ? 7.5 : 3.2));
-  const bulbAlpha = Math.min(1, (chainActive ? 0.82 : idlePulse) + flash * 0.5);
+  const rawBulb = Math.min(1, (chainActive ? 0.82 : idlePulse) + flash * 0.5);
+  const bulbAlpha = sampleIncandescent ? sampleIncandescent('ramp-gantry-leds', rawBulb) : rawBulb;
 
   for (let r = 0; r < ramps.length; r += 1) {
     const ramp = ramps[r]!;
@@ -857,15 +869,15 @@ export function renderRampGantryLights(
       const wx = GANTRY_SAMPLE_SCRATCH.x + GANTRY_LED_LOCAL_X * cosA - ly * sinA;
       const wy = GANTRY_SAMPLE_SCRATCH.y + GANTRY_LED_LOCAL_X * sinA + ly * cosA;
 
-      if (flash > 0.04 || chainActive) {
-        drawCachedGlow(
+      if (flash > 0.04 || chainActive || bulbAlpha > 0.65) {
+        drawAdditiveGlow(
           ctx,
           glowCache,
           wx,
           wy,
           flash > 0.15 ? '#ffffff' : palette.accentBright,
-          9 + flash * 9,
-          flash > 0.04 ? 0.45 + flash * 0.5 : 0.3,
+          10 + flash * 8,
+          flash > 0.04 ? 0.42 + flash * 0.44 : bulbAlpha * 0.34,
         );
       }
 

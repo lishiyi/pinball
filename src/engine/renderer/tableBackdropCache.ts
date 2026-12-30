@@ -669,25 +669,18 @@ function drawCabinetOuterFrame(
   ctx.lineTo(right + 3.5, h - 12);
   ctx.stroke();
 
-  // Evenly spaced dome-head rivets along left & right outer cabinet rails
+  // Evenly spaced dome-head rivets along left & right outer cabinet rails (antique bronze on Table 4)
+  const rivet = getTableRivetColors(theme);
   for (let y = 148; y < h - 40; y += 92) {
-    drawMetalRivet(
-      ctx,
-      left * 0.5,
-      y,
-      2.3,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
+    drawMetalRivet(ctx, left * 0.5, y, 2.3, rivet.light, rivet.dark, rivet.highlight);
     drawMetalRivet(
       ctx,
       right + (w - right) * 0.5,
       y,
       2.3,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
+      rivet.light,
+      rivet.dark,
+      rivet.highlight,
     );
   }
 
@@ -699,16 +692,7 @@ function drawCabinetOuterFrame(
     { x: 334, y: 30 },
   ];
   for (const rv of archRivets) {
-    drawMetalRivet(
-      ctx,
-      rv.x,
-      rv.y,
-      2.6,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-      true,
-    );
+    drawMetalRivet(ctx, rv.x, rv.y, 2.6, rivet.light, rivet.dark, rivet.highlight, true);
   }
 
   ctx.restore();
@@ -797,34 +781,11 @@ function drawTwinDeckBridgeAndEaves(
     ctx.strokeStyle = hexToRgba(theme.accent, 0.48);
     ctx.stroke();
 
-    // Corner mounting rivets
-    drawMetalRivet(
-      ctx,
-      b === 0 ? 54 : 278,
-      554,
-      2.0,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
-    drawMetalRivet(
-      ctx,
-      b === 0 ? 54 : 278,
-      636,
-      2.0,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
-    drawMetalRivet(
-      ctx,
-      b === 0 ? 81 : 251,
-      594,
-      2.0,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
+    // Corner mounting rivets (antique bronze on Table 4)
+    const rivet = getTableRivetColors(theme);
+    drawMetalRivet(ctx, b === 0 ? 54 : 278, 554, 2.0, rivet.light, rivet.dark, rivet.highlight);
+    drawMetalRivet(ctx, b === 0 ? 54 : 278, 636, 2.0, rivet.light, rivet.dark, rivet.highlight);
+    drawMetalRivet(ctx, b === 0 ? 81 : 251, 594, 2.0, rivet.light, rivet.dark, rivet.highlight);
   }
 
   // Central flush inlaid metallic bridge threshold at y = DECK_SPLIT_Y (640) — zero dashes!
@@ -901,6 +862,7 @@ function drawReturnWireformRails(
   const railTop = 512;
   const railBottom = 836;
   const railH = railBottom - railTop;
+  const rivet = getTableRivetColors(theme);
   const rails = [
     { leftX: layout.bounds.left, rightX: 45, centerX: 29.5 },
     { leftX: 287, rightX: layout.launchLane.dividerX, centerX: 302.5 },
@@ -951,24 +913,8 @@ function drawReturnWireformRails(
       ctx.fillStyle = clampGrad;
       ctx.fillRect(rail.leftX + 2, by - 1.5, rw - 4, 3.2);
 
-      drawMetalRivet(
-        ctx,
-        rail.leftX + 4.5,
-        by,
-        1.5,
-        theme.metalLight,
-        theme.metalDark,
-        theme.metalHighlight,
-      );
-      drawMetalRivet(
-        ctx,
-        rail.rightX - 4.5,
-        by,
-        1.5,
-        theme.metalLight,
-        theme.metalDark,
-        theme.metalHighlight,
-      );
+      drawMetalRivet(ctx, rail.leftX + 4.5, by, 1.5, rivet.light, rivet.dark, rivet.highlight);
+      drawMetalRivet(ctx, rail.rightX - 4.5, by, 1.5, rivet.light, rivet.dark, rivet.highlight);
     }
 
     // 4. Dual parallel chrome wireform guide rods running along both edges of the trough
@@ -1392,6 +1338,7 @@ function drawFourLayerStaticWalls(
   }
 
   // Layer 4b: 3D rubber-ringed metallic post caps & screw domes
+  const rivet = getTableRivetColors(theme);
   for (const cap of layout.postCaps) {
     const r = cap.radius;
     // Contact shadow
@@ -1406,15 +1353,15 @@ function drawFourLayerStaticWalls(
     ctx.fillStyle = '#251a2e';
     ctx.fill();
 
-    // Metallic dome cap
+    // Metallic dome cap (antique bronze on Table 4)
     drawMetalRivet(
       ctx,
       cap.x,
       cap.y,
       Math.max(1.8, r - 0.5),
-      r >= 5 ? theme.secondary : theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
+      r >= 5 ? theme.secondary : rivet.light,
+      rivet.dark,
+      rivet.highlight,
       r >= 5.5,
     );
   }

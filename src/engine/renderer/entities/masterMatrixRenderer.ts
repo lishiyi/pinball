@@ -320,22 +320,32 @@ export function renderMasterMatrixDynamic(
   }
 
   // Restrained 18s Wizard Mode perimeter cabinet rail chase lamps (strictly along outer side rails, never obscuring steel ball)
-  if (wizardActive) {
-    const leftX = sim.layout.bounds.left + 5.5;
-    const rightX = sim.layout.launchLane.dividerX - 5.5;
-    const railLampYs = [220, 340, 460, 740, 860, 980, 1100] as const;
-    for (let i = 0; i < railLampYs.length; i += 1) {
-      const ly = railLampYs[i]!;
-      const wave = 0.5 + 0.5 * Math.sin(t * 10.5 - i * 0.9);
-      const lampColor = i % 2 === 0 ? '#ffd166' : theme.accentBright;
-      const alpha = 0.18 + wave * 0.44 + preludeFrac * 0.22;
-      for (const lx of [leftX, rightX] as const) {
-        drawAdditiveGlow(ctx, glowCache, lx, ly, lampColor, 13, alpha * 0.42);
-        ctx.beginPath();
-        ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = hexToRgba(lampColor, Math.min(0.92, alpha + 0.22));
-        ctx.fill();
-      }
+  const leftX = sim.layout.bounds.left + 5.5;
+  const rightX = sim.layout.launchLane.dividerX - 5.5;
+  const railLampYs = [220, 340, 460, 740, 860, 980, 1100] as const;
+  for (let i = 0; i < railLampYs.length; i += 1) {
+    const ly = railLampYs[i]!;
+    const wave = wizardActive ? 0.5 + 0.5 * Math.sin(t * 10.5 - i * 0.9) : 0;
+    const rawAlpha = wizardActive ? Math.min(1, 0.28 + wave * 0.56 + preludeFrac * 0.24) : 0;
+    const alpha = sampleIncandescent
+      ? sampleIncandescent(`wizard-rail-lamp-${i}`, rawAlpha)
+      : rawAlpha;
+    if (alpha <= 0.03) continue;
+    const lampColor = i % 2 === 0 ? '#ffd166' : theme.accentBright;
+    for (const lx of [leftX, rightX] as const) {
+      drawAdditiveGlow(ctx, glowCache, lx, ly, lampColor, 13, alpha * 0.4);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 3.0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(10, 8, 16, ${(Math.min(0.88, alpha * 1.4)).toFixed(3)})`;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(lampColor, Math.min(0.95, alpha + 0.14));
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(lx - 0.6, ly - 0.6, 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.85).toFixed(3)})`;
+      ctx.fill();
     }
   }
 }

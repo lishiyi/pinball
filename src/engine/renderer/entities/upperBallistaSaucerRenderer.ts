@@ -8,6 +8,7 @@ import type { UpperSaucerDef, UpperSaucerState } from '../../upperSaucer';
 import { drawAdditiveGlow, type OffscreenGlowCache } from '../offscreenCache';
 import {
   drawMetalRivet,
+  drawPrismLensTexture,
   drawSolidProgressArc,
   getTableArtTheme,
   getTableRivetColors,
@@ -56,11 +57,11 @@ function getUpperGimmickPalette(tableNumber: TableNumber): UpperGimmickPalette {
     };
   }
   if (tableNumber === 4) {
-    // Table 4: Forged carbon steel + molten amber-gold
+    // Table 4: Forged carbon steel (#4a4e57) + antique bronze rivets (#d97736) + molten orange
     return {
-      dark: '#22262e',
-      mid: '#4d525e',
-      light: '#a4adb9',
+      dark: '#22252b',
+      mid: '#4a4e57',
+      light: '#6b707c',
       rim: '#111318',
       accent: '#ff8c2e',
       accentBright: '#ffd166',
@@ -195,6 +196,7 @@ export function renderUpperBallistaDynamic(
   elapsedSeconds: number,
   tableNumber: TableNumber,
   glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const pal = getUpperGimmickPalette(tableNumber);
   const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
@@ -202,19 +204,22 @@ export function renderUpperBallistaDynamic(
   const loaded = state.capturedBallId !== null;
   const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 7.5);
   const recoilPx = state.recoilAnim * 4.5;
+  const breechGlow = sampleIncandescent
+    ? sampleIncandescent('upper-ballista-breech', loaded ? 0.8 + pulse * 0.2 : state.recoilAnim)
+    : loaded
+      ? 0.8 + pulse * 0.2
+      : state.recoilAnim;
 
   // 1. Subtle additive glow under loaded breech (Glow Sprite Cache, zero shadowBlur)
-  if (loaded) {
-    drawAdditiveGlow(ctx, glowCache, pos.x, pos.y, pal.accent, 44, 0.34 + pulse * 0.16);
-  } else if (state.recoilAnim > 0.05) {
+  if (breechGlow > 0.06) {
     drawAdditiveGlow(
       ctx,
       glowCache,
-      pos.x + Math.cos(state.angle) * 14,
-      pos.y + Math.sin(state.angle) * 14,
-      pal.accentBright,
-      40,
-      state.recoilAnim * 0.55,
+      loaded ? pos.x : pos.x + Math.cos(state.angle) * 14,
+      loaded ? pos.y : pos.y + Math.sin(state.angle) * 14,
+      loaded ? pal.accent : pal.accentBright,
+      loaded ? 44 : 40,
+      Math.min(0.58, breechGlow * (loaded ? 0.48 : 0.55)),
     );
   }
 
@@ -228,9 +233,19 @@ export function renderUpperBallistaDynamic(
     drawSolidProgressArc(ctx, 0, 0, 14.8, remaining, arcColor, 2.4, 'rgba(10, 8, 12, 0.84)', 3.8);
   }
 
+  // 3. Bottom-right world-space contact shadow for rotating turret body (projected BEFORE rotate for unified 35 deg light)
+  ctx.save();
+  ctx.translate(1.8, 2.6);
+  ctx.rotate(state.angle);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  ctx.beginPath();
+  ctx.roundRect(-10 - recoilPx, -4.4, 24, 8.8, 3);
+  ctx.fill();
+  ctx.restore();
+
   ctx.rotate(state.angle);
 
-  // 3. Aiming guidance while loaded: translucent cone + 3 solid tapering micro-triangles (ZERO setLineDash!)
+  // 4. Aiming guidance while loaded: translucent cone + 3 solid tapering micro-triangles (ZERO setLineDash!)
   if (loaded) {
     const coneGrad = ctx.createLinearGradient(14, 0, 118, 0);
     coneGrad.addColorStop(0, hexToRgba(pal.accentBright, 0.26));
@@ -264,15 +279,6 @@ export function renderUpperBallistaDynamic(
       ctx.stroke();
     }
   }
-
-  // 4. Bottom-right contact shadow for rotating turret body
-  ctx.save();
-  ctx.translate(1.4, 2.0);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-  ctx.beginPath();
-  ctx.roundRect(-10 - recoilPx, -4.4, 24, 8.8, 3);
-  ctx.fill();
-  ctx.restore();
 
   // 5. Twin bowed ballista prod arms
   const armFlex = loaded ? -2.2 : recoilPx * 0.9;
@@ -463,15 +469,30 @@ export function renderUpperSaucerDynamic(
   ctx.save();
   ctx.translate(pos.x, pos.y);
 
-  // 2. Center energy lens inside recessed scoop
-  const coreR = capturing ? 6.5 + holdProgress * 4.5 : 5.5 + idlePulse * 1.2;
+  // 2. Center embedded backlit energy lens with prism ribs inside recessed scoop
+  const coreR = capturing ? 6.8 + holdProgress * 4.2 : 5.8 + idlePulse * 1.1;
+  const lensLevel = capturing ? 0.58 + holdProgress * 0.42 : 0.24 + idlePulse * 0.16;
+  const lensColor = capturing ? pal.accentBright : pal.accent;
+  ctx.beginPath();
+  ctx.arc(0, 0, coreR + 0.8, 0, Math.PI * 2);
+  ctx.fillStyle = '#090b10';
+  ctx.fill();
+
+  const coreGrad = ctx.createRadialGradient(-coreR * 0.2, -coreR * 0.22, 0.5, 0, 0, coreR);
+  coreGrad.addColorStop(0, '#fffdf5');
+  coreGrad.addColorStop(0.38, hexToRgba(lensColor, Math.min(1, lensLevel + 0.25)));
+  coreGrad.addColorStop(1, hexToRgba(pal.accent, lensLevel * 0.55));
   ctx.beginPath();
   ctx.arc(0, 0, coreR, 0, Math.PI * 2);
-  ctx.fillStyle = hexToRgba(
-    capturing ? pal.accentBright : pal.accent,
-    capturing ? 0.52 + holdProgress * 0.36 : 0.24 + idlePulse * 0.14,
-  );
+  ctx.fillStyle = coreGrad;
   ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(1.5, coreR - 0.5), 0, Math.PI * 2);
+  ctx.clip();
+  drawPrismLensTexture(ctx, coreR, lensColor, lensLevel, 6);
+  ctx.restore();
 
   // 3. 4 mechanical claws converging smoothly during 0.40s capture hold
   const clampTravel = capturing ? holdProgress * 5.8 : state.kickAnim * -2.0;
@@ -490,6 +511,14 @@ export function renderUpperSaucerDynamic(
     ctx.fill();
     ctx.strokeStyle = pal.rim;
     ctx.lineWidth = 0.85;
+    ctx.stroke();
+
+    // Top-left 1px metallic specular ridge along claw spine
+    ctx.beginPath();
+    ctx.moveTo(baseX - 0.8, -1.2);
+    ctx.lineTo(tipX + 0.8, -0.5);
+    ctx.strokeStyle = 'rgba(255, 252, 240, 0.72)';
+    ctx.lineWidth = 0.75;
     ctx.stroke();
     ctx.restore();
   }

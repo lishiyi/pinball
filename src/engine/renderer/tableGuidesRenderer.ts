@@ -6,6 +6,7 @@ import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
 import {
   drawContactShadowEllipse,
   drawMetalRivet,
+  drawPrismLensTexture,
   getTableArtTheme,
   getTableRivetColors,
   hexToRgba,
@@ -262,6 +263,7 @@ export function renderDynamicShotLaneHighlights(
   ctx: CanvasRenderingContext2D,
   sim: RoomSimulation,
   glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   if (!sim.layout.isTwinDeck) return;
   const specs = getLowerShotLaneSpecs(sim.layout, sim.tableNumber);
@@ -287,7 +289,12 @@ export function renderDynamicShotLaneHighlights(
     } else if (lane.id === 'vault') {
       isHot = vaultHot;
     }
-    if (!isHot) continue;
+    const laneLevel = sampleIncandescent
+      ? sampleIncandescent(`shot-lane-${lane.id}`, isHot ? 1 : 0)
+      : isHot
+        ? 1
+        : 0;
+    if (laneLevel <= 0.03) continue;
 
     // Restrained additive bloom at the lane entrance mouth
     drawAdditiveGlow(
@@ -297,13 +304,13 @@ export function renderDynamicShotLaneHighlights(
       lane.endY,
       lane.color,
       lane.endHalfW * 2.4,
-      0.14 + pulse * 0.14,
+      (0.14 + pulse * 0.14) * laneLevel,
     );
 
     // 3-step sequential traveling chase chevrons along the ribbon (matches baked grooves)
     for (let c = 0; c < chaseTs.length; c += 1) {
       const u = chaseTs[c]!;
-      const wave = 0.28 + 0.72 * Math.max(0, Math.sin(tSec * 7.8 - c * 1.15));
+      const wave = (0.28 + 0.72 * Math.max(0, Math.sin(tSec * 7.8 - c * 1.15))) * laneLevel;
       const pt = evalQuadPoint(
         lane.startX,
         lane.startY,
@@ -316,8 +323,8 @@ export function renderDynamicShotLaneHighlights(
       const angle = Math.atan2(pt.ty, pt.tx);
       const w = (lane.startHalfW + (lane.endHalfW - lane.startHalfW) * u) * 0.58;
 
-      if (wave > 0.55) {
-        drawAdditiveGlow(ctx, glowCache, pt.x, pt.y, lane.color, w * 1.7, (wave - 0.35) * 0.26);
+      if (wave > 0.42) {
+        drawAdditiveGlow(ctx, glowCache, pt.x, pt.y, lane.color, w * 1.7, (wave - 0.3) * 0.26);
       }
 
       ctx.save();
@@ -329,7 +336,7 @@ export function renderDynamicShotLaneHighlights(
       ctx.moveTo(-w * 0.62, -w);
       ctx.lineTo(w * 0.54, 0);
       ctx.lineTo(-w * 0.62, w);
-      ctx.strokeStyle = hexToRgba(lane.color, 0.24 + wave * 0.58);
+      ctx.strokeStyle = hexToRgba(lane.color, (0.24 + wave * 0.58) * laneLevel);
       ctx.lineWidth = c === 2 ? 2.1 : 1.7;
       ctx.stroke();
       ctx.restore();
@@ -488,15 +495,29 @@ export function renderCenterDungeonProgressRing(
         : hexToRgba(theme.metalLight, 0.28);
     ctx.stroke();
 
-    // Inner lens fill (smoothly blends incandescent decay instead of boolean snap)
+    // Inner lens fill (radial incandescent gradient + prism sheen over dark frosted base)
     ctx.beginPath();
     ctx.arc(bx, by, 3.1, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(28, 22, 40, 0.78)';
+    ctx.fillStyle = 'rgba(22, 16, 34, 0.84)';
     ctx.fill();
     if (intensity > 0.08) {
-      ctx.fillStyle = hexToRgba(enchantColor, Math.min(0.95, intensity * 0.92));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, intensity);
+      const lensGrad = ctx.createRadialGradient(bx - 0.8, by - 0.9, 0.25, bx, by, 3.2);
+      lensGrad.addColorStop(0, '#fffdf5');
+      lensGrad.addColorStop(0.42, hexToRgba(enchantColor, 0.95));
+      lensGrad.addColorStop(1, hexToRgba(enchantColor, 0.52));
+      ctx.fillStyle = lensGrad;
       ctx.fill();
+      ctx.restore();
     }
+    // Crisp prism scatter cross & diagonal glass glint
+    ctx.strokeStyle = `rgba(255, 252, 240, ${(0.12 + intensity * 0.26).toFixed(3)})`;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(bx - 2.3, by - 0.4);
+    ctx.lineTo(bx - 0.4, by - 2.3);
+    ctx.stroke();
 
     // Micro flame droplet symbol inside each bead
     ctx.beginPath();
@@ -545,15 +566,28 @@ export function renderCenterDungeonProgressRing(
         : hexToRgba(theme.metalLight, 0.32);
     ctx.stroke();
 
-    // Inner backlit plate (smooth thermal decay)
+    // Inner backlit plate (radial incandescent lens + diagonal glass prism sheen)
     ctx.beginPath();
     ctx.arc(lx, ly, 3.25, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(30, 24, 42, 0.78)';
+    ctx.fillStyle = 'rgba(24, 18, 36, 0.84)';
     ctx.fill();
     if (intensity > 0.08) {
-      ctx.fillStyle = hexToRgba(lockColor, Math.min(0.95, intensity * 0.92));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, intensity);
+      const lockGrad = ctx.createRadialGradient(lx - 0.8, ly - 0.9, 0.25, lx, ly, 3.4);
+      lockGrad.addColorStop(0, '#fffdf5');
+      lockGrad.addColorStop(0.42, hexToRgba(lockColor, 0.95));
+      lockGrad.addColorStop(1, hexToRgba(lockColor, 0.52));
+      ctx.fillStyle = lockGrad;
       ctx.fill();
+      ctx.restore();
     }
+    ctx.strokeStyle = `rgba(255, 252, 240, ${(0.12 + intensity * 0.28).toFixed(3)})`;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(lx - 2.4, ly - 0.5);
+    ctx.lineTo(lx - 0.5, ly - 2.4);
+    ctx.stroke();
 
     // Crisp keyhole glyph (circle + vertical slot)
     ctx.fillStyle = intensity > 0.38 ? '#1e1226' : 'rgba(190, 182, 204, 0.3)';
@@ -875,15 +909,8 @@ export function renderPetBallSaveInsert(
 
   const leaderColor = sim.leaderColor || theme.accent;
 
-  if (intensity > 0.18) {
-    const sprite = glowCache.getGlowSprite(leaderColor, 26, 0.62);
-    if (sprite) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.16 + intensity * 0.28;
-      ctx.drawImage(sprite as CanvasImageSource, x - 26, y - 26, 52, 52);
-      ctx.restore();
-    }
+  if (intensity > 0.14) {
+    drawAdditiveGlow(ctx, glowCache, x, y, leaderColor, 26, 0.14 + intensity * 0.28);
     if (emitLight) {
       emitLight(x, y, leaderColor, 34, 0.1 + intensity * 0.12);
     }
@@ -914,32 +941,35 @@ export function renderPetBallSaveInsert(
   ctx.roundRect(-w * 0.5 - 1.4, -h * 0.5 - 1.4, w + 2.8, h + 2.8, r + 1.2);
   ctx.fill();
 
-  // Inner frosted acrylic capsule
+  // Inner frosted acrylic capsule (always paint dark base first for smooth ~100ms incandescent decay)
   ctx.beginPath();
   ctx.roundRect(-w * 0.5, -h * 0.5, w, h, r);
-  if (intensity > 0.15) {
-    const lensGrad = ctx.createRadialGradient(0, -1, 1, 0, 0, w * 0.62);
-    lensGrad.addColorStop(0, '#fffdf5');
-    lensGrad.addColorStop(0.38, hexToRgba(leaderColor, 0.72 + intensity * 0.26));
-    lensGrad.addColorStop(1, hexToRgba(leaderColor, 0.22 + intensity * 0.42));
-    ctx.fillStyle = lensGrad;
-  } else {
-    ctx.fillStyle = 'rgba(20, 15, 30, 0.84)';
-  }
+  ctx.fillStyle = 'rgba(20, 15, 30, 0.86)';
   ctx.fill();
 
-  // Diagonal frosted glass glint
-  ctx.strokeStyle =
-    intensity > 0.25 ? 'rgba(255, 255, 255, 0.52)' : hexToRgba(theme.metalLight, 0.18);
-  ctx.lineWidth = 0.85;
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.34, -h * 0.5 + 1.5);
-  ctx.lineTo(w * 0.24, -h * 0.5 + 1.5);
-  ctx.stroke();
+  if (intensity > 0.06) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, intensity);
+    const lensGrad = ctx.createRadialGradient(0, -1, 1, 0, 0, w * 0.62);
+    lensGrad.addColorStop(0, '#fffdf5');
+    lensGrad.addColorStop(0.38, hexToRgba(leaderColor, 0.94));
+    lensGrad.addColorStop(1, hexToRgba(leaderColor, 0.48));
+    ctx.fillStyle = lensGrad;
+    ctx.fill();
+    ctx.restore();
+  }
 
-  // Flanking miniature shield chevrons + central Leader element crest
-  const wingAlpha = active ? 0.86 : 0.22;
-  ctx.strokeStyle = active ? '#1e1226' : hexToRgba(leaderColor, wingAlpha);
+  // Molded acrylic prism diffraction ribs + diagonal glass sheen clipped inside capsule
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(-w * 0.5 + 0.6, -h * 0.5 + 0.6, w - 1.2, h - 1.2, Math.max(2, r - 0.6));
+  ctx.clip();
+  drawPrismLensTexture(ctx, w * 0.48, leaderColor, intensity, 8);
+  ctx.restore();
+
+  // Flanking miniature shield chevrons + central Leader element crest (smooth contrast transition)
+  const litContrast = intensity > 0.4;
+  ctx.strokeStyle = litContrast ? '#1e1226' : hexToRgba(leaderColor, 0.24 + intensity * 0.52);
   ctx.lineWidth = 1.3;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -961,7 +991,7 @@ export function renderPetBallSaveInsert(
     0,
     4.3,
     sim.leaderElement,
-    active ? '#1d1226' : hexToRgba(leaderColor, 0.34),
+    litContrast ? '#1d1226' : hexToRgba(leaderColor, 0.32 + intensity * 0.5),
   );
 
   ctx.restore();

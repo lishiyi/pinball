@@ -535,8 +535,15 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
       );
     }
 
-    // Table 4 Forge Anvil heat stages 0, 1, 2 + impact sparks
-    for (const heat of [0, 1, 2] as const) {
+    // Table 4 Forge Anvil heat stages 0, 1, 2 + impact sparks + ~100ms incandescent quench-slot fade
+    const lampState = new Map<string, number>();
+    const sampleLamp = (id: string, target: number) => {
+      const prev = lampState.get(id) ?? 0;
+      const next = target >= prev ? target : prev * 0.65 + target * 0.35;
+      lampState.set(id, next);
+      return next;
+    };
+    for (const heat of [0, 1, 2, 0] as const) {
       renderForgeAnvil(
         ctx,
         {
@@ -552,11 +559,51 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
         noDomGlowCache,
         2.5,
         heat * 0.4,
+        sampleLamp,
       );
     }
+    expect(lampState.get('anvil-slot-0') ?? 0).toBeGreaterThan(0.1);
 
     expect(calls.drawImage ?? 0).toBeGreaterThanOrEqual(4);
     expect(calls.save).toBe(calls.restore);
     expect(calls.setLineDash ?? 0).toBe(0);
+  });
+
+  it('keeps OffscreenGlowCache compact without ring-sprite cache thrashing across 30 pulsed frames on all 4 tables', () => {
+    const { ctx, calls } = createMock2dContext();
+    const allocated: OffscreenCanvasLike[] = [];
+    const glowCache = new OffscreenGlowCache((w, h) => {
+      const mock = createMock2dContext();
+      const canvas: OffscreenCanvasLike = { width: w, height: h, getContext: () => mock.ctx };
+      allocated.push(canvas);
+      return canvas;
+    });
+    const effects = new HudEffectsRenderer();
+
+    for (const table of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const sim = createRoomSimulation(640, 1400 + table, {
+        mode: 'dungeon',
+        tableNumber: table,
+        stage: 3,
+      });
+      sim.bellowsBoostTimer = table === 4 ? 4 : 0;
+      sim.world.ball.atPlungerRest = true;
+      sim.world.plunger.charge = 0.75;
+      for (let f = 0; f < 30; f += 1) {
+        sim.elapsedSeconds += 1 / 60;
+        sim.rampEntryFlashTimer = Math.max(0, 0.22 - f * 0.01);
+        renderPinballFrame(ctx, sim, glowCache, effects, 360, 640, 2);
+      }
+    }
+
+    // Reusing pre-warmed soft64 additive sprites + direct 2-pass shockwave rings keeps cache compact
+    expect(glowCache.getEntryCount()).toBeLessThan(64);
+    expect(calls.save).toBe(calls.restore);
+    expect(calls.setLineDash ?? 0).toBe(0);
+    glowCache.clear();
+    for (const c of allocated) {
+      expect(c.width).toBe(0);
+      expect(c.height).toBe(0);
+    }
   });
 });

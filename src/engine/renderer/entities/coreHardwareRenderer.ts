@@ -4,14 +4,15 @@ import type { FlipperState, PlungerState } from '../../physics';
 import type { LaunchLaneConfig } from '../../tableBuilder';
 import { computeBumperJellyScale } from '../jellyMotion';
 import {
+  drawAdditiveGlow,
   drawCachedGlow as drawGlow,
-  drawCachedRingGlow as drawRingGlow,
   type OffscreenGlowCache,
 } from '../offscreenCache';
 import {
   drawMetalRivet,
   drawPlayfieldInsert,
   getTableArtTheme,
+  getTableRivetColors,
   hexToRgba,
   SHADOW_COLOR,
   SHADOW_OFFSET_X,
@@ -139,26 +140,28 @@ export function renderMushroomBumper(
             ? '#ffbe55'
             : '#ff7b6b';
 
-  drawGlow(
+  drawAdditiveGlow(
     ctx,
     glowCache,
     visual.x,
     visual.y,
     baseGlow,
     r * (isGolden ? 2.5 : 2.2),
-    (isGolden ? 0.52 : isForge ? 0.3 : 0.34) + lampPulse * 0.48,
+    Math.min(0.68, (isGolden ? 0.36 : isForge ? 0.24 : 0.26) + lampPulse * 0.42),
   );
   if (lampPulse > 0.08 || isGolden) {
-    drawRingGlow(
-      ctx,
-      glowCache,
-      visual.x,
-      visual.y,
-      baseGlow,
-      r + 2 + lampPulse * 9,
-      isGolden ? 0.38 + lampPulse * 0.52 : lampPulse * 0.72,
-      2.2,
-    );
+    const ringR = r + 2 + lampPulse * 9;
+    const ringAlpha = isGolden ? 0.34 + lampPulse * 0.48 : lampPulse * 0.68;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(visual.x, visual.y, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(baseGlow, ringAlpha * 0.42);
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+    ctx.strokeStyle = hexToRgba('#fff8e6', ringAlpha * 0.85);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
   }
 
   ctx.save();
@@ -336,6 +339,7 @@ export function renderMushroomBumper(
 
     // 4 antique-bronze dome rivets around the furnace cap perimeter
     const rivDist = capR * 0.68;
+    const rivet = getTableRivetColors(theme);
     for (let i = 0; i < 4; i += 1) {
       const a = Math.PI * 0.25 + i * Math.PI * 0.5;
       drawMetalRivet(
@@ -343,9 +347,9 @@ export function renderMushroomBumper(
         Math.cos(a) * rivDist,
         Math.sin(a) * rivDist,
         1.55,
-        '#d97736',
-        '#5c2a12',
-        '#ffd166',
+        rivet.light,
+        rivet.dark,
+        rivet.highlight,
       );
     }
 
@@ -516,18 +520,10 @@ export function renderSlingshot(
   ctx.stroke();
 
   // 4. Three dome-head corner metallic posts / mounting screws
+  const rivet = getTableRivetColors(theme);
   for (const pt of [p0, p1, p2]) {
     const sp = inset(pt, 0.12);
-    drawMetalRivet(
-      ctx,
-      sp.x,
-      sp.y,
-      2.7,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-      true,
-    );
+    drawMetalRivet(ctx, sp.x, sp.y, 2.7, rivet.light, rivet.dark, rivet.highlight, true);
   }
 
   ctx.restore();
@@ -552,6 +548,7 @@ export function renderFlipper(
   tableNumber: TableNumber = 1,
 ): void {
   const theme = getTableArtTheme(tableNumber);
+  const rivet = getTableRivetColors(theme);
   const len = flipper.length;
   const r = flipper.radius;
   const baseR = r * 1.15;
@@ -644,9 +641,9 @@ export function renderFlipper(
     0,
     0,
     Math.max(3.6, baseR * 0.54),
-    theme.metalLight,
-    theme.metalDark,
-    theme.metalHighlight,
+    rivet.light,
+    rivet.dark,
+    rivet.highlight,
     false,
   );
   // Crisp Phillips cross engraving on pivot cap
@@ -668,6 +665,8 @@ export function renderPlunger(
   plunger: PlungerState,
   inLaunchLane: boolean,
   tableNumber: TableNumber = 1,
+  glowCache?: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const theme = getTableArtTheme(tableNumber);
   const compression = plunger.charge * 18;
@@ -778,7 +777,7 @@ export function renderPlunger(
   ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
   ctx.fillRect(cx - 7, headY - 3.6, 8, 1.3);
 
-  // 4. 5-level recessed glowing Skill Shot power gauge lamps beside plunger lane
+  // 4. 5-level recessed glowing Skill Shot power gauge lamps beside plunger lane (~100ms thermal afterglow)
   const gaugeX = launchLane.dividerX + 3.4;
   const gaugeTopY = launchLane.restY + 12;
   const gaugeBottomY = launchLane.floorY - 8;
@@ -790,22 +789,52 @@ export function renderPlunger(
     const lit = inLaunchLane && plunger.charge >= threshold - 0.08;
     const isSweetLamp = i === 3;
     const lampColor = isSweetLamp ? '#ffd166' : i === 4 ? '#ff7b6b' : theme.accent;
+    const rawLevel = lit ? (isSweetLamp && inSweetSpot ? 1 : 0.88) : isSweetLamp ? 0.14 : 0.06;
+    const level = sampleIncandescent
+      ? sampleIncandescent(`plunger-gauge-${i}`, rawLevel)
+      : rawLevel;
+
+    if (glowCache && level > 0.25) {
+      drawAdditiveGlow(
+        ctx,
+        glowCache,
+        gaugeX,
+        ly,
+        lampColor,
+        isSweetLamp && inSweetSpot ? 11 : 7.5,
+        level * (isSweetLamp && inSweetSpot ? 0.48 : 0.3),
+      );
+    }
 
     ctx.beginPath();
-    ctx.arc(gaugeX, ly, 2.5, 0, Math.PI * 2);
+    ctx.arc(gaugeX, ly, 2.75, 0, Math.PI * 2);
     ctx.fillStyle = '#0f0c16';
     ctx.fill();
-    ctx.lineWidth = 0.7;
-    ctx.strokeStyle = isSweetLamp ? 'rgba(255, 209, 102, 0.72)' : hexToRgba(theme.metalLight, 0.35);
+    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = isSweetLamp ? 'rgba(255, 209, 102, 0.78)' : hexToRgba(theme.metalLight, 0.38);
     ctx.stroke();
 
+    // Dark frosted acrylic base + radial incandescent backlight lens
     ctx.beginPath();
-    ctx.arc(gaugeX, ly, 1.65, 0, Math.PI * 2);
-    if (lit) {
-      ctx.fillStyle = isSweetLamp && inSweetSpot ? '#fff9db' : lampColor;
-    } else {
-      ctx.fillStyle = isSweetLamp ? 'rgba(255, 209, 102, 0.24)' : 'rgba(110, 118, 138, 0.22)';
+    ctx.arc(gaugeX, ly, 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(24, 18, 34, 0.86)';
+    ctx.fill();
+    if (level > 0.08) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, level);
+      const lg = ctx.createRadialGradient(gaugeX - 0.5, ly - 0.5, 0.2, gaugeX, ly, 2.0);
+      lg.addColorStop(0, '#fffdf5');
+      lg.addColorStop(0.5, lampColor);
+      lg.addColorStop(1, hexToRgba(lampColor, 0.55));
+      ctx.fillStyle = lg;
+      ctx.fill();
+      ctx.restore();
     }
+
+    // Crisp top-left lens specular pinpoint
+    ctx.beginPath();
+    ctx.arc(gaugeX - 0.6, ly - 0.6, 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.22 + level * 0.62).toFixed(3)})`;
     ctx.fill();
   }
 

@@ -51,11 +51,11 @@ function getDiverterPalette(tableNumber: TableNumber): DiverterMetalPalette {
     };
   }
   if (tableNumber === 4) {
-    // Table 4: Deep forged carbon steel + antique bronze + molten gold (zero danger-red collision)
+    // Table 4: Deep forged carbon steel (#4a4e57) + antique bronze + molten gold (zero danger-red collision)
     return {
       dark: '#22252b',
       mid: '#4a4e57',
-      light: '#9ba3b2',
+      light: '#6b707c',
       rim: '#121317',
       ledOn: '#ff8c2e',
       ledOff: '#362016',
@@ -174,6 +174,7 @@ export function renderUpperDiverterDynamic(
   elapsedSeconds: number,
   tableNumber: TableNumber,
   glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const pal = getDiverterPalette(tableNumber);
   const theme = getTableArtTheme(tableNumber);
@@ -181,12 +182,18 @@ export function renderUpperDiverterDynamic(
   const { pivot, length, orbitAngle, divertAngle, orbitSensor, divertExitDir } = def;
   const isDivert = state.activeState === 'divert';
   const isDivertArmed = isDivert || state.desiredState === 'divert';
+  const sample = (id: string, target: number) =>
+    sampleIncandescent ? sampleIncandescent(id, target) : target;
 
   // 1. Dual-route recessed arrow inserts on the playfield surface
   // 1a. Outer orbit arrow insert (near orbitSensor, aligned along upper arch)
   const orbitArrowX = orbitSensor.x + 11;
   const orbitArrowY = orbitSensor.y - 4;
   const orbitLit = !isDivert;
+  const orbitIntensity = sample(
+    'diverter-orbit-arrow',
+    orbitLit ? 0.78 + 0.16 * Math.sin(elapsedSeconds * 4.5) : 0.12,
+  );
   ctx.save();
   ctx.translate(orbitArrowX, orbitArrowY);
   // drawPlayfieldInsert 'chevron' points UP (-PI/2), rotate so it points along arch (-28 deg)
@@ -196,8 +203,8 @@ export function renderUpperDiverterDynamic(
     y: 0,
     radius: 5.4,
     color: pal.orbitColor,
-    lit: orbitLit,
-    intensity: orbitLit ? 0.78 + 0.16 * Math.sin(elapsedSeconds * 4.5) : 0.14,
+    lit: orbitLit || orbitIntensity > 0.4,
+    intensity: orbitIntensity,
     shape: 'chevron',
   });
   ctx.restore();
@@ -205,6 +212,7 @@ export function renderUpperDiverterDynamic(
   // Two micro charge pips next to outer orbit arrow (0/2 -> 1/2 -> 2/2)
   for (let i = 0; i < 2; i += 1) {
     const pipLit = state.charge > i || isDivertArmed;
+    const pipIntensity = sample(`diverter-pip-${i}`, pipLit ? 0.92 : 0.1);
     const px = orbitSensor.x - 10 + i * 7.5;
     const py = orbitSensor.y + 8 - i * 4.2;
     drawPlayfieldInsert(ctx, {
@@ -212,8 +220,8 @@ export function renderUpperDiverterDynamic(
       y: py,
       radius: 2.6,
       color: isDivertArmed ? pal.divertColor : pal.orbitColor,
-      lit: pipLit,
-      intensity: pipLit ? 0.92 : 0.12,
+      lit: pipLit || pipIntensity > 0.4,
+      intensity: pipIntensity,
       shape: 'circle',
     });
   }
@@ -226,13 +234,14 @@ export function renderUpperDiverterDynamic(
     const dist = diveDists[i]!;
     const ax = pivot.x + divertExitDir.x * dist;
     const ay = pivot.y + divertExitDir.y * dist;
-    const chaseWave = isDivertArmed
+    const rawWave = isDivertArmed
       ? 0.36 + 0.64 * Math.max(0, Math.sin(elapsedSeconds * 11 - i * 1.15))
       : i === 1
         ? 0.1
         : 0.05;
+    const chaseWave = sample(`diverter-dive-${i}`, rawWave);
 
-    if (isDivertArmed && chaseWave > 0.45) {
+    if (chaseWave > 0.38) {
       drawAdditiveGlow(
         ctx,
         glowCache,
@@ -240,7 +249,7 @@ export function renderUpperDiverterDynamic(
         ay,
         pal.divertColor,
         i === 1 ? 18 : 13,
-        0.14 + chaseWave * 0.2,
+        0.1 + chaseWave * 0.22,
       );
     }
 
@@ -252,7 +261,7 @@ export function renderUpperDiverterDynamic(
       y: 0,
       radius: diveRadii[i]!,
       color: pal.divertColor,
-      lit: isDivertArmed && chaseWave > 0.42,
+      lit: chaseWave > 0.42,
       intensity: chaseWave,
       shape: 'chevron',
     });

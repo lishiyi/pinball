@@ -6,6 +6,7 @@ import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
 import {
   drawMetalRivet,
   getTableArtTheme,
+  getTableRivetColors,
   hexToRgba,
   SHADOW_COLOR,
   SHADOW_OFFSET_X,
@@ -316,25 +317,9 @@ export function renderAnimatedOneWayWireGate(
   ctx.stroke();
 
   // Fixed hinge mount bracket & pivot dome rivet at A, end stop stud at rest B
-  drawMetalRivet(
-    ctx,
-    gate.ax,
-    gate.ay,
-    2.7,
-    theme.metalLight,
-    theme.metalDark,
-    theme.metalHighlight,
-    true,
-  );
-  drawMetalRivet(
-    ctx,
-    gate.bx,
-    gate.by,
-    1.85,
-    theme.metalLight,
-    theme.metalDark,
-    theme.metalHighlight,
-  );
+  const rivet = getTableRivetColors(theme);
+  drawMetalRivet(ctx, gate.ax, gate.ay, 2.7, rivet.light, rivet.dark, rivet.highlight, true);
+  drawMetalRivet(ctx, gate.bx, gate.by, 1.85, rivet.light, rivet.dark, rivet.highlight);
 
   ctx.restore();
 }
@@ -356,6 +341,7 @@ export function renderOverpassLayer(
 ): void {
   const { layout, world } = sim;
   const theme = getTableArtTheme(sim.tableNumber);
+  const rivet = getTableRivetColors(theme);
 
   ctx.save();
 
@@ -419,24 +405,8 @@ export function renderOverpassLayer(
     ctx.lineWidth = 1.0;
     ctx.stroke();
 
-    drawMetalRivet(
-      ctx,
-      bridgeLeft + 10,
-      y - 0.8,
-      1.6,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
-    drawMetalRivet(
-      ctx,
-      bridgeRight - 10,
-      y - 0.8,
-      1.6,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-    );
+    drawMetalRivet(ctx, bridgeLeft + 10, y - 0.8, 1.6, rivet.light, rivet.dark, rivet.highlight);
+    drawMetalRivet(ctx, bridgeRight - 10, y - 0.8, 1.6, rivet.light, rivet.dark, rivet.highlight);
 
     // 2. Left & right upward return rail overhead metallic wireform bridge clamps
     // Strictly limited to rail trough widths (left 14..45, right 287..318)
@@ -480,18 +450,18 @@ export function renderOverpassLayer(
           rail.leftX + 4.4,
           by + 0.1,
           1.45,
-          theme.metalLight,
-          theme.metalDark,
-          theme.metalHighlight,
+          rivet.light,
+          rivet.dark,
+          rivet.highlight,
         );
         drawMetalRivet(
           ctx,
           rail.rightX - 4.4,
           by + 0.1,
           1.45,
-          theme.metalLight,
-          theme.metalDark,
-          theme.metalHighlight,
+          rivet.light,
+          rivet.dark,
+          rivet.highlight,
         );
       }
     }

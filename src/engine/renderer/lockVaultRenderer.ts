@@ -320,7 +320,7 @@ export function renderLockVaultStatic(
     ctx.lineTo(w.bx - 0.8, w.by - 1);
     ctx.stroke();
 
-    // Table-specific wall hardware trim (mid-wall rivet / vine leaf / rune tick / prism crease)
+    // Table-specific wall hardware trim (mid-wall rivet / vine leaf / crystal facet / rune tick)
     const mx = (w.ax + w.bx) * 0.5;
     const my = (w.ay + w.by) * 0.5;
     if (tableNumber === 4) {
@@ -329,6 +329,15 @@ export function renderLockVaultStatic(
       ctx.fillStyle = hexToRgba(pal.accent, 0.7);
       ctx.beginPath();
       ctx.ellipse(mx, my, 2.4, 1.1, Math.atan2(w.by - w.ay, w.bx - w.ax), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (tableNumber === 2) {
+      ctx.fillStyle = pal.frameHi;
+      ctx.beginPath();
+      ctx.moveTo(mx, my - 2.2);
+      ctx.lineTo(mx + 1.8, my);
+      ctx.lineTo(mx, my + 2.2);
+      ctx.lineTo(mx - 1.8, my);
+      ctx.closePath();
       ctx.fill();
     } else if (tableNumber === 3) {
       ctx.fillStyle = pal.frameHi;
@@ -412,30 +421,35 @@ export function renderLockVaultDynamic(
   elapsedSeconds: number,
   tableNumber: TableNumber,
   glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const pal = getVaultPalette(tableNumber);
+  const sample = (id: string, target: number) =>
+    sampleIncandescent ? sampleIncandescent(id, target) : target;
 
   ctx.save();
 
-  // 1. Embedded playfield guide LEDs (3 pips in front of targets) & chasing LOCK chevron inserts
+  // 1. Embedded playfield guide LEDs (3 recessed acrylic lenses in front of targets) & chasing LOCK chevron inserts
   for (let i = 0; i < 3; i += 1) {
     const led = vault.guideLights[i]!;
     const isDown = !state.targetsUp[i];
-    const pulse = isDown ? 0.92 : 0.42 + 0.32 * Math.sin(elapsedSeconds * 5 + i * 0.9);
-    ctx.beginPath();
-    ctx.arc(led.x, led.y, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = '#18141f';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(led.x, led.y, 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = isDown ? pal.accent : '#ffbe55';
-    ctx.globalAlpha = pulse;
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    const rawPulse = isDown ? 0.94 : 0.36 + 0.28 * Math.sin(elapsedSeconds * 5 + i * 0.9);
+    const ledIntensity = sample(`vault-led-${i}`, rawPulse);
+    const ledColor = isDown ? pal.accent : '#ffbe55';
 
-    if (isDown) {
-      drawAdditiveGlow(ctx, glowCache, led.x, led.y, pal.accent, 11, 0.36);
+    if (ledIntensity > 0.3) {
+      drawAdditiveGlow(ctx, glowCache, led.x, led.y, ledColor, 11, 0.12 + ledIntensity * 0.24);
     }
+
+    drawPlayfieldInsert(ctx, {
+      x: led.x,
+      y: led.y,
+      radius: 3.1,
+      color: ledColor,
+      lit: isDown || ledIntensity > 0.52,
+      intensity: ledIntensity,
+      shape: 'circle',
+    });
   }
 
   // Chasing LOCK chevron playfield inserts when gate is open (or pulsing during multiball)
@@ -446,10 +460,11 @@ export function renderLockVaultDynamic(
     const lit = state.gateOpen;
     const isChasePeak = lit && i === activeStep;
     const chevColor = state.multiballActive ? '#ffbe55' : pal.accent;
-    const chevIntensity = lit ? (isChasePeak ? 0.98 : 0.56) : state.multiballActive ? 0.45 : 0.1;
+    const rawChev = lit ? (isChasePeak ? 0.98 : 0.56) : state.multiballActive ? 0.45 : 0.08;
+    const chevIntensity = sample(`vault-chev-${i}`, rawChev);
 
-    if (isChasePeak) {
-      drawAdditiveGlow(ctx, glowCache, pos.x, pos.y, chevColor, 14, 0.36);
+    if (chevIntensity > 0.42) {
+      drawAdditiveGlow(ctx, glowCache, pos.x, pos.y, chevColor, 14, 0.14 + chevIntensity * 0.24);
     }
 
     ctx.save();
@@ -461,7 +476,7 @@ export function renderLockVaultDynamic(
       radius: 5.1,
       shape: 'chevron',
       color: chevColor,
-      lit: lit || state.multiballActive,
+      lit: chevIntensity > 0.4,
       intensity: chevIntensity,
     });
     ctx.restore();
@@ -645,12 +660,22 @@ export function renderLockVaultDynamic(
   ctx.lineTo(s0.x + 5.6, s1.y + 6);
   ctx.stroke();
 
-  // Compact legible world-space LOCK counter label (>= 8.5px) on top of storage tube
+  // Compact legible world-space LOCK counter label (>= 8.5px) with charcoal backing pill for Route B readability
+  const lockText = state.multiballActive ? 'MB' : `${state.lockedCount}/2`;
+  const tagY = s0.y - 16.5;
+  ctx.fillStyle = 'rgba(10, 8, 16, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(s0.x - 10.5, tagY - 5.5, 21, 11, 3.5);
+  ctx.fill();
+  ctx.strokeStyle = hexToRgba(state.multiballActive ? '#ffbe55' : pal.frameHi, 0.55);
+  ctx.lineWidth = 0.75;
+  ctx.stroke();
+
   ctx.font = 'bold 8.5px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = state.multiballActive ? '#ffbe55' : pal.frameHi;
-  ctx.fillText(state.multiballActive ? 'MB' : `${state.lockedCount}/2`, s0.x, s0.y - 16.5);
+  ctx.fillText(lockText, s0.x, tagY + 0.3);
 
   ctx.restore();
 }

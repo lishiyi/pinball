@@ -366,12 +366,26 @@ export function drawInnerCabinetSideBlades(
   ctx.closePath();
   ctx.fill();
 
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, theme.tableNumber === 4 ? 0.28 : 0.2);
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(right - 0.5, 110);
+  ctx.lineTo(right - 0.5, h - 8);
+  ctx.stroke();
+
   // Launch divider inner cheek blade (gives box depth on right side of main playfield)
   const divBladeGrad = ctx.createLinearGradient(divX - 3.6, 150, divX, h);
   divBladeGrad.addColorStop(0, bladeTint.top);
   divBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = divBladeGrad;
   ctx.fillRect(divX - 3.6, layout.launchLane.gateBottomY, 3.6, h - layout.launchLane.gateBottomY);
+
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, theme.tableNumber === 4 ? 0.24 : 0.16);
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.moveTo(divX - 3.5, layout.launchLane.gateBottomY + 2);
+  ctx.lineTo(divX - 3.5, h - 8);
+  ctx.stroke();
 
   // Suspended overhang shadow beneath top cabinet arch edge (+4, +6 offset)
   if (layout.archPoints.length >= 2) {

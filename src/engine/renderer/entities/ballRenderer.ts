@@ -2,7 +2,7 @@ import type { TableNumber } from '../../../data/biomes';
 import type { BallState } from '../../physics';
 import { computeBallVelocityStretch } from '../jellyMotion';
 import {
-  drawCachedGlow as drawGlow,
+  drawAdditiveGlow,
   drawCachedRingGlow as drawRingGlow,
   drawCachedSparkle as drawSparkle,
   type OffscreenGlowCache,
@@ -151,13 +151,17 @@ export function renderBall(
 
   // Soft outer aura (restrained alpha when multiple buffs stack so steel ball body stays razor crisp)
   const buffStackCount =
+    (isWizardBall ? 1 : 0) +
     (enchantKind ? 1 : 0) +
     (tempered ? 1 : 0) +
     (hasRampSurge ? 1 : 0) +
-    (hasDivertedStrike ? 1 : 0);
-  const auraRestraint = buffStackCount >= 2 ? 0.78 : 1;
+    (hasDivertedStrike ? 1 : 0) +
+    (ball.ballistaShotTimer > 0 ? 1 : 0) +
+    (ball.saucerChargeTimer > 0 ? 1 : 0) +
+    (hasCampPrepBuff ? 1 : 0);
+  const auraRestraint = buffStackCount >= 3 ? 0.68 : buffStackCount >= 2 ? 0.8 : 1;
 
-  drawGlow(
+  drawAdditiveGlow(
     ctx,
     glowCache,
     ball.x,
@@ -177,21 +181,21 @@ export function renderBall(
     ball.radius *
       zScale *
       (isWizardBall
-        ? 2.75
+        ? 2.65
         : enchantColor || ball.ballistaShotTimer > 0
-          ? 2.55
+          ? 2.45
           : isPrismatic || hasRampSurge || hasDivertedStrike
-            ? 2.3
-            : 2.0),
+            ? 2.25
+            : 1.95),
     (isWizardBall
-      ? 0.54
+      ? 0.48
       : enchantColor || ball.ballistaShotTimer > 0
-        ? 0.48
+        ? 0.42
         : isPrismatic
-          ? 0.44
+          ? 0.38
           : hasRampSurge || hasDivertedStrike
-            ? 0.38
-            : 0.32) * auraRestraint,
+            ? 0.34
+            : 0.28) * auraRestraint,
   );
   if (isWizardBall || enchantColor || isPrismatic || isExtraBall || isGhost) {
     drawRingGlow(
@@ -530,31 +534,31 @@ export function renderBall(
   }
 
   if (!isGhost) {
-    // Crisp thin inner warm-bright specular rim ring
+    // Crisp ultra-thin inner warm-bright specular rim ring
     ctx.beginPath();
-    ctx.arc(0, 0, r - 0.85, 0, Math.PI * 2);
-    ctx.lineWidth = 1.45;
+    ctx.arc(0, 0, r - 0.75, 0, Math.PI * 2);
+    ctx.lineWidth = 1.05;
     ctx.strokeStyle = enchantColor
       ? hexToRgba(enchantColor, 0.9)
       : tableNumber === 2
         ? 'rgba(255, 214, 114, 0.92)'
-        : 'rgba(255, 210, 108, 0.86)';
+        : 'rgba(255, 210, 108, 0.84)';
     ctx.stroke();
   }
 
   // Bottom-right dynamic environmental bounce rim accent (shifts color/intensity near lit lamps/braziers/bumpers)
   ctx.beginPath();
   ctx.arc(0, 0, r - 1.15, 0.06 * Math.PI, 0.58 * Math.PI);
-  ctx.lineWidth = 1.7 + dynamicBounceIntensity * 0.65;
+  ctx.lineWidth = 1.55 + dynamicBounceIntensity * 0.55;
   ctx.lineCap = 'round';
   ctx.strokeStyle = hexToRgba(dynamicBounceColor, 0.72 + dynamicBounceIntensity * 0.26);
   ctx.stroke();
 
-  // Crisp warm-dark machined outer metallic edge for unmistakable figure-ground separation
+  // Ultra-thin high-contrast machined dark outer edge for unmistakable separation against Table 2 crystal
   ctx.beginPath();
-  ctx.arc(0, 0, r + 0.3, 0, Math.PI * 2);
-  ctx.lineWidth = 1.65;
-  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.72) : 'rgba(18, 12, 16, 0.92)';
+  ctx.arc(0, 0, r + 0.2, 0, Math.PI * 2);
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = isGhost ? hexToRgba(theme.accentBright, 0.72) : 'rgba(14, 10, 16, 0.94)';
   ctx.stroke();
 
   // 5. Sharp miniature studio softbox specular highlight at top-left

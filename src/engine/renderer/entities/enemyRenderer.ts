@@ -7,12 +7,7 @@ import {
   drawMiniaturePedestal,
   getChargeGaugeColor,
 } from '../miniaturePrimitives';
-import {
-  drawAdditiveGlow,
-  drawCachedGlow as drawGlow,
-  drawCachedRingGlow as drawRingGlow,
-  type OffscreenGlowCache,
-} from '../offscreenCache';
+import { drawAdditiveGlow, type OffscreenGlowCache } from '../offscreenCache';
 import {
   drawBeveledMetalBase,
   drawPlayfieldInsert,
@@ -146,7 +141,7 @@ export function renderCaptureProjectile(
   const x = proj.startX + (proj.endX - proj.startX) * t;
   const y = proj.startY + (proj.endY - proj.startY) * t - Math.sin(t * Math.PI) * 18;
 
-  drawGlow(ctx, glowCache, x, y, '#ff7eb6', 22, 0.7);
+  drawAdditiveGlow(ctx, glowCache, x, y, '#ff7eb6', 22, 0.56);
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
@@ -405,17 +400,18 @@ export function renderEnemy(
 
   // 1. Restrained additive base auras (zero shadowBlur)
   if (isLockedCaptureTarget) {
-    drawGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.3, 0.52);
-    drawRingGlow(
-      ctx,
-      glowCache,
-      enemy.x,
-      enemy.y,
-      '#ff7eb6',
-      r + 6 + Math.sin(elapsedSeconds * 6) * 2,
-      0.55,
-      2.2,
-    );
+    drawAdditiveGlow(ctx, glowCache, enemy.x, enemy.y, '#ff7eb6', r * 2.25, 0.42);
+    const lockR = r + 6 + Math.sin(elapsedSeconds * 6) * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(enemy.x, enemy.y, lockR, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 126, 182, 0.28)';
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 186, 218, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
   }
   if (enemy.isBoss) {
     const rage = hpRatio <= 0.33;
@@ -581,7 +577,7 @@ export function renderEnemy(
               : '#7df7c8';
       renderBossDamageCracks(ctx, r * 0.92, hpRatio, crackCore, elapsedSeconds);
     } else if (enemy.isElite && hpRatio <= 0.35) {
-      renderBossDamageCracks(ctx, r * 0.72, 0.5, theme.accent, elapsedSeconds);
+      renderBossDamageCracks(ctx, r * 0.72, hpRatio, theme.accent, elapsedSeconds);
     }
   } else if (enemy.isChest || enemy.shape === 'chest') {
     renderMimicFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);

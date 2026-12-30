@@ -244,11 +244,11 @@ textarea,
     opacity: 0.78;
   }
   75% {
-    transform: scale(1.12, 1.24);
+    transform: scale(1.06, 1.09);
     opacity: 0;
   }
   100% {
-    transform: scale(1.12, 1.24);
+    transform: scale(1.06, 1.09);
     opacity: 0;
   }
 }

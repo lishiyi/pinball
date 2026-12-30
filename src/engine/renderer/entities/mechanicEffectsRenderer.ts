@@ -37,12 +37,15 @@ export function renderMyceliumRing(
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
   bellowsBoostTimer = 0,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const charge = visual.charge ?? 0;
   const maxCharge = Math.max(1, visual.maxCharge ?? 3);
   const r = visual.radius;
   const theme = visual.theme ?? 'mycelium';
   const artTheme = getTableArtTheme(tableNumber);
+  const sample = (id: string, target: number) =>
+    sampleIncandescent ? sampleIncandescent(id, target) : target;
   const primaryColor =
     theme === 'vortex'
       ? '#c490ff'
@@ -55,12 +58,15 @@ export function renderMyceliumRing(
   if (theme === 'bellows') {
     const boostActive = bellowsBoostTimer > 0;
     const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * (boostActive ? 9.5 : 3.6));
-    const intensity = Math.min(
-      1,
-      0.16 + (charge / maxCharge) * 0.58 + visual.pulse * 0.35 + (boostActive ? 0.35 : 0),
+    const intensity = sample(
+      'bellows-core-glow',
+      Math.min(
+        1,
+        0.16 + (charge / maxCharge) * 0.58 + visual.pulse * 0.35 + (boostActive ? 0.35 : 0),
+      ),
     );
 
-    if (charge > 0 || visual.pulse > 0.05 || boostActive) {
+    if (intensity > 0.16 || boostActive) {
       drawAdditiveGlow(
         ctx,
         glowCache,
@@ -68,7 +74,7 @@ export function renderMyceliumRing(
         visual.y,
         boostActive ? '#ffd166' : '#ff8c2e',
         r * (boostActive ? 2.55 : 2.15),
-        Math.min(0.65, 0.16 + intensity * 0.36 + breathe * 0.1),
+        Math.min(0.65, 0.12 + intensity * 0.38 + breathe * 0.1),
       );
     }
 
@@ -82,7 +88,7 @@ export function renderMyceliumRing(
       rivetCount: 4,
       rivetRadius: 1.65,
       rivetOffset: r - 0.6,
-      lit: boostActive || charge > 0,
+      lit: boostActive || charge > 0 || intensity > 0.4,
       outerLip: 2.6,
     });
 
@@ -92,7 +98,7 @@ export function renderMyceliumRing(
     ctx.fillStyle = '#120d0c';
     ctx.fill();
 
-    // 2. Three backlit sector furnace hearth light-panes (1 -> 2 -> 3) with prism ribs
+    // 2. Three backlit sector furnace hearth light-panes (1 -> 2 -> 3) with ~100ms thermal afterglow & prism ribs
     const segSpan = (Math.PI * 2) / maxCharge;
     const gap = 0.18;
     const paneOuterR = r - 3.6;
@@ -101,42 +107,52 @@ export function renderMyceliumRing(
       const a0 = -Math.PI / 2 + i * segSpan + gap * 0.5;
       const a1 = -Math.PI / 2 + (i + 1) * segSpan - gap * 0.5;
       const aMid = (a0 + a1) * 0.5;
-      const isLit = i < charge || boostActive;
+      const rawPane = boostActive ? 0.85 + breathe * 0.15 : i < charge ? 0.94 : 0.08;
+      const paneLvl = sample(`bellows-pane-${i}`, rawPane);
 
       ctx.beginPath();
       ctx.arc(0, 0, paneOuterR, a0, a1);
       ctx.arc(0, 0, paneInnerR, a1, a0, true);
       ctx.closePath();
 
-      const paneGrad = ctx.createRadialGradient(
-        Math.cos(aMid) * (paneInnerR + 4),
-        Math.sin(aMid) * (paneInnerR + 4),
-        1,
-        0,
-        0,
-        paneOuterR,
-      );
-      if (isLit) {
+      // Always paint dark frosted amber base first so incandescent decay blends smoothly
+      ctx.fillStyle = 'rgba(26, 15, 14, 0.9)';
+      ctx.fill();
+
+      if (paneLvl > 0.08) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, paneLvl);
+        const paneGrad = ctx.createRadialGradient(
+          Math.cos(aMid) * (paneInnerR + 4),
+          Math.sin(aMid) * (paneInnerR + 4),
+          1,
+          0,
+          0,
+          paneOuterR,
+        );
         paneGrad.addColorStop(0, '#fff7d8');
         paneGrad.addColorStop(0.35, boostActive ? '#ffd166' : '#ff9f43');
         paneGrad.addColorStop(0.85, '#c94a14');
         paneGrad.addColorStop(1, '#5e1e0a');
-      } else {
-        paneGrad.addColorStop(0, 'rgba(92, 44, 24, 0.34)');
-        paneGrad.addColorStop(1, 'rgba(18, 12, 14, 0.86)');
+        ctx.fillStyle = paneGrad;
+        ctx.fill();
+        ctx.restore();
       }
-      ctx.fillStyle = paneGrad;
-      ctx.fill();
-      ctx.strokeStyle = isLit ? 'rgba(255, 224, 150, 0.55)' : 'rgba(8, 6, 10, 0.85)';
+
+      ctx.strokeStyle =
+        paneLvl > 0.2 ? hexToRgba('#ffe096', 0.2 + paneLvl * 0.42) : 'rgba(8, 6, 10, 0.85)';
       ctx.lineWidth = 1.0;
       ctx.stroke();
 
-      // Subtle prism scatter rib inside each hearth pane
+      // 3 fine molded prism diffraction ribs inside each furnace hearth pane
+      ctx.strokeStyle = `rgba(255, 250, 232, ${(0.08 + paneLvl * 0.36).toFixed(3)})`;
+      ctx.lineWidth = 0.7;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(aMid) * (paneInnerR + 1), Math.sin(aMid) * (paneInnerR + 1));
-      ctx.lineTo(Math.cos(aMid) * (paneOuterR - 1.5), Math.sin(aMid) * (paneOuterR - 1.5));
-      ctx.strokeStyle = isLit ? 'rgba(255, 250, 232, 0.42)' : 'rgba(255, 220, 180, 0.08)';
-      ctx.lineWidth = 0.75;
+      for (let rib = 0; rib < 3; rib += 1) {
+        const ra = a0 + (a1 - a0) * (0.24 + rib * 0.26);
+        ctx.moveTo(Math.cos(ra) * (paneInnerR + 1.2), Math.sin(ra) * (paneInnerR + 1.2));
+        ctx.lineTo(Math.cos(ra) * (paneOuterR - 1.4), Math.sin(ra) * (paneOuterR - 1.4));
+      }
       ctx.stroke();
     }
 
@@ -823,6 +839,7 @@ export function renderEchoBumper(
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
+  smoothedPulse?: number,
 ): void {
   const artTheme = getTableArtTheme(tableNumber);
   const theme = getTableThemeColors(tableNumber);
@@ -831,6 +848,7 @@ export function renderEchoBumper(
   const breathe = 0.5 + 0.5 * Math.sin(elapsedSeconds * 7.2 + echo.x * 0.1);
   const r = echo.radius;
   const fadeAlpha = Math.min(1, ttlFrac * 2.5 + 0.25);
+  const glowPulse = smoothedPulse !== undefined ? Math.max(echo.pulse, smoothedPulse) : echo.pulse;
 
   drawAdditiveGlow(
     ctx,
@@ -839,7 +857,7 @@ export function renderEchoBumper(
     echo.y,
     theme.primary,
     r * 2.2,
-    (0.22 + breathe * 0.14 + echo.pulse * 0.36) * fadeAlpha,
+    (0.22 + breathe * 0.14 + glowPulse * 0.36) * fadeAlpha,
   );
 
   // Bottom-right contact shadow
@@ -1056,6 +1074,9 @@ export function renderPickupMote(
     vr * 2.35,
     0.26 * blink,
   );
+
+  // Subtle ground contact shadow beneath floating pickup (scales inversely with bob height)
+  drawContactShadowEllipse(ctx, mote.x, mote.y + vr * 0.85, vr * 0.78, vr * 0.38, 0.26 * blink);
 
   ctx.save();
   ctx.translate(mote.x, mote.y + bobY);

@@ -347,28 +347,18 @@ export function renderPinballFrame(
     }
   }
 
+  const sampleLamp = (id: string, target: number) => realism.sampleIncandescent(id, target);
+  const emitGi = (x: number, y: number, color: string, radius: number, alpha: number) =>
+    realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha);
+
   // Lower-deck embedded Shot-Lane Dynamic Highlights, Center Dungeon Progress Ring,
   // Rank Star Medallion, Pet Ball-Save Insert & Cross-Shot Combo Chevron Inserts
   if (layout.isTwinDeck) {
-    renderDynamicShotLaneHighlights(ctx, sim, glowCache);
+    renderDynamicShotLaneHighlights(ctx, sim, glowCache, sampleLamp);
 
-    renderCenterDungeonProgressRing(
-      ctx,
-      sim,
-      glowCache,
-      (id, target) => realism.sampleIncandescent(id, target),
-      (x, y, color, radius, alpha) =>
-        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
-    );
+    renderCenterDungeonProgressRing(ctx, sim, glowCache, sampleLamp, emitGi);
 
-    renderMasterMatrixDynamic(
-      ctx,
-      sim,
-      glowCache,
-      (id, target) => realism.sampleIncandescent(id, target),
-      (x, y, color, radius, alpha) =>
-        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
-    );
+    renderMasterMatrixDynamic(ctx, sim, glowCache, sampleLamp, emitGi);
 
     renderRankFloorEmblem(
       ctx,
@@ -382,28 +372,18 @@ export function renderPinballFrame(
       sim.tableNumber,
     );
 
-    renderPetBallSaveInsert(
-      ctx,
-      sim,
-      glowCache,
-      (id, target) => realism.sampleIncandescent(id, target),
-      (x, y, color, radius, alpha) =>
-        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
-    );
+    renderPetBallSaveInsert(ctx, sim, glowCache, sampleLamp, emitGi);
 
     renderComboShotInserts(
       ctx,
       sim.comboShotTarget,
       sim.elapsedSeconds,
       sim.tableNumber,
-      (id, target) => realism.sampleIncandescent(id, target),
-      (x, y, color, radius, alpha) =>
-        realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
+      sampleLamp,
+      emitGi,
     );
 
-    renderRampEntranceInserts(ctx, layout, sim, glowCache, (id, target) =>
-      realism.sampleIncandescent(id, target),
-    );
+    renderRampEntranceInserts(ctx, layout, sim, glowCache, sampleLamp);
   }
 
   // Animated launch-lane chevron inserts when ball is staged for launch
@@ -543,7 +523,7 @@ export function renderPinballFrame(
         glowCache,
         sim.tableNumber,
         sim.elapsedSeconds,
-        (id, target) => realism.sampleIncandescent(id, target),
+        sampleLamp,
         sim.leaderElement,
         sim.leaderColor,
       );
@@ -607,9 +587,14 @@ export function renderPinballFrame(
         glowCache,
         sim.tableNumber,
         sim.bellowsBoostTimer,
+        sampleLamp,
       );
     } else if (vis.type === 'guard-post') {
-      renderGuardPost(ctx, vis, glowCache, sim.tableNumber, sim.elapsedSeconds);
+      const smoothedGuard = realism.sampleIncandescent(
+        vis.id,
+        vis.lit ? 0.85 + vis.pulse * 0.15 : vis.pulse,
+      );
+      renderGuardPost(ctx, vis, glowCache, sim.tableNumber, sim.elapsedSeconds, smoothedGuard);
     } else if (vis.type === 'prism-reflector') {
       renderPrismReflector(ctx, vis, glowCache);
     } else if (vis.type === 'star-wheel') {
@@ -676,7 +661,7 @@ export function renderPinballFrame(
           0.14 + smoothedAnvil * 0.14,
         );
       }
-      renderForgeAnvil(ctx, vis, glowCache, sim.elapsedSeconds, smoothedAnvil);
+      renderForgeAnvil(ctx, vis, glowCache, sim.elapsedSeconds, smoothedAnvil, sampleLamp);
     }
   }
   if (layout.campHole) {
@@ -743,7 +728,9 @@ export function renderPinballFrame(
     renderPickupMote(ctx, sim.pickupMotes[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
   }
   for (let i = 0; i < sim.echoBumpers.length; i += 1) {
-    renderEchoBumper(ctx, sim.echoBumpers[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
+    const echo = sim.echoBumpers[i]!;
+    const smoothedEcho = realism.sampleIncandescent(`echo-${echo.id}`, echo.pulse);
+    renderEchoBumper(ctx, echo, sim.elapsedSeconds, glowCache, sim.tableNumber, smoothedEcho);
   }
 
   // 3c. Upcoming wave summon warning halos during the 1.8s wave transition buffer
@@ -798,7 +785,15 @@ export function renderPinballFrame(
   }
 
   // 5. Plunger & Lower + Upper Flippers
-  renderPlunger(ctx, layout.launchLane, world.plunger, world.ball.atPlungerRest, sim.tableNumber);
+  renderPlunger(
+    ctx,
+    layout.launchLane,
+    world.plunger,
+    world.ball.atPlungerRest,
+    sim.tableNumber,
+    glowCache,
+    sampleLamp,
+  );
   renderFlipper(ctx, world.flippers.left, sim.tableNumber);
   renderFlipper(ctx, world.flippers.right, sim.tableNumber);
   if (world.flippers.upperLeft) renderFlipper(ctx, world.flippers.upperLeft, sim.tableNumber);
@@ -813,6 +808,7 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       sim.tableNumber,
       glowCache,
+      sampleLamp,
     );
   }
 
@@ -825,6 +821,7 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       sim.tableNumber,
       glowCache,
+      sampleLamp,
     );
   }
 
@@ -837,6 +834,7 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       sim.tableNumber,
       glowCache,
+      sampleLamp,
     );
   }
 
@@ -950,7 +948,7 @@ export function renderPinballFrame(
     } else {
       renderElevatedRampOverLayer(ctx, layout);
     }
-    renderRampGantryLights(ctx, layout, sim, glowCache);
+    renderRampGantryLights(ctx, layout, sim, glowCache, sampleLamp);
   }
 
   // 7. World-space playfield particles, shockwaves & ultimate ceremony flash

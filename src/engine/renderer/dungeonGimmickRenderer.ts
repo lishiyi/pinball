@@ -5,7 +5,6 @@ import { computeBumperJellyScale } from './jellyMotion';
 import {
   drawAdditiveGlow,
   drawCachedGlow,
-  drawCachedRingGlow,
   drawCachedSparkle,
   type OffscreenGlowCache,
 } from './offscreenCache';
@@ -18,6 +17,7 @@ import {
   drawRotatingRuneSegments,
   drawSolidProgressArc,
   getTableArtTheme,
+  getTableRivetColors,
   hexToRgba,
   LIGHT_DIR_X,
   LIGHT_DIR_Y,
@@ -26,6 +26,43 @@ import {
   SHADOW_OFFSET_Y,
   traceRegularPolygon,
 } from './playfieldInserts';
+
+const BRAZIER_COALS = [
+  { cx: -3.2, cy: 2.2, rx: 2.4, ry: 1.55 },
+  { cx: 2.9, cy: 2.4, rx: 2.2, ry: 1.45 },
+  { cx: 0.1, cy: 3.5, rx: 2.5, ry: 1.35 },
+] as const;
+
+const SPORE_MOSS_SPOTS = [
+  { a: -2.45, rx: 4.0, ry: 2.1 },
+  { a: 0.65, rx: 3.6, ry: 2.0 },
+] as const;
+
+const HEX_UNIT_COS = [1, 0.5, -0.5, -1, -0.5, 0.5] as const;
+const HEX_UNIT_SIN = [0, 0.8660254, 0.8660254, 0, -0.8660254, -0.8660254] as const;
+
+function drawPulseShockRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  alpha: number,
+  lineWidth = 2.0,
+): void {
+  if (alpha <= 0.02 || radius <= 1) return;
+  const a = Math.max(0, Math.min(1, alpha));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(color, a * 0.4);
+  ctx.lineWidth = lineWidth * 2.1;
+  ctx.stroke();
+  ctx.strokeStyle = hexToRgba(color, a * 0.92);
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+  ctx.restore();
+}
 
 export type GimmickTagTone = 'buff' | 'loot' | 'trap' | 'trap-urgent' | 'muted';
 
@@ -148,14 +185,14 @@ export function renderPressurePlate(
   ctx.fillStyle = '#0c0913';
   ctx.fill();
 
-  // Seam breathing backlight when ready / crisp flash when triggered
-  if (lit || pulse > 0.08) {
+  // Seam breathing backlight when ready / crisp flash when triggered (~100ms incandescent decay)
+  if (glowLevel > 0.08) {
     traceRegularPolygon(ctx, 8, cavityR - 0.3, Math.PI / 8);
     ctx.strokeStyle = hexToRgba(
       pulse > 0.18 ? theme.accentBright : readyColor,
-      Math.min(0.95, (lit ? 0.42 + breathe * 0.34 : 0) + pulse * 0.72),
+      Math.min(0.95, glowLevel * 0.82 + pulse * 0.35),
     );
-    ctx.lineWidth = 2.1 + pulse * 1.1;
+    ctx.lineWidth = 1.6 + glowLevel * 0.8 + pulse * 0.9;
     ctx.stroke();
   }
 
@@ -206,7 +243,7 @@ export function renderPressurePlate(
 
   // Stone slab bevel body
   const slabGrad = ctx.createLinearGradient(-slabR, -slabR, slabR, slabR);
-  slabGrad.addColorStop(0, lit ? stoneTop : stoneMid);
+  slabGrad.addColorStop(0, glowLevel > 0.28 ? stoneTop : stoneMid);
   slabGrad.addColorStop(0.55, stoneMid);
   slabGrad.addColorStop(1, stoneBot);
   traceRegularPolygon(ctx, 8, slabR, Math.PI / 8);
@@ -219,18 +256,19 @@ export function renderPressurePlate(
   // Top-left 1px bright stone chamfer ridge & bottom-right recessed inner shadow
   ctx.beginPath();
   ctx.arc(0, 0, slabR - 1.0, Math.PI * 0.96, Math.PI * 1.56);
-  ctx.strokeStyle = lit ? 'rgba(255, 250, 238, 0.45)' : 'rgba(255, 250, 238, 0.18)';
+  ctx.strokeStyle = `rgba(255, 250, 238, ${(0.18 + Math.min(1, glowLevel) * 0.28).toFixed(3)})`;
   ctx.lineWidth = 1.1;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Engraved recessed crossbow-bolt relief on the stone face
+  // Engraved recessed crossbow-bolt relief on the stone face (smooth ~100ms thermal fade)
   ctx.save();
-  const reliefGlow = lit ? 0.72 + breathe * 0.25 : 0.24;
+  const reliefGlow = Math.min(1, 0.24 + glowLevel * 0.72);
   const grooveCol = 'rgba(10, 7, 16, 0.78)';
-  const runeCol = lit
-    ? hexToRgba(pulse > 0.2 ? theme.accentBright : readyColor, reliefGlow)
-    : 'rgba(198, 194, 210, 0.34)';
+  const runeCol =
+    glowLevel > 0.14
+      ? hexToRgba(pulse > 0.2 ? theme.accentBright : readyColor, reliefGlow)
+      : 'rgba(198, 194, 210, 0.34)';
 
   // Carved shadow groove slightly offset up-left for recessed chisel depth
   ctx.lineCap = 'round';
@@ -508,12 +546,19 @@ export function renderBrazier(
   }
 
   // 4 forged corner claw rivets (antique bronze on Table 4)
-  const rLight = tableNumber === 4 ? '#d97736' : lit ? theme.metalHighlight : theme.metalLight;
-  const rDark = tableNumber === 4 ? '#5c2a12' : theme.metalDark;
-  const rHi = tableNumber === 4 ? '#ffd166' : theme.metalHighlight;
+  const rivet = getTableRivetColors(theme);
+  const rLight = tableNumber === 4 ? rivet.light : lit ? theme.metalHighlight : rivet.light;
   for (let i = 0; i < 4; i += 1) {
     const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-    drawMetalRivet(ctx, Math.cos(a) * (r + 1.3), Math.sin(a) * (r + 1.3), 2.1, rLight, rDark, rHi);
+    drawMetalRivet(
+      ctx,
+      Math.cos(a) * (r + 1.3),
+      Math.sin(a) * (r + 1.3),
+      2.1,
+      rLight,
+      rivet.dark,
+      rivet.highlight,
+    );
   }
 
   // Deep recessed cauldron basin using shared RecessedWell lighting
@@ -547,13 +592,8 @@ export function renderBrazier(
     ctx.fillStyle = hexToRgba(flameOuter, 0.65);
     ctx.fill();
   }
-  const coals = [
-    { cx: -3.2, cy: 2.2, rx: 2.4, ry: 1.55 },
-    { cx: 2.9, cy: 2.4, rx: 2.2, ry: 1.45 },
-    { cx: 0.1, cy: 3.5, rx: 2.5, ry: 1.35 },
-  ];
-  for (let i = 0; i < coals.length; i += 1) {
-    const c = coals[i]!;
+  for (let i = 0; i < BRAZIER_COALS.length; i += 1) {
+    const c = BRAZIER_COALS[i]!;
     ctx.beginPath();
     ctx.ellipse(c.cx, c.cy, c.rx, c.ry, 0, 0, Math.PI * 2);
     ctx.fillStyle = lit ? '#221c24' : '#2e2b34';
@@ -626,9 +666,9 @@ export function renderBrazier(
     });
   }
 
-  // Brief ignition flash ring when lit or when 3-brazier enchant triggers
+  // Brief ignition flash ring when lit or when 3-brazier enchant triggers (cache-free shock ring)
   if (pulse > 0.14) {
-    drawCachedRingGlow(ctx, glowCache, 0, 0, flameMid, r + 3 + pulse * 7, pulse * 0.75, 2.0);
+    drawPulseShockRing(ctx, 0, 0, r + 3 + pulse * 7, flameMid, pulse * 0.75, 1.8);
   }
 
   ctx.restore();
@@ -795,11 +835,10 @@ export function renderDungeonChest(
     ctx.lineCap = 'round';
     ctx.stroke();
 
-    // Recessed corner rivets
-    const rLight = tableNumber === 4 ? '#d97736' : theme.metalLight;
-    const rDark = tableNumber === 4 ? '#5c2a12' : theme.metalDark;
-    drawMetalRivet(ctx, -w * 0.36 + 1.7, h * 0.36, 1.35, rLight, rDark);
-    drawMetalRivet(ctx, w * 0.36 - 1.7, h * 0.36, 1.35, rLight, rDark);
+    // Recessed corner rivets (antique bronze on Table 4)
+    const rivet = getTableRivetColors(theme);
+    drawMetalRivet(ctx, -w * 0.36 + 1.7, h * 0.36, 1.35, rivet.light, rivet.dark, rivet.highlight);
+    drawMetalRivet(ctx, w * 0.36 - 1.7, h * 0.36, 1.35, rivet.light, rivet.dark, rivet.highlight);
   }
 
   // Progressive glowing golden light seeping from lid seam (intensifies 3 -> 2 -> 1)
@@ -986,7 +1025,7 @@ export function renderSporeGeyser(
   ctx.stroke();
   ctx.restore();
 
-  // 6 glowing bioluminescent grate pores around the nozzle (pulse gently during charge)
+  // 6 recessed glowing bioluminescent grate pores around the nozzle (pulse gently during charge)
   const poreAlpha = erupting ? 0.92 : 0.25 + prog * 0.55 + breathe * 0.16;
   for (let i = 0; i < 6; i += 1) {
     const a = (i * Math.PI) / 3 + Math.PI / 6;
@@ -994,18 +1033,18 @@ export function renderSporeGeyser(
     const py = Math.sin(a) * (r * 0.52);
     const pr = erupting ? 2.4 : 1.7 + prog * 0.85;
     ctx.beginPath();
+    ctx.arc(px, py, pr + 0.8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(6, 12, 9, 0.82)';
+    ctx.fill();
+    ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
     ctx.fillStyle = hexToRgba(erupting ? '#d8ffea' : '#5bd1a4', Math.min(1, poreAlpha));
     ctx.fill();
   }
 
   // Moss cushions & 4 bronze dome rivets on the outer collar
-  const mossSpots = [
-    { a: -2.45, rx: 4.0, ry: 2.1 },
-    { a: 0.65, rx: 3.6, ry: 2.0 },
-  ];
-  for (let i = 0; i < mossSpots.length; i += 1) {
-    const m = mossSpots[i]!;
+  for (let i = 0; i < SPORE_MOSS_SPOTS.length; i += 1) {
+    const m = SPORE_MOSS_SPOTS[i]!;
     ctx.save();
     ctx.rotate(m.a);
     ctx.translate(r + 0.4, 0);
@@ -1100,7 +1139,7 @@ export function renderPrismTurret(
     0.22 + breath * 0.1 + glowLvl * 0.42,
   );
   if (pulse > 0.08) {
-    drawCachedRingGlow(ctx, glowCache, x, y, '#d8f9ff', r + 4 + pulse * 10, pulse * 0.72, 2.0);
+    drawPulseShockRing(ctx, x, y, r + 4 + pulse * 10, '#d8f9ff', pulse * 0.72, 1.9);
   }
 
   ctx.save();
@@ -1137,20 +1176,17 @@ export function renderPrismTurret(
 
   ctx.scale(jelly.sx, jelly.sy);
 
-  // 3. Rotating 6-sided faceted crystal pillar with dynamic top-left 35° light reflection per facet
+  // 3. Rotating 6-sided faceted crystal pillar with dynamic top-left 35° light reflection per facet (zero heap alloc)
   ctx.save();
   ctx.rotate(angle);
 
   const hexR = r - 0.5;
-  const pts: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < 6; i += 1) {
-    const a = (i * Math.PI) / 3;
-    pts.push({ x: Math.cos(a) * hexR, y: Math.sin(a) * hexR });
-  }
-
-  for (let i = 0; i < 6; i += 1) {
-    const pA = pts[i]!;
-    const pB = pts[(i + 1) % 6]!;
+    const next = (i + 1) % 6;
+    const ax = HEX_UNIT_COS[i]! * hexR;
+    const ay = HEX_UNIT_SIN[i]! * hexR;
+    const bx = HEX_UNIT_COS[next]! * hexR;
+    const by = HEX_UNIT_SIN[next]! * hexR;
     const worldFacetAngle = angle + ((i + 0.5) * Math.PI) / 3;
     const ndotl = Math.cos(worldFacetAngle) * LIGHT_DIR_X + Math.sin(worldFacetAngle) * LIGHT_DIR_Y;
     const shade = Math.max(0, Math.min(1, 0.5 + ndotl * 0.55 + glowLvl * 0.32));
@@ -1164,8 +1200,8 @@ export function renderPrismTurret(
 
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(pA.x, pA.y);
-    ctx.lineTo(pB.x, pB.y);
+    ctx.lineTo(ax, ay);
+    ctx.lineTo(bx, by);
     ctx.closePath();
     ctx.fillStyle = facetColor;
     ctx.fill();
@@ -1175,20 +1211,20 @@ export function renderPrismTurret(
   ctx.strokeStyle = 'rgba(255, 190, 232, 0.68)';
   ctx.lineWidth = 1.0;
   for (let i = 0; i < 3; i += 1) {
-    const pA = pts[i]!;
-    const pB = pts[i + 3]!;
+    const opp = i + 3;
     ctx.beginPath();
-    ctx.moveTo(pA.x * 0.86, pA.y * 0.86);
-    ctx.lineTo(pB.x * 0.86, pB.y * 0.86);
+    ctx.moveTo(HEX_UNIT_COS[i]! * hexR * 0.86, HEX_UNIT_SIN[i]! * hexR * 0.86);
+    ctx.lineTo(HEX_UNIT_COS[opp]! * hexR * 0.86, HEX_UNIT_SIN[opp]! * hexR * 0.86);
     ctx.stroke();
   }
 
   // Frosted crystal bevel edge
   ctx.beginPath();
   for (let i = 0; i < 6; i += 1) {
-    const p = pts[i]!;
-    if (i === 0) ctx.moveTo(p.x, p.y);
-    else ctx.lineTo(p.x, p.y);
+    const px = HEX_UNIT_COS[i]! * hexR;
+    const py = HEX_UNIT_SIN[i]! * hexR;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
   }
   ctx.closePath();
   ctx.strokeStyle = '#e8faff';
@@ -1256,7 +1292,7 @@ export function renderGravityWell(
 
   drawAdditiveGlow(ctx, glowCache, x, y, '#c490ff', outerR * 0.96, 0.16 + glowLvl * 0.24);
   if (pulse > 0.08) {
-    drawCachedRingGlow(ctx, glowCache, x, y, '#ffe599', coreR + 6 + pulse * 18, pulse * 0.72, 2.2);
+    drawPulseShockRing(ctx, x, y, coreR + 6 + pulse * 18, '#ffe599', pulse * 0.72, 2.0);
   }
 
   ctx.save();
@@ -1431,8 +1467,10 @@ export function renderForgeAnvil(
   glowCache: OffscreenGlowCache,
   elapsedSeconds = 0,
   smoothedGlow?: number,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const theme = getTableArtTheme(4);
+  const rivet = getTableRivetColors(theme);
   const { x, y, radius: r, pulse } = vis;
   const heat = Math.max(0, Math.min(3, vis.charge ?? 0));
   const jelly = computeBumperJellyScale(pulse, 0.22);
@@ -1453,15 +1491,14 @@ export function renderForgeAnvil(
     );
   }
   if (pulse > 0.08 || heat >= 2) {
-    drawCachedRingGlow(
+    drawPulseShockRing(
       ctx,
-      glowCache,
       x,
       y,
-      '#ffd166',
       r + 3.5 + pulse * 9,
+      '#ffd166',
       Math.max(pulse * 0.78, heat >= 2 ? 0.24 + highFreq * 0.24 : 0),
-      2.2,
+      2.0,
     );
   }
 
@@ -1568,14 +1605,16 @@ export function renderForgeAnvil(
   // Hardy-hole square recess on right flat heel & antique bronze anvil foot flange rivets
   ctx.fillStyle = '#121317';
   ctx.fillRect(r * 0.42, -r * 0.36, 2.6, 2.2);
-  drawMetalRivet(ctx, -r * 0.5, r * 0.48, 1.3, '#d97736', '#5c2a12', '#ffd166');
-  drawMetalRivet(ctx, r * 0.5, r * 0.48, 1.3, '#d97736', '#5c2a12', '#ffd166');
+  drawMetalRivet(ctx, -r * 0.5, r * 0.48, 1.3, rivet.light, rivet.dark, rivet.highlight);
+  drawMetalRivet(ctx, r * 0.5, r * 0.48, 1.3, rivet.light, rivet.dark, rivet.highlight);
 
-  // 3. Three physical recessed quenching heat lamp slots on front anvil waist (0 dark iron / 1 red-hot / 2 white-hot pulse)
+  // 3. Three physical recessed quenching heat lamp slots on front anvil waist (0 dark iron / 1 red-hot / 2 white-hot pulse + ~100ms thermal decay)
   for (let i = 0; i < 3; i += 1) {
     const sx = (i - 1) * 5.2;
     const sy = r * 0.24;
     const isLit = i < heat;
+    const rawSlot = isLit ? (heat >= 2 ? 0.72 + highFreq * 0.28 : 0.84) : pulse > 0.35 ? 0.55 : 0;
+    const slotLvl = sampleIncandescent ? sampleIncandescent(`anvil-slot-${i}`, rawSlot) : rawSlot;
 
     // Dark recessed iron slot bezel
     ctx.beginPath();
@@ -1583,23 +1622,44 @@ export function renderForgeAnvil(
     ctx.fillStyle = '#0e1014';
     ctx.fill();
 
-    // Inner quenching lamp lens
+    // Inner dark iron quench socket base
     ctx.beginPath();
     ctx.roundRect(sx - 1.65, sy - 1.35, 3.3, 2.7, 0.8);
-    if (isLit) {
-      ctx.fillStyle = heat >= 2 ? (highFreq > 0.5 ? '#fff8d6' : '#ffd166') : '#d94520';
-    } else {
-      ctx.fillStyle = '#202229';
-    }
+    ctx.fillStyle = '#202229';
     ctx.fill();
-    ctx.strokeStyle = isLit
-      ? heat >= 2
-        ? '#fff6cc'
-        : '#ff8c42'
-      : pulse > 0.35
-        ? 'rgba(255, 209, 102, 0.65)'
+
+    // Smooth incandescent radial quench filament overlay
+    if (slotLvl > 0.06) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, slotLvl);
+      const qGrad = ctx.createRadialGradient(sx - 0.3, sy - 0.3, 0.2, sx, sy, 2.1);
+      if (heat >= 2 || pulse > 0.35) {
+        qGrad.addColorStop(0, '#fffdf0');
+        qGrad.addColorStop(0.55, '#ffd166');
+        qGrad.addColorStop(1, '#ff7b24');
+      } else {
+        qGrad.addColorStop(0, '#ffd18c');
+        qGrad.addColorStop(0.5, '#e85224');
+        qGrad.addColorStop(1, '#7a1f0c');
+      }
+      ctx.fillStyle = qGrad;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Crisp recessed lens border & tiny top-left diagonal glass sheen
+    ctx.strokeStyle =
+      slotLvl > 0.25
+        ? hexToRgba(heat >= 2 ? '#fff6cc' : '#ff8c42', 0.35 + slotLvl * 0.6)
         : 'rgba(217, 119, 54, 0.4)';
     ctx.lineWidth = 0.65;
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 252, 240, ${(0.14 + slotLvl * 0.34).toFixed(3)})`;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(sx - 1.2, sy - 0.7);
+    ctx.lineTo(sx + 0.4, sy - 0.7);
     ctx.stroke();
   }
 

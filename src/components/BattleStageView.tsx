@@ -186,7 +186,7 @@ export function BattleStageView({
                   void audioEngine.unlock();
                   canvasHandleRef.current?.nudgeTable();
                 }}
-                className={`flex h-[46px] w-[44px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
+                className={`flex h-[46px] w-[42px] flex-col items-center justify-center rounded-xl border text-[10px] leading-tight font-extrabold transition-colors ${
                   !hud.atPlungerRest && hud.nudgeCooldown <= 0.05
                     ? 'border-[#ffbe55]/75 bg-gradient-to-b from-[#543a24] to-[#2e1e1c] text-[#ffcf78] shadow-[inset_0_1px_0_rgba(255,244,210,0.35),0_2px_0_#190f1e] active:scale-95'
                     : 'border-white/15 bg-[#261a30] text-[#f7ebd4]/45'
@@ -214,14 +214,14 @@ export function BattleStageView({
                         }
                       : undefined
                   }
-                  className={`support-medallion pointer-events-none flex shrink-0 flex-col items-center justify-center rounded-xl border px-1 py-0.5 transition-transform duration-150 ${
+                  className={`support-medallion pointer-events-none flex max-w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border px-1 py-0.5 transition-transform duration-150 ${
                     leftSupport.procActive
                       ? 'support-proc-pop bg-[#442d52] text-[#fff8ec]'
                       : 'border-[#8f7c9e]/45 bg-gradient-to-b from-[#3b2949] to-[#22162d] text-[#f7ebd4]/95'
                   }`}
                 >
                   <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
-                  <span className="mt-0.5 whitespace-nowrap text-[9.5px] font-extrabold leading-none tracking-tight">
+                  <span className="mt-0.5 max-w-full truncate text-[9.5px] font-extrabold leading-none tracking-tight">
                     {leftSupport.shortLabel}
                   </span>
                 </div>
@@ -236,7 +236,7 @@ export function BattleStageView({
                 {leaderCastable && (
                   <span
                     aria-hidden="true"
-                    className="ult-ready-ring pointer-events-none absolute -inset-1 rounded-[18px] border-2"
+                    className="ult-ready-ring pointer-events-none absolute -inset-0.5 rounded-[17px] border-2"
                     style={{ borderColor: leaderUlt.accentColor || '#ffe58f' }}
                   />
                 )}
@@ -251,7 +251,7 @@ export function BattleStageView({
                     void audioEngine.unlock();
                     canvasHandleRef.current?.triggerSkill();
                   }}
-                  className={`ult-bevel-shell sticker-btn relative flex h-[54px] w-[144px] items-center gap-1.5 overflow-hidden px-1.5 text-left transition-transform ${
+                  className={`ult-bevel-shell sticker-btn relative flex h-[54px] w-[150px] items-center gap-1.5 overflow-hidden px-1.5 text-left transition-transform ${
                     leaderCastable
                       ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
                       : leaderStandby
@@ -316,7 +316,7 @@ export function BattleStageView({
                         }}
                       />
                     </div>
-                    <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold">
+                    <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold">
                       <span className="truncate opacity-85">Lv.{leaderUlt.skillLevel}</span>
                       {leaderCastable ? (
                         <span className="rounded bg-[#23152a] px-1 py-px text-[9px] font-black leading-none text-[#ffe58f]">
@@ -364,14 +364,14 @@ export function BattleStageView({
                       }
                     : undefined
                 }
-                className={`support-medallion pointer-events-none flex shrink-0 flex-col items-center justify-center rounded-xl border px-1 py-0.5 transition-transform duration-150 ${
+                className={`support-medallion pointer-events-none flex max-w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border px-1 py-0.5 transition-transform duration-150 ${
                   rightSupport.procActive
                     ? 'support-proc-pop bg-[#442d52] text-[#fff8ec]'
                     : 'border-[#8f7c9e]/45 bg-gradient-to-b from-[#3b2949] to-[#22162d] text-[#f7ebd4]/95'
                 }`}
               >
                 <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
-                <span className="mt-0.5 whitespace-nowrap text-[9.5px] font-extrabold leading-none tracking-tight">
+                <span className="mt-0.5 max-w-full truncate text-[9.5px] font-extrabold leading-none tracking-tight">
                   {rightSupport.shortLabel}
                 </span>
               </div>
