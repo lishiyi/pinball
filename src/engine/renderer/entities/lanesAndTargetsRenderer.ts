@@ -202,8 +202,8 @@ export function renderDropTarget(
   const p0 = pts[0]!;
   const p1 = pts[1]!;
   const theme = getTableArtTheme(tableNumber);
-  const isUpper = visual.bank === 'upper-left' || visual.bank === 'upper-right';
-  const litColor = isUpper ? theme.accent : '#5bd1a4';
+  const rivet = getTableRivetColors(theme);
+  const litColor = theme.accent;
   const guidePulse = guided && !visual.lit ? 0.5 + 0.5 * Math.sin(elapsedSeconds * 11) : 0;
   const ledIntensity =
     smoothedGlow !== undefined ? smoothedGlow : visual.lit ? 0.95 : guidePulse * 0.85;
@@ -265,7 +265,7 @@ export function renderDropTarget(
   const frontSign = -Math.sin(angle) * nx + Math.cos(angle) * ny >= 0 ? 1 : -1;
 
   // Outer housing casing
-  ctx.fillStyle = '#181122';
+  ctx.fillStyle = tableNumber === 4 ? '#14161b' : '#181122';
   ctx.beginPath();
   ctx.roundRect(-halfLen - 1, -4.0, len + 2, 8.0, 2.2);
   ctx.fill();
@@ -280,8 +280,8 @@ export function renderDropTarget(
   ctx.fillStyle = faceColor;
   ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -0.2 : -2.8, len - 1, 3.0);
 
-  // Crisp metallic center clip rivet on top of target
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  // Crisp metallic center clip rivet on top of target (antique bronze on Table 4)
+  ctx.fillStyle = tableNumber === 4 ? rivet.light : 'rgba(255, 255, 255, 0.72)';
   ctx.fillRect(-2, -1.0, 4, 2.0);
   ctx.restore();
 
@@ -386,11 +386,11 @@ export function renderCampHole(
       : hexToRgba(ringColor, 0.42 + breathe * 0.44);
     ctx.stroke();
     if (isPrepReady) {
-      // Crisp cyan-gold accent counter-arc for clear full-HP Camp Prep distinction
+      // Crisp theme-accent counter-arc for clear full-HP Camp Prep distinction
       ctx.beginPath();
       ctx.arc(x, y, radius + 4.0, -Math.PI * 0.85, -Math.PI * 0.15);
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = hexToRgba('#5bd1a4', 0.48 + breathe * 0.36);
+      ctx.strokeStyle = hexToRgba(theme.accent, 0.52 + breathe * 0.36);
       ctx.stroke();
     }
   }

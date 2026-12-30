@@ -304,10 +304,52 @@ export function renderPressurePlate(
 
   ctx.restore();
 
-  // 4. Cooldown solid sector/arc recharge ring around recessed seam
+  // 4. Triggered radial crossbow-bolt spark volley feedback (zero shadowBlur, zero setLineDash)
+  if (pulse > 0.08) {
+    const p = Math.min(1, pulse);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i += 1) {
+      const a = -Math.PI * 0.75 + (i * Math.PI) / 2;
+      const d0 = r - 1.5 + (1 - p) * 9;
+      const d1 = d0 + 4.8 + p * 5.2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      ctx.beginPath();
+      ctx.moveTo(c * d0, s * d0);
+      ctx.lineTo(c * d1, s * d1);
+      ctx.strokeStyle = hexToRgba(i % 2 === 0 ? theme.accentBright : readyColor, p * 0.92);
+      ctx.lineWidth = 1.65;
+      ctx.stroke();
+
+      // Tiny arrow-bolt dart head at leading tip
+      const px = -s * 2.1;
+      const py = c * 2.1;
+      ctx.beginPath();
+      ctx.moveTo(c * (d1 + 2.4), s * (d1 + 2.4));
+      ctx.lineTo(c * (d1 - 1.2) + px, s * (d1 - 1.2) + py);
+      ctx.lineTo(c * (d1 - 1.2) - px, s * (d1 - 1.2) - py);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba('#fff7dc', p * 0.92);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 5. Cooldown solid sector/arc recharge ring around recessed seam (high-contrast charcoal track)
   if (!lit) {
     const progress = Math.max(0.02, 1 - cdFrac);
-    drawSolidProgressArc(ctx, 0, 0, r - 2.3, progress, hexToRgba(theme.secondary, 0.88), 1.8);
+    drawSolidProgressArc(
+      ctx,
+      0,
+      0,
+      r - 2.2,
+      progress,
+      hexToRgba(tableNumber === 4 ? '#ffd166' : theme.secondary, 0.92),
+      1.95,
+      'rgba(10, 8, 14, 0.86)',
+      3.3,
+    );
   }
 
   ctx.restore();
@@ -1455,10 +1497,12 @@ export function renderGravityWell(
 }
 
 /**
- * Renders Table 4's Quenching Forge Anvil (r=14) as a 3D miniature cast-iron horned anvil:
- * - Heavy dark basalt pedestal + beveled carbon-steel socket with 4 antique-bronze dome rivets
- * - Sculpted Left Pointed Horn (牛角尖) + Right Flat Heel (平肩) with top-left metallic highlight & side thickness
- * - 3 physical recessed quenching heat lamp slots on front waist (0 extinguished / 1 red-hot / 2 incandescent + sparks)
+ * Renders Table 4's Quenching Forge Anvil (r=14) as a sculpted 2.5D miniature cast-iron horned anvil:
+ * - Faceted dark basalt octagonal plinth + bottom-right contact shadow
+ * - Classic Left Pointed Horn (牛角尖) + Step + Broad Flat Working Table + Right Flat Heel + Pinched Waist
+ * - Brushed carbon-steel (#22252b–#4a4e57) body, top-left silver specular ridge, chamfered dark lip, 2 bronze rivets
+ * - 3 recessed quenching lamp slots in waist (0 cold matte / 1 warm ember + center face glow / 2 white-gold pulse + top heat shimmer)
+ * - 70–90ms elastic micro-squash recoil, directional top-left white-gold strike flash, and 6 flying molten-gold sparks
  * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderForgeAnvil(
@@ -1474,20 +1518,35 @@ export function renderForgeAnvil(
   const { x, y, radius: r, pulse } = vis;
   const heat = Math.max(0, Math.min(3, vis.charge ?? 0));
   const jelly = computeBumperJellyScale(pulse, 0.22);
+  // First ~90ms of 250ms pulse (pulse decays at 4/s -> pulse > 0.64) drives crisp elastic recoil & specular strike flash
+  const impactSnap = pulse > 0.64 ? Math.min(1, (pulse - 0.64) / 0.36) : 0;
+  const slamFlash = heat === 0 && pulse > 0.45 ? Math.min(1, (pulse - 0.45) / 0.55) : 0;
   const highFreq = 0.5 + 0.5 * Math.sin(elapsedSeconds * (heat >= 2 ? 15.5 : 4.2));
   const glowLvl =
     smoothedGlow !== undefined ? Math.max(smoothedGlow, pulse) : Math.min(1, heat / 2.5 + pulse);
 
-  // Heat-scaled additive molten bloom (stage 2 strongly telegraphs "next hit detonates!")
+  // 1. Heat-scaled additive molten bloom (Glow Sprite Cache 'lighter', zero shadowBlur)
   if (heat > 0 || pulse > 0.06 || glowLvl > 0.08) {
     drawAdditiveGlow(
       ctx,
       glowCache,
       x,
       y,
-      heat >= 2 ? '#ff8c2e' : '#d9641e',
-      r * (2.0 + heat * 0.35 + pulse * 0.5),
-      Math.min(0.75, 0.1 + heat * 0.16 + (heat >= 2 ? highFreq * 0.2 : 0) + pulse * 0.42),
+      heat >= 2 || slamFlash > 0.1 ? '#ff8c2e' : '#d9641e',
+      r * (1.85 + heat * 0.32 + pulse * 0.45),
+      Math.min(0.68, 0.08 + heat * 0.14 + (heat >= 2 ? highFreq * 0.16 : 0) + pulse * 0.38),
+    );
+  }
+  // Stage 2 anvil-top rising heat shimmer glow (clear "next hit detonates!" telegraph)
+  if (heat >= 2 || slamFlash > 0.2) {
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      x,
+      y - r * 0.34,
+      '#ffd166',
+      r * (1.35 + highFreq * 0.25 + slamFlash * 0.4),
+      Math.min(0.66, 0.24 + highFreq * 0.22 + slamFlash * 0.36),
     );
   }
   if (pulse > 0.08 || heat >= 2) {
@@ -1495,201 +1554,316 @@ export function renderForgeAnvil(
       ctx,
       x,
       y,
-      r + 3.5 + pulse * 9,
-      '#ffd166',
-      Math.max(pulse * 0.78, heat >= 2 ? 0.24 + highFreq * 0.24 : 0),
-      2.0,
+      r + 3.0 + (1 - pulse) * 8.5,
+      heat >= 2 || slamFlash > 0.1 ? '#ffd166' : '#ff8c2e',
+      Math.max(pulse * 0.72, heat >= 2 ? 0.2 + highFreq * 0.2 : 0),
+      heat >= 2 || slamFlash > 0.1 ? 2.1 : 1.6,
     );
   }
 
-  // Heavy basalt contact shadow (top-left 35° light -> down-right cast)
-  drawContactShadowEllipse(ctx, x, y + 3.0, r * 1.15, r * 0.84, 0.52);
+  // Grounded bottom-right contact shadow under polygonal basalt plinth (unified top-left 35° light)
+  drawContactShadowEllipse(ctx, x, y + 2.8, r * 1.12, r * 0.84, 0.56);
 
   ctx.save();
   ctx.translate(x, y);
 
-  // 1. Heavy basalt octagonal base + carbon-steel riveted mounting collar
-  drawBeveledMetalBase(ctx, 0, 0, r + 0.8, theme, {
-    sides: 8,
-    rotation: Math.PI / 8,
-    rivetCount: 4,
-    rivetRadius: 1.55,
-    rivetOffset: r - 0.3,
-    lit: heat >= 2 || pulse > 0.2,
-    outerLip: 2.6,
-  });
+  // 2. Deep volcanic basalt octagonal pedestal + extruded dark side rim
+  ctx.save();
+  ctx.translate(0.9, 1.35);
+  traceRegularPolygon(ctx, 8, r + 0.6, Math.PI / 8);
+  ctx.fillStyle = '#090a0d';
+  ctx.fill();
+  ctx.restore();
 
-  // Dark basalt hearth slab recessed inside the iron collar
-  traceRegularPolygon(ctx, 8, r - 1.8, Math.PI / 8);
-  const basaltGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 1, 0, 0, r - 1.5);
-  basaltGrad.addColorStop(0, '#363942');
-  basaltGrad.addColorStop(0.65, '#202228');
-  basaltGrad.addColorStop(1, '#111216');
+  traceRegularPolygon(ctx, 8, r + 0.5, Math.PI / 8);
+  const plinthGrad = ctx.createLinearGradient(-r, -r, r, r);
+  plinthGrad.addColorStop(0, '#5a606d');
+  plinthGrad.addColorStop(0.42, '#313540');
+  plinthGrad.addColorStop(1, '#14161c');
+  ctx.fillStyle = plinthGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(217, 119, 54, 0.42)';
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+
+  // Inner recessed faceted dark basalt slab
+  traceRegularPolygon(ctx, 8, r - 1.5, Math.PI / 8);
+  const basaltGrad = ctx.createRadialGradient(-r * 0.24, -r * 0.26, 1, 0, 0, r - 1.2);
+  basaltGrad.addColorStop(0, '#3a3e48');
+  basaltGrad.addColorStop(0.58, '#21242b');
+  basaltGrad.addColorStop(1, '#111318');
   ctx.fillStyle = basaltGrad;
   ctx.fill();
-
-  // 2. Sculpted 3D Cast-Iron Horned Anvil (Left Pointed Horn + Right Flat Heel)
-  ctx.save();
-  ctx.scale(jelly.sx, jelly.sy);
-
-  // Anvil foot contact shadow on basalt slab
-  ctx.beginPath();
-  ctx.ellipse(1.2, r * 0.48, r * 0.72, r * 0.26, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
-  ctx.fill();
-
-  // Lower extruded cast-iron waist & broad base foot (dark side thickness face)
-  const waistGrad = ctx.createLinearGradient(-r * 0.65, -r * 0.15, r * 0.65, r * 0.65);
-  waistGrad.addColorStop(0, '#444852');
-  waistGrad.addColorStop(0.5, '#2a2d35');
-  waistGrad.addColorStop(1, '#14161b');
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.88, -r * 0.18); // Under-tip of left horn
-  ctx.lineTo(-r * 0.44, r * 0.08); // Horn-to-waist curve
-  ctx.lineTo(-r * 0.48, r * 0.42);
-  ctx.lineTo(-r * 0.66, r * 0.6); // Left foot flange
-  ctx.lineTo(r * 0.66, r * 0.6); // Right foot flange
-  ctx.lineTo(r * 0.48, r * 0.42);
-  ctx.lineTo(r * 0.46, r * 0.06);
-  ctx.lineTo(r * 0.78, -r * 0.08); // Under right flat heel
-  ctx.lineTo(r * 0.78, -r * 0.36);
-  ctx.lineTo(-r * 0.52, -r * 0.36);
-  ctx.closePath();
-  ctx.fillStyle = waistGrad;
-  ctx.fill();
-  ctx.strokeStyle = '#0e1014';
-  ctx.lineWidth = 1.25;
+  ctx.strokeStyle =
+    heat >= 2 || pulse > 0.25 ? 'rgba(255, 168, 76, 0.52)' : 'rgba(156, 164, 180, 0.26)';
+  ctx.lineWidth = 0.75;
   ctx.stroke();
 
-  // Top forged steel anvil face: tapered LEFT pointed horn (bick) + flat RIGHT heel
-  const faceGrad = ctx.createLinearGradient(-r * 0.9, -r * 0.55, r * 0.8, -r * 0.05);
-  if (heat >= 2) {
-    faceGrad.addColorStop(0, '#ffe3a3');
-    faceGrad.addColorStop(0.4, '#ff9838');
-    faceGrad.addColorStop(0.85, '#6b3e2e');
-    faceGrad.addColorStop(1, '#342624');
-  } else if (heat === 1) {
-    faceGrad.addColorStop(0, '#c4b8b0');
-    faceGrad.addColorStop(0.45, '#735a52');
-    faceGrad.addColorStop(1, '#30323a');
-  } else {
-    faceGrad.addColorStop(0, '#8d94a3');
-    faceGrad.addColorStop(0.48, '#4a4e57');
-    faceGrad.addColorStop(1, '#262930');
-  }
-
+  // Top-left crisp basalt plinth chamfer highlight
   ctx.beginPath();
-  ctx.moveTo(-r * 0.94, -r * 0.24); // Sharp left horn tip
-  ctx.quadraticCurveTo(-r * 0.62, -r * 0.48, -r * 0.32, -r * 0.48); // Horn top curve
-  ctx.lineTo(r * 0.76, -r * 0.48); // Broad flat working face & right heel
-  ctx.lineTo(r * 0.82, -r * 0.2); // Heel chamfer end
-  ctx.lineTo(-r * 0.36, -r * 0.14); // Front face lip
-  ctx.quadraticCurveTo(-r * 0.66, -r * 0.12, -r * 0.94, -r * 0.24);
-  ctx.closePath();
-  ctx.fillStyle = faceGrad;
-  ctx.fill();
-  ctx.strokeStyle = heat >= 2 || pulse > 0.2 ? '#ffd166' : 'rgba(217, 119, 54, 0.72)';
-  ctx.lineWidth = 1.15;
-  ctx.stroke();
-
-  // Crisp 1px top-left metallic specular ridge along horn & working table
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.82, -r * 0.28);
-  ctx.quadraticCurveTo(-r * 0.56, -r * 0.43, -r * 0.3, -r * 0.43);
-  ctx.lineTo(r * 0.7, -r * 0.43);
-  ctx.strokeStyle = heat >= 2 ? 'rgba(255, 252, 232, 0.9)' : 'rgba(232, 238, 248, 0.68)';
-  ctx.lineWidth = 1.2;
+  ctx.arc(0, 0, r + 0.1, Math.PI * 0.96, Math.PI * 1.58);
+  ctx.strokeStyle = 'rgba(232, 240, 250, 0.48)';
+  ctx.lineWidth = 1.05;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Hardy-hole square recess on right flat heel & antique bronze anvil foot flange rivets
-  ctx.fillStyle = '#121317';
-  ctx.fillRect(r * 0.42, -r * 0.36, 2.6, 2.2);
-  drawMetalRivet(ctx, -r * 0.5, r * 0.48, 1.3, rivet.light, rivet.dark, rivet.highlight);
-  drawMetalRivet(ctx, r * 0.5, r * 0.48, 1.3, rivet.light, rivet.dark, rivet.highlight);
+  // 3. Sculpted 2.5D Cast-Iron Horned Anvil (strictly aligned inside collision radius r)
+  ctx.save();
+  ctx.translate(0, impactSnap * 1.25);
+  ctx.scale(jelly.sx + impactSnap * 0.08, Math.max(0.76, jelly.sy - impactSnap * 0.09));
 
-  // 3. Three physical recessed quenching heat lamp slots on front anvil waist (0 dark iron / 1 red-hot / 2 white-hot pulse + ~100ms thermal decay)
+  // Anvil foot contact shadow cast down-right onto basalt plinth
+  ctx.beginPath();
+  ctx.ellipse(1.4, r * 0.56, r * 0.74, r * 0.24, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+  ctx.fill();
+
+  // 3a. Extruded cast-iron pinched waist, flared base foot & dark under-table shadow face
+  const waistGrad = ctx.createLinearGradient(-r * 0.68, -r * 0.2, r * 0.68, r * 0.64);
+  waistGrad.addColorStop(0, '#4e535e');
+  waistGrad.addColorStop(0.45, '#30343d');
+  waistGrad.addColorStop(0.82, '#1d2026');
+  waistGrad.addColorStop(1, '#111318');
+
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.9, -r * 0.18); // Under-tip of left horn
+  ctx.quadraticCurveTo(-r * 0.56, -r * 0.02, -r * 0.38, r * 0.12); // Horn-to-waist neck
+  ctx.quadraticCurveTo(-r * 0.36, r * 0.36, -r * 0.66, r * 0.54); // Concave left waist to flared foot
+  ctx.lineTo(-r * 0.68, r * 0.64); // Left foot vertical toe
+  ctx.lineTo(r * 0.68, r * 0.64); // Broad base foot bottom
+  ctx.lineTo(r * 0.66, r * 0.54); // Right foot vertical toe
+  ctx.quadraticCurveTo(r * 0.36, r * 0.36, r * 0.4, r * 0.1); // Concave right waist
+  ctx.quadraticCurveTo(r * 0.54, -r * 0.02, r * 0.8, -r * 0.08); // Under right flat heel
+  ctx.lineTo(r * 0.84, -r * 0.26);
+  ctx.lineTo(-r * 0.58, -r * 0.28);
+  ctx.closePath();
+  ctx.fillStyle = waistGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#0c0d11';
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  // Subtle recessed arch bevel at bottom center of anvil foot + dark overhang shadow beneath top platform
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.26, r * 0.63);
+  ctx.quadraticCurveTo(0, r * 0.52, r * 0.26, r * 0.63);
+  ctx.strokeStyle = 'rgba(8, 9, 12, 0.85)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.62, -r * 0.08);
+  ctx.lineTo(r * 0.72, -r * 0.08);
+  ctx.strokeStyle = 'rgba(7, 8, 11, 0.72)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // 2 micro antique-bronze rivets (#d97736) anchoring left & right anvil foot flanges
+  drawMetalRivet(ctx, -r * 0.52, r * 0.52, 1.35, rivet.light, rivet.dark, rivet.highlight);
+  drawMetalRivet(ctx, r * 0.52, r * 0.52, 1.35, rivet.light, rivet.dark, rivet.highlight);
+
+  // 3b. Top Forged Steel Working Platform: tapered LEFT horn + step + flat table + RIGHT heel
+  const traceAnvilFace = () => {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.96, -r * 0.24); // Sharp pointed left horn (bick) tip
+    ctx.quadraticCurveTo(-r * 0.68, -r * 0.45, -r * 0.36, -r * 0.46); // Upper horn curve
+    ctx.lineTo(-r * 0.26, -r * 0.52); // Classic anvil step up to working table
+    ctx.lineTo(r * 0.78, -r * 0.52); // Broad flat hammering face & right heel
+    ctx.lineTo(r * 0.86, -r * 0.24); // Right heel chamfered end
+    ctx.lineTo(r * 0.74, -r * 0.14); // Front heel bottom chamfer
+    ctx.lineTo(-r * 0.32, -r * 0.14); // Front table lip
+    ctx.quadraticCurveTo(-r * 0.66, -r * 0.12, -r * 0.96, -r * 0.24); // Lower horn edge
+    ctx.closePath();
+  };
+
+  // Brushed carbon-steel base gradient (stays carbon-steel dominant, heats cleanly by stage)
+  const faceGrad = ctx.createLinearGradient(-r * 0.92, -r * 0.54, r * 0.82, -r * 0.1);
+  if (heat >= 2) {
+    faceGrad.addColorStop(0, '#c8ced8');
+    faceGrad.addColorStop(0.32, '#8b6856');
+    faceGrad.addColorStop(0.7, '#4a4042');
+    faceGrad.addColorStop(1, '#22252b');
+  } else if (heat === 1) {
+    faceGrad.addColorStop(0, '#a6adb9');
+    faceGrad.addColorStop(0.45, '#59555c');
+    faceGrad.addColorStop(1, '#24272f');
+  } else {
+    faceGrad.addColorStop(0, '#969eab');
+    faceGrad.addColorStop(0.46, '#4a4e57');
+    faceGrad.addColorStop(1, '#22252b');
+  }
+
+  traceAnvilFace();
+  ctx.fillStyle = faceGrad;
+  ctx.fill();
+
+  // Clipped surface craft inside anvil working table: brushed steel lines, localized quenching heat & impact flash
+  ctx.save();
+  traceAnvilFace();
+  ctx.clip();
+
+  // Fine brushed carbon-steel machining sheen lines
+  ctx.strokeStyle = 'rgba(235, 242, 252, 0.16)';
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.26, -r * 0.4);
+  ctx.lineTo(r * 0.72, -r * 0.4);
+  ctx.moveTo(-r * 0.3, -r * 0.27);
+  ctx.lineTo(r * 0.76, -r * 0.27);
+  ctx.stroke();
+
+  // Localized heat core on anvil center sweet-spot (heat 1: dull furnace ember; heat 2: incandescent molten gold)
+  if (heat >= 1 || slamFlash > 0.1) {
+    const coreR = heat >= 2 || slamFlash > 0.1 ? r * 0.62 : r * 0.44;
+    const heatGrad = ctx.createRadialGradient(r * 0.08, -r * 0.33, 0.8, r * 0.08, -r * 0.33, coreR);
+    if (heat >= 2 || slamFlash > 0.1) {
+      const a = Math.min(0.95, 0.68 + highFreq * 0.24 + slamFlash * 0.3);
+      heatGrad.addColorStop(0, `rgba(255, 252, 232, ${a.toFixed(3)})`);
+      heatGrad.addColorStop(0.38, `rgba(255, 209, 102, ${(a * 0.92).toFixed(3)})`);
+      heatGrad.addColorStop(0.76, `rgba(255, 140, 46, ${(a * 0.66).toFixed(3)})`);
+      heatGrad.addColorStop(1, 'rgba(255, 140, 46, 0)');
+    } else {
+      // Stage 1: warm dull furnace-amber residual glow (explicitly orange-amber, never monster crimson)
+      heatGrad.addColorStop(0, 'rgba(255, 162, 72, 0.74)');
+      heatGrad.addColorStop(0.5, 'rgba(217, 94, 34, 0.48)');
+      heatGrad.addColorStop(1, 'rgba(130, 42, 16, 0)');
+    }
+    ctx.fillStyle = heatGrad;
+    ctx.fillRect(-r, -r * 0.6, r * 2, r * 0.6);
+  }
+
+  // 70–90ms directional top-left bright white-gold impact strike flash on ball hit
+  if (impactSnap > 0.02) {
+    const flashGrad = ctx.createLinearGradient(-r * 0.95, -r * 0.56, r * 0.45, -r * 0.1);
+    flashGrad.addColorStop(0, `rgba(255, 254, 245, ${(impactSnap * 0.92).toFixed(3)})`);
+    flashGrad.addColorStop(0.45, `rgba(255, 224, 142, ${(impactSnap * 0.62).toFixed(3)})`);
+    flashGrad.addColorStop(1, 'rgba(255, 140, 46, 0)');
+    ctx.fillStyle = flashGrad;
+    ctx.fillRect(-r, -r * 0.6, r * 2, r * 0.6);
+  }
+  ctx.restore();
+
+  // Outer forged table border + subtle dark chamfer bottom edge
+  traceAnvilFace();
+  ctx.strokeStyle =
+    heat >= 2 || pulse > 0.25 ? 'rgba(255, 209, 102, 0.85)' : 'rgba(217, 119, 54, 0.65)';
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+
+  // Bottom-right dark bevel chamfer along working face front lip
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.32, -r * 0.15);
+  ctx.lineTo(r * 0.74, -r * 0.15);
+  ctx.lineTo(r * 0.85, -r * 0.25);
+  ctx.strokeStyle = 'rgba(10, 11, 15, 0.82)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Crisp top-left bright silver highlight ridge along horn & working table (35° key light)
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.86, -r * 0.27);
+  ctx.quadraticCurveTo(-r * 0.62, -r * 0.41, -r * 0.35, -r * 0.42);
+  ctx.lineTo(-r * 0.25, -r * 0.47);
+  ctx.lineTo(r * 0.72, -r * 0.47);
+  ctx.strokeStyle =
+    heat >= 2 || impactSnap > 0.1 ? 'rgba(255, 253, 238, 0.94)' : 'rgba(238, 244, 252, 0.82)';
+  ctx.lineWidth = 1.25;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Hardy-hole square recess & micro round pritchel hole on right flat heel
+  ctx.fillStyle = '#111318';
+  ctx.fillRect(r * 0.42, -r * 0.39, 2.5, 2.1);
+  ctx.beginPath();
+  ctx.arc(r * 0.66, -r * 0.31, 0.85, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4. Three recessed quenching lamp slots embedded in anvil waist (0 cold matte / 1 warm orange-red / 2 incandescent gold)
   for (let i = 0; i < 3; i += 1) {
-    const sx = (i - 1) * 5.2;
-    const sy = r * 0.24;
+    const sx = (i - 1) * 5.0;
+    const sy = r * 0.23;
     const isLit = i < heat;
-    const rawSlot = isLit ? (heat >= 2 ? 0.72 + highFreq * 0.28 : 0.84) : pulse > 0.35 ? 0.55 : 0;
+    const rawSlot =
+      slamFlash > 0.1 ? 0.95 : isLit ? (heat >= 2 ? 0.76 + highFreq * 0.24 : 0.88) : 0;
     const slotLvl = sampleIncandescent ? sampleIncandescent(`anvil-slot-${i}`, rawSlot) : rawSlot;
 
-    // Dark recessed iron slot bezel
+    // Dark recessed steel housing frame
     ctx.beginPath();
-    ctx.roundRect(sx - 2.2, sy - 1.9, 4.4, 3.8, 1.1);
-    ctx.fillStyle = '#0e1014';
+    ctx.roundRect(sx - 2.15, sy - 1.85, 4.3, 3.7, 1.0);
+    ctx.fillStyle = '#0c0d12';
     ctx.fill();
 
-    // Inner dark iron quench socket base
+    // Inner frosted dark matte carbon-steel lens (cold state)
     ctx.beginPath();
-    ctx.roundRect(sx - 1.65, sy - 1.35, 3.3, 2.7, 0.8);
-    ctx.fillStyle = '#202229';
+    ctx.roundRect(sx - 1.6, sy - 1.3, 3.2, 2.6, 0.75);
+    ctx.fillStyle = '#252932';
     ctx.fill();
 
-    // Smooth incandescent radial quench filament overlay
+    // Lit incandescent quench lens fill
     if (slotLvl > 0.06) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, slotLvl);
-      const qGrad = ctx.createRadialGradient(sx - 0.3, sy - 0.3, 0.2, sx, sy, 2.1);
-      if (heat >= 2 || pulse > 0.35) {
-        qGrad.addColorStop(0, '#fffdf0');
-        qGrad.addColorStop(0.55, '#ffd166');
-        qGrad.addColorStop(1, '#ff7b24');
+      const qGrad = ctx.createRadialGradient(sx - 0.3, sy - 0.3, 0.2, sx, sy, 2.0);
+      if (heat >= 2 || slamFlash > 0.1) {
+        qGrad.addColorStop(0, '#fffef2');
+        qGrad.addColorStop(0.5, '#ffd166');
+        qGrad.addColorStop(1, '#ff8c2e');
       } else {
-        qGrad.addColorStop(0, '#ffd18c');
-        qGrad.addColorStop(0.5, '#e85224');
-        qGrad.addColorStop(1, '#7a1f0c');
+        qGrad.addColorStop(0, '#ffd494');
+        qGrad.addColorStop(0.48, '#f06a24');
+        qGrad.addColorStop(1, '#85280d');
       }
       ctx.fillStyle = qGrad;
       ctx.fill();
       ctx.restore();
     }
 
-    // Crisp recessed lens border & tiny top-left diagonal glass sheen
+    // Crisp recessed lens bezel border & diagonal top-left acrylic glass sheen
     ctx.strokeStyle =
       slotLvl > 0.25
-        ? hexToRgba(heat >= 2 ? '#fff6cc' : '#ff8c42', 0.35 + slotLvl * 0.6)
-        : 'rgba(217, 119, 54, 0.4)';
+        ? hexToRgba(heat >= 2 || slamFlash > 0.1 ? '#fff7d4' : '#ff9842', 0.4 + slotLvl * 0.55)
+        : 'rgba(217, 119, 54, 0.42)';
     ctx.lineWidth = 0.65;
     ctx.stroke();
 
-    ctx.strokeStyle = `rgba(255, 252, 240, ${(0.14 + slotLvl * 0.34).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(255, 252, 240, ${(0.12 + slotLvl * 0.38).toFixed(3)})`;
     ctx.lineWidth = 0.5;
     ctx.beginPath();
-    ctx.moveTo(sx - 1.2, sy - 0.7);
-    ctx.lineTo(sx + 0.4, sy - 0.7);
+    ctx.moveTo(sx - 1.15, sy - 0.7);
+    ctx.lineTo(sx + 0.35, sy - 0.7);
     ctx.stroke();
   }
 
-  // Impact directional flying iron sparks when ball strikes the anvil
+  // 5. Impact burst: 6 crisp molten-gold flying iron sparks on ball hit
   if (pulse > 0.08) {
     const sp = Math.min(1, pulse);
     ctx.lineCap = 'round';
-    for (let s = 0; s < 5; s += 1) {
-      const a = -Math.PI * 0.88 + (s * Math.PI * 0.76) / 4;
-      const d0 = r * 0.46 + (1 - sp) * 8;
-      const d1 = d0 + 4.5 + sp * 5.2;
+    for (let s = 0; s < 6; s += 1) {
+      const a = -Math.PI * 0.92 + (s * Math.PI * 0.84) / 5;
+      const d0 = r * 0.44 + (1 - sp) * 8.5 + (s % 2) * 1.6;
+      const d1 = d0 + 4.4 + sp * 5.6;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * d0, -r * 0.28 + Math.sin(a) * d0);
-      ctx.lineTo(Math.cos(a) * d1, -r * 0.28 + Math.sin(a) * d1);
-      ctx.strokeStyle = hexToRgba(s % 2 === 0 ? '#fff6d1' : '#ff9838', sp * 0.94);
-      ctx.lineWidth = s % 2 === 0 ? 1.65 : 1.2;
+      ctx.moveTo(Math.cos(a) * d0, -r * 0.32 + Math.sin(a) * d0);
+      ctx.lineTo(Math.cos(a) * d1, -r * 0.32 + Math.sin(a) * d1);
+      ctx.strokeStyle = hexToRgba(
+        s % 3 === 0 ? '#fff9dc' : s % 2 === 0 ? '#ffd166' : '#ff8c2e',
+        sp * 0.95,
+      );
+      ctx.lineWidth = s % 2 === 0 ? 1.65 : 1.15;
       ctx.stroke();
     }
   }
 
-  // Stage 2 incandescent leaping sparks along anvil rim (clear "next hit detonates!" cue)
+  // 6. Stage 2 incandescent rising sparks along working face ("next hit detonates!")
   if (heat >= 2 || pulse > 0.25) {
     for (let s = 0; s < 3; s += 1) {
-      const cyc = (elapsedSeconds * 2.6 + s * 0.333) % 1;
-      const sx = (s - 1) * 8.5 + Math.sin(cyc * Math.PI * 2 + s) * 2.4;
-      const sy = -r * 0.36 - cyc * 11;
+      const cyc = (elapsedSeconds * 2.7 + s * 0.333) % 1;
+      const sx = (s - 1) * 7.8 + Math.sin(cyc * Math.PI * 2 + s) * 2.2;
+      const sy = -r * 0.42 - cyc * 11.5;
       const sa = Math.sin(cyc * Math.PI);
       ctx.beginPath();
       ctx.arc(sx, sy, 1.45 * (1 - cyc * 0.35), 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(s === 1 ? '#fff7d6' : '#ffd166', sa * 0.95);
+      ctx.fillStyle = hexToRgba(s === 1 ? '#fff8da' : '#ffd166', sa * 0.95);
       ctx.fill();
     }
   }

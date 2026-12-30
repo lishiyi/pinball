@@ -14,6 +14,7 @@ import {
   renderBrazier,
   renderCurseTile,
   renderForgeAnvil,
+  renderPressurePlate,
 } from '../engine/renderer/dungeonGimmickRenderer';
 import {
   renderBall,
@@ -21,6 +22,8 @@ import {
   renderEnemy,
   renderKickback,
   renderPickupMote,
+  renderUpperBallistaDynamic,
+  renderUpperBallistaStatic,
 } from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import {
@@ -35,6 +38,12 @@ import { getTableArtTheme } from '../engine/renderer/playfieldInserts';
 import { renderStaticTableBackdrop } from '../engine/renderer/tableBackdropCache';
 import { buildEnemyFromStageSpawn } from '../engine/simulation/createRoomSimulation';
 import { createRoomSimulation, stepRoomFrame, triggerSkillPulse } from '../engine/tableSimulation';
+import {
+  BALLISTA_LOAD_SECONDS,
+  BALLISTA_MAX_AIM_SECONDS,
+  buildUpperBallista,
+  createUpperBallistaState,
+} from '../engine/upperBallista';
 
 function createMock2dContext(): {
   ctx: CanvasRenderingContext2D;
@@ -604,6 +613,137 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
     for (const c of allocated) {
       expect(c.width).toBe(0);
       expect(c.height).toBe(0);
+    }
+  });
+
+  it('renders Table 4 Forge Anvil (0/1/2/impact/slam), Sweeping Ballista (idle/load/aim/recoil/CD), and Pressure Plate cleanly with and without DOM', () => {
+    const caches = [
+      new OffscreenGlowCache(() => null),
+      new OffscreenGlowCache((w, h) => {
+        const mock = createMock2dContext();
+        return { width: w, height: h, getContext: () => mock.ctx };
+      }),
+    ];
+
+    for (const glowCache of caches) {
+      const { ctx, calls } = createMock2dContext();
+
+      // 1. Forge Anvil across heat 0, 1, 2, crisp 70-90ms strike (pulse=0.9), and 3rd-hit slam (heat=0, pulse=0.85)
+      const anvilCases: readonly { heat: number; pulse: number }[] = [
+        { heat: 0, pulse: 0 },
+        { heat: 1, pulse: 0.9 },
+        { heat: 2, pulse: 0.12 },
+        { heat: 0, pulse: 0.85 },
+      ];
+      for (let i = 0; i < anvilCases.length; i += 1) {
+        const c = anvilCases[i]!;
+        renderForgeAnvil(
+          ctx,
+          {
+            id: `anvil-case-${i}`,
+            type: 'forge-anvil',
+            x: 166,
+            y: 392,
+            radius: 14,
+            lit: c.heat > 0 || c.pulse > 0.1,
+            pulse: c.pulse,
+            charge: c.heat,
+            maxCharge: 3,
+          },
+          glowCache,
+          1.2 + i * 0.35,
+          Math.min(1, c.heat / 2.5 + c.pulse),
+        );
+      }
+
+      // 2. Sweeping Ballista across all 4 tables in static + ready / loading / aiming / recoil / cooldown / sleeping
+      for (const table of [1, 2, 3, 4] as readonly TableNumber[]) {
+        const def = buildUpperBallista(table);
+        renderUpperBallistaStatic(ctx, def, table);
+
+        const state = createUpperBallistaState(def);
+        // Idle ready
+        renderUpperBallistaDynamic(ctx, def, state, 1.0, table, glowCache);
+
+        // Mid-load draw (50% through BALLISTA_LOAD_SECONDS)
+        state.capturedBallId = 1;
+        state.loadTimer = BALLISTA_LOAD_SECONDS * 0.5;
+        state.aimTimer = 0.08;
+        renderUpperBallistaDynamic(ctx, def, state, 1.15, table, glowCache);
+
+        // Full aim near auto-fire timeout (taut limbs, Energy Bolt Head, 4 chevrons, urgent countdown arc)
+        state.loadTimer = 0;
+        state.aimTimer = BALLISTA_MAX_AIM_SECONDS * 0.82;
+        renderUpperBallistaDynamic(ctx, def, state, 2.4, table, glowCache);
+
+        // Firing recoil + muzzle flash + string vibration
+        state.capturedBallId = null;
+        state.recoilAnim = 0.88;
+        state.globalCooldown = 9.5;
+        renderUpperBallistaDynamic(ctx, def, state, 2.55, table, glowCache);
+
+        // Sleeping cooldown
+        state.recoilAnim = 0;
+        state.sleeping = true;
+        renderUpperBallistaDynamic(ctx, def, state, 3.0, table, glowCache);
+      }
+
+      // 3. Table 4 Pressure Plate: ready, triggered spark volley, and solid-arc cooldown
+      renderPressurePlate(
+        ctx,
+        {
+          id: 'plate-ready',
+          type: 'pressure-plate',
+          deck: 'upper',
+          x: 118,
+          y: 488,
+          radius: 14,
+          lit: true,
+          pulse: 0,
+        },
+        1.2,
+        glowCache,
+        4,
+      );
+      renderPressurePlate(
+        ctx,
+        {
+          id: 'plate-hit',
+          type: 'pressure-plate',
+          deck: 'upper',
+          x: 118,
+          y: 488,
+          radius: 14,
+          lit: false,
+          pulse: 0.9,
+          remainingFraction: 0.95,
+        },
+        1.3,
+        glowCache,
+        4,
+      );
+      renderPressurePlate(
+        ctx,
+        {
+          id: 'plate-cd',
+          type: 'pressure-plate',
+          deck: 'upper',
+          x: 118,
+          y: 488,
+          radius: 14,
+          lit: false,
+          pulse: 0,
+          remainingFraction: 0.45,
+        },
+        2.6,
+        glowCache,
+        4,
+      );
+
+      expect(calls.save).toBe(calls.restore);
+      expect(calls.setLineDash ?? 0).toBe(0);
+      expect(calls.bezierCurveTo ?? 0).toBeGreaterThan(0);
+      glowCache.clear();
     }
   });
 });

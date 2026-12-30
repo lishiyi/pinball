@@ -29,7 +29,8 @@ export function renderRollover(
   skillShotFlash = 0,
 ): void {
   const label = visual.label ?? '★';
-  const accent = label === '💎' ? '#6ec8ff' : label === '✦' ? '#cfa3ff' : '#ffbe55';
+  const accent =
+    label === '💎' ? '#6ec8ff' : label === '✦' ? '#cfa3ff' : label === '🔥' ? '#ff8c2e' : '#ffbe55';
   const effectiveLit = visual.lit || highlightLit;
   const effectiveIntensity =
     smoothedGlow !== undefined
@@ -618,7 +619,7 @@ export function renderFlipper(
   ctx.lineTo(len - 0.5, 0);
   ctx.lineWidth = tipR * 1.15;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = flipper.pressed ? '#ff7b6b' : theme.accent;
+  ctx.strokeStyle = flipper.pressed ? (tableNumber === 4 ? '#ffd166' : '#ff7b6b') : theme.accent;
   ctx.stroke();
 
   // Layer 4: Thin crisp top-left specular bevel edge

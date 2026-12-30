@@ -1466,10 +1466,12 @@ export class HudEffectsRenderer {
         const val = Math.round(event.value);
         const hits = Math.round(event.secondaryValue);
         this.skillFlash = Math.max(this.skillFlash, 0.45);
-        this.spawnBurst(event.x, event.y, 20, '#ff8c2e', 240);
-        this.spawnRing(event.x, event.y, 14, 86, '#ff8c2e', 0.44, 3.6, 'ring');
+        this.spawnBurst(event.x, event.y, 18, '#ffd166', 245);
+        this.spawnBurst(event.x, event.y, 10, '#ff8c2e', 185);
+        // Dual concentric molten-gold shockwave ripples + short blazing forged cross-flash (zero shadowBlur)
+        this.spawnRing(event.x, event.y, 14, 88, '#ff8c2e', 0.44, 3.6, 'ring');
         this.spawnRing(event.x, event.y, 10, 62, '#ffd166', 0.36, 2.8, 'ring');
-        this.spawnRing(event.x, event.y, 6, 42, '#fff6d1', 0.26, 2.0, 'ring');
+        this.spawnRing(event.x, event.y, 8, 48, '#fff6d1', 0.24, 3.0, 'starburst');
         this.spawnText(
           event.x,
           event.y - 20,
