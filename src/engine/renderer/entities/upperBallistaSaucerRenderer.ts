@@ -1,6 +1,8 @@
 import type { TableNumber } from '../../../data/biomes';
 import {
+  BALLISTA_GLOBAL_COOLDOWN_SECONDS,
   BALLISTA_MAX_AIM_SECONDS,
+  isUpperBallistaReady,
   type UpperBallistaDef,
   type UpperBallistaState,
 } from '../../upperBallista';
@@ -200,38 +202,81 @@ export function renderUpperBallistaDynamic(
 ): void {
   const pal = getUpperGimmickPalette(tableNumber);
   const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
-  const { pos } = def;
+  const { pos, side } = def;
   const loaded = state.capturedBallId !== null;
+  const ready = isUpperBallistaReady(state);
+  const coolingDown = !loaded && !state.sleeping && state.globalCooldown > 0;
   const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 7.5);
+  const readyPulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.4);
   const recoilPx = state.recoilAnim * 4.5;
+  const targetGlow = loaded
+    ? 0.8 + pulse * 0.2
+    : state.recoilAnim > 0.05
+      ? state.recoilAnim
+      : ready
+        ? 0.34 + readyPulse * 0.16
+        : 0;
   const breechGlow = sampleIncandescent
-    ? sampleIncandescent('upper-ballista-breech', loaded ? 0.8 + pulse * 0.2 : state.recoilAnim)
-    : loaded
-      ? 0.8 + pulse * 0.2
-      : state.recoilAnim;
+    ? sampleIncandescent('upper-ballista-breech', targetGlow)
+    : targetGlow;
 
-  // 1. Subtle additive glow under loaded breech (Glow Sprite Cache, zero shadowBlur)
+  // 1. Subtle additive glow under loaded or ready breech (Glow Sprite Cache, zero shadowBlur)
   if (breechGlow > 0.06) {
     drawAdditiveGlow(
       ctx,
       glowCache,
-      loaded ? pos.x : pos.x + Math.cos(state.angle) * 14,
-      loaded ? pos.y : pos.y + Math.sin(state.angle) * 14,
-      loaded ? pal.accent : pal.accentBright,
-      loaded ? 44 : 40,
-      Math.min(0.58, breechGlow * (loaded ? 0.48 : 0.55)),
+      loaded ? pos.x : pos.x + Math.cos(state.angle) * (ready ? 6 : 14),
+      loaded ? pos.y : pos.y + Math.sin(state.angle) * (ready ? 6 : 14),
+      loaded || ready ? pal.accent : pal.accentBright,
+      loaded ? 44 : ready ? 30 : 40,
+      Math.min(0.58, breechGlow * (loaded ? 0.48 : ready ? 0.36 : 0.55)),
     );
   }
 
   ctx.save();
   ctx.translate(pos.x, pos.y);
 
-  // 2. Solid countdown ring around turret base when aiming (zero setLineDash)
+  // 2. Solid countdown ring when aiming, ready jewel ring when armed, or dim recharge arc on global CD
   if (loaded) {
     const remaining = Math.max(0, Math.min(1, 1 - state.aimTimer / BALLISTA_MAX_AIM_SECONDS));
     const arcColor = remaining < 0.28 ? '#ffbe55' : pal.accentBright;
     drawSolidProgressArc(ctx, 0, 0, 14.8, remaining, arcColor, 2.4, 'rgba(10, 8, 12, 0.84)', 3.8);
+  } else if (coolingDown) {
+    const recharge = Math.max(
+      0,
+      Math.min(1, 1 - state.globalCooldown / BALLISTA_GLOBAL_COOLDOWN_SECONDS),
+    );
+    drawSolidProgressArc(
+      ctx,
+      0,
+      0,
+      14.4,
+      recharge,
+      hexToRgba(pal.accent, 0.42),
+      1.7,
+      'rgba(10, 8, 12, 0.62)',
+      2.8,
+    );
   }
+
+  // 2b. Mount status lamp on flange: bright lit jewel when ready/loaded, dark frosted when cooling/sleeping
+  const lampX = side === 'right' ? 11.2 : -11.2;
+  ctx.beginPath();
+  ctx.arc(lampX, 0, 3.6, 0, Math.PI * 2);
+  ctx.fillStyle = '#120d18';
+  ctx.fill();
+  ctx.strokeStyle =
+    ready || loaded ? hexToRgba(pal.accentBright, 0.85) : 'rgba(120, 120, 138, 0.35)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(lampX, 0, 2.4, 0, Math.PI * 2);
+  if (loaded || ready) {
+    ctx.fillStyle = loaded ? pal.accentBright : pal.accent;
+  } else {
+    ctx.fillStyle = 'rgba(42, 38, 52, 0.72)';
+  }
+  ctx.fill();
 
   // 3. Bottom-right world-space contact shadow for rotating turret body (projected BEFORE rotate for unified 35 deg light)
   ctx.save();
@@ -332,7 +377,11 @@ export function renderUpperBallistaDynamic(
   // Recessed launch groove along barrel top
   ctx.beginPath();
   ctx.roundRect(-7 - recoilPx, -1.6, 19, 3.2, 1.4);
-  ctx.fillStyle = loaded ? hexToRgba(pal.accent, 0.72) : pal.wellFloor;
+  ctx.fillStyle = loaded
+    ? hexToRgba(pal.accent, 0.72)
+    : ready
+      ? hexToRgba(pal.accent, 0.34)
+      : pal.wellFloor;
   ctx.fill();
 
   // Pivot cap rivet (antique bronze on Table 4)

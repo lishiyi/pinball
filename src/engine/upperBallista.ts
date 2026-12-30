@@ -21,19 +21,26 @@ export interface UpperBallistaState {
   loadTimer: number;
   aimTimer: number;
   inputGraceTimer: number;
+  globalCooldown: number;
+  sleeping: boolean;
   recoilAnim: number;
   firedCount: number;
 }
 
 export const BALLISTA_LOAD_SECONDS = 0.15;
-export const BALLISTA_MAX_AIM_SECONDS = 3.2;
+export const BALLISTA_MAX_AIM_SECONDS = 1.8;
 export const BALLISTA_INPUT_GRACE_SECONDS = 0.18;
 export const BALLISTA_BALL_COOLDOWN_SECONDS = 0.65;
+export const BALLISTA_GLOBAL_COOLDOWN_SECONDS = 10.0;
 export const BALLISTA_SHOT_BUFF_SECONDS = 2.2;
 export const BALLISTA_PIERCE_DAMAGE_BONUS = 0.35;
 export const BALLISTA_STAGGER_NORMAL = 0.35;
 export const BALLISTA_STAGGER_BOSS = 0.3;
 export const BALLISTA_MUZZLE_OFFSET = 12;
+
+export function isUpperBallistaReady(state: Readonly<UpperBallistaState>): boolean {
+  return state.capturedBallId === null && state.globalCooldown <= 0 && !state.sleeping;
+}
 
 export function createUpperBallistaState(def: UpperBallistaDef): UpperBallistaState {
   return {
@@ -45,6 +52,8 @@ export function createUpperBallistaState(def: UpperBallistaDef): UpperBallistaSt
     loadTimer: 0,
     aimTimer: 0,
     inputGraceTimer: 0,
+    globalCooldown: 0,
+    sleeping: false,
     recoilAnim: 0,
     firedCount: 0,
   };
@@ -59,6 +68,8 @@ export function resetUpperBallistaState(state: UpperBallistaState, def: UpperBal
   state.loadTimer = 0;
   state.aimTimer = 0;
   state.inputGraceTimer = 0;
+  state.globalCooldown = 0;
+  state.sleeping = false;
   state.recoilAnim = 0;
 }
 
@@ -82,7 +93,7 @@ export function buildUpperBallista(tableNumber: TableNumber): UpperBallistaDef {
       captureRadius: 14.5,
       sweepMinAngle: 2.34,
       sweepMaxAngle: 3.94,
-      sweepSpeed: 1.7,
+      sweepSpeed: 1.92,
       launchSpeed: 905,
       side: 'right',
     };
@@ -94,7 +105,7 @@ export function buildUpperBallista(tableNumber: TableNumber): UpperBallistaDef {
       captureRadius: 14.5,
       sweepMinAngle: 2.38,
       sweepMaxAngle: 4.0,
-      sweepSpeed: 1.65,
+      sweepSpeed: 1.88,
       launchSpeed: 895,
       side: 'right',
     };
@@ -106,7 +117,7 @@ export function buildUpperBallista(tableNumber: TableNumber): UpperBallistaDef {
       captureRadius: 14.5,
       sweepMinAngle: 2.38,
       sweepMaxAngle: 3.98,
-      sweepSpeed: 1.75,
+      sweepSpeed: 1.96,
       launchSpeed: 915,
       side: 'right',
     };
@@ -117,7 +128,7 @@ export function buildUpperBallista(tableNumber: TableNumber): UpperBallistaDef {
     captureRadius: 14.5,
     sweepMinAngle: 2.38,
     sweepMaxAngle: 3.98,
-    sweepSpeed: 1.6,
+    sweepSpeed: 1.85,
     launchSpeed: 885,
     side: 'right',
   };

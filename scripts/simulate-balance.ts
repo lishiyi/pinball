@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs';
 import type { TableNumber } from '../src/data/biomes.ts';
 import { getCampCaptureBonus, getCampWaxMultiplier } from '../src/data/campUpgrades.ts';
 import { MAX_SKILL_LEVEL, STARTER_IDS } from '../src/data/creatures.ts';
+import { DECK_SPLIT_Y } from '../src/engine/cameraController.ts';
 import {
   type BotSkillProfile,
   createTableSimulation,
@@ -29,6 +30,10 @@ interface TableMetricBucket {
   noProgresses: number;
   durationsSec: number[];
   totalElapsedSec: number;
+  totalPlayingSec: number;
+  emptyDeckUpperSec: number;
+  emptyDeckLowerSec: number;
+  ballistaHoldSec: number;
   totalUltCasts: number;
   rankMaxTimesSec: number[];
   totalDamageTaken: number;
@@ -62,6 +67,10 @@ interface ProfileStats {
   totalMultiballs: number;
   totalUltCasts: number;
   totalElapsedSec: number;
+  totalPlayingSec: number;
+  emptyDeckUpperSec: number;
+  emptyDeckLowerSec: number;
+  ballistaHoldSec: number;
   finalRankCounts: Record<number, number>;
   durationsSec: number[];
   clearDurationsSec: number[];
@@ -106,6 +115,10 @@ function makeTableBucket(): TableMetricBucket {
     noProgresses: 0,
     durationsSec: [],
     totalElapsedSec: 0,
+    totalPlayingSec: 0,
+    emptyDeckUpperSec: 0,
+    emptyDeckLowerSec: 0,
+    ballistaHoldSec: 0,
     totalUltCasts: 0,
     rankMaxTimesSec: [],
     totalDamageTaken: 0,
@@ -149,6 +162,10 @@ function simulateFullRun(
 
   let totalCaptures = 0;
   let totalDurationSec = 0;
+  let totalPlayingSec = 0;
+  let emptyDeckUpperSec = 0;
+  let emptyDeckLowerSec = 0;
+  let ballistaHoldSec = 0;
   let totalDamageTaken = 0;
   let totalBreezeNudges = 0;
   let totalRampCompletions = 0;
@@ -166,6 +183,10 @@ function simulateFullRun(
   let failureTable: TableNumber | null = null;
 
   const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTablePlayingSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableEmptyUpperSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableEmptyLowerSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableBallistaHoldSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableUltCasts: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const perTableRankMaxTimeSec: Record<TableNumber, number | null> = {
     1: null,
@@ -244,6 +265,41 @@ function simulateFullRun(
 
     for (let f = 0; f < maxFrames && sim.status === 'playing'; f += 1) {
       stepRoomFrame(sim, FRAME_DT, IDLE_INPUT);
+
+      totalPlayingSec += FRAME_DT;
+      perTablePlayingSec[tbl] += FRAME_DT;
+      if (sim.upperBallista && sim.upperBallista.capturedBallId !== null) {
+        ballistaHoldSec += FRAME_DT;
+        perTableBallistaHoldSec[tbl] += FRAME_DT;
+      }
+      if (sim.waveTransitionTimer <= 0) {
+        let hasUpperAlive = false;
+        let hasLowerAlive = false;
+        for (let ei = 0; ei < sim.enemies.length; ei += 1) {
+          const e = sim.enemies[ei]!;
+          if (!e.alive) continue;
+          if (e.deck === 'upper') hasUpperAlive = true;
+          else hasLowerAlive = true;
+        }
+        if (hasUpperAlive !== hasLowerAlive) {
+          let hasUpperBall = false;
+          let hasLowerBall = false;
+          for (let bi = 0; bi < sim.world.balls.length; bi += 1) {
+            const b = sim.world.balls[bi]!;
+            if (b.respawnTimer > 0 || b.inLaunchLane || b.isGhost) continue;
+            if (b.y < DECK_SPLIT_Y) hasUpperBall = true;
+            else hasLowerBall = true;
+          }
+          if (!hasUpperAlive && hasLowerAlive && hasUpperBall && !hasLowerBall) {
+            emptyDeckUpperSec += FRAME_DT;
+            perTableEmptyUpperSec[tbl] += FRAME_DT;
+          } else if (!hasLowerAlive && hasUpperAlive && hasLowerBall && !hasUpperBall) {
+            emptyDeckLowerSec += FRAME_DT;
+            perTableEmptyLowerSec[tbl] += FRAME_DT;
+          }
+        }
+      }
+
       // Manual bot ultimate casting: only when full, off cooldown, and an alive target exists on activeDeck.
       // Briefly holds for a charging/danger target to exploit tactical counter windows.
       if (botUltDelayFrames > 0) {
@@ -404,6 +460,10 @@ function simulateFullRun(
     failureTable,
     totalCaptures,
     totalDurationSec,
+    totalPlayingSec,
+    emptyDeckUpperSec,
+    emptyDeckLowerSec,
+    ballistaHoldSec,
     totalDamageTaken,
     totalBreezeNudges,
     totalRampCompletions,
@@ -419,6 +479,10 @@ function simulateFullRun(
     totalDamageBySource,
     perTableDamageBySource,
     perTableDuration,
+    perTablePlayingSec,
+    perTableEmptyUpperSec,
+    perTableEmptyLowerSec,
+    perTableBallistaHoldSec,
     perTableUltCasts,
     perTableRankMaxTimeSec,
     perTableDamage,
@@ -478,6 +542,10 @@ function runBatch(
     totalMultiballs: 0,
     totalUltCasts: 0,
     totalElapsedSec: 0,
+    totalPlayingSec: 0,
+    emptyDeckUpperSec: 0,
+    emptyDeckLowerSec: 0,
+    ballistaHoldSec: 0,
     finalRankCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
     durationsSec: [],
     clearDurationsSec: [],
@@ -522,6 +590,10 @@ function runBatch(
     stats.totalMultiballs += res.totalMultiballs;
     stats.totalUltCasts += res.totalUltCasts;
     stats.totalElapsedSec += res.totalDurationSec;
+    stats.totalPlayingSec += res.totalPlayingSec;
+    stats.emptyDeckUpperSec += res.emptyDeckUpperSec;
+    stats.emptyDeckLowerSec += res.emptyDeckLowerSec;
+    stats.ballistaHoldSec += res.ballistaHoldSec;
     addDamageStats(stats.damageBySource, res.totalDamageBySource);
     stats.finalRankCounts[res.finalRankLevel] =
       (stats.finalRankCounts[res.finalRankLevel] ?? 0) + 1;
@@ -532,6 +604,10 @@ function runBatch(
         const b = stats.perTable[tbl];
         b.entries += 1;
         b.totalElapsedSec += res.perTableDuration[tbl];
+        b.totalPlayingSec += res.perTablePlayingSec[tbl];
+        b.emptyDeckUpperSec += res.perTableEmptyUpperSec[tbl];
+        b.emptyDeckLowerSec += res.perTableEmptyLowerSec[tbl];
+        b.ballistaHoldSec += res.perTableBallistaHoldSec[tbl];
         b.totalUltCasts += res.perTableUltCasts[tbl];
         addDamageStats(b.damageBySource, res.perTableDamageBySource[tbl]);
         if (res.perTableCleared[tbl]) {
@@ -589,6 +665,10 @@ function formatDamageShareCompact(d: DamageBySourceStats): string {
   return `ball ${pct(d.ballDirect)} / ult ${pct(d.leaderUltimate)} / assist ${pct(d.assistPassive)} / tbl ${pct(d.tableMechanic)}`;
 }
 
+function formatRatioPct(part: number, total: number): string {
+  return total > 0 ? ((part / total) * 100).toFixed(1) : '0.0';
+}
+
 function printBatch(label: string, s: ProfileStats): string {
   const clearRate = ((s.clears / s.runs) * 100).toFixed(1);
   const stallCount = s.timeouts + s.noProgresses;
@@ -617,6 +697,13 @@ function printBatch(label: string, s: ProfileStats): string {
     totalTableEntries > 0 ? (s.totalSaucerTriggers / totalTableEntries).toFixed(2) : '0.00';
   const avgUltIntervalSec =
     s.totalUltCasts > 0 ? (s.totalElapsedSec / s.totalUltCasts).toFixed(1) : '--';
+  const emptyDeckUpperPct = formatRatioPct(s.emptyDeckUpperSec, s.totalPlayingSec);
+  const emptyDeckLowerPct = formatRatioPct(s.emptyDeckLowerSec, s.totalPlayingSec);
+  const emptyDeckTotalPct = formatRatioPct(
+    s.emptyDeckUpperSec + s.emptyDeckLowerSec,
+    s.totalPlayingSec,
+  );
+  const ballistaHoldPct = formatRatioPct(s.ballistaHoldSec, s.totalPlayingSec);
   const rankDist = [1, 2, 3, 4, 5].map((lv) => `Lv${lv}:${s.finalRankCounts[lv] ?? 0}`).join(' ');
 
   const perTableSummary = ALL_TABLES.map((tbl) => {
@@ -631,7 +718,7 @@ function printBatch(label: string, s: ProfileStats): string {
   }).join(' | ');
 
   console.log(
-    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | hpDeath=${s.hpDeaths}(${hpDeathRate}%) | to/np=${stallCount}(${stallRate}%,to=${s.timeouts},np=${s.noProgresses}) | med=${medMin}m(clear=${clearMedMin}m) | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | ramp=${avgRampsPerTable}/tbl | ballista=${avgBallistaPerTable}/tbl | saucer=${avgSaucerPerTable}/tbl | avgWizardModesPerRun=${avgWizardModesPerRun} | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
+    `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | hpDeath=${s.hpDeaths}(${hpDeathRate}%) | to/np=${stallCount}(${stallRate}%,to=${s.timeouts},np=${s.noProgresses}) | med=${medMin}m(clear=${clearMedMin}m) | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | ramp=${avgRampsPerTable}/tbl | ballista=${avgBallistaPerTable}/tbl(hold=${ballistaHoldPct}%) | saucer=${avgSaucerPerTable}/tbl | emptyDeck=${emptyDeckTotalPct}%(up=${emptyDeckUpperPct}%,lo=${emptyDeckLowerPct}%) | avgWizardModesPerRun=${avgWizardModesPerRun} | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
   console.log(`  ${formatDamageShareLine('DMG ALL', s.damageBySource)}`);
   for (const tbl of ALL_TABLES) {
@@ -641,9 +728,13 @@ function printBatch(label: string, s: ProfileStats): string {
     const tMed = b.durationsSec.length > 0 ? (median(b.durationsSec) / 60).toFixed(2) : '--';
     const tDmg = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '0.0';
     const tBal = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
+    const tBalHold = formatRatioPct(b.ballistaHoldSec, b.totalPlayingSec);
     const tSau = b.entries > 0 ? (b.totalSaucerTriggers / b.entries).toFixed(2) : '0.00';
+    const tEmpUp = formatRatioPct(b.emptyDeckUpperSec, b.totalPlayingSec);
+    const tEmpLo = formatRatioPct(b.emptyDeckLowerSec, b.totalPlayingSec);
+    const tEmpTot = formatRatioPct(b.emptyDeckUpperSec + b.emptyDeckLowerSec, b.totalPlayingSec);
     console.log(
-      `  T${tbl} (${b.clears}/${b.entries}=${tClear}%, hpDeath=${b.hpDeaths}/${tHpD}%, to=${b.timeouts}, np=${b.noProgresses}, med=${tMed}m, avgDmg=${tDmg}, bal=${tBal}/tbl, sau=${tSau}/tbl) | ${formatDamageShareLine(`DMG T${tbl}`, b.damageBySource)}`,
+      `  T${tbl} (${b.clears}/${b.entries}=${tClear}%, hpDeath=${b.hpDeaths}/${tHpD}%, to=${b.timeouts}, np=${b.noProgresses}, med=${tMed}m, avgDmg=${tDmg}, bal=${tBal}/tbl[${tBalHold}%], sau=${tSau}/tbl, empty=${tEmpTot}%[up=${tEmpUp}%,lo=${tEmpLo}%]) | ${formatDamageShareLine(`DMG T${tbl}`, b.damageBySource)}`,
     );
   }
 
@@ -651,10 +742,11 @@ function printBatch(label: string, s: ProfileStats): string {
     `### \`${label}\` (${s.runs} runs)`,
     `- **4-Table Clear**: ${s.clears}/${s.runs} (${clearRate}%) | **hpDeath**: ${s.hpDeaths} (${hpDeathRate}%) | **timeout/noProgress**: ${stallCount} (${stallRate}%, to=${s.timeouts}, np=${s.noProgresses})`,
     `- **Duration**: all median ${medMin}m (clear-only median ${clearMedMin}m) | **Avg Damage Taken**: ${avgDmgTaken} | **Escapes/Table**: ${avgNudgesPerTbl} | **avgWizardModesPerRun**: ${avgWizardModesPerRun}`,
+    `- **Empty Deck**: total ${emptyDeckTotalPct}% (upper=${emptyDeckUpperPct}%, lower=${emptyDeckLowerPct}%) | **Ballista**: ${avgBallistaPerTable}/tbl (hold=${ballistaHoldPct}%)`,
     `- **Damage Share (All)**: ${formatDamageShareCompact(s.damageBySource)}`,
     '',
-    '| Table | Clear Rate | hpDeath | timeout / noProgress | Median Clear | Avg Dmg Taken | Damage Share |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| Table | Clear Rate | hpDeath | timeout / noProgress | Median Clear | Avg Dmg Taken | Empty Deck (Up/Lo/Tot) | Ballista (/tbl, hold%) | Damage Share |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
   for (const tbl of ALL_TABLES) {
     const b = s.perTable[tbl];
@@ -667,8 +759,13 @@ function printBatch(label: string, s: ProfileStats): string {
     const tStall = `${b.timeouts} / ${b.noProgresses}`;
     const tMed = b.durationsSec.length > 0 ? `${(median(b.durationsSec) / 60).toFixed(2)}m` : '--';
     const tDmg = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '--';
+    const tBal = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
+    const tBalHold = formatRatioPct(b.ballistaHoldSec, b.totalPlayingSec);
+    const tEmpUp = formatRatioPct(b.emptyDeckUpperSec, b.totalPlayingSec);
+    const tEmpLo = formatRatioPct(b.emptyDeckLowerSec, b.totalPlayingSec);
+    const tEmpTot = formatRatioPct(b.emptyDeckUpperSec + b.emptyDeckLowerSec, b.totalPlayingSec);
     mdLines.push(
-      `| T${tbl} | ${tClear} | ${tHpD} | ${tStall} | ${tMed} | ${tDmg} | ${formatDamageShareCompact(b.damageBySource)} |`,
+      `| T${tbl} | ${tClear} | ${tHpD} | ${tStall} | ${tMed} | ${tDmg} | ${tEmpUp}% / ${tEmpLo}% / ${tEmpTot}% | ${tBal} (${tBalHold}%) | ${formatDamageShareCompact(b.damageBySource)} |`,
     );
   }
   mdLines.push('');

@@ -1,6 +1,7 @@
 import type { SeededRng } from '../game/prng';
 import type { BallState, FlipperInput, PhysicsWorld } from './physics';
 import type { FlipperGeometryConfig } from './tableBuilder';
+import { BALLISTA_MAX_AIM_SECONDS } from './upperBallista';
 
 export type BotSkillProfile = 'normal' | 'skilled';
 
@@ -75,6 +76,7 @@ export function isBallInFlipperStrikeZone(
   upperOffset: number,
   lowerOffset: number,
   playfieldCenterX: number,
+  minInwardFrac = BOT_ROOT_QUIET_INWARD_FRAC,
 ): boolean {
   if (
     ball.y <= flipper.pivot.y - upperOffset ||
@@ -91,7 +93,7 @@ export function isBallInFlipperStrikeZone(
   const dy = ball.y - flipper.pivot.y;
   const inwardX = flipper.side === 'left' ? dx : -dx;
   const inwardFrac = inwardX / flipper.length;
-  if (inwardFrac < BOT_ROOT_QUIET_INWARD_FRAC) {
+  if (inwardFrac < minInwardFrac) {
     return false;
   }
 
@@ -170,11 +172,31 @@ export function computeAutoFlipperInput(
     };
   }
 
+  let hasUpperAlive = false;
+  let hasLowerAlive = false;
+  if (enemies && enemies.length > 0) {
+    for (let i = 0; i < enemies.length; i += 1) {
+      const e = enemies[i]!;
+      if (!e.alive) continue;
+      if (e.deck === 'upper') hasUpperAlive = true;
+      else hasLowerAlive = true;
+    }
+  }
+  const upperEmptyLowerAlive =
+    world.upperFastDropActive ||
+    (Boolean(enemies && enemies.length > 0) && !hasUpperAlive && hasLowerAlive);
+  const lowerEmptyUpperAlive =
+    world.lowerEmptyBoostActive ||
+    (Boolean(enemies && enemies.length > 0) && !hasLowerAlive && hasUpperAlive);
+
   const isNormal = profile === 'normal';
   const upperOffset = isNormal ? 38 : 62;
   const lowerOffset = isNormal ? 16 : 30;
-  const cooldownSec = isNormal ? 0.34 : 0.18;
+  // When lower deck is empty and upper has targets, tighten shot readiness to drive back up the return rails promptly
+  const cooldownSec = lowerEmptyUpperAlive ? (isNormal ? 0.25 : 0.14) : isNormal ? 0.34 : 0.18;
   const holdSec = isNormal ? 0.095 : 0.115;
+  const normalMissSkipProb = lowerEmptyUpperAlive ? 0.22 : 0.36;
+  const lowerMinInwardFrac = BOT_ROOT_QUIET_INWARD_FRAC;
 
   let wantLeft = false;
   let wantRight = false;
@@ -189,8 +211,16 @@ export function computeAutoFlipperInput(
 
     if (
       !wantLeft &&
-      (isBallInFlipperStrikeZone(b, lowerLeft, upperOffset, lowerOffset, layout.playfieldCenterX) ||
-        (upperLeft !== undefined &&
+      (isBallInFlipperStrikeZone(
+        b,
+        lowerLeft,
+        upperOffset,
+        lowerOffset,
+        layout.playfieldCenterX,
+        lowerMinInwardFrac,
+      ) ||
+        (!upperEmptyLowerAlive &&
+          upperLeft !== undefined &&
           isBallInFlipperStrikeZone(
             b,
             upperLeft,
@@ -212,8 +242,10 @@ export function computeAutoFlipperInput(
         upperOffset,
         lowerOffset,
         layout.playfieldCenterX,
+        lowerMinInwardFrac,
       ) ||
-        (upperRight !== undefined &&
+        (!upperEmptyLowerAlive &&
+          upperRight !== undefined &&
           isBallInFlipperStrikeZone(
             b,
             upperRight,
@@ -235,7 +267,7 @@ export function computeAutoFlipperInput(
     timers.botMissSkipLeft <= 0 &&
     timers.botLeftBackoffTimer <= 0
   ) {
-    if (isNormal && rng.next() < 0.36) {
+    if (isNormal && rng.next() < normalMissSkipProb) {
       timers.botMissSkipLeft = 0.28;
     } else {
       const nearPrev =
@@ -266,7 +298,7 @@ export function computeAutoFlipperInput(
     timers.botMissSkipRight <= 0 &&
     timers.botRightBackoffTimer <= 0
   ) {
-    if (isNormal && rng.next() < 0.36) {
+    if (isNormal && rng.next() < normalMissSkipProb) {
       timers.botMissSkipRight = 0.28;
     } else {
       const nearPrev =
@@ -290,9 +322,9 @@ export function computeAutoFlipperInput(
     }
   }
 
-  // Upper Sweeping Ballista aiming:
-  // - When upper-deck enemies exist, apply gravity-drop compensation and fire within tight tolerance (<= 0.16 rad normal / 0.10 rad skilled)
-  // - When upper deck is empty, aim toward opposite standup targets / low sweep arc so the ball transitions down to lower-deck enemies instead of looping back into the Saucer
+  // Upper Sweeping Ballista aiming (adapted to 1.8s max aim timeout):
+  // - When upper-deck enemies exist, apply gravity-drop compensation and fire within tight tolerance
+  // - Near timeout (>= BALLISTA_MAX_AIM_SECONDS - 0.35), widen tolerance so bot releases cleanly without stalling
   const ballista = layout.upperBallista;
   const ballistaState = world.upperBallistaState;
   if (
@@ -335,11 +367,14 @@ export function computeAutoFlipperInput(
         midAngle,
       );
       desiredAngle = Math.max(ballista.sweepMinAngle, Math.min(ballista.sweepMaxAngle, rawDesired));
-      aimTolerance = isNormal ? 0.16 : 0.1;
+      aimTolerance = isNormal ? 0.18 : 0.12;
     } else {
       // Upper deck empty: fire down-left toward opposite standup bank / upper-to-lower drop lane
       desiredAngle = ballista.sweepMinAngle + 0.08;
-      aimTolerance = 0.2;
+      aimTolerance = 0.28;
+    }
+    if (ballistaState.aimTimer >= BALLISTA_MAX_AIM_SECONDS - 0.35) {
+      aimTolerance = Math.max(aimTolerance, 0.45);
     }
 
     if (Math.abs(ballistaState.angle - desiredAngle) <= aimTolerance) {

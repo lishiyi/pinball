@@ -31,6 +31,7 @@ import type {
   TableHeightOption,
 } from '../game/debugProbe';
 import { FramePerfTracker } from '../game/perfTracker';
+import { DEFAULT_TOP_BANNER_DURATION_MS, TopBannerQueue } from '../game/topBannerQueue';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
@@ -200,6 +201,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const perfTrackerRef = useRef<FramePerfTracker>(new FramePerfTracker(180));
     const finishedNotifiedRef = useRef<boolean>(false);
     const shownToastsRef = useRef<Set<string>>(new Set(seenHints ?? []));
+    const bannerQueueRef = useRef<TopBannerQueue>(new TopBannerQueue());
     const toastTimerRef = useRef<number | null>(null);
     const nudgeShakeTimerRef = useRef<number | null>(null);
 
@@ -253,18 +255,39 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       }, 270);
     });
 
+    const scheduleBannerAdvance = useRef(() => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      const active = bannerQueueRef.current.getActive();
+      if (!active) {
+        setActiveToast(null);
+        return;
+      }
+      setActiveToast(active.text);
+      const waitMs = Math.max(400, bannerQueueRef.current.getRemainingMs());
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        bannerQueueRef.current.dismissActive();
+        scheduleBannerAdvance.current();
+      }, waitMs);
+    });
+
     const showToastOnce = useRef((key: BeginnerToastKey, text: string) => {
       if (!enableToastsRef.current || shownToastsRef.current.has(key)) return;
       shownToastsRef.current.add(key);
       onHintSeenRef.current?.(key);
-      setActiveToast(text);
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
+      const priority =
+        key === 'capture' || key === 'skill' || key === 'wave-clear' ? 'high' : 'normal';
+      const hadActive = bannerQueueRef.current.getActive();
+      const nextActive = bannerQueueRef.current.enqueue(key, text, {
+        priority,
+        durationMs: DEFAULT_TOP_BANNER_DURATION_MS,
+      });
+      if (!hadActive || hadActive.id !== nextActive?.id) {
+        scheduleBannerAdvance.current();
       }
-      toastTimerRef.current = window.setTimeout(() => {
-        setActiveToast(null);
-        toastTimerRef.current = null;
-      }, 3200);
     });
 
     const [localHud, setLocalHud] = useState<RoomHudSnapshot>(() => {
@@ -616,6 +639,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
       return () => {
         unsubEvents();
+        bannerQueueRef.current.clear();
+        setActiveToast(null);
         if (toastTimerRef.current !== null) {
           window.clearTimeout(toastTimerRef.current);
           toastTimerRef.current = null;
@@ -932,6 +957,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             getCreatureSpriteImage,
             backdropCacheRef.current ?? undefined,
             getTableBackdropArtImage,
+            bannerQueueRef.current.getActive() !== null,
           );
         }
 
@@ -1485,55 +1511,51 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               </div>
             )}
 
-            {/* Capture Ring active callout pill (centered in top safe margin, never overlaps deck badge or upper-deck cue) */}
-            {localHud.captureRingActive && !localHud.inLaunchLane && (
-              <div
-                data-testid="capture-ring-hint"
-                className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
-                  showPerfOverlay ? 'top-12 left-2' : 'top-2 left-12'
-                }`}
-              >
-                <span className="max-w-full truncate rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8] shadow">
-                  {zhCN.m2.captureHint}
-                </span>
-              </div>
-            )}
+            {/* Unified single-slot top playfield banner: strictly at most 1 banner at a time, never vertically stacked */}
+            {!paused &&
+              !(localHud.upperBallCount > 0 && localHud.lowerBallCount > 0) &&
+              localHud.waveTransitionTimer <= 0 &&
+              (localHud.captureRingActive && !localHud.inLaunchLane ? (
+                <div
+                  data-testid="capture-ring-hint"
+                  className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
+                    showPerfOverlay ? 'top-12 left-2' : 'top-2 left-12'
+                  }`}
+                >
+                  <span className="max-w-full truncate rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8] shadow">
+                    {zhCN.m2.captureHint}
+                  </span>
+                </div>
+              ) : activeToast && !localHud.atPlungerRest ? (
+                <div
+                  data-testid="battle-tip-toast"
+                  className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
+                    showPerfOverlay ? 'top-12 left-2' : 'top-2 left-12'
+                  }`}
+                >
+                  <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
+                    {activeToast}
+                  </span>
+                </div>
+              ) : null)}
 
-            {/* Merged single compact opening launch capsule (sits in top margin clear of active-deck badge & top mushroom bumper) */}
-            {localHud.atPlungerRest && !openingHintDismissed && !autoFlipperBot && !paused && (
-              <div
-                data-testid="opening-launch-hint"
-                className="pointer-events-none absolute top-2 right-2 left-12 z-10 flex justify-center transition-opacity duration-200"
-              >
-                <span className="max-w-full truncate rounded-full border border-[#ffbe55]/75 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
-                  {controlMode === 'one-hand'
-                    ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
-                    : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
-                </span>
-              </div>
-            )}
-
-            {/* Mid-battle contextual toast (stacked below any active top cue and enchant plaque) */}
-            {activeToast && !paused && !localHud.atPlungerRest && (
-              <div
-                data-testid="battle-tip-toast"
-                className={`pointer-events-none absolute right-2 z-10 flex justify-center ${(() => {
-                  const hasTopPrimaryCue =
-                    (localHud.captureRingActive && !localHud.inLaunchLane) ||
-                    (localHud.upperBallCount > 0 && localHud.lowerBallCount > 0) ||
-                    (!localHud.inLaunchLane && localHud.offscreenObjectiveDeck !== null);
-                  const hasEnchantPill =
-                    localHud.ballEnchantTimer > 0 && Boolean(localHud.ballEnchantKind);
-                  if (hasTopPrimaryCue && hasEnchantPill) return 'top-[60px] left-2';
-                  if (hasTopPrimaryCue || hasEnchantPill) return 'top-9 left-2';
-                  return 'top-2 left-12';
-                })()}`}
-              >
-                <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
-                  {activeToast}
-                </span>
-              </div>
-            )}
+            {/* Opening launch capsule in lower-center open safe zone (completely clear of top star lanes & bumpers; hides immediately on pull/launch) */}
+            {localHud.atPlungerRest &&
+              localHud.plungerCharge <= 0.02 &&
+              !openingHintDismissed &&
+              !autoFlipperBot &&
+              !paused && (
+                <div
+                  data-testid="opening-launch-hint"
+                  className="pointer-events-none absolute right-10 bottom-[16%] left-3 z-10 flex justify-center transition-opacity duration-150"
+                >
+                  <span className="max-w-full truncate rounded-full border border-[#ffbe55]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
+                    {controlMode === 'one-hand'
+                      ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
+                      : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
+                  </span>
+                </div>
+              )}
 
             {/* Minimal active-deck badge inside top-left of playfield (stage & bond already shown elsewhere) */}
             <div className="pointer-events-none absolute top-2 left-3 flex items-center gap-1 text-[10px] font-extrabold text-[#fff8ec]/90">

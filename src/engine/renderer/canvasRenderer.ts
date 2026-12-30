@@ -176,7 +176,11 @@ function renderMiniDeckBar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): 
  * has no remaining alive enemies while the opposite deck still has targets.
  * Same-deck charging enemies are visible directly on screen, so no cross-deck red alert is needed.
  */
-function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+function renderCrossDeckWarnings(
+  ctx: CanvasRenderingContext2D,
+  sim: RoomSimulation,
+  externalSuppressTopCue = false,
+): void {
   const { camera, enemies, elapsedSeconds } = sim;
   let hasUpperAlive = false;
   let hasLowerAlive = false;
@@ -187,8 +191,20 @@ function renderCrossDeckWarnings(ctx: CanvasRenderingContext2D, sim: RoomSimulat
     else hasLowerAlive = true;
   }
 
+  let hasUpperBall = false;
+  let hasLowerBall = false;
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    if (b.respawnTimer > 0) continue;
+    if (b.y < DECK_SPLIT_Y) hasUpperBall = true;
+    else hasLowerBall = true;
+  }
+
   const suppressTopCue =
+    externalSuppressTopCue ||
     sim.world.ball.atPlungerRest ||
+    sim.waveTransitionTimer > 0 ||
+    (hasUpperBall && hasLowerBall) ||
     (sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane);
 
   const guideUpper =
@@ -280,6 +296,7 @@ export function renderPinballFrame(
   spriteLookup?: CreatureSpriteLookup,
   backdropCache?: TableBackdropCache,
   backdropArtLookup?: TableBackdropArtLookup,
+  suppressTopCue = false,
 ): void {
   const { layout, world, camera } = sim;
   const clampedDpr = Math.min(2, Math.max(1, dpr));
@@ -972,7 +989,7 @@ export function renderPinballFrame(
   // --- SCREEN-SPACE OVERLAY PASS ---
   if (layout.isTwinDeck) {
     renderMiniDeckBar(ctx, sim);
-    renderCrossDeckWarnings(ctx, sim);
+    renderCrossDeckWarnings(ctx, sim, suppressTopCue);
     renderVaultBallSaverBadge(ctx, sim.vaultState, layout.width, sim.elapsedSeconds);
   }
   effects.renderScreenOverlay(ctx, sim);

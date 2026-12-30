@@ -333,10 +333,10 @@ export function renderMyceliumRing(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 11px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.75)';
+  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.42)';
   ctx.fillText(icon, 0, -4);
   ctx.font = 'bold 8px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#fff5d4' : 'rgba(255, 248, 236, 0.78)';
+  ctx.fillStyle = charge > 0 ? '#fff5d4' : 'rgba(255, 248, 236, 0.4)';
   ctx.fillText(
     theme === 'vortex' ? `传送 ${charge}/${maxCharge}` : `充能 ${charge}/${maxCharge}`,
     0,

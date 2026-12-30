@@ -776,7 +776,7 @@ export function renderRankFloorEmblem(
   // Center Rank label (>= 8px readability floor)
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isMax ? '#fff4cc' : '#fff8ec';
+  ctx.fillStyle = isMax ? '#fff4cc' : 'rgba(255, 248, 236, 0.72)';
   ctx.font = '900 10px sans-serif';
   ctx.fillText(isMax ? '★ MAX' : `★ Lv.${rankLevel}`, 0, 2);
 
@@ -785,7 +785,7 @@ export function renderRankFloorEmblem(
     ctx.font = 'bold 8px sans-serif';
     ctx.fillText(`💞+${tableBondStacks * 8}%`, 0, 14);
   } else {
-    ctx.fillStyle = 'rgba(255, 248, 236, 0.56)';
+    ctx.fillStyle = 'rgba(255, 248, 236, 0.34)';
     ctx.font = 'bold 8px sans-serif';
     ctx.fillText('RANK', 0, 13.5);
   }

@@ -275,6 +275,15 @@ export function renderDynamicShotLaneHighlights(
   const vaultHot = Boolean(
     sim.vaultState && (sim.vaultState.gateOpen || sim.vaultState.multiballActive),
   );
+  let hasUpperAlive = false;
+  let hasLowerAlive = false;
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const e = sim.enemies[i]!;
+    if (!e.alive) continue;
+    if (e.deck === 'upper') hasUpperAlive = true;
+    else hasLowerAlive = true;
+  }
+  const lowerEmptyUpperAlive = sim.waveTransitionTimer <= 0 && !hasLowerAlive && hasUpperAlive;
   const chaseTs = [0.46, 0.68, 0.88] as const;
 
   for (let i = 0; i < specs.length; i += 1) {
@@ -283,9 +292,9 @@ export function renderDynamicShotLaneHighlights(
     if (lane.id === 'ramp') {
       isHot = rampHot;
     } else if (lane.id === 'left-rail') {
-      isHot = comboTarget === 'left-orbit' || diverterOpen;
+      isHot = comboTarget === 'left-orbit' || diverterOpen || lowerEmptyUpperAlive;
     } else if (lane.id === 'right-rail') {
-      isHot = comboTarget === 'right-orbit' || diverterOpen;
+      isHot = comboTarget === 'right-orbit' || diverterOpen || lowerEmptyUpperAlive;
     } else if (lane.id === 'vault') {
       isHot = vaultHot;
     }

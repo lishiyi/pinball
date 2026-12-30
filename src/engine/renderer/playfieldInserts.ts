@@ -447,7 +447,7 @@ export function drawPlayfieldInsert(
   ctx.restore();
 
   if (label) {
-    ctx.fillStyle = labelColor ?? (glowLevel > 0.45 ? '#23152a' : 'rgba(247, 238, 220, 0.62)');
+    ctx.fillStyle = labelColor ?? (glowLevel > 0.45 ? '#23152a' : 'rgba(247, 238, 220, 0.36)');
     ctx.font = `bold ${Math.max(8, Math.round(radius * 0.92))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

@@ -179,8 +179,9 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     expect(canvasBox).not.toBeNull();
     expect(hintBox).not.toBeNull();
     if (canvasBox && hintBox) {
-      // Lower-center bumper starts around ~9.8% of canvas height (y=703 in 640..1280); keep hint cleanly above it
-      expect(hintBox.y + hintBox.height).toBeLessThan(canvasBox.y + canvasBox.height * 0.095);
+      // Opening launch hint sits in the lower-center safe zone completely clear of top star lanes & bumpers
+      expect(hintBox.y).toBeGreaterThan(canvasBox.y + canvasBox.height * 0.55);
+      expect(hintBox.y + hintBox.height).toBeLessThan(canvasBox.y + canvasBox.height * 0.94);
     }
 
     // Launch ball and confirm opening hint fades away immediately
@@ -281,9 +282,12 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     expect(pausedAfterReturn).toBe(true);
 
     // 5. PauseModal two-step inline abandon confirmation (Cancel left, Confirm right, 400ms guard via deterministic clock) & auto-reset on cancel/close
+    let lastPausedAt = 0;
     const pauseNow = async () => {
       const browserNow = await page.evaluate(() => Date.now());
-      await page.clock.pauseAt(browserNow + 50);
+      const targetTime = Math.max(browserNow, lastPausedAt) + 2000;
+      lastPausedAt = targetTime;
+      await page.clock.pauseAt(targetTime);
     };
     await pauseNow();
     await page.getByTestId('pause-abandon-btn').click();
@@ -625,9 +629,10 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       .toBe(2);
 
     // Abandoning mid-table still preserves captured creature in Pokedex and banked wave coins
-    await page.clock.install();
+    const FIXED_ABANDON_CLOCK_MS = 1_760_000_000_000;
     await page.getByTestId('battle-pause-btn').click();
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 50);
+    await page.clock.install({ time: FIXED_ABANDON_CLOCK_MS });
+    await page.clock.pauseAt(FIXED_ABANDON_CLOCK_MS + 1500);
     await page.getByTestId('pause-abandon-btn').click();
     await expect(page.getByTestId('pause-confirm-abandon-btn')).toBeDisabled();
     await page.clock.fastForward(450);

@@ -211,7 +211,26 @@ export function stepRoomFrame(
   sim.prevLeftPressed = manualInput.leftPressed;
   sim.prevRightPressed = manualInput.rightPressed;
 
-  // Sync Capture Ring availability, overdrive step, Wizard Saver flag, and sensor presence before physics step
+  // Sync Capture Ring availability, overdrive step, Wizard Saver flag, empty-deck routing, and sensor presence
+  let hasUpperAlivePre = false;
+  let hasLowerAlivePre = false;
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const e = sim.enemies[i]!;
+    if (!e.alive) continue;
+    if (e.deck === 'upper') hasUpperAlivePre = true;
+    else hasLowerAlivePre = true;
+  }
+  const upperFastDrop = sim.waveTransitionTimer <= 0 && !hasUpperAlivePre && hasLowerAlivePre;
+  const lowerEmptyBoost = sim.waveTransitionTimer <= 0 && !hasLowerAlivePre && hasUpperAlivePre;
+  sim.world.upperFastDropActive = upperFastDrop;
+  sim.world.lowerEmptyBoostActive = lowerEmptyBoost;
+  if (sim.upperBallista) {
+    sim.upperBallista.sleeping = !hasUpperAlivePre;
+  }
+  if (sim.upperSaucer) {
+    sim.upperSaucer.fastDropMode = upperFastDrop;
+  }
+
   sim.world.wizardSaverActive =
     sim.masterMatrix.wizardActive && sim.masterMatrix.wizardSaverTimer > 0;
   const preTarget = selectCaptureTarget(

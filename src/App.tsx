@@ -1282,17 +1282,6 @@ export function App() {
                 )}
               </button>
             </div>
-          ) : !hud.atPlungerRest && !hud.inLaunchLane && hud.offscreenObjectiveDeck !== null ? (
-            <div
-              data-testid="offscreen-objective-guide-pill"
-              className="pointer-events-none absolute top-1.5 left-1/2 z-20 -translate-x-1/2"
-            >
-              <span className="flex h-[28px] items-center justify-center whitespace-nowrap rounded-full border border-[#ffbe55]/65 bg-[#23152a]/88 px-3 text-[10.5px] font-extrabold tracking-tight text-[#ffe29a] shadow-sm">
-                {hud.offscreenObjectiveDeck === 'upper'
-                  ? '⬆️ 本层无怪 · 冲上层清怪'
-                  : '⬇️ 本层无怪 · 落回下层清怪'}
-              </span>
-            </div>
           ) : null)}
 
         {phase === 'm0-checklist' && (

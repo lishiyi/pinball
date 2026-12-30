@@ -834,15 +834,15 @@ function drawTwinDeckBridgeAndEaves(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Engraved deck divider caption above the inlay with crisp high-contrast outline
+  // Engraved deck divider caption above the inlay with restrained low-noise contrast
   ctx.font = 'bold 9.5px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 2.4;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(18, 10, 26, 0.72)';
+  ctx.strokeStyle = 'rgba(18, 10, 26, 0.42)';
   ctx.strokeText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
-  ctx.fillStyle = 'rgba(255, 248, 236, 0.78)';
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.44)';
   ctx.fillText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
 
   ctx.restore();
@@ -1403,6 +1403,19 @@ export function renderStaticTableBackdrop(
     if (artCfg.readabilityScrim > 0) {
       ctx.fillStyle = hexToRgba(artCfg.scrimColor, artCfg.readabilityScrim);
       ctx.fillRect(0, 0, layout.width, layout.worldHeight);
+    }
+    if (layout.isTwinDeck && artCfg.lowerDeckExtraScrim > 0) {
+      // Extra neutral-dark wash over lower deck art to mute floor saturation/contrast without ctx.filter
+      const splitStartY = 600;
+      const splitEndY = 668;
+      const extraA = artCfg.lowerDeckExtraScrim;
+      const fadeGrad = ctx.createLinearGradient(0, splitStartY, 0, splitEndY);
+      fadeGrad.addColorStop(0, 'rgba(11, 14, 18, 0)');
+      fadeGrad.addColorStop(1, `rgba(11, 14, 18, ${extraA.toFixed(3)})`);
+      ctx.fillStyle = fadeGrad;
+      ctx.fillRect(0, splitStartY, layout.width, splitEndY - splitStartY);
+      ctx.fillStyle = `rgba(11, 14, 18, ${extraA.toFixed(3)})`;
+      ctx.fillRect(0, splitEndY, layout.width, layout.worldHeight - splitEndY);
     }
     ctx.restore();
   } else {

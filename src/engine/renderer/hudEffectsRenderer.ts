@@ -20,6 +20,8 @@ interface ParticleSlot {
   color: string;
 }
 
+export const FLOATING_TEXT_MERGE_WINDOW_SECONDS = 0.45;
+
 interface FloatingTextSlot {
   active: boolean;
   x: number;
@@ -27,6 +29,11 @@ interface FloatingTextSlot {
   vy: number;
   life: number;
   maxLife: number;
+  age: number;
+  popTimer: number;
+  count: number;
+  baseText: string;
+  mergeKey: string;
   text: string;
   color: string;
   scale: number;
@@ -85,6 +92,23 @@ export class HudEffectsRenderer {
     return this.shakeOffset;
   }
 
+  getActiveFloatingTexts(): readonly {
+    text: string;
+    baseText: string;
+    count: number;
+    x: number;
+    y: number;
+  }[] {
+    const out: { text: string; baseText: string; count: number; x: number; y: number }[] = [];
+    for (let i = 0; i < this.texts.length; i += 1) {
+      const t = this.texts[i]!;
+      if (t.active) {
+        out.push({ text: t.text, baseText: t.baseText, count: t.count, x: t.x, y: t.y });
+      }
+    }
+    return out;
+  }
+
   private triggerShake(intensity: number, duration = 0.28): void {
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
     this.shakeDuration = Math.max(this.shakeDuration, duration);
@@ -115,7 +139,7 @@ export class HudEffectsRenderer {
       lineWidth: 2.5,
       style: 'ring' as const,
     }));
-    const makeTextPool = (n: number) =>
+    const makeTextPool = (n: number): FloatingTextSlot[] =>
       Array.from({ length: n }, () => ({
         active: false,
         x: 0,
@@ -123,6 +147,11 @@ export class HudEffectsRenderer {
         vy: -42,
         life: 0,
         maxLife: 0.65,
+        age: 0,
+        popTimer: 0,
+        count: 1,
+        baseText: '',
+        mergeKey: '',
         text: '',
         color: '#fff8ec',
         scale: 1,
@@ -185,6 +214,14 @@ export class HudEffectsRenderer {
     }
   }
 
+  private resolveFloatingMergeKey(text: string): string {
+    // Keep individual enemy damage numbers distinct so multi-target hits remain readable
+    if (text.startsWith('-') || text.startsWith('💥-') || text.startsWith('⚡-')) {
+      return '';
+    }
+    return text;
+  }
+
   private spawnText(
     x: number,
     y: number,
@@ -192,16 +229,65 @@ export class HudEffectsRenderer {
     color: string,
     scale = 1,
     duration = 0.72,
+    explicitMergeKey?: string,
   ): void {
+    const clampedX = Math.max(48, Math.min(312, x));
+    const mergeKey = explicitMergeKey ?? this.resolveFloatingMergeKey(text);
+
+    // Merge repeated same-category callouts within 0.45s into a single refreshed slot with ×N badge
+    if (mergeKey) {
+      for (let i = 0; i < this.texts.length; i += 1) {
+        const slot = this.texts[i]!;
+        if (
+          slot.active &&
+          slot.mergeKey === mergeKey &&
+          slot.age <= FLOATING_TEXT_MERGE_WINDOW_SECONDS &&
+          Math.abs(slot.y - y) < 260
+        ) {
+          slot.count += 1;
+          slot.text = `${slot.baseText} ×${slot.count}`;
+          slot.x = Math.max(48, Math.min(312, slot.x * 0.5 + clampedX * 0.5));
+          slot.life = duration;
+          slot.maxLife = duration;
+          slot.age = 0;
+          slot.popTimer = 0.16;
+          slot.color = color;
+          slot.scale = Math.max(slot.scale, scale);
+          return;
+        }
+      }
+    }
+
+    // Vertically stagger distinct simultaneous floating texts so they never overlap each other
+    let placedY = y;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      let collided = false;
+      for (let i = 0; i < this.texts.length; i += 1) {
+        const other = this.texts[i]!;
+        if (!other.active) continue;
+        if (Math.abs(other.x - clampedX) < 76 && Math.abs(other.y - placedY) < 18) {
+          placedY -= 20;
+          collided = true;
+          break;
+        }
+      }
+      if (!collided) break;
+    }
+
     for (let i = 0; i < this.texts.length; i += 1) {
       const slot = this.texts[i]!;
       if (!slot.active) {
         slot.active = true;
-        slot.x = Math.max(46, Math.min(314, x));
-        slot.y = y;
+        slot.x = clampedX;
+        slot.y = placedY;
         slot.vy = -42;
         slot.life = duration;
         slot.maxLife = duration;
+        slot.age = 0;
+        slot.popTimer = 0;
+        slot.count = 1;
+        slot.baseText = text;
+        slot.mergeKey = mergeKey;
         slot.text = text;
         slot.color = color;
         slot.scale = scale;
@@ -227,6 +313,11 @@ export class HudEffectsRenderer {
         slot.vy = vy;
         slot.life = 1.15;
         slot.maxLife = 1.15;
+        slot.age = 0;
+        slot.popTimer = 0;
+        slot.count = 1;
+        slot.baseText = text;
+        slot.mergeKey = '';
         slot.text = text;
         slot.color = color;
         slot.scale = scale;
@@ -1458,6 +1549,10 @@ export class HudEffectsRenderer {
           t.active = false;
           continue;
         }
+        t.age += dt;
+        if (t.popTimer > 0) {
+          t.popTimer = Math.max(0, t.popTimer - dt);
+        }
         t.y += t.vy * dt;
       }
     }
@@ -1734,9 +1829,10 @@ export class HudEffectsRenderer {
       const t = this.texts[i]!;
       if (!t.active) continue;
       const alpha = Math.max(0, Math.min(1, (t.life / t.maxLife) * 1.4));
+      const popBoost = t.popTimer > 0 ? 1 + (t.popTimer / 0.16) * 0.22 : 1;
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `900 ${Math.round(13 * t.scale)}px sans-serif`;
+      ctx.font = `900 ${Math.round(13 * t.scale * popBoost)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3;
@@ -1766,21 +1862,22 @@ export class HudEffectsRenderer {
     const w = sim.layout.width;
     const h = sim.camera.viewportHeight;
 
-    // Non-blocking continuous-wave transition banner (zero shadowBlur, zero setLineDash)
-    if (sim.waveTransitionTimer > 0 && sim.waveBannerText) {
+    // Non-blocking continuous-wave transition banner in the unified top slot (zero shadowBlur, zero setLineDash)
+    const showWaveBanner = sim.waveTransitionTimer > 0 && Boolean(sim.waveBannerText);
+    if (showWaveBanner) {
       const fadeIn = Math.min(1, (1.8 - sim.waveTransitionTimer) / 0.2);
       const fadeOut = Math.min(1, sim.waveTransitionTimer / 0.25);
       const bannerAlpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
       const isBossIncoming = sim.waveIndex === 1;
-      const bw = 248;
-      const bh = 28;
+      const bw = 236;
+      const bh = 26;
       const bx = (w - bw) * 0.5;
-      const by = 40;
+      const by = 8;
       const borderCol = isBossIncoming ? '#ff7b6b' : '#5bd1a4';
       ctx.save();
       ctx.globalAlpha = bannerAlpha;
       ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 14);
+      ctx.roundRect(bx, by, bw, bh, 13);
       ctx.fillStyle = isBossIncoming ? 'rgba(54, 18, 30, 0.92)' : 'rgba(22, 46, 38, 0.92)';
       ctx.fill();
       ctx.lineWidth = 1.8;
@@ -1796,7 +1893,6 @@ export class HudEffectsRenderer {
     }
 
     const hasCaptureHint = sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane;
-    const hasLaunchHint = sim.world.ball.atPlungerRest;
     const hasUpperGuide =
       sim.layout.isTwinDeck &&
       ((sim.camera.mode !== 'continuous' &&
@@ -1805,8 +1901,8 @@ export class HudEffectsRenderer {
         !sim.enemies.some((e) => e.alive && e.y >= DECK_SPLIT_Y)) ||
         (sim.camera.mode === 'continuous' &&
           sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
-    const hasTopCue = hasCaptureHint || hasLaunchHint || hasUpperGuide;
-    const topPlaqueY = hasTopCue ? 34 : 9;
+    const hasTopCue = showWaveBanner || hasCaptureHint || hasUpperGuide;
+    const topPlaqueY = hasTopCue ? 38 : 9;
 
     // Beveled arcade-gold Wizard Mode countdown capsule (zero shadowBlur / zero setLineDash)
     const showWizardPill = sim.masterMatrix.wizardActive && sim.masterMatrix.wizardTimer > 0;

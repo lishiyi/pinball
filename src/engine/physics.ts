@@ -27,6 +27,7 @@ import type { CircleCollider, PhysicsCollider, SegmentCollider } from './mechani
 import type { FlipperGeometryConfig, TableLayout } from './tableBuilder';
 import {
   BALLISTA_BALL_COOLDOWN_SECONDS,
+  BALLISTA_GLOBAL_COOLDOWN_SECONDS,
   BALLISTA_INPUT_GRACE_SECONDS,
   BALLISTA_LOAD_SECONDS,
   BALLISTA_MAX_AIM_SECONDS,
@@ -50,6 +51,8 @@ import {
 import {
   createUpperSaucerState,
   SAUCER_BALL_COOLDOWN_SECONDS,
+  SAUCER_FAST_DROP_EJECT_ANGLES,
+  SAUCER_FAST_DROP_HOLD_SECONDS,
   type UpperSaucerDef,
   type UpperSaucerState,
 } from './upperSaucer';
@@ -301,6 +304,10 @@ export interface PhysicsWorld {
   campHoleInstantEject: boolean;
   /** True while Wizard Mode's initial 6s primary ball saver is active. */
   wizardSaverActive: boolean;
+  /** True when upper deck has 0 alive enemies and lower deck has alive enemies (retracts upper flippers & opens center drop). */
+  upperFastDropActive: boolean;
+  /** True when lower deck has 0 alive enemies and upper deck has alive enemies (strengthens return-rail updraft). */
+  lowerEmptyBoostActive: boolean;
   vaultState: VaultState | null;
   diverterState: DiverterState | null;
   upperBallistaState: UpperBallistaState | null;
@@ -441,6 +448,8 @@ export function createPhysicsWorld(
     disableBreezeNudge: options?.disableBreezeNudge ?? false,
     campHoleInstantEject: false,
     wizardSaverActive: false,
+    upperFastDropActive: false,
+    lowerEmptyBoostActive: false,
     vaultState: layout.lockVault ? createVaultState() : null,
     diverterState: layout.diverter ? createDiverterState() : null,
     upperBallistaState: layout.upperBallista
@@ -1304,6 +1313,96 @@ function advanceFlipperKinematics(
   return { prevAngle, omega };
 }
 
+/** Retraction angle offset (rad) opening the upper center drop gap from ~45.6u to ~111.8u. */
+const UPPER_FAST_DROP_RETRACT_OFFSET = 0.86;
+
+function isBallBlockingUpperFlipperRestore(world: PhysicsWorld, flipper: FlipperState): boolean {
+  const restTipX = flipper.pivot.x + Math.cos(flipper.restAngle) * flipper.length;
+  const restTipY = flipper.pivot.y + Math.sin(flipper.restAngle) * flipper.length;
+  const curTip = getFlipperTip(flipper);
+  const safeDist = BALL_RADIUS + flipper.radius + 8;
+  const safeDistSq = safeDist * safeDist;
+  for (let i = 0; i < world.balls.length; i += 1) {
+    const b = world.balls[i]!;
+    if (b.respawnTimer > 0 || b.inLaunchLane || b.elevation !== 'playfield') continue;
+    if (b.y < flipper.pivot.y - 16 || b.y > flipper.pivot.y + flipper.length + BALL_RADIUS + 12) {
+      continue;
+    }
+    const cRest = closestPointOnSegment(
+      b.x,
+      b.y,
+      flipper.pivot.x,
+      flipper.pivot.y,
+      restTipX,
+      restTipY,
+    );
+    const dRestSq = (b.x - cRest.x) ** 2 + (b.y - cRest.y) ** 2;
+    if (dRestSq < safeDistSq) return true;
+    const cCur = closestPointOnSegment(
+      b.x,
+      b.y,
+      flipper.pivot.x,
+      flipper.pivot.y,
+      curTip.x,
+      curTip.y,
+    );
+    const dCurSq = (b.x - cCur.x) ** 2 + (b.y - cCur.y) ** 2;
+    if (dCurSq < safeDistSq) return true;
+  }
+  return false;
+}
+
+function advanceUpperFlipperKinematics(
+  world: PhysicsWorld,
+  flipper: FlipperState,
+  pressed: boolean,
+  dt: number,
+  eventBus?: CombatEventBus,
+): { prevAngle: number; omega: number } {
+  const retractAngle =
+    flipper.side === 'left'
+      ? flipper.restAngle + UPPER_FAST_DROP_RETRACT_OFFSET
+      : flipper.restAngle - UPPER_FAST_DROP_RETRACT_OFFSET;
+  const isRetracted =
+    flipper.side === 'left'
+      ? flipper.angle > flipper.restAngle + 0.02
+      : flipper.angle < flipper.restAngle - 0.02;
+
+  if (world.upperFastDropActive) {
+    flipper.pressed = false;
+    flipper.struckThisSweep = false;
+    const prevAngle = flipper.angle;
+    const diff = retractAngle - prevAngle;
+    const maxStep = flipper.downAngularSpeed * 0.9 * dt;
+    const nextAngle =
+      Math.abs(diff) <= maxStep ? retractAngle : prevAngle + Math.sign(diff) * maxStep;
+    const omega = (nextAngle - prevAngle) / dt;
+    flipper.angle = nextAngle;
+    flipper.angularVelocity = omega;
+    return { prevAngle, omega };
+  }
+
+  if (isRetracted) {
+    flipper.pressed = false;
+    flipper.struckThisSweep = false;
+    const prevAngle = flipper.angle;
+    if (isBallBlockingUpperFlipperRestore(world, flipper)) {
+      flipper.angularVelocity = 0;
+      return { prevAngle, omega: 0 };
+    }
+    const diff = flipper.restAngle - prevAngle;
+    const maxStep = flipper.downAngularSpeed * 0.7 * dt;
+    const nextAngle =
+      Math.abs(diff) <= maxStep ? flipper.restAngle : prevAngle + Math.sign(diff) * maxStep;
+    const omega = (nextAngle - prevAngle) / dt;
+    flipper.angle = nextAngle;
+    flipper.angularVelocity = omega;
+    return { prevAngle, omega };
+  }
+
+  return advanceFlipperKinematics(flipper, pressed, dt, false, eventBus);
+}
+
 function collideBallWithFlipper(
   world: PhysicsWorld,
   ball: BallState,
@@ -1554,7 +1653,12 @@ function updatePlunger(
   }
 }
 
-function applyBoostZones(ball: BallState, layout: TableLayout, dt: number): number {
+function applyBoostZones(
+  ball: BallState,
+  layout: TableLayout,
+  dt: number,
+  lowerEmptyBoostActive: boolean,
+): number {
   let gravityScale = 1;
   for (let i = 0; i < layout.boostZones.length; i += 1) {
     const zone = layout.boostZones[i]!;
@@ -1564,20 +1668,53 @@ function applyBoostZones(ball: BallState, layout: TableLayout, dt: number): numb
     if (ball.x < zone.minX || ball.x > zone.maxX || ball.y < zone.minY || ball.y > zone.maxY) {
       continue;
     }
-    if (zone.requireVyBelow !== undefined && ball.vy >= zone.requireVyBelow) {
+    const isReturnRail = lowerEmptyBoostActive && zone.id.startsWith('boost-return-rail-');
+    const reqVy =
+      isReturnRail && zone.requireVyBelow !== undefined
+        ? Math.max(zone.requireVyBelow, -45)
+        : zone.requireVyBelow;
+    if (reqVy !== undefined && ball.vy >= reqVy) {
       continue;
     }
-    if (zone.gravityScale !== undefined && zone.gravityScale < gravityScale) {
-      gravityScale = zone.gravityScale;
+    const zoneGrav = isReturnRail ? Math.min(zone.gravityScale ?? 1, 0.25) : zone.gravityScale;
+    if (zoneGrav !== undefined && zoneGrav < gravityScale) {
+      gravityScale = zoneGrav;
     }
     if (zone.accelX !== 0 || zone.accelY !== 0) {
+      const ay = isReturnRail ? zone.accelY * 1.28 : zone.accelY;
+      const maxUp =
+        zone.maxUpwardSpeed !== undefined
+          ? isReturnRail
+            ? Math.min(920, zone.maxUpwardSpeed + 60)
+            : zone.maxUpwardSpeed
+          : undefined;
       ball.vx += zone.accelX * dt;
-      ball.vy += zone.accelY * dt;
-      if (zone.maxUpwardSpeed !== undefined && ball.vy < -zone.maxUpwardSpeed) {
-        ball.vy = -zone.maxUpwardSpeed;
+      ball.vy += ay * dt;
+      if (maxUp !== undefined && ball.vy < -maxUp) {
+        ball.vy = -maxUp;
       }
     }
   }
+
+  // Gentle mouth funnel below left/right upward return rails when lower deck is empty and upper has enemies
+  if (
+    lowerEmptyBoostActive &&
+    layout.isTwinDeck &&
+    !ball.inLaunchLane &&
+    ball.elevation === 'playfield' &&
+    ball.y >= 832 &&
+    ball.y <= 910 &&
+    ball.vy < -110
+  ) {
+    if (ball.x >= layout.bounds.left && ball.x <= 60) {
+      ball.vx += clamp((29.5 - ball.x) * 10, -180, 180) * dt;
+      ball.vy -= 170 * dt;
+    } else if (ball.x >= 272 && ball.x <= layout.launchLane.dividerX) {
+      ball.vx += clamp((302.5 - ball.x) * 10, -180, 180) * dt;
+      ball.vy -= 170 * dt;
+    }
+  }
+
   return gravityScale;
 }
 
@@ -1639,14 +1776,20 @@ export function stepPhysics(
     eventBus,
   );
   const upperLeftKin = world.flippers.upperLeft
-    ? advanceFlipperKinematics(world.flippers.upperLeft, input.leftPressed, dt, false, eventBus)
+    ? advanceUpperFlipperKinematics(
+        world,
+        world.flippers.upperLeft,
+        input.leftPressed,
+        dt,
+        eventBus,
+      )
     : null;
   const upperRightKin = world.flippers.upperRight
-    ? advanceFlipperKinematics(
+    ? advanceUpperFlipperKinematics(
+        world,
         world.flippers.upperRight,
         effectiveRightPressed,
         dt,
-        false,
         eventBus,
       )
     : null;
@@ -1896,7 +2039,7 @@ export function stepPhysics(
     }
 
     // Integrate velocity with boost zones, 480Hz pure force fields (Spore Geyser / Gravity Well) & low-gravity guide rails
-    const gravityScale = applyBoostZones(ball, layout, dt);
+    const gravityScale = applyBoostZones(ball, layout, dt, world.lowerEmptyBoostActive);
     ball.vy += GRAVITY * gravityScale * dt;
     if (!ball.inLaunchLane && callback?.onSubstepForce) {
       callback.onSubstepForce(ball, dt);
@@ -2286,6 +2429,8 @@ export function stepPhysics(
       upperBallista &&
       upperBallistaState &&
       upperBallistaState.capturedBallId === null &&
+      upperBallistaState.globalCooldown <= 0 &&
+      !upperBallistaState.sleeping &&
       !ball.inLaunchLane &&
       !ball.isGhost &&
       ball.elevation === 'playfield' &&
@@ -2327,7 +2472,9 @@ export function stepPhysics(
         upperSaucerState.capturedBallId = ball.id;
         upperSaucerState.captureStartX = ball.x;
         upperSaucerState.captureStartY = ball.y;
-        upperSaucerState.holdTimer = upperSaucer.holdSeconds;
+        upperSaucerState.holdTimer = upperSaucerState.fastDropMode
+          ? SAUCER_FAST_DROP_HOLD_SECONDS
+          : upperSaucer.holdSeconds;
         ball.saucerCaptured = true;
         ball.vx = 0;
         ball.vy = 0;
@@ -2818,10 +2965,13 @@ export function stepPhysics(
     }
   }
 
-  // Advance Upper Sweeping Ballista state machine (sweep, manual flipper launch, 3.2s auto fallback)
+  // Advance Upper Sweeping Ballista state machine (sweep, manual flipper launch, 1.8s auto fallback, 10s global CD)
   if (upperBallista && upperBallistaState) {
     if (upperBallistaState.recoilAnim > 0) {
       upperBallistaState.recoilAnim = Math.max(0, upperBallistaState.recoilAnim - dt * 4.8);
+    }
+    if (upperBallistaState.capturedBallId === null && upperBallistaState.globalCooldown > 0) {
+      upperBallistaState.globalCooldown = Math.max(0, upperBallistaState.globalCooldown - dt);
     }
     if (upperBallistaState.capturedBallId !== null) {
       let capBall: BallState | undefined;
@@ -2890,6 +3040,7 @@ export function stepPhysics(
           upperBallistaState.loadTimer = 0;
           upperBallistaState.aimTimer = 0;
           upperBallistaState.inputGraceTimer = 0;
+          upperBallistaState.globalCooldown = BALLISTA_GLOBAL_COOLDOWN_SECONDS;
           upperBallistaState.recoilAnim = 1.0;
           upperBallistaState.firedCount += 1;
 
@@ -2910,7 +3061,7 @@ export function stepPhysics(
     }
   }
 
-  // Advance Upper Kickout Saucer 0.40s hold & alternating safe ejection
+  // Advance Upper Kickout Saucer hold & alternating safe ejection (or fast downward drop when upper deck is empty)
   if (upperSaucer && upperSaucerState) {
     if (upperSaucerState.kickAnim > 0) {
       upperSaucerState.kickAnim = Math.max(0, upperSaucerState.kickAnim - dt * 4.2);
@@ -2927,9 +3078,17 @@ export function stepPhysics(
         upperSaucerState.capturedBallId = null;
         upperSaucerState.holdTimer = 0;
       } else {
+        if (
+          upperSaucerState.fastDropMode &&
+          upperSaucerState.holdTimer > SAUCER_FAST_DROP_HOLD_SECONDS
+        ) {
+          upperSaucerState.holdTimer = SAUCER_FAST_DROP_HOLD_SECONDS;
+        }
         upperSaucerState.holdTimer = Math.max(0, upperSaucerState.holdTimer - dt);
         if (upperSaucerState.holdTimer === 0) {
-          const ejectAngle = upperSaucer.ejectAngles[upperSaucerState.ejectToggle];
+          const ejectAngle = upperSaucerState.fastDropMode
+            ? SAUCER_FAST_DROP_EJECT_ANGLES[upperSaucerState.ejectToggle]
+            : upperSaucer.ejectAngles[upperSaucerState.ejectToggle];
           upperSaucerState.ejectToggle = upperSaucerState.ejectToggle === 0 ? 1 : 0;
           upperSaucerState.lastEjectAngle = ejectAngle;
           upperSaucerState.kickAnim = 1.0;

@@ -220,14 +220,19 @@ export function spawnBossSporeling(sim: RoomSimulation): void {
 
   const upperCount = aliveSummons.filter((s) => s.deck === 'upper').length;
   const lowerCount = aliveSummons.filter((s) => s.deck === 'lower').length;
-  const preferredDeck: 'upper' | 'lower' =
-    upperCount > lowerCount
-      ? 'lower'
-      : lowerCount > upperCount
-        ? 'upper'
-        : sim.bossSummonCounter % 2 === 0
-          ? 'lower'
-          : 'upper';
+  const hasLowerAlive = sim.enemies.some((e) => e.alive && e.deck === 'lower');
+  const hasUpperAlive = sim.enemies.some((e) => e.alive && e.deck === 'upper');
+  const preferredDeck: 'upper' | 'lower' = !hasLowerAlive
+    ? 'lower'
+    : !hasUpperAlive
+      ? 'upper'
+      : upperCount > lowerCount
+        ? 'lower'
+        : lowerCount > upperCount
+          ? 'upper'
+          : sim.bossSummonCounter % 2 === 0
+            ? 'lower'
+            : 'upper';
 
   const startOffset = sim.bossSummonCounter % slotPositions.length;
   const rotatedSlots = [

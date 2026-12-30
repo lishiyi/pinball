@@ -20,9 +20,12 @@ export interface UpperSaucerState {
   kickAnim: number;
   lastEjectAngle: number;
   triggerCount: number;
+  fastDropMode: boolean;
 }
 
 export const SAUCER_HOLD_SECONDS = 0.4;
+export const SAUCER_FAST_DROP_HOLD_SECONDS = 0.16;
+export const SAUCER_FAST_DROP_EJECT_ANGLES: readonly [number, number] = [1.26, 1.88];
 export const SAUCER_BALL_COOLDOWN_SECONDS = 0.85;
 export const SAUCER_CHARGE_BUFF_SECONDS = 3.0;
 export const SAUCER_CHARGE_DAMAGE_BONUS = 0.15;
@@ -40,6 +43,7 @@ export function createUpperSaucerState(def: UpperSaucerDef): UpperSaucerState {
     kickAnim: 0,
     lastEjectAngle: def.ejectAngles[0],
     triggerCount: 0,
+    fastDropMode: false,
   };
 }
 
@@ -48,6 +52,7 @@ export function resetUpperSaucerState(state: UpperSaucerState): void {
   state.holdTimer = 0;
   state.ejectToggle = 0;
   state.kickAnim = 0;
+  state.fastDropMode = false;
 }
 
 /**

@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createRoomSimulation, stepRoomFrame } from '../engine/tableSimulation';
 import {
+  BALLISTA_GLOBAL_COOLDOWN_SECONDS,
   BALLISTA_INPUT_GRACE_SECONDS,
   BALLISTA_LOAD_SECONDS,
   BALLISTA_MAX_AIM_SECONDS,
   BALLISTA_PIERCE_DAMAGE_BONUS,
   BALLISTA_STAGGER_BOSS,
   BALLISTA_STAGGER_NORMAL,
+  isUpperBallistaReady,
 } from '../engine/upperBallista';
 import {
   SAUCER_ARC_COUNT,
   SAUCER_ARC_DAMAGE_MULT,
   SAUCER_CHARGE_BUFF_SECONDS,
+  SAUCER_FAST_DROP_HOLD_SECONDS,
   SAUCER_HOLD_SECONDS,
 } from '../engine/upperSaucer';
 
@@ -100,6 +103,8 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
       expect(st.capturedBallId).toBeNull();
       expect(sim.world.ball.ballistaCaptured).toBe(false);
       expect(st.firedCount).toBe(1);
+      expect(st.globalCooldown).toBeGreaterThan(BALLISTA_GLOBAL_COOLDOWN_SECONDS - 0.1);
+      expect(isUpperBallistaReady(st)).toBe(false);
       expect(sim.world.ball.ballistaShotTimer).toBeGreaterThan(2.0);
       expect(sim.world.ball.ballistaCooldown).toBeGreaterThan(0.5);
       expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + 2);
@@ -114,7 +119,9 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     }
   });
 
-  it('auto-fires Upper Ballista after 3.2s max aim timeout so it can never jam', () => {
+  it('auto-fires Upper Ballista within <= 2.0s max aim timeout, ignores balls during 10s global cooldown, and sleeps when upper deck has no alive enemies', () => {
+    expect(BALLISTA_MAX_AIM_SECONDS).toBeLessThanOrEqual(2.0);
+
     const sim = createRoomSimulation(640, 9102, { mode: 'dungeon', tableNumber: 2, stage: 1 });
     const def = sim.layout.upperBallista!;
     const st = sim.upperBallista!;
@@ -127,7 +134,7 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
       if (ev.kind === 'ballista-fire' && ev.secondaryValue === 1) autoFired = true;
     });
 
-    const totalFrames = Math.ceil((BALLISTA_MAX_AIM_SECONDS + 0.15) * 60);
+    const totalFrames = Math.ceil((BALLISTA_MAX_AIM_SECONDS + 0.12) * 60);
     for (let f = 0; f < totalFrames; f += 1) {
       stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
       sim.eventBus.flush();
@@ -138,6 +145,32 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     expect(autoFired).toBe(true);
     expect(sim.world.ball.ballistaCaptured).toBe(false);
     expect(Math.hypot(sim.world.ball.vx, sim.world.ball.vy)).toBeGreaterThan(500);
+    expect(st.globalCooldown).toBeGreaterThan(BALLISTA_GLOBAL_COOLDOWN_SECONDS - 0.5);
+
+    // During global cooldown, even with ball cooldown cleared, ball passes through without capturing
+    placePrimaryPlayfieldBall(sim, def.pos.x, def.pos.y, -40, 10);
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(st.capturedBallId).toBeNull();
+    expect(sim.world.ball.ballistaCaptured).toBe(false);
+
+    // Once global cooldown expires while upper enemies are alive, ballista becomes ready again
+    st.globalCooldown = 0;
+    expect(isUpperBallistaReady(st)).toBe(true);
+
+    // Clear all upper enemies while keeping lower enemies alive -> ballista sleeps and refuses capture
+    for (const e of sim.enemies) {
+      if (e.deck === 'upper') {
+        e.alive = false;
+        e.hp = 0;
+        e.collider.active = false;
+      }
+    }
+    placePrimaryPlayfieldBall(sim, def.pos.x, def.pos.y, -30, 20);
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(st.sleeping).toBe(true);
+    expect(isUpperBallistaReady(st)).toBe(false);
+    expect(st.capturedBallId).toBeNull();
+    expect(sim.world.ball.ballistaCaptured).toBe(false);
   });
 
   it('applies +35% ballDirect bonus & extra stagger on upper normal/Boss enemies (without instant-clearing Boss) and consumes buff on first hit', () => {
@@ -194,7 +227,7 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     expect(boss.chargeProgress).toBeLessThanOrEqual(0.82 - BALLISTA_STAGGER_BOSS);
   });
 
-  it('holds ball in Upper Kickout Saucer for 0.40s, alternates safe eject angles, attacks ONLY upper deck (tableMechanic), and never hits lower deck when upper deck is empty', () => {
+  it('holds ball in Upper Kickout Saucer for 0.40s when upper has enemies, enters <=0.18s downward fast-drop & retracts upper flippers when upper deck is empty', () => {
     // A. Upper enemies alive: saucer fires 2 arcProjectiles at upper target (tableMechanic) & staggers
     const simUpper = createRoomSimulation(640, 9105, { mode: 'dungeon', tableNumber: 1, stage: 2 });
     const def = simUpper.layout.upperSaucer!;
@@ -209,6 +242,7 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     stepRoomFrame(simUpper, 1 / 60, IDLE_INPUT);
     expect(st.capturedBallId).toBe(simUpper.world.ball.id);
     expect(simUpper.world.ball.saucerCaptured).toBe(true);
+    expect(st.fastDropMode).toBe(false);
 
     // Still held at 0.25s (< 0.40s)
     for (let f = 0; f < 14; f += 1) {
@@ -231,7 +265,9 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     expect(lowerEnemy.hp).toBe(lowerHpBefore); // strict same-deck targeting!
     expect(upperElite.chargeProgress).toBeLessThan(0.45);
 
-    // B. Upper deck EMPTY, lower enemies ALIVE: 100% zero lower damage, grants +3 extra coins & 3.0s Saucer Charge
+    // B. Upper deck EMPTY, lower enemies ALIVE: fast-drop mode activates (retracts upper flippers, <=0.18s saucer hold, downward eject, 0 lower damage)
+    expect(SAUCER_FAST_DROP_HOLD_SECONDS).toBeLessThanOrEqual(0.18);
+    expect(SAUCER_FAST_DROP_HOLD_SECONDS).toBeLessThan(SAUCER_HOLD_SECONDS);
     const simEmpty = createRoomSimulation(640, 9106, { mode: 'dungeon', tableNumber: 3, stage: 1 });
     for (const e of simEmpty.enemies) {
       if (e.deck === 'upper') {
@@ -246,12 +282,28 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     const coinsBefore = simEmpty.chestBonusCoins;
 
     placePrimaryPlayfieldBall(simEmpty, def.pos.x, def.pos.y, 0, 100);
-    const holdFrames = Math.ceil((SAUCER_HOLD_SECONDS + 0.08) * 60);
-    for (let f = 0; f < holdFrames; f += 1) {
-      stepRoomFrame(simEmpty, 1 / 60, IDLE_INPUT);
+    const fastHoldFrames = Math.ceil((SAUCER_FAST_DROP_HOLD_SECONDS + 0.04) * 60);
+    for (let f = 0; f < fastHoldFrames; f += 1) {
+      stepRoomFrame(simEmpty, 1 / 60, {
+        leftPressed: true,
+        rightPressed: true,
+        plungerHeld: false,
+      });
     }
 
+    expect(simEmpty.world.upperFastDropActive).toBe(true);
+    expect(simEmpty.upperSaucer!.fastDropMode).toBe(true);
     expect(simEmpty.upperSaucer!.triggerCount).toBe(1);
+    // Upper flippers retract downward (widening center drop opening) even when flippers are held
+    expect(simEmpty.world.flippers.upperLeft!.angle).toBeGreaterThan(
+      simEmpty.world.flippers.upperLeft!.restAngle + 0.4,
+    );
+    expect(simEmpty.world.flippers.upperRight!.angle).toBeLessThan(
+      simEmpty.world.flippers.upperRight!.restAngle - 0.4,
+    );
+    // Ejected downward toward the open center chute (sin(angle) > 0.9, vy > 0)
+    expect(Math.sin(simEmpty.upperSaucer!.lastEjectAngle)).toBeGreaterThan(0.9);
+    expect(simEmpty.world.ball.vy).toBeGreaterThan(450);
     expect(lowerTargets.map((e) => e.hp)).toEqual(lowerHpsBefore);
     expect(simEmpty.damageBySource.tableMechanic).toBe(0);
     expect(simEmpty.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 6);
@@ -259,14 +311,15 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
       SAUCER_CHARGE_BUFF_SECONDS - 0.25,
     );
 
-    // Second saucer entry toggles eject angle back to 0
+    // Second saucer entry toggles eject angle back to 0 within fast-drop hold
     simEmpty.world.ball.saucerCooldown = 0;
     placePrimaryPlayfieldBall(simEmpty, def.pos.x, def.pos.y, 0, 100);
-    for (let f = 0; f < holdFrames; f += 1) {
+    for (let f = 0; f < fastHoldFrames; f += 1) {
       stepRoomFrame(simEmpty, 1 / 60, IDLE_INPUT);
     }
     expect(simEmpty.upperSaucer!.triggerCount).toBe(2);
     expect(simEmpty.upperSaucer!.ejectToggle).toBe(0);
+    expect(Math.sin(simEmpty.upperSaucer!.lastEjectAngle)).toBeGreaterThan(0.9);
   });
 
   it('ignores ghost balls, slows upper enemy charge to 0.25x during solo upper capture, protects multiball drain count, and preserves captured balls across Wave 1->2 transition', () => {
