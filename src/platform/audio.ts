@@ -1,4 +1,5 @@
 import type { TableNumber } from '../data/biomes';
+import { getBgmManifestEntry } from './bgmManifest';
 import {
   ALL_BGM_META,
   type BgmIntensity,
@@ -38,6 +39,8 @@ type BgmSynthRuntime = typeof import('./bgmSynth');
 
 export type AudioLifecycleState = AudioContextState | 'interrupted' | 'uninitialized';
 
+export type ActiveBgmSource = 'file' | 'procedural' | 'none';
+
 export interface BgmContext {
   tableNumber: TableNumber;
   intensity: BgmIntensity;
@@ -53,6 +56,7 @@ export interface AudioStatus {
   bgmTheme: BgmTheme;
   bgmIntensity: BgmIntensity;
   bgmSourceMode: BgmSourceMode;
+  activeBgmSource: ActiveBgmSource;
   audioSessionType: string;
   sampleRate: number | null;
   lastEvent: string;
@@ -70,6 +74,33 @@ interface WindowWithWebkitAudio extends Window {
   webkitAudioContext?: typeof AudioContext;
 }
 
+interface ActiveRampRollHandle {
+  source: AudioBufferSourceNode;
+  filter: BiquadFilterNode | null;
+  gain: GainNode;
+  tableNumber: TableNumber;
+}
+
+interface ActiveFileTrackHandle {
+  theme: BgmTheme;
+  source: AudioBufferSourceNode;
+  trackGain: GainNode;
+}
+
+interface TableSfxFlavor {
+  readonly pitchMult: number;
+  readonly lpfMult: number;
+  readonly rollHz: number;
+  readonly rollQ: number;
+}
+
+const TABLE_SFX_FLAVOR: Readonly<Record<TableNumber, TableSfxFlavor>> = {
+  1: { pitchMult: 0.96, lpfMult: 0.86, rollHz: 1480, rollQ: 6.8 },
+  2: { pitchMult: 1.07, lpfMult: 1.22, rollHz: 1960, rollQ: 8.0 },
+  3: { pitchMult: 1.12, lpfMult: 1.32, rollHz: 2220, rollQ: 8.4 },
+  4: { pitchMult: 0.89, lpfMult: 0.92, rollHz: 1260, rollQ: 6.4 },
+};
+
 const AUDIO_PREFS_STORAGE_KEY = 'pokopinball:audio_prefs';
 /** Lightweight timer cadence for Web Audio lookahead scheduling (40-50ms). */
 const BGM_SCHEDULER_HEARTBEAT_MS = 45;
@@ -77,6 +108,8 @@ const BGM_SCHEDULER_HEARTBEAT_MS = 45;
 const BGM_SCHEDULE_AHEAD_SEC = 0.12;
 /** Keep BGM bus noticeably below SFX bus (1.0) so impacts and skills stay crisp. */
 const BGM_BUS_GAIN = 0.48;
+/** Smooth crossfade window for anti-click BGM track transitions. */
+const BGM_CROSSFADE_SEC = 0.28;
 
 interface StoredAudioPrefs {
   muted?: boolean;
@@ -111,17 +144,32 @@ function saveAudioPrefs(prefs: { muted: boolean; bgmEnabled: boolean; sfxEnabled
   }
 }
 
-function createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-  const length = Math.max(1, Math.floor(ctx.sampleRate * 0.16));
+function createNoiseBuffer(ctx: AudioContext, durationSec = 0.16, pink = false): AudioBuffer {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const channel = buffer.getChannelData(0);
-  // Deterministic LCG white noise for crisp hi-hat, snare, and mallet click transients
-  let seed = 0x51a7c3d1;
+  // Deterministic LCG noise for crisp transient & wireform rolling resonance
+  let seed = pink ? 0x2f6e2b1 : 0x51a7c3d1;
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
   for (let i = 0; i < length; i += 1) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    channel[i] = (seed / 0xffffffff) * 2 - 1;
+    const white = (seed / 0xffffffff) * 2 - 1;
+    if (pink) {
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      channel[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.18) * 1.4));
+    } else {
+      channel[i] = white;
+    }
   }
   return buffer;
+}
+
+function clampUnit(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
 }
 
 export class AudioEngine {
@@ -129,11 +177,22 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private bgmPauseDuckGain: GainNode | null = null;
+  private bgmPauseFilter: BiquadFilterNode | null = null;
+  private bgmPulseDuckGain: GainNode | null = null;
   private stingerGain: GainNode | null = null;
   private bgmGraph: BgmAudioGraph | null = null;
   private bgmRuntime: BgmSynthRuntime | null = null;
   private bgmRuntimePromise: Promise<BgmSynthRuntime> | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private rampNoiseBuffer: AudioBuffer | null = null;
+  private rampRoll: ActiveRampRollHandle | null = null;
+  private activeFileTrack: ActiveFileTrackHandle | null = null;
+  private readonly bgmBufferCache = new Map<BgmTheme, AudioBuffer>();
+  private readonly bgmMissingCache = new Set<BgmTheme>();
+  private bgmLoadRequestId = 0;
+  private bgmLoadController: AbortController | null = null;
+  private bgmPauseDucked = false;
   private listeners = new Set<AudioListener>();
   private lifecycleBound = false;
   private bgmSchedulerTimer: number | null = null;
@@ -148,6 +207,7 @@ export class AudioEngine {
   private readonly retiredGraphTimers = new Set<ReturnType<typeof setTimeout>>();
   private lastSpinnerTickTime = -1;
   private readonly lastSfxTimeByKey = new Map<string, number>();
+  private jitterSeed = 0x1a2b3c4d;
 
   private status: AudioStatus;
 
@@ -163,6 +223,28 @@ export class AudioEngine {
     return true;
   }
 
+  private pitchJitter(range = 0.05): number {
+    this.jitterSeed = (Math.imul(this.jitterSeed, 1664525) + 1013904223) >>> 0;
+    const unit = (this.jitterSeed / 0xffffffff) * 2 - 1;
+    return 1 + unit * range;
+  }
+
+  private resolveTableNumber(tableNumber?: TableNumber): TableNumber {
+    if (tableNumber) return tableNumber;
+    if (this.status.bgmTheme === 'table2') return 2;
+    if (this.status.bgmTheme === 'table3') return 3;
+    if (this.status.bgmTheme === 'table4') return 4;
+    return 1;
+  }
+
+  private getTableFlavor(tableNumber?: TableNumber): TableSfxFlavor {
+    return TABLE_SFX_FLAVOR[this.resolveTableNumber(tableNumber)];
+  }
+
+  private getBgmInputNode(): AudioNode | null {
+    return this.bgmPulseDuckGain ?? this.bgmGain;
+  }
+
   constructor() {
     const prefs = loadAudioPrefs();
     this.status = {
@@ -175,6 +257,7 @@ export class AudioEngine {
       bgmTheme: 'table1',
       bgmIntensity: 'normal',
       bgmSourceMode: 'procedural',
+      activeBgmSource: 'none',
       audioSessionType: 'unsupported',
       sampleRate: null,
       lastEvent: '尚未初始化',
@@ -212,6 +295,7 @@ export class AudioEngine {
         this.ensureBgmGraph();
         if (
           this.status.bgmPlaying &&
+          !this.activeFileTrack &&
           this.bgmSchedulerTimer === null &&
           !this.bgmPausedByVisibility &&
           this.ctx?.state === 'running' &&
@@ -230,11 +314,12 @@ export class AudioEngine {
 
   private ensureBgmGraph(): BgmAudioGraph | null {
     if (this.bgmGraph) return this.bgmGraph;
-    if (!this.ctx || !this.bgmGain || !this.bgmRuntime) return null;
+    const bgmDest = this.getBgmInputNode();
+    if (!this.ctx || !bgmDest || !this.bgmRuntime) return null;
     const initialTrack = this.bgmRuntime.getBgmTrackSpec(this.status.bgmTheme);
     this.bgmGraph = this.bgmRuntime.createBgmAudioGraph(
       this.ctx,
-      this.bgmGain,
+      bgmDest as GainNode,
       initialTrack,
       this.status.bgmIntensity,
     );
@@ -269,18 +354,197 @@ export class AudioEngine {
     this.bgmRuntime.syncBgmGraphParams(this.ctx, graph, track, this.status.bgmIntensity);
   }
 
-  private fadeInBgm(durationSec = 0.14, delaySec = 0): void {
+  private fadeInBgm(durationSec = 0.24, delaySec = 0): void {
     const graph = this.ensureBgmGraph();
     if (!this.ctx || !graph || !this.bgmRuntime) return;
     const track = this.bgmRuntime.getBgmTrackSpec(this.status.bgmTheme);
     this.bgmRuntime.rampBgmFade(this.ctx, graph, track.gainScale, durationSec, undefined, delaySec);
   }
 
+  private abortPendingBgmLoad(): void {
+    this.bgmLoadRequestId += 1;
+    if (this.bgmLoadController) {
+      this.bgmLoadController.abort();
+      this.bgmLoadController = null;
+    }
+  }
+
+  /**
+   * Smoothly fades out an active MP3 file track on its isolated trackGain node,
+   * avoiding hard gain jumps or clicks during crossfades and stops.
+   */
+  private retireFileTrack(fadeOutSec = BGM_CROSSFADE_SEC): boolean {
+    const oldTrack = this.activeFileTrack;
+    if (!oldTrack) return false;
+    this.activeFileTrack = null;
+    if (!this.ctx) {
+      try {
+        oldTrack.source.stop();
+        oldTrack.source.disconnect();
+        oldTrack.trackGain.disconnect();
+      } catch {
+        // Ignore already-stopped nodes.
+      }
+      return true;
+    }
+
+    const now = this.ctx.currentTime;
+    const dur = Math.max(0.02, fadeOutSec);
+    const param = oldTrack.trackGain.gain as AudioParam & {
+      cancelAndHoldAtTime?: (t: number) => AudioParam;
+    };
+    if (typeof param.cancelAndHoldAtTime === 'function') {
+      param.cancelAndHoldAtTime(now);
+    } else {
+      const current = Math.max(0.0001, param.value);
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(current, now);
+    }
+    param.linearRampToValueAtTime(0.0001, now + dur);
+
+    try {
+      oldTrack.source.stop(now + dur + 0.02);
+    } catch {
+      // Ignore already-stopped source.
+    }
+
+    const cleanupMs = Math.ceil((dur + 0.08) * 1000);
+    const timer = setTimeout(() => {
+      this.retiredGraphTimers.delete(timer);
+      try {
+        oldTrack.source.disconnect();
+        oldTrack.trackGain.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes.
+      }
+    }, cleanupMs);
+    this.retiredGraphTimers.add(timer);
+    return true;
+  }
+
+  private startFileTrack(theme: BgmTheme, buffer: AudioBuffer, fadeSec = BGM_CROSSFADE_SEC): void {
+    const bgmDest = this.getBgmInputNode();
+    if (!this.ctx || !bgmDest) return;
+
+    this.stopBgmScheduler();
+    this.retireBgmGraph(fadeSec);
+    this.retireFileTrack(fadeSec);
+
+    const entry = getBgmManifestEntry(theme);
+    const now = this.ctx.currentTime;
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = entry.loop;
+    const hasDuration = typeof buffer.duration === 'number' && Number.isFinite(buffer.duration);
+    const safeStart =
+      hasDuration && buffer.duration > 0 && entry.loopStart >= buffer.duration
+        ? 0
+        : entry.loopStart;
+    source.loopStart = safeStart;
+    source.loopEnd =
+      hasDuration && buffer.duration > safeStart && buffer.duration < entry.loopEnd
+        ? buffer.duration
+        : entry.loopEnd;
+
+    const trackGain = this.ctx.createGain();
+    trackGain.gain.setValueAtTime(0.0001, now);
+    trackGain.gain.linearRampToValueAtTime(entry.gain, now + Math.max(0.04, fadeSec));
+
+    source.connect(trackGain);
+    trackGain.connect(bgmDest);
+    source.start(now, safeStart);
+
+    this.activeFileTrack = { theme, source, trackGain };
+    this.emit({
+      activeBgmSource: 'file',
+      lastEvent: `播放 MP3：${getBgmTrackMeta(theme).name}`,
+    });
+  }
+
+  private async tryLoadAndSwitchToFileTrack(
+    theme: BgmTheme,
+    isPreview: boolean,
+    previewReqId: number,
+  ): Promise<boolean> {
+    if (this.bgmMissingCache.has(theme)) return false;
+    const cached = this.bgmBufferCache.get(theme);
+    if (cached) {
+      if (
+        this.ctx?.state === 'running' &&
+        this.status.bgmPlaying &&
+        this.status.bgmEnabled &&
+        !this.status.muted &&
+        this.isPageVisible() &&
+        this.status.bgmTheme === theme &&
+        (!isPreview || (this.manualPreviewActive && previewReqId === this.previewRequestId))
+      ) {
+        this.startFileTrack(theme, cached, BGM_CROSSFADE_SEC);
+        return true;
+      }
+      return false;
+    }
+
+    if (
+      typeof fetch !== 'function' ||
+      !this.ctx ||
+      typeof this.ctx.decodeAudioData !== 'function'
+    ) {
+      return false;
+    }
+
+    const activeCtx = this.ctx;
+    this.abortPendingBgmLoad();
+    const loadReqId = ++this.bgmLoadRequestId;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.bgmLoadController = controller;
+    const entry = getBgmManifestEntry(theme);
+
+    const isStillValid = (): boolean =>
+      loadReqId === this.bgmLoadRequestId &&
+      this.ctx === activeCtx &&
+      activeCtx.state === 'running' &&
+      this.status.bgmPlaying &&
+      this.status.bgmEnabled &&
+      !this.status.muted &&
+      this.isPageVisible() &&
+      this.status.bgmTheme === theme &&
+      (!isPreview || (this.manualPreviewActive && previewReqId === this.previewRequestId));
+
+    try {
+      const response = await fetch(
+        entry.url,
+        controller ? { signal: controller.signal } : undefined,
+      );
+      if (!isStillValid()) return false;
+      if (!response.ok || response.status !== 200) {
+        this.bgmMissingCache.add(theme);
+        return false;
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      if (!isStillValid()) return false;
+      const decoded = await activeCtx.decodeAudioData(arrayBuffer);
+      this.bgmBufferCache.set(theme, decoded);
+      if (!isStillValid()) return false;
+      this.startFileTrack(theme, decoded, BGM_CROSSFADE_SEC);
+      return true;
+    } catch (err) {
+      if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') {
+        return false;
+      }
+      this.bgmMissingCache.add(theme);
+      return false;
+    } finally {
+      if (this.bgmLoadController === controller) {
+        this.bgmLoadController = null;
+      }
+    }
+  }
+
   /**
    * Smoothly fades out the active BGM graph from its current gain and isolates it from
    * future tracks so already-scheduled lookahead notes never overlap a new track or click.
    */
-  private retireBgmGraph(fadeOutSec = 0.08): boolean {
+  private retireBgmGraph(fadeOutSec = BGM_CROSSFADE_SEC): boolean {
     const oldGraph = this.bgmGraph;
     if (!oldGraph) return false;
     this.bgmGraph = null;
@@ -300,15 +564,85 @@ export class AudioEngine {
     return true;
   }
 
-  private transitionBgmTrack(fadeOutSec: number, resetStep: boolean): void {
+  private transitionBgmTrack(
+    fadeOutSec = BGM_CROSSFADE_SEC,
+    resetStep = false,
+    isPreview = false,
+    previewReqId = this.previewRequestId,
+  ): void {
+    const theme = this.status.bgmTheme;
+    this.abortPendingBgmLoad();
+
+    const cachedBuffer = this.bgmBufferCache.get(theme);
+    if (cachedBuffer && this.ctx && this.getBgmInputNode()) {
+      this.startFileTrack(theme, cachedBuffer, fadeOutSec);
+      return;
+    }
+
     this.stopBgmScheduler();
+    const hadOldFile = this.retireFileTrack(fadeOutSec);
     const hadOldGraph = this.retireBgmGraph(fadeOutSec);
+    this.emit({ activeBgmSource: 'procedural' });
     this.syncBgmGraph();
-    this.startBgmScheduler(resetStep, hadOldGraph ? fadeOutSec : 0);
+    this.startBgmScheduler(resetStep, hadOldGraph || hadOldFile ? Math.min(0.12, fadeOutSec) : 0);
+
+    if (!this.bgmMissingCache.has(theme)) {
+      void this.tryLoadAndSwitchToFileTrack(theme, isPreview, previewReqId);
+    }
+  }
+
+  /**
+   * Momentary SFX ducking on an independent serial gain stage (`bgmPulseDuckGain`),
+   * so brief dips (Leader Ult, Vault Lock, Ramp Exit) never conflict with pause-modal ducking.
+   */
+  pulseBgmDuck(durationSec = 0.55, targetMultiplier = 0.72): void {
+    if (!this.ctx || !this.status.bgmPlaying) return;
+    const clampedTarget = clampUnit(targetMultiplier, 0.18, 1.0);
+    const totalDur = Math.max(0.12, durationSec);
+    if (this.bgmPulseDuckGain) {
+      const now = this.ctx.currentTime;
+      const param = this.bgmPulseDuckGain.gain as AudioParam & {
+        cancelAndHoldAtTime?: (t: number) => AudioParam;
+      };
+      if (typeof param.cancelAndHoldAtTime === 'function') {
+        param.cancelAndHoldAtTime(now);
+      } else {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(Math.max(0.0001, param.value), now);
+      }
+      const attackSec = Math.min(0.045, totalDur * 0.18);
+      const holdEnd = now + Math.min(totalDur * 0.45, attackSec + 0.18);
+      param.linearRampToValueAtTime(clampedTarget, now + attackSec);
+      param.setValueAtTime(clampedTarget, holdEnd);
+      param.linearRampToValueAtTime(1.0, now + totalDur);
+      return;
+    }
+    this.duckBgm(clampedTarget, totalDur * 0.35, totalDur * 0.65);
+  }
+
+  /**
+   * Sustained pause/overlay BGM muffling on its own dedicated stage (`bgmPauseDuckGain` + LPF),
+   * completely orthogonal to momentary `pulseBgmDuck()`.
+   */
+  setBgmDucked(ducked: boolean): void {
+    this.bgmPauseDucked = ducked;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.bgmPauseDuckGain) {
+      this.bgmPauseDuckGain.gain.setTargetAtTime(ducked ? 0.36 : 1.0, now, 0.055);
+    }
+    if (this.bgmPauseFilter) {
+      this.bgmPauseFilter.frequency.setTargetAtTime(ducked ? 920 : 20000, now, 0.055);
+    }
   }
 
   private duckBgm(duckLevel = 0.56, holdSec = 0.18, releaseSec = 0.26): void {
-    if (!this.ctx || !this.bgmGraph || !this.bgmRuntime || !this.status.bgmPlaying) return;
+    if (!this.ctx || !this.status.bgmPlaying) return;
+    if (this.bgmPulseDuckGain) {
+      this.pulseBgmDuck(holdSec + releaseSec, duckLevel);
+      return;
+    }
+    if (!this.bgmGraph || !this.bgmRuntime) return;
     this.bgmRuntime.triggerBgmDuck(this.ctx, this.bgmGraph, duckLevel, holdSec, releaseSec);
   }
 
@@ -325,8 +659,8 @@ export class AudioEngine {
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
     if (this.ctx) return this.ctx;
+    if (typeof window === 'undefined') return null;
 
     const audioSessionType = this.configureAudioSession();
     const AudioCtor = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
@@ -356,13 +690,45 @@ export class AudioEngine {
       mixDest = compressor;
     }
 
+    // Dedicated soft SFX bus limiter keeps multiball + spinner + ramp roll punchy without distortion
+    let sfxDest: AudioNode = mixDest;
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const sfxLimiter = ctx.createDynamicsCompressor();
+      sfxLimiter.threshold.value = -12;
+      sfxLimiter.knee.value = 16;
+      sfxLimiter.ratio.value = 4;
+      sfxLimiter.attack.value = 0.003;
+      sfxLimiter.release.value = 0.14;
+      sfxLimiter.connect(mixDest);
+      sfxDest = sfxLimiter;
+    }
+
     const sfxGain = ctx.createGain();
     sfxGain.gain.value = this.status.sfxEnabled ? 1.0 : 0;
-    sfxGain.connect(mixDest);
+    sfxGain.connect(sfxDest);
 
     const bgmGain = ctx.createGain();
     bgmGain.gain.value = this.status.bgmEnabled ? BGM_BUS_GAIN : 0;
     bgmGain.connect(mixDest);
+
+    const bgmPauseDuckGain = ctx.createGain();
+    bgmPauseDuckGain.gain.value = this.bgmPauseDucked ? 0.36 : 1.0;
+    bgmPauseDuckGain.connect(bgmGain);
+
+    let bgmPauseInput: AudioNode = bgmPauseDuckGain;
+    let bgmPauseFilter: BiquadFilterNode | null = null;
+    if (typeof ctx.createBiquadFilter === 'function') {
+      bgmPauseFilter = ctx.createBiquadFilter();
+      bgmPauseFilter.type = 'lowpass';
+      bgmPauseFilter.frequency.value = this.bgmPauseDucked ? 920 : 20000;
+      bgmPauseFilter.Q.value = 0.7;
+      bgmPauseFilter.connect(bgmPauseDuckGain);
+      bgmPauseInput = bgmPauseFilter;
+    }
+
+    const bgmPulseDuckGain = ctx.createGain();
+    bgmPulseDuckGain.gain.value = 1.0;
+    bgmPulseDuckGain.connect(bgmPauseInput);
 
     const stingerGain = ctx.createGain();
     stingerGain.gain.value = !this.status.muted && this.status.bgmEnabled ? 0.65 : 0;
@@ -372,8 +738,14 @@ export class AudioEngine {
     this.masterGain = masterGain;
     this.sfxGain = sfxGain;
     this.bgmGain = bgmGain;
+    this.bgmPauseDuckGain = bgmPauseDuckGain;
+    this.bgmPauseFilter = bgmPauseFilter;
+    this.bgmPulseDuckGain = bgmPulseDuckGain;
     this.stingerGain = stingerGain;
-    this.noiseBuffer = createNoiseBuffer(ctx);
+    if (typeof ctx.createBuffer === 'function') {
+      this.noiseBuffer = createNoiseBuffer(ctx, 0.16, false);
+      this.rampNoiseBuffer = createNoiseBuffer(ctx, 0.45, true);
+    }
 
     this.ensureBgmGraph();
 
@@ -424,9 +796,12 @@ export class AudioEngine {
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
+        this.stopRampRoll(true);
+        this.abortPendingBgmLoad();
         if (this.status.bgmPlaying) {
           this.stopBgmScheduler();
           this.retireBgmGraph(0.05);
+          this.retireFileTrack(0.05);
           this.bgmPausedByVisibility = true;
         }
         if (this.ctx && this.ctx.state === 'running') {
@@ -449,23 +824,21 @@ export class AudioEngine {
     if (!this.isPageVisible()) return;
     if (this.battleBgmWanted) {
       this.bgmPausedByVisibility = false;
-      this.syncBgmGraph();
       this.emit({
         bgmPlaying: true,
         lastEvent: `${eventPrefix} ${getBgmTrackMeta(this.status.bgmTheme).name} BGM`,
       });
-      this.startBgmScheduler(false);
+      this.transitionBgmTrack(BGM_CROSSFADE_SEC, false);
     } else if (this.ambientBgmWanted && !this.manualPreviewActive) {
       this.bgmPausedByVisibility = false;
       if (this.status.bgmTheme !== 'camp' || this.status.bgmIntensity !== 'normal') {
         this.emit({ bgmTheme: 'camp', bgmIntensity: 'normal' });
       }
-      this.syncBgmGraph();
       this.emit({
         bgmPlaying: true,
         lastEvent: `${eventPrefix} ${CAMP_BGM_META.name} BGM`,
       });
-      this.startBgmScheduler(false);
+      this.transitionBgmTrack(BGM_CROSSFADE_SEC, false);
     }
   }
 
@@ -534,9 +907,9 @@ export class AudioEngine {
         return;
       }
 
-      // Re-check visibility after async resume resolves so quick backgrounding never steals audio
-      if (!this.isPageVisible()) {
-        if (this.ctx.state === 'running') {
+      // Re-check visibility & mute after async resume resolves so quick backgrounding never steals audio
+      if (!this.isPageVisible() || this.status.muted) {
+        if (!this.isPageVisible() && this.ctx.state === 'running') {
           void this.ctx.suspend().catch(() => {
             // Ignore suspend edge cases on restricted webviews.
           });
@@ -554,8 +927,7 @@ export class AudioEngine {
     if (this.ctx.state === 'running' && this.isPageVisible() && !this.status.muted) {
       if (this.bgmPausedByVisibility && this.status.bgmPlaying && this.status.bgmEnabled) {
         this.bgmPausedByVisibility = false;
-        this.syncBgmGraph();
-        this.startBgmScheduler(false);
+        this.transitionBgmTrack(0.18, false, this.manualPreviewActive, this.previewRequestId);
       } else {
         this.maybeAutoStartDesiredBgm('恢复播放');
       }
@@ -572,11 +944,15 @@ export class AudioEngine {
       this.previewRequestId += 1;
       this.manualPreviewActive = false;
       this.bgmPausedByVisibility = false;
+      this.stopRampRoll(true);
+      this.abortPendingBgmLoad();
       this.stopBgmScheduler();
       this.retireBgmGraph(0.05);
+      this.retireFileTrack(0.05);
       this.emit({
         muted: true,
         bgmPlaying: false,
+        activeBgmSource: 'none',
         lastEvent: '已静音',
       });
       this.syncGainNodes();
@@ -611,10 +987,12 @@ export class AudioEngine {
     if (!enabled) {
       this.previewRequestId += 1;
       this.manualPreviewActive = false;
+      this.abortPendingBgmLoad();
       this.stopBgmScheduler();
       this.retireBgmGraph(0.07);
-      if (this.status.bgmPlaying) {
-        this.emit({ bgmPlaying: false });
+      this.retireFileTrack(0.07);
+      if (this.status.bgmPlaying || this.status.activeBgmSource !== 'none') {
+        this.emit({ bgmPlaying: false, activeBgmSource: 'none' });
       }
     } else if (!this.status.muted && this.status.unlocked) {
       this.maybeAutoStartDesiredBgm('恢复播放');
@@ -627,6 +1005,9 @@ export class AudioEngine {
       bgmEnabled: this.status.bgmEnabled,
       sfxEnabled: enabled,
     });
+    if (!enabled) {
+      this.stopRampRoll(true);
+    }
     this.emit({
       sfxEnabled: enabled,
       lastEvent: enabled ? '音效已开启' : '音效已关闭',
@@ -635,7 +1016,7 @@ export class AudioEngine {
   }
 
   /**
-   * Extension point for switching between built-in procedural synthesis and future external audio files.
+   * Extension point for switching between built-in procedural synthesis and external audio files.
    */
   setBgmSourceMode(mode: BgmSourceMode): void {
     if (this.status.bgmSourceMode === mode) return;
@@ -653,7 +1034,7 @@ export class AudioEngine {
     });
     if (changed) {
       if (this.status.bgmPlaying) {
-        this.transitionBgmTrack(0.06, true);
+        this.transitionBgmTrack(BGM_CROSSFADE_SEC, true);
       } else {
         this.syncBgmGraph();
       }
@@ -680,7 +1061,7 @@ export class AudioEngine {
     });
 
     if (themeChanged && this.status.bgmPlaying) {
-      this.transitionBgmTrack(0.06, true);
+      this.transitionBgmTrack(BGM_CROSSFADE_SEC, true);
     } else {
       this.syncBgmGraph();
     }
@@ -717,7 +1098,7 @@ export class AudioEngine {
             bgmPlaying: true,
             lastEvent: `播放 ${getBgmTrackMeta(theme).name} BGM`,
           });
-          this.transitionBgmTrack(0.06, themeChanged);
+          this.transitionBgmTrack(BGM_CROSSFADE_SEC, themeChanged);
         }
       }
       return;
@@ -725,10 +1106,12 @@ export class AudioEngine {
 
     // Leaving active battle or pausing: stop battle BGM unless preview or camp ambience takes over.
     if (!this.manualPreviewActive && !this.ambientBgmWanted && this.status.bgmPlaying) {
+      this.abortPendingBgmLoad();
       this.stopBgmScheduler();
-      this.retireBgmGraph(0.09);
+      this.retireBgmGraph(0.25);
+      this.retireFileTrack(0.25);
       this.bgmPausedByVisibility = false;
-      this.emit({ bgmPlaying: false, lastEvent: '暂停战斗 BGM' });
+      this.emit({ bgmPlaying: false, activeBgmSource: 'none', lastEvent: '暂停战斗 BGM' });
     }
   }
 
@@ -758,17 +1141,19 @@ export class AudioEngine {
             bgmPlaying: true,
             lastEvent: `播放 ${CAMP_BGM_META.name} BGM`,
           });
-          this.transitionBgmTrack(0.06, themeChanged);
+          this.transitionBgmTrack(BGM_CROSSFADE_SEC, themeChanged);
         }
       }
       return;
     }
 
     if (this.status.bgmPlaying && this.status.bgmTheme === 'camp') {
+      this.abortPendingBgmLoad();
       this.stopBgmScheduler();
-      this.retireBgmGraph(0.09);
+      this.retireBgmGraph(0.25);
+      this.retireFileTrack(0.25);
       this.bgmPausedByVisibility = false;
-      this.emit({ bgmPlaying: false, lastEvent: '暂停营地 BGM' });
+      this.emit({ bgmPlaying: false, activeBgmSource: 'none', lastEvent: '暂停营地 BGM' });
     }
   }
 
@@ -826,18 +1211,26 @@ export class AudioEngine {
   }
 
   pauseAllForOverlay(): void {
+    this.stopRampRoll(true);
+    this.abortPendingBgmLoad();
     if (this.status.bgmPlaying) {
       this.stopBgmScheduler();
-      this.retireBgmGraph(0.06);
+      this.retireBgmGraph(0.08);
+      this.retireFileTrack(0.08);
       this.bgmPausedByVisibility = true;
     }
   }
 
   resumeAfterOverlay(): void {
-    if (this.bgmPausedByVisibility && this.status.bgmPlaying) {
+    if (
+      this.bgmPausedByVisibility &&
+      this.status.bgmPlaying &&
+      this.status.bgmEnabled &&
+      !this.status.muted &&
+      this.isPageVisible()
+    ) {
       this.bgmPausedByVisibility = false;
-      this.syncBgmGraph();
-      this.startBgmScheduler(false);
+      this.transitionBgmTrack(0.18, false, this.manualPreviewActive, this.previewRequestId);
     }
   }
 
@@ -861,22 +1254,78 @@ export class AudioEngine {
     fn(ctx, this.sfxGain);
   }
 
-  /** Warm bouncy mushroom bumper pop. */
-  playBumperPop(): void {
+  /** Warm bouncy bumper pop with ±5% pitch jitter, velocity-mapped brightness, and table flavor. */
+  playBumperPop(velocity = 0.85, tableNumber?: TableNumber): void {
+    if (!this.canPlayThrottled('bumper', 28)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.scheduleSfxTone(ctx, dest, 'triangle', 340, 520, 0, 0.16, 0.32, 760);
+      const v = clampUnit(velocity, 0.3, 1.0);
+      const flavor = this.getTableFlavor(tableNumber);
+      const jitter = this.pitchJitter(0.05) * flavor.pitchMult;
+      const cutoff = (1600 + v * 4600) * flavor.lpfMult;
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'triangle',
+        340 * jitter,
+        520 * jitter,
+        0,
+        0.15,
+        0.31 * v,
+        760 * jitter,
+        cutoff,
+      );
     });
   }
 
-  /** Crisp wooden pinball flipper snap. */
-  playFlipperClick(): void {
+  /** Crisp stand-up target / echo-bumper clack with pitch jitter, velocity, and table flavor. */
+  playTargetHit(velocity = 0.85, tableNumber?: TableNumber): void {
+    if (!this.canPlayThrottled('target', 32)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.scheduleSfxTone(ctx, dest, 'sine', 220, 95, 0, 0.075, 0.35);
+      const v = clampUnit(velocity, 0.3, 1.0);
+      const flavor = this.getTableFlavor(tableNumber);
+      const jitter = this.pitchJitter(0.05) * flavor.pitchMult;
+      const cutoff = (2100 + v * 4400) * flavor.lpfMult;
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'triangle',
+        580 * jitter,
+        320 * jitter,
+        0,
+        0.085,
+        0.24 * v,
+        undefined,
+        cutoff,
+      );
+      this.scheduleSfxTone(ctx, dest, 'sine', 1160 * jitter, 880 * jitter, 0.006, 0.06, 0.11 * v);
     });
   }
 
-  /** Ultra-crisp mechanical spinner flick with >=55ms anti-overlap throttle. */
-  playSpinnerTick(): void {
+  /** Crisp mechanical pinball flipper snap with subtle pitch jitter and table flavor. */
+  playFlipperClick(velocity = 0.9, tableNumber?: TableNumber): void {
+    if (!this.canPlayThrottled('flipper', 24)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const v = clampUnit(velocity, 0.3, 1.0);
+      const flavor = this.getTableFlavor(tableNumber);
+      const jitter = this.pitchJitter(0.045) * flavor.pitchMult;
+      const cutoff = (1400 + v * 3200) * flavor.lpfMult;
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'sine',
+        220 * jitter,
+        95 * jitter,
+        0,
+        0.075,
+        0.34 * v,
+        undefined,
+        cutoff,
+      );
+    });
+  }
+
+  /** Ultra-crisp mechanical spinner flick with >=55ms anti-overlap throttle and pitch jitter. */
+  playSpinnerTick(velocity = 0.8, tableNumber?: TableNumber): void {
     this.withReadySfxContext((ctx, dest) => {
       const now = ctx.currentTime;
       if (this.lastSpinnerTickTime >= 0 && now - this.lastSpinnerTickTime < 0.055) {
@@ -884,18 +1333,22 @@ export class AudioEngine {
       }
       this.lastSpinnerTickTime = now;
 
-      this.scheduleSfxTone(ctx, dest, 'triangle', 1820, 920, 0, 0.028, 0.16);
+      const v = clampUnit(velocity, 0.3, 1.0);
+      const flavor = this.getTableFlavor(tableNumber);
+      const jitter = this.pitchJitter(0.05) * flavor.pitchMult;
+
+      this.scheduleSfxTone(ctx, dest, 'triangle', 1820 * jitter, 920 * jitter, 0, 0.028, 0.16 * v);
 
       if (this.noiseBuffer) {
         const src = ctx.createBufferSource();
         src.buffer = this.noiseBuffer;
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(3600, now);
+        bp.frequency.setValueAtTime(3600 * flavor.lpfMult, now);
         bp.Q.setValueAtTime(2.4, now);
         const nGain = ctx.createGain();
         nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(0.08, now + 0.002);
+        nGain.gain.linearRampToValueAtTime(0.08 * v, now + 0.002);
         nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
 
         src.connect(bp);
@@ -1036,6 +1489,7 @@ export class AudioEngine {
     dur: number,
     peak: number,
     midFreq?: number,
+    lpfCutoffHz?: number,
   ): void {
     const t0 = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
@@ -1052,9 +1506,51 @@ export class AudioEngine {
     gain.gain.linearRampToValueAtTime(peak, t0 + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     osc.connect(gain);
-    gain.connect(dest);
+    if (lpfCutoffHz !== undefined && typeof ctx.createBiquadFilter === 'function') {
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(clampUnit(lpfCutoffHz, 300, 18000), t0);
+      lpf.Q.setValueAtTime(0.8, t0);
+      gain.connect(lpf);
+      lpf.connect(dest);
+    } else {
+      gain.connect(dest);
+    }
     osc.start(t0);
     osc.stop(t0 + dur + 0.01);
+  }
+
+  private scheduleNoiseBurst(
+    ctx: AudioContext,
+    dest: AudioNode,
+    delay: number,
+    dur: number,
+    peak: number,
+    filterType: BiquadFilterType,
+    freqHz: number,
+    q = 2.0,
+  ): void {
+    if (!this.noiseBuffer) return;
+    const t0 = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, t0);
+    nGain.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.004, dur * 0.25));
+    nGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(freqHz, t0);
+      filter.Q.setValueAtTime(q, t0);
+      src.connect(filter);
+      filter.connect(nGain);
+    } else {
+      src.connect(nGain);
+    }
+    nGain.connect(dest);
+    src.start(t0);
+    src.stop(t0 + dur + 0.01);
   }
 
   /** Crisp stone click + crossbow snap when stepping on a dungeon pressure plate. */
@@ -1117,34 +1613,178 @@ export class AudioEngine {
     });
   }
 
-  /** Metallic wireform rail whoosh on ramp boarding; pitch climbs subtly with rampComboCount. */
-  playRampEnter(comboCount = 0): void {
-    if (!this.canPlayThrottled('ramp-enter', 75)) return;
+  /**
+   * Stage 1 Elevated Ramp SFX: crisp metallic ramp-mouth impact transient + upward sweep.
+   * Pitch climbs in semitone steps with comboCount (capped at 6 levels).
+   */
+  playRampEnter(comboCount = 0, tableNumber?: TableNumber): void {
+    if (!this.canPlayThrottled('ramp-enter', 70)) return;
     this.withReadySfxContext((ctx, dest) => {
-      const stepMult = 1 + Math.min(4, Math.max(0, comboCount)) * 0.085;
-      this.scheduleSfxTone(ctx, dest, 'triangle', 320 * stepMult, 780 * stepMult, 0, 0.18, 0.2);
-      this.scheduleSfxTone(ctx, dest, 'sine', 640 * stepMult, 1320 * stepMult, 0.02, 0.16, 0.14);
+      const semitoneStep = Math.min(6, Math.max(0, Math.round(comboCount)));
+      const flavor = this.getTableFlavor(tableNumber);
+      const pitchMult = 2 ** (semitoneStep / 12) * flavor.pitchMult;
+      // Metallic ramp-mouth strike transient
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.028, 0.12, 'bandpass', 2850 * flavor.lpfMult, 3.2);
+      this.scheduleSfxTone(ctx, dest, 'square', 980 * pitchMult, 620 * pitchMult, 0, 0.032, 0.11);
+      // Rising wireform climb sweep
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'triangle',
+        330 * pitchMult,
+        820 * pitchMult,
+        0.006,
+        0.17,
+        0.2,
+      );
+      this.scheduleSfxTone(ctx, dest, 'sine', 660 * pitchMult, 1380 * pitchMult, 0.018, 0.15, 0.14);
     });
   }
 
-  /** Crisp metallic clink on half-ramp reject when entry speed falls short. */
+  /**
+   * Stage 2 Elevated Ramp SFX: continuous steel-ball wireform rail rolling resonance.
+   * Always cleans up any existing rolling handle first so repeated calls can never leak.
+   */
+  startRampRoll(tableNumber?: TableNumber): void {
+    if (!this.status.sfxEnabled || this.status.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || ctx.state !== 'running') return;
+
+    this.stopRampRoll(true);
+
+    if (!this.rampNoiseBuffer && typeof ctx.createBuffer === 'function') {
+      this.rampNoiseBuffer = createNoiseBuffer(ctx, 0.45, true);
+    }
+    const buffer = this.rampNoiseBuffer ?? this.noiseBuffer;
+    if (!buffer) return;
+
+    const resolvedTable = this.resolveTableNumber(tableNumber);
+    const flavor = this.getTableFlavor(resolvedTable);
+    const now = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+
+    let filter: BiquadFilterNode | null = null;
+    if (typeof ctx.createBiquadFilter === 'function') {
+      filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(flavor.rollHz, now);
+      filter.Q.setValueAtTime(flavor.rollQ, now);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.032);
+
+    if (filter) {
+      source.connect(filter);
+      filter.connect(gain);
+    } else {
+      source.connect(gain);
+    }
+    gain.connect(this.sfxGain);
+    source.start(now);
+
+    this.rampRoll = { source, filter, gain, tableNumber: resolvedTable };
+  }
+
+  /** Smoothly modulates active wireform rail rolling pitch and volume by ball speed & elevation. */
+  updateRampRoll(speedRatio: number, elevationZ: number): void {
+    if (!this.ctx || !this.rampRoll) return;
+    const now = this.ctx.currentTime;
+    const speed = clampUnit(speedRatio, 0.2, 1.5);
+    const z = clampUnit(elevationZ, 0, 1);
+    const flavor = this.getTableFlavor(this.rampRoll.tableNumber);
+
+    if (this.rampRoll.filter) {
+      const targetFreq = flavor.rollHz * (0.72 + speed * 0.56 + z * 0.26);
+      this.rampRoll.filter.frequency.setTargetAtTime(clampUnit(targetFreq, 600, 5400), now, 0.03);
+    }
+    const targetGain = clampUnit(0.04 + speed * 0.085 + z * 0.035, 0.02, 0.19);
+    this.rampRoll.gain.gain.setTargetAtTime(targetGain, now, 0.03);
+  }
+
+  /**
+   * Immediately releases the active ramp-roll handle with a ~45ms click-free fadeout,
+   * followed by `stop()` and `disconnect()` to guarantee zero lingering background hum.
+   */
+  stopRampRoll(immediate = false): void {
+    const handle = this.rampRoll;
+    if (!handle) return;
+    this.rampRoll = null;
+
+    const fadeSec = immediate ? 0.015 : 0.045;
+    const disconnectAll = () => {
+      try {
+        handle.source.disconnect();
+        handle.filter?.disconnect();
+        handle.gain.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes.
+      }
+    };
+
+    if (!this.ctx) {
+      try {
+        handle.source.stop();
+      } catch {
+        // Ignore already-stopped source.
+      }
+      disconnectAll();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const param = handle.gain.gain as AudioParam & {
+      cancelAndHoldAtTime?: (t: number) => AudioParam;
+    };
+    if (typeof param.cancelAndHoldAtTime === 'function') {
+      param.cancelAndHoldAtTime(now);
+    } else {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(Math.max(0.0001, param.value), now);
+    }
+    param.linearRampToValueAtTime(0.0001, now + fadeSec);
+
+    try {
+      handle.source.stop(now + fadeSec + 0.01);
+    } catch {
+      // Ignore already-stopped source.
+    }
+
+    const cleanupDelayMs = Math.ceil((fadeSec + 0.03) * 1000);
+    const timer = setTimeout(() => {
+      this.retiredGraphTimers.delete(timer);
+      disconnectAll();
+    }, cleanupDelayMs);
+    this.retiredGraphTimers.add(timer);
+  }
+
+  /** Stage 3 Elevated Ramp SFX: descending slide + dull thud on half-ramp reject. */
   playRampReject(): void {
     if (!this.canPlayThrottled('ramp-reject', 90)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.scheduleSfxTone(ctx, dest, 'triangle', 520, 290, 0, 0.075, 0.17);
-      this.scheduleSfxTone(ctx, dest, 'sine', 1120, 740, 0.01, 0.055, 0.09);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 490, 210, 0, 0.11, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'sine', 165, 88, 0.025, 0.09, 0.19);
+      this.scheduleNoiseBurst(ctx, dest, 0.02, 0.045, 0.07, 'lowpass', 720, 1.1);
     });
   }
 
-  /** Bright metallic completion chime (with extra harmonic sparkle on 3-chain master bonus). */
-  playRampComplete(comboCount = 1): void {
-    if (!this.canPlayThrottled('ramp-complete', 80)) return;
+  /**
+   * Stage 4 Elevated Ramp SFX: crisp steel-ball inlane landing "clack" + bright chord chime
+   * signaling Ramp Surge activation, paired with brief BGM ducking.
+   */
+  playRampExit(comboCount = 1): void {
+    if (!this.canPlayThrottled('ramp-complete', 75)) return;
     this.withReadySfxContext((ctx, dest) => {
       const isTriple = comboCount > 0 && comboCount % 3 === 0;
       const degrees = isTriple ? [0, 4, 7, 11] : [0, 4, 7];
-      if (isTriple) {
-        this.duckBgm(0.7, 0.14, 0.2);
-      }
+      // Crisp metallic landing click-clack onto playfield inlane
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.026, 0.13, 'bandpass', 2400, 2.6);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 260, 115, 0, 0.055, 0.22);
+      // Brief BGM duck so the ramp-surge chord pops cleanly
+      this.pulseBgmDuck(isTriple ? 0.58 : 0.42, isTriple ? 0.68 : 0.78);
       degrees.forEach((deg, i) => {
         const f = this.getActiveScaleFreq(deg, isTriple ? 2 : 1);
         this.scheduleSfxTone(
@@ -1153,22 +1793,29 @@ export class AudioEngine {
           'sine',
           f,
           f * 1.03,
-          i * 0.036,
+          0.018 + i * 0.034,
           isTriple ? 0.22 : 0.16,
-          isTriple ? 0.2 : 0.17,
+          isTriple ? 0.21 : 0.18,
         );
       });
     });
   }
 
-  /** Crisp mechanical drop-target clack; pitch steps higher as targets clear (2 -> 1 -> 0). */
+  /** Backward-compatible alias for Stage 4 Elevated Ramp exit chime. */
+  playRampComplete(comboCount = 1): void {
+    this.playRampExit(comboCount);
+  }
+
+  /** Crisp mechanical drop-target clack; pitch steps higher for 1/2/3 knocked down (remaining 2 -> 1 -> 0). */
   playVaultTargetDrop(remainingUp = 2): void {
-    if (!this.canPlayThrottled('vault-target-drop', 55)) return;
+    if (!this.canPlayThrottled('vault-target-drop', 50)) return;
     this.withReadySfxContext((ctx, dest) => {
-      const step = Math.max(0, Math.min(2, 2 - remainingUp));
-      const baseFreq = 560 + step * 145;
-      this.scheduleSfxTone(ctx, dest, 'triangle', baseFreq * 1.35, baseFreq * 0.62, 0, 0.068, 0.2);
-      this.scheduleSfxTone(ctx, dest, 'sine', baseFreq * 0.9, baseFreq * 0.45, 0.018, 0.075, 0.14);
+      const knockedCount = Math.max(1, Math.min(3, 3 - Math.round(remainingUp)));
+      const pitchMult = 2 ** (((knockedCount - 1) * 2) / 12);
+      const baseFreq = 540 * pitchMult;
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.026, 0.1, 'bandpass', 2100 * pitchMult, 2.2);
+      this.scheduleSfxTone(ctx, dest, 'triangle', baseFreq * 1.38, baseFreq * 0.62, 0, 0.07, 0.21);
+      this.scheduleSfxTone(ctx, dest, 'sine', baseFreq * 0.92, baseFreq * 0.46, 0.018, 0.075, 0.15);
     });
   }
 
@@ -1176,11 +1823,8 @@ export class AudioEngine {
   playKickbackSolenoid(): void {
     if (!this.canPlayThrottled('kickback-solenoid', 90)) return;
     this.withReadySfxContext((ctx, dest) => {
-      // Sharp solenoid thump + metallic snap
       this.scheduleSfxTone(ctx, dest, 'square', 220, 740, 0, 0.055, 0.16);
-      // Rising compressed-spring twang
       this.scheduleSfxTone(ctx, dest, 'triangle', 340, 980, 0.014, 0.11, 0.2);
-      // Crisp high confirmation ping
       this.scheduleSfxTone(ctx, dest, 'sine', 1180, 1560, 0.03, 0.085, 0.11);
     });
   }
@@ -1194,48 +1838,94 @@ export class AudioEngine {
     });
   }
 
-  /** Heavy sliding iron gate rumble + chime when all 3 vault targets clear. */
+  /** Heavy sliding iron gate low-frequency mechanical rumble + chime when all 3 vault targets clear. */
   playVaultGateOpen(): void {
     if (!this.canPlayThrottled('vault-gate-open', 140)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.scheduleSfxTone(ctx, dest, 'sawtooth', 120, 195, 0, 0.24, 0.14);
-      this.scheduleSfxTone(ctx, dest, 'triangle', 260, 420, 0.05, 0.22, 0.18);
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.24, 0.14, 'lowpass', 380, 1.4);
+      this.scheduleSfxTone(ctx, dest, 'sawtooth', 92, 148, 0, 0.28, 0.18, 124, 520);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 190, 360, 0.06, 0.22, 0.17);
       const f = this.getActiveScaleFreq(7, 1);
-      this.scheduleSfxTone(ctx, dest, 'sine', f, f * 1.04, 0.14, 0.2, 0.18);
+      this.scheduleSfxTone(ctx, dest, 'sine', f, f * 1.04, 0.16, 0.2, 0.18);
     });
   }
 
-  /** Magnetic vault capture & solid mechanical latch into the ball storage slot. */
+  /** Magnetic vault capture hum + solid mechanical latch into the ball storage slot. */
   playVaultLock(slotNumber = 1): void {
     if (!this.canPlayThrottled('vault-lock', 120)) return;
     this.withReadySfxContext((ctx, dest) => {
       const pitchBoost = slotNumber >= 2 ? 1.18 : 1;
-      this.scheduleSfxTone(ctx, dest, 'sine', 280 * pitchBoost, 640 * pitchBoost, 0, 0.16, 0.18);
+      this.pulseBgmDuck(0.45, 0.74);
+      // Magnetic suction hum rising smoothly into latch
+      this.scheduleSfxTone(ctx, dest, 'sine', 190 * pitchBoost, 480 * pitchBoost, 0, 0.19, 0.18);
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'sawtooth',
+        140 * pitchBoost,
+        320 * pitchBoost,
+        0.01,
+        0.16,
+        0.08,
+        undefined,
+        780,
+      );
+      // Mechanical latch clack
+      this.scheduleNoiseBurst(ctx, dest, 0.12, 0.028, 0.11, 'bandpass', 1800, 2.5);
       this.scheduleSfxTone(
         ctx,
         dest,
         'triangle',
         860 * pitchBoost,
         520 * pitchBoost,
-        0.11,
+        0.12,
         0.08,
         0.2,
       );
       const f = this.getActiveScaleFreq(slotNumber >= 2 ? 7 : 4, 1);
-      this.scheduleSfxTone(ctx, dest, 'sine', f, f * 1.02, 0.15, 0.18, 0.17);
+      this.scheduleSfxTone(ctx, dest, 'sine', f, f * 1.02, 0.16, 0.18, 0.17);
     });
   }
 
-  /** Triumphant dual-horn multiball launch fanfare with gentle BGM ducking. */
+  /** Sequential multiball solenoid ejection bursts + triumphant dual-horn launch fanfare. */
   playVaultMultiball(): void {
     if (!this.canPlayThrottled('vault-multiball', 220)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.duckBgm(0.65, 0.16, 0.28);
+      this.pulseBgmDuck(0.68, 0.66);
+      // Staggered sequential ball-ejection solenoid bursts
+      [0, 0.085, 0.17].forEach((offset, idx) => {
+        const lift = 1 + idx * 0.14;
+        this.scheduleNoiseBurst(ctx, dest, offset, 0.032, 0.11, 'bandpass', 1900 * lift, 2.0);
+        this.scheduleSfxTone(ctx, dest, 'square', 210 * lift, 680 * lift, offset, 0.055, 0.13);
+      });
       const degrees = [0, 4, 7, 11, 14];
       degrees.forEach((deg, i) => {
         const f = this.getActiveScaleFreq(deg, 1);
-        this.scheduleSfxTone(ctx, dest, 'sawtooth', f * 0.5, f * 0.505, i * 0.048, 0.22, 0.11);
-        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.03, i * 0.048, 0.24, 0.19);
+        this.scheduleSfxTone(
+          ctx,
+          dest,
+          'sawtooth',
+          f * 0.5,
+          f * 0.505,
+          0.04 + i * 0.048,
+          0.22,
+          0.11,
+        );
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.03, 0.04 + i * 0.048, 0.24, 0.19);
+      });
+    });
+  }
+
+  /** Bright Vault Jackpot bounty chord + metallic coin burst. */
+  playVaultJackpot(): void {
+    if (!this.canPlayThrottled('vault-jackpot', 140)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.pulseBgmDuck(0.48, 0.72);
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.03, 0.1, 'bandpass', 3200, 3.0);
+      [0, 4, 7, 12].forEach((deg, i) => {
+        const f = this.getActiveScaleFreq(deg, 2);
+        this.scheduleSfxTone(ctx, dest, 'triangle', f, f * 1.02, i * 0.038, 0.22, 0.19);
+        this.scheduleSfxTone(ctx, dest, 'sine', f * 1.5, f * 1.52, i * 0.038 + 0.01, 0.16, 0.1);
       });
     });
   }
@@ -1357,7 +2047,7 @@ export class AudioEngine {
     if (!this.ctx || !graph || !this.bgmGain || !this.bgmRuntime || this.ctx.state !== 'running') {
       return;
     }
-    if (!this.status.bgmEnabled || this.status.muted) return;
+    if (!this.status.bgmEnabled || this.status.muted || this.activeFileTrack) return;
     if (this.status.bgmSourceMode !== 'procedural') return;
 
     const now = this.ctx.currentTime;
@@ -1403,7 +2093,7 @@ export class AudioEngine {
     if (this.ctx) {
       const leadSec = Math.max(0.035, startDelaySec);
       this.bgmNextNoteTime = this.ctx.currentTime + leadSec;
-      this.fadeInBgm(0.14, startDelaySec);
+      this.fadeInBgm(0.24, startDelaySec);
     }
     this.scheduleBgmWindow();
     this.bgmSchedulerTimer = window.setInterval(() => {
@@ -1421,24 +2111,28 @@ export class AudioEngine {
   stopBgm(): void {
     this.previewRequestId += 1;
     this.manualPreviewActive = false;
+    this.abortPendingBgmLoad();
     this.stopBgmScheduler();
-    this.retireBgmGraph(0.08);
+    this.retireBgmGraph(0.22);
+    this.retireFileTrack(0.22);
     this.bgmPausedByVisibility = false;
-    if (this.status.bgmPlaying) {
-      this.emit({ bgmPlaying: false, lastEvent: '停止 BGM' });
+    if (this.status.bgmPlaying || this.status.activeBgmSource !== 'none') {
+      this.emit({ bgmPlaying: false, activeBgmSource: 'none', lastEvent: '停止 BGM' });
     }
   }
 
   stopPreviewBgm(): void {
-    // Always invalidate any in-flight async previewBgm() request, even before it begins playing
+    // Always invalidate any in-flight async previewBgm() & MP3 fetch request immediately
     this.previewRequestId += 1;
+    this.abortPendingBgmLoad();
     if (!this.manualPreviewActive) return;
     this.manualPreviewActive = false;
     this.stopBgmScheduler();
-    this.retireBgmGraph(0.08);
+    this.retireBgmGraph(0.2);
+    this.retireFileTrack(0.2);
     this.bgmPausedByVisibility = false;
-    if (this.status.bgmPlaying) {
-      this.emit({ bgmPlaying: false, lastEvent: '停止试听 BGM' });
+    if (this.status.bgmPlaying || this.status.activeBgmSource !== 'none') {
+      this.emit({ bgmPlaying: false, activeBgmSource: 'none', lastEvent: '停止试听 BGM' });
     }
     if (
       this.ambientBgmWanted &&
@@ -1456,6 +2150,7 @@ export class AudioEngine {
       return;
     }
     const requestId = ++this.previewRequestId;
+    this.abortPendingBgmLoad();
     if (!this.status.bgmEnabled) {
       this.setBgmEnabled(true);
     }
@@ -1480,7 +2175,7 @@ export class AudioEngine {
       bgmPlaying: true,
       lastEvent: `试听 BGM：${getBgmTrackMeta(theme).name}`,
     });
-    this.transitionBgmTrack(0.06, true);
+    this.transitionBgmTrack(BGM_CROSSFADE_SEC, true, true, requestId);
   }
 
   async togglePreviewBgm(theme?: BgmTheme): Promise<void> {

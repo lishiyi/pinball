@@ -310,8 +310,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       );
     }
 
+    const rampRollActiveRef = useRef(false);
+    const lastRampRollUpdateMsRef = useRef(0);
+
     useEffect(() => {
       return () => {
+        audioEngine.stopRampRoll(true);
+        rampRollActiveRef.current = false;
         backdropCacheRef.current?.clear();
         backdropCacheRef.current = null;
         glowCacheRef.current?.clear();
@@ -322,6 +327,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     // Recreate room simulation only when roomKey or seed changes (camera/viewport changes are live!)
     useEffect(() => {
       void roomKey;
+      audioEngine.stopRampRoll(true);
+      rampRollActiveRef.current = false;
       finishedNotifiedRef.current = false;
       perfTrackerRef.current.reset();
       const sim = createRoomSimulation(tableHeightRef.current, seed, {
@@ -358,22 +365,25 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
       const unsubEvents = sim.eventBus.subscribe((event) => {
         effects.onCombatEvent(event, sim.tableNumber, sim.leaderColor);
+        const normVel = Math.max(0.3, Math.min(1, (event.value || 520) / 700));
         switch (event.kind) {
           case 'flipper-press':
-            audioEngine.playFlipperClick();
+            audioEngine.playFlipperClick(0.9, sim.tableNumber);
             break;
           case 'bumper-hit':
           case 'slingshot-hit':
+            audioEngine.playBumperPop(normVel, sim.tableNumber);
+            break;
           case 'target-hit':
           case 'echo-bumper-hit':
-            audioEngine.playBumperPop();
+            audioEngine.playTargetHit(normVel, sim.tableNumber);
             break;
           case 'kickback-save':
           case 'kickback-fired':
             audioEngine.playKickbackSolenoid();
             break;
           case 'gravity-well-pulse':
-            audioEngine.playBumperPop();
+            audioEngine.playBumperPop(0.9, sim.tableNumber);
             showToastOnce.current('gravity-well', zhCN.m25b.toastGravityWell);
             break;
           case 'forge-anvil-hit':
@@ -392,13 +402,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             showToastOnce.current('pressure-plate', zhCN.m25b.toastPressurePlate);
             break;
           case 'ramp-enter':
-            audioEngine.playRampEnter(Math.round(event.secondaryValue));
+            audioEngine.playRampEnter(Math.round(event.secondaryValue), sim.tableNumber);
+            audioEngine.startRampRoll(sim.tableNumber);
+            rampRollActiveRef.current = true;
             break;
           case 'ramp-reject':
             audioEngine.playRampReject();
             break;
           case 'ramp-complete':
-            audioEngine.playRampComplete(Math.round(event.value));
+            audioEngine.playRampExit(Math.round(event.value));
             break;
           case 'vault-target-hit':
             audioEngine.playVaultTargetDrop(Math.round(event.secondaryValue));
@@ -416,7 +428,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playVaultMultiball();
             break;
           case 'vault-jackpot':
-            audioEngine.playRampComplete(3);
+            audioEngine.playVaultJackpot();
             break;
           case 'vault-ball-saved':
           case 'wizard-ball-saved':
@@ -471,7 +483,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             showToastOnce.current('prism-turret', zhCN.m25b.toastPrismTurret);
             break;
           case 'spinner-tick':
-            audioEngine.playSpinnerTick();
+            audioEngine.playSpinnerTick(normVel, sim.tableNumber);
             break;
           case 'brazier-lit':
             audioEngine.playCoinChime();
@@ -756,6 +768,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
     useEffect(() => {
       if (paused) {
+        audioEngine.stopRampRoll();
+        rampRollActiveRef.current = false;
         leftPointersRef.current.clear();
         rightPointersRef.current.clear();
         oneHandPointersRef.current.clear();
@@ -825,8 +839,37 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           sim.eventBus.flush();
           effectsRef.current.update(Math.min(rawDt, 1 / 20));
 
+          // Sync continuous elevated-ramp wireform rolling SFX with live elevated balls
+          let fastestElevatedSpeed = -1;
+          let elevatedZ = 0;
+          for (let i = 0; i < sim.world.balls.length; i += 1) {
+            const b = sim.world.balls[i]!;
+            if (b.elevation === 'elevated' && b.respawnTimer <= 0) {
+              const spd = Math.hypot(b.vx, b.vy);
+              if (spd > fastestElevatedSpeed) {
+                fastestElevatedSpeed = spd;
+                elevatedZ = b.rampZ;
+              }
+            }
+          }
+          if (fastestElevatedSpeed >= 0 && sim.status === 'playing') {
+            if (!rampRollActiveRef.current) {
+              audioEngine.startRampRoll(sim.tableNumber);
+              rampRollActiveRef.current = true;
+              lastRampRollUpdateMsRef.current = now;
+            } else if (now - lastRampRollUpdateMsRef.current >= 45) {
+              lastRampRollUpdateMsRef.current = now;
+              audioEngine.updateRampRoll(fastestElevatedSpeed / 650, elevatedZ);
+            }
+          } else if (rampRollActiveRef.current) {
+            audioEngine.stopRampRoll();
+            rampRollActiveRef.current = false;
+          }
+
           if (sim.mode === 'dungeon' && sim.status !== 'playing' && !finishedNotifiedRef.current) {
             finishedNotifiedRef.current = true;
+            audioEngine.stopRampRoll();
+            rampRollActiveRef.current = false;
             const snap = getRoomHudSnapshot(sim);
             setLocalHud(snap);
             onHudUpdateRef.current(snap);
@@ -844,6 +887,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               activeBallCount: sim.world.balls.length,
             });
           }
+        } else if (rampRollActiveRef.current) {
+          audioEngine.stopRampRoll();
+          rampRollActiveRef.current = false;
         }
 
         const ctx = canvas.getContext('2d');
@@ -1100,6 +1146,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           quickLaunchRef.current = true;
         },
         resetBall: () => {
+          audioEngine.stopRampRoll();
+          rampRollActiveRef.current = false;
           if (simRef.current) {
             resetRoomBall(simRef.current);
           }
@@ -1291,6 +1339,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                 aria-label={zhCN.m1.resetBall}
                 title={zhCN.m1.resetBall}
                 onClick={() => {
+                  audioEngine.stopRampRoll();
+                  rampRollActiveRef.current = false;
                   const sim = simRef.current;
                   if (!sim) return;
                   resetRoomBall(sim);

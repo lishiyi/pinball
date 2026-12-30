@@ -246,7 +246,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Tier 3: Persistent Media Cache — Cache-First forever across code-only deploys,
-  // with ignoreSearch fallback when offline so unversioned sprite URLs still hit cached ?v= entries.
+  // caching strictly complete HTTP 200 responses (skipping 206 Partial Content and 404).
   if (isMediaAsset(url)) {
     event.respondWith(
       (async () => {
@@ -255,7 +255,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         try {
           const response = await fetch(request);
-          if (response.ok) {
+          if (response.status === 200) {
             await cache.put(request, response.clone());
           }
           return response;
@@ -389,6 +389,9 @@ async function handlePruneCache(payload, sourceClientId) {
   const mediaRequests = await mediaCache.keys();
   let prunedMedia = 0;
   for (const req of mediaRequests) {
+    if (req.url.includes('/audio/') && req.url.endsWith('.mp3')) {
+      continue;
+    }
     if (!activeMedia.has(req.url)) {
       await mediaCache.delete(req);
       prunedMedia += 1;

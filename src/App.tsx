@@ -313,11 +313,15 @@ export function App() {
     const onVisibility = () => {
       const hidden = document.visibilityState === 'hidden' || document.hidden;
       setDocumentHidden(hidden);
-      if (hidden && activeUnpausedBattleRef.current) {
-        setManualPause(true);
+      if (hidden) {
+        audioEngine.stopRampRoll(true);
+        if (activeUnpausedBattleRef.current) {
+          setManualPause(true);
+        }
       }
     };
     const onPageHide = () => {
+      audioEngine.stopRampRoll(true);
       setDocumentHidden(true);
       if (activeUnpausedBattleRef.current) {
         setManualPause(true);
@@ -456,6 +460,11 @@ export function App() {
     const ambientScene =
       (phase === 'home' || phase === 'map' || phase === 'reward') && !settingsOpen && !isPaused;
 
+    if (!battlePlaying) {
+      audioEngine.stopRampRoll();
+    }
+    audioEngine.setBgmDucked(phase === 'battle' && (manualPause || guideOpen));
+
     if (battlePlaying) {
       audioEngine.setAmbientBgmActive(false);
       audioEngine.setBgmContext({
@@ -468,7 +477,15 @@ export function App() {
 
     audioEngine.setBattleBgmActive(false, activeBattleTable, activeBattleIntensity);
     audioEngine.setAmbientBgmActive(ambientScene);
-  }, [activeBattleIntensity, activeBattleTable, isPaused, phase, settingsOpen]);
+  }, [
+    activeBattleIntensity,
+    activeBattleTable,
+    guideOpen,
+    isPaused,
+    manualPause,
+    phase,
+    settingsOpen,
+  ]);
 
   // Handlers
   const handleSelectStarter = useCallback(
@@ -481,6 +498,7 @@ export function App() {
   );
 
   const handleImportSave = useCallback((imported: SaveData) => {
+    audioEngine.stopRampRoll(true);
     setQuickSandboxBattle(false);
     setManualPause(false);
     setGuideOpen(false);
@@ -502,6 +520,7 @@ export function App() {
   }, []);
 
   const handleResetSave = useCallback(() => {
+    audioEngine.stopRampRoll(true);
     audioEngine.stopPreviewBgm();
     setQuickSandboxBattle(false);
     setManualPause(false);

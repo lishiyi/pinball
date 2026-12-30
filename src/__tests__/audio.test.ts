@@ -510,4 +510,439 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       });
     }
   });
+
+  it('runs 4-stage elevated ramp SFX cleanly and leaves zero active roll nodes on repeat/mute/pause', () => {
+    const engine = new AudioEngine();
+    const createParam = (initial = 1) => ({
+      value: initial,
+      cancelScheduledValues() {},
+      cancelAndHoldAtTime() {},
+      setValueAtTime(v: number) {
+        this.value = v;
+      },
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+      setTargetAtTime() {},
+    });
+
+    const createdSources: Array<{
+      loop: boolean;
+      started: boolean;
+      stopped: boolean;
+      disconnected: boolean;
+    }> = [];
+
+    const mockCtx = {
+      state: 'running' as AudioContextState,
+      currentTime: 5,
+      sampleRate: 44100,
+      destination: {},
+      createBuffer(_ch: number, len: number) {
+        return {
+          duration: len / 44100,
+          getChannelData: () => new Float32Array(len),
+        };
+      },
+      createGain() {
+        return { gain: createParam(1), connect() {}, disconnect() {} };
+      },
+      createBiquadFilter() {
+        return {
+          type: 'bandpass',
+          frequency: createParam(1500),
+          Q: createParam(7),
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createOscillator() {
+        return {
+          type: 'triangle',
+          frequency: createParam(440),
+          connect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      createBufferSource() {
+        const rec = { loop: false, started: false, stopped: false, disconnected: false };
+        createdSources.push(rec);
+        return {
+          buffer: null,
+          get loop() {
+            return rec.loop;
+          },
+          set loop(v: boolean) {
+            rec.loop = v;
+          },
+          connect() {},
+          disconnect() {
+            rec.disconnected = true;
+          },
+          start() {
+            rec.started = true;
+          },
+          stop() {
+            rec.stopped = true;
+          },
+        };
+      },
+    };
+
+    const internal = engine as unknown as {
+      ctx: unknown;
+      sfxGain: unknown;
+      rampRoll: unknown;
+      status: ReturnType<AudioEngine['getStatus']>;
+    };
+    internal.ctx = mockCtx;
+    internal.sfxGain = mockCtx.createGain();
+    internal.status = {
+      ...engine.getStatus(),
+      unlocked: true,
+      sfxEnabled: true,
+      muted: false,
+    };
+
+    // Stage 1-4 full sequence
+    expect(() => engine.playRampEnter(3, 2)).not.toThrow();
+    engine.startRampRoll(2);
+    expect(internal.rampRoll).not.toBeNull();
+    const firstRollSource = createdSources[createdSources.length - 1]!;
+    expect(firstRollSource.loop).toBe(true);
+    expect(firstRollSource.started).toBe(true);
+
+    expect(() => engine.updateRampRoll(1.1, 0.85)).not.toThrow();
+
+    // Repeated startRampRoll must stop the previous roll node before creating a new one
+    engine.startRampRoll(3);
+    expect(firstRollSource.stopped).toBe(true);
+    expect(internal.rampRoll).not.toBeNull();
+    const secondRollSource = createdSources[createdSources.length - 1]!;
+    expect(secondRollSource.stopped).toBe(false);
+
+    // Normal stop clears handle and stops node
+    engine.stopRampRoll();
+    expect(internal.rampRoll).toBeNull();
+    expect(secondRollSource.stopped).toBe(true);
+
+    // Mute immediately stops any active ramp roll
+    engine.startRampRoll(4);
+    const thirdRollSource = createdSources[createdSources.length - 1]!;
+    engine.setMuted(true);
+    expect(internal.rampRoll).toBeNull();
+    expect(thirdRollSource.stopped).toBe(true);
+
+    // Unmute + overlay pause also stops any active ramp roll
+    engine.setMuted(false);
+    engine.startRampRoll(1);
+    const fourthRollSource = createdSources[createdSources.length - 1]!;
+    engine.pauseAllForOverlay();
+    expect(internal.rampRoll).toBeNull();
+    expect(fourthRollSource.stopped).toBe(true);
+
+    expect(() => engine.playRampReject()).not.toThrow();
+    expect(() => engine.playRampExit(3)).not.toThrow();
+    expect(() => engine.playVaultTargetDrop(1)).not.toThrow();
+    expect(() => engine.playVaultGateOpen()).not.toThrow();
+    expect(() => engine.playVaultLock(2)).not.toThrow();
+    expect(() => engine.playVaultMultiball()).not.toThrow();
+    expect(() => engine.playVaultJackpot()).not.toThrow();
+  });
+
+  it('loads 4-table MP3 on HTTP 200 with loopStart/loopEnd and negative-caches HTTP 404 fallback', async () => {
+    const { BGM_TRACK_MANIFEST } = await import('../platform/bgmManifest');
+    for (const key of ['table1', 'table2', 'table3', 'table4'] as const) {
+      expect(BGM_TRACK_MANIFEST[key].url).toContain(`audio/${key}.mp3`);
+      expect(BGM_TRACK_MANIFEST[key].loopEnd).toBeGreaterThan(50);
+      expect(BGM_TRACK_MANIFEST[key].fallbackLabel.length).toBeGreaterThan(0);
+    }
+
+    const engine = new AudioEngine();
+    const createParam = (initial = 1) => ({
+      value: initial,
+      cancelScheduledValues() {},
+      cancelAndHoldAtTime() {},
+      setValueAtTime(v: number) {
+        this.value = v;
+      },
+      linearRampToValueAtTime() {},
+      setTargetAtTime() {},
+    });
+
+    const startedFileSources: Array<{
+      loop: boolean;
+      loopStart: number;
+      loopEnd: number;
+      started: boolean;
+    }> = [];
+
+    const mockCtx = {
+      state: 'running' as AudioContextState,
+      currentTime: 2,
+      sampleRate: 44100,
+      createGain() {
+        return { gain: createParam(1), connect() {}, disconnect() {} };
+      },
+      createBufferSource() {
+        const rec = { loop: false, loopStart: 0, loopEnd: 0, started: false };
+        startedFileSources.push(rec);
+        return {
+          buffer: null,
+          get loop() {
+            return rec.loop;
+          },
+          set loop(v: boolean) {
+            rec.loop = v;
+          },
+          get loopStart() {
+            return rec.loopStart;
+          },
+          set loopStart(v: number) {
+            rec.loopStart = v;
+          },
+          get loopEnd() {
+            return rec.loopEnd;
+          },
+          set loopEnd(v: number) {
+            rec.loopEnd = v;
+          },
+          connect() {},
+          disconnect() {},
+          start() {
+            rec.started = true;
+          },
+          stop() {},
+        };
+      },
+      async decodeAudioData() {
+        return { duration: 70 } as AudioBuffer;
+      },
+    };
+
+    const internal = engine as unknown as {
+      ctx: unknown;
+      bgmGain: unknown;
+      bgmPulseDuckGain: unknown;
+      status: ReturnType<AudioEngine['getStatus']>;
+      tryLoadAndSwitchToFileTrack: (
+        theme: 'table1' | 'table2' | 'table3' | 'table4',
+        isPreview: boolean,
+        previewReqId: number,
+      ) => Promise<boolean>;
+    };
+    internal.ctx = mockCtx;
+    internal.bgmGain = mockCtx.createGain();
+    internal.bgmPulseDuckGain = mockCtx.createGain();
+    internal.status = {
+      ...engine.getStatus(),
+      unlocked: true,
+      bgmEnabled: true,
+      muted: false,
+      bgmPlaying: true,
+      bgmTheme: 'table1',
+      activeBgmSource: 'procedural',
+    };
+
+    const origFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchCalls += 1;
+      const urlStr = String(input);
+      if (urlStr.includes('table1.mp3')) {
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => new ArrayBuffer(16),
+        } as Response;
+      }
+      return {
+        ok: false,
+        status: 404,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      } as Response;
+    }) as typeof fetch;
+
+    try {
+      // HTTP 200 decodes and switches activeBgmSource to 'file' with exact loop boundaries
+      const loadedT1 = await internal.tryLoadAndSwitchToFileTrack('table1', false, 0);
+      expect(loadedT1).toBe(true);
+      expect(engine.getStatus().activeBgmSource).toBe('file');
+      expect(startedFileSources).toHaveLength(1);
+      expect(startedFileSources[0]!.loop).toBe(true);
+      expect(startedFileSources[0]!.loopStart).toBe(BGM_TRACK_MANIFEST.table1.loopStart);
+      expect(startedFileSources[0]!.loopEnd).toBe(BGM_TRACK_MANIFEST.table1.loopEnd);
+
+      // HTTP 404 falls back silently and negative-caches table2 for the session
+      internal.status = {
+        ...engine.getStatus(),
+        bgmTheme: 'table2',
+        activeBgmSource: 'procedural',
+      };
+      const callsBeforeT2 = fetchCalls;
+      const loadedT2First = await internal.tryLoadAndSwitchToFileTrack('table2', false, 0);
+      expect(loadedT2First).toBe(false);
+      expect(engine.getStatus().activeBgmSource).toBe('procedural');
+      expect(fetchCalls).toBe(callsBeforeT2 + 1);
+
+      const loadedT2Second = await internal.tryLoadAndSwitchToFileTrack('table2', false, 0);
+      expect(loadedT2Second).toBe(false);
+      expect(fetchCalls).toBe(callsBeforeT2 + 1);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('aborts in-flight MP3 preview load when stopPreviewBgm is called before fetch resolves', async () => {
+    const engine = new AudioEngine();
+    let resolveFetch!: (res: Response) => void;
+    let aborted = false;
+
+    const mockCtx = {
+      state: 'running' as AudioContextState,
+      currentTime: 1,
+      sampleRate: 44100,
+      createGain() {
+        return {
+          gain: {
+            value: 1,
+            cancelScheduledValues() {},
+            setValueAtTime() {},
+            linearRampToValueAtTime() {},
+            setTargetAtTime() {},
+          },
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      async decodeAudioData() {
+        return { duration: 60 } as AudioBuffer;
+      },
+    };
+
+    const internal = engine as unknown as {
+      ctx: unknown;
+      bgmGain: unknown;
+      manualPreviewActive: boolean;
+      previewRequestId: number;
+      status: ReturnType<AudioEngine['getStatus']>;
+      tryLoadAndSwitchToFileTrack: (
+        theme: 'table3',
+        isPreview: boolean,
+        previewReqId: number,
+      ) => Promise<boolean>;
+    };
+    internal.ctx = mockCtx;
+    internal.bgmGain = mockCtx.createGain();
+    internal.manualPreviewActive = true;
+    internal.previewRequestId = 7;
+    internal.status = {
+      ...engine.getStatus(),
+      unlocked: true,
+      bgmEnabled: true,
+      muted: false,
+      bgmPlaying: true,
+      bgmTheme: 'table3',
+      activeBgmSource: 'procedural',
+    };
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = ((_url: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+      });
+      return new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    }) as typeof fetch;
+
+    try {
+      const pendingLoad = internal.tryLoadAndSwitchToFileTrack('table3', true, 7);
+      // User closes SettingsModal while MP3 fetch is still in flight
+      engine.stopPreviewBgm();
+      expect(aborted).toBe(true);
+
+      resolveFetch({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      } as Response);
+      const started = await pendingLoad;
+      expect(started).toBe(false);
+      expect(engine.getStatus().bgmPlaying).toBe(false);
+      expect(engine.getStatus().activeBgmSource).toBe('none');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('keeps pulseBgmDuck and setBgmDucked orthogonal without throwing or overwriting each other', () => {
+    const engine = new AudioEngine();
+    const createParam = (initial = 1) => {
+      const ops: string[] = [];
+      return {
+        value: initial,
+        ops,
+        cancelScheduledValues() {
+          ops.push('cancel');
+        },
+        cancelAndHoldAtTime() {
+          ops.push('hold');
+        },
+        setValueAtTime(v: number) {
+          this.value = v;
+          ops.push(`set:${v}`);
+        },
+        linearRampToValueAtTime(v: number) {
+          ops.push(`ramp:${v}`);
+        },
+        setTargetAtTime(v: number) {
+          ops.push(`target:${v}`);
+        },
+      };
+    };
+
+    const pulseGain = { gain: createParam(1) };
+    const pauseGain = { gain: createParam(1) };
+    const pauseFilter = { frequency: createParam(20000) };
+
+    const internal = engine as unknown as {
+      ctx: { currentTime: number };
+      bgmPulseDuckGain: unknown;
+      bgmPauseDuckGain: unknown;
+      bgmPauseFilter: unknown;
+      status: ReturnType<AudioEngine['getStatus']>;
+    };
+    internal.ctx = { currentTime: 4 };
+    internal.bgmPulseDuckGain = pulseGain;
+    internal.bgmPauseDuckGain = pauseGain;
+    internal.bgmPauseFilter = pauseFilter;
+    internal.status = { ...engine.getStatus(), bgmPlaying: true };
+
+    expect(() => engine.setBgmDucked(true)).not.toThrow();
+    expect(pauseGain.gain.ops.some((op) => op.startsWith('target:0.36'))).toBe(true);
+    expect(pauseFilter.frequency.ops.some((op) => op.startsWith('target:920'))).toBe(true);
+    expect(pulseGain.gain.ops).toHaveLength(0);
+
+    expect(() => engine.pulseBgmDuck(0.55, 0.72)).not.toThrow();
+    expect(pulseGain.gain.ops.some((op) => op === 'ramp:0.72')).toBe(true);
+    expect(pulseGain.gain.ops.some((op) => op === 'ramp:1')).toBe(true);
+    // Pause ducking stage was untouched by momentary pulseBgmDuck
+    expect(pauseGain.gain.ops).toHaveLength(1);
+
+    expect(() => engine.setBgmDucked(false)).not.toThrow();
+    expect(pauseGain.gain.ops.some((op) => op.startsWith('target:1'))).toBe(true);
+  });
 });

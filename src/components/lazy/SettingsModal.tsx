@@ -162,9 +162,23 @@ export default function SettingsModal({
             <section className="rounded-2xl border-2 border-[#462c49]/18 bg-[#fff8ec] p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold text-[#462c49]">🎵 音频与地牢 BGM</h3>
-                <span className="shrink-0 rounded-full bg-[#f7ebd4] px-2 py-0.5 text-[10px] font-extrabold text-[#5a385e]">
-                  {audioStatus.bgmPlaying ? `播放中 · ${activeBgmTrack.shortLabel}` : '已停止'}
-                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {audioStatus.bgmPlaying && (
+                    <span
+                      data-testid="settings-bgm-source"
+                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                        audioStatus.activeBgmSource === 'file'
+                          ? 'bg-[#5bd1a4]/35 text-[#1d3a2f]'
+                          : 'bg-[#b58cff]/28 text-[#462c49]'
+                      }`}
+                    >
+                      {audioStatus.activeBgmSource === 'file' ? 'MP3 高品音轨' : '合成兜底'}
+                    </span>
+                  )}
+                  <span className="rounded-full bg-[#f7ebd4] px-2 py-0.5 text-[10px] font-extrabold text-[#5a385e]">
+                    {audioStatus.bgmPlaying ? `播放中 · ${activeBgmTrack.shortLabel}` : '已停止'}
+                  </span>
+                </div>
               </div>
 
               <div className="mt-2 grid grid-cols-3 gap-1.5">
