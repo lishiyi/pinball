@@ -685,7 +685,10 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
       disableBreezeNudge: true,
     });
     const fuzzRng = createSeededRng(seed * 7919 + rngSalt);
-    const dwellByBall = new Map<number, { anchorX: number; anchorY: number; dwellSec: number }>();
+    const dwellByBall = new Map<
+      number,
+      { anchorX: number; anchorY: number; dwellSec: number; pivotStallSec: number }
+    >();
 
     let targetCharge = 0.48 + fuzzRng.next() * 0.5;
     let leftHold = 0;
@@ -729,7 +732,7 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
       });
       sim.eventBus.flush();
 
-      // Check EVERY active ball (primary + multiball + ghost balls) for containment, NaN, and dwell
+      // Check EVERY active ball (primary + multiball + ghost balls) for containment, NaN, dwell, and pivot stall
       const activeIds = new Set<number>();
       for (const b of sim.world.balls) {
         activeIds.add(b.id);
@@ -744,9 +747,31 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
         const exempt = b.atPlungerRest || b.respawnTimer > 0 || b.campHoldTimer > 0;
         let rec = dwellByBall.get(b.id);
         if (!rec || exempt) {
-          rec = { anchorX: b.x, anchorY: b.y, dwellSec: 0 };
+          rec = { anchorX: b.x, anchorY: b.y, dwellSec: 0, pivotStallSec: 0 };
           dwellByBall.set(b.id, rec);
           continue;
+        }
+
+        // Verify zero > 1.0s low-speed stalling atop any resting flipper pivot
+        const speed = Math.hypot(b.vx, b.vy);
+        let nearRestingPivot = false;
+        for (const fl of sim.world.allFlippers) {
+          if (
+            !fl.pressed &&
+            Math.hypot(b.x - fl.pivot.x, b.y - fl.pivot.y) < fl.radius + BALL_RADIUS + 14
+          ) {
+            nearRestingPivot = true;
+            break;
+          }
+        }
+        if (nearRestingPivot && speed < 25) {
+          rec.pivotStallSec += FRAME_DT;
+          expect(
+            rec.pivotStallSec,
+            `T${options.tableNumber} ${options.mode} seed ${seed} ball ${b.id} stalled near resting flipper pivot (${b.x.toFixed(1)}, ${b.y.toFixed(1)}) for ${rec.pivotStallSec.toFixed(2)}s`,
+          ).toBeLessThanOrEqual(1.0);
+        } else {
+          rec.pivotStallSec = 0;
         }
 
         const dx = b.x - rec.anchorX;

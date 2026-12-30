@@ -63,7 +63,15 @@ export const MAX_BALL_SPEED = 1300;
 export const BALL_RADIUS = 11;
 export const GRAVITY = 740;
 export const AIR_DRAG_PER_SEC = 0.13;
-export const BREEZE_STUCK_SECONDS = 2.5;
+export const BREEZE_STUCK_SECONDS = 5.0;
+export const BREEZE_STUCK_MAX_SPEED = 18;
+export const BREEZE_STUCK_MAX_RADIUS = 6;
+export const FLIPPER_REST_ROLLING_DRAG_PER_SEC = 0.65;
+export const FLIPPER_ROOT_DEAD_CENTER_MIN_SPEED = 68;
+export const FLIPPER_ROOT_ROLLOFF_ACCEL = 420;
+export const FLIPPER_ROOT_ROLLOFF_TARGET_SPEED = 120;
+export const FLIPPER_REST_SLIDE_ACCEL = 280;
+export const FLIPPER_REST_SLIDE_MAX_SPEED = 310;
 export const TABLE_NUDGE_COOLDOWN_SECONDS = 2.5;
 export const LOOP_WINDOW_SECONDS = 4.2;
 export const LOOP_MIN_HITS = 9;
@@ -131,6 +139,8 @@ export interface BallState {
   campHoldTimer: number;
   campHoleCooldown: number;
   stuckTimer: number;
+  stuckAnchorX: number;
+  stuckAnchorY: number;
   /** True for temporary dungeon chest ghost balls (0 drain damage, auto-expires). */
   isGhost: boolean;
   /** Remaining lifetime in seconds for ghost balls (0 for normal balls). */
@@ -361,6 +371,8 @@ export function createPhysicsWorld(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    stuckAnchorX: layout.launchLane.centerX,
+    stuckAnchorY: layout.launchLane.restY,
     isGhost: false,
     ghostTtl: 0,
     isWizardBall: false,
@@ -465,6 +477,8 @@ export function resetBallToLaunchLane(world: PhysicsWorld): void {
   ball.campHoldTimer = 0;
   ball.campHoleCooldown = 0;
   ball.stuckTimer = 0;
+  ball.stuckAnchorX = launchLane.centerX;
+  ball.stuckAnchorY = launchLane.restY;
   ball.isGhost = false;
   ball.ghostTtl = 0;
   ball.isWizardBall = false;
@@ -543,6 +557,8 @@ export function autoPlungeBallFromLaunchLane(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    stuckAnchorX: launchLane.centerX,
+    stuckAnchorY: launchLane.restY,
     isGhost: false,
     ghostTtl: 0,
     isWizardBall,
@@ -628,6 +644,8 @@ export function spawnExtraBall(
     campHoldTimer: 0,
     campHoleCooldown: 0,
     stuckTimer: 0,
+    stuckAnchorX: x,
+    stuckAnchorY: y,
     isGhost,
     ghostTtl: isGhost ? (options?.ghostTtl ?? 12) : 0,
     isWizardBall,
@@ -696,6 +714,8 @@ export function applyTableNudge(world: PhysicsWorld, eventBus?: CombatEventBus):
     ball.vy = Math.min(ball.vy - 240, -340);
     clampBallSpeed(ball);
     ball.stuckTimer = 0;
+    ball.stuckAnchorX = ball.x;
+    ball.stuckAnchorY = ball.y;
     resetBallLoopTracker(ball);
     if (!nudgedAny) {
       focusX = ball.x;
@@ -1290,6 +1310,7 @@ function collideBallWithFlipper(
   flipper: FlipperState,
   prevAngle: number,
   omega: number,
+  dt: number,
   eventBus?: CombatEventBus,
   callback?: PhysicsContactCallback,
 ): void {
@@ -1416,22 +1437,56 @@ function collideBallWithFlipper(
     const cradleRestitution = flipper.pressed ? 0.14 : 0.22;
     const outRelVn = -Math.min(0, relVn) * cradleRestitution;
     const settledVn = outRelVn < 22 ? 0 : outRelVn;
-    const dampedVt = relVt * (flipper.pressed ? 0.92 : 0.96);
+    // Preserve high tangential damping when player holds flipper up to cradle;
+    // use frame-rate-independent low rolling drag when flipper is relaxed so balls glide smoothly.
+    const tangentFactor = flipper.pressed
+      ? 0.92
+      : Math.exp(-FLIPPER_REST_ROLLING_DRAG_PER_SEC * dt);
+    const dampedVt = relVt * tangentFactor;
 
     ball.vx = surfVx + nx * settledVn + tx * dampedVt;
     ball.vy = surfVy + ny * settledVn + ty * dampedVt;
 
-    // Eliminate unstable v=0 equilibrium balanced dead-center atop a flipper pivot cap
-    if (
-      closest.t <= 0.02 &&
-      ny < -0.92 &&
-      Math.abs(ball.x - flipper.pivot.x) < 4.5 &&
-      Math.abs(ball.vx) < 55 &&
-      Math.abs(ball.vy) < 120
-    ) {
-      const bladeSign = flipper.side === 'left' ? 1 : -1;
-      if (ball.vx * bladeSign < 28) {
-        ball.vx = bladeSign * 28;
+    const isRestingFlipper =
+      !flipper.pressed && Math.abs(omega) < 0.25 && Math.abs(nextAngle - flipper.restAngle) < 0.08;
+
+    // Resting flipper top surface: break pivot dead-center equilibrium and apply smooth slide assist toward tip.
+    // Strictly disabled while flipper.pressed or sweeping/raised so cradling and aiming are unaffected.
+    if (isRestingFlipper && ny < -0.25) {
+      const tipDot = tx * dirX + ty * dirY;
+      const slideTx = tipDot >= 0 ? tx : -tx;
+      const slideTy = tipDot >= 0 ? ty : -ty;
+      let vSlide = ball.vx * slideTx + ball.vy * slideTy;
+
+      if (contactFrac < 0.25 && vSlide < FLIPPER_ROOT_ROLLOFF_TARGET_SPEED) {
+        if (Math.abs(nx) < 0.25 && vSlide < FLIPPER_ROOT_DEAD_CENTER_MIN_SPEED) {
+          const boost = FLIPPER_ROOT_DEAD_CENTER_MIN_SPEED - vSlide;
+          ball.vx += slideTx * boost;
+          ball.vy += slideTy * boost;
+          vSlide = FLIPPER_ROOT_DEAD_CENTER_MIN_SPEED;
+        }
+        const nextRootV = Math.min(
+          FLIPPER_ROOT_ROLLOFF_TARGET_SPEED,
+          vSlide + FLIPPER_ROOT_ROLLOFF_ACCEL * dt,
+        );
+        const rootDv = nextRootV - vSlide;
+        if (rootDv > 0) {
+          ball.vx += slideTx * rootDv;
+          ball.vy += slideTy * rootDv;
+          vSlide = nextRootV;
+        }
+      }
+
+      if (vSlide >= -25 && vSlide < FLIPPER_REST_SLIDE_MAX_SPEED) {
+        const nextSlideV = Math.min(
+          FLIPPER_REST_SLIDE_MAX_SPEED,
+          vSlide + FLIPPER_REST_SLIDE_ACCEL * dt,
+        );
+        const slideDv = nextSlideV - vSlide;
+        if (slideDv > 0) {
+          ball.vx += slideTx * slideDv;
+          ball.vy += slideTy * slideDv;
+        }
       }
     }
   }
@@ -1545,6 +1600,8 @@ export function stepPhysics(
 
   if (world.stuckTimer > world.ball.stuckTimer) {
     world.ball.stuckTimer = world.stuckTimer;
+    world.ball.stuckAnchorX = world.ball.x;
+    world.ball.stuckAnchorY = world.ball.y;
   }
 
   // Handle single-ball drain respawn countdown
@@ -1955,6 +2012,7 @@ export function stepPhysics(
       world.flippers.left,
       leftKin.prevAngle,
       leftKin.omega,
+      dt,
       eventBus,
       callback,
     );
@@ -1964,6 +2022,7 @@ export function stepPhysics(
       world.flippers.right,
       rightKin.prevAngle,
       rightKin.omega,
+      dt,
       eventBus,
       callback,
     );
@@ -1974,6 +2033,7 @@ export function stepPhysics(
         world.flippers.upperLeft,
         upperLeftKin.prevAngle,
         upperLeftKin.omega,
+        dt,
         eventBus,
         callback,
       );
@@ -1985,6 +2045,7 @@ export function stepPhysics(
         world.flippers.upperRight,
         upperRightKin.prevAngle,
         upperRightKin.omega,
+        dt,
         eventBus,
         callback,
       );
@@ -2453,23 +2514,51 @@ export function stepPhysics(
       eventBus?.push('bubble-saved', ball.x, ball.y, 1);
     }
 
-    // Anti-stuck 2.5s breeze nudge (skipped when disableBreezeNudge is true or actively cradling)
+    // Flipper-zone exemption (100% exempt from breeze nudge during sliding or cradling)
     let isActivelyCradling = false;
+    let inFlipperZone = false;
     for (let f = 0; f < world.allFlippers.length; f += 1) {
       const fl = world.allFlippers[f]!;
-      if (fl.pressed && Math.abs(ball.y - fl.pivot.y) < 58 && Math.abs(ball.x - fl.pivot.x) < 72) {
-        isActivelyCradling = true;
-        break;
+      const restTipY = fl.pivot.y + Math.sin(fl.restAngle) * fl.length;
+      const activeTipY = fl.pivot.y + Math.sin(fl.activeAngle) * fl.length;
+      const minX = fl.side === 'left' ? fl.pivot.x - 28 : fl.pivot.x - fl.length - 20;
+      const maxX = fl.side === 'left' ? fl.pivot.x + fl.length + 20 : fl.pivot.x + 28;
+      const minY = Math.min(fl.pivot.y, activeTipY) - 34;
+      const maxY = Math.max(fl.pivot.y, restTipY) + 22;
+      if (ball.x >= minX && ball.x <= maxX && ball.y >= minY && ball.y <= maxY) {
+        inFlipperZone = true;
+        if (fl.pressed) {
+          isActivelyCradling = true;
+          break;
+        }
       }
     }
 
-    if (!world.disableBreezeNudge && !ball.inLaunchLane && !isActivelyCradling && speed < 32) {
-      ball.stuckTimer += dt;
+    // Extreme non-flipper anti-softlock fallback (>= 5.0s, speed < 18 u/s, radius < 6u).
+    // Observation (stuckTimer & loopDetectedCount) remains active even when disableBreezeNudge is true.
+    if (!ball.inLaunchLane && !inFlipperZone && speed < BREEZE_STUCK_MAX_SPEED) {
+      if (ball.stuckTimer === 0) {
+        ball.stuckAnchorX = ball.x;
+        ball.stuckAnchorY = ball.y;
+        ball.stuckTimer = dt;
+      } else {
+        const sdx = ball.x - ball.stuckAnchorX;
+        const sdy = ball.y - ball.stuckAnchorY;
+        if (sdx * sdx + sdy * sdy > BREEZE_STUCK_MAX_RADIUS * BREEZE_STUCK_MAX_RADIUS) {
+          ball.stuckAnchorX = ball.x;
+          ball.stuckAnchorY = ball.y;
+          ball.stuckTimer = 0;
+        } else {
+          ball.stuckTimer += dt;
+        }
+      }
       if (ball === world.ball) {
         world.stuckTimer = ball.stuckTimer;
       }
-      if (ball.stuckTimer >= BREEZE_STUCK_SECONDS) {
+      if (!world.disableBreezeNudge && ball.stuckTimer >= BREEZE_STUCK_SECONDS) {
         ball.stuckTimer = 0;
+        ball.stuckAnchorX = ball.x;
+        ball.stuckAnchorY = ball.y;
         if (ball === world.ball) world.stuckTimer = 0;
         resetBallLoopTracker(ball);
         world.breezeCount += 1;
@@ -2482,7 +2571,12 @@ export function stepPhysics(
       }
     } else {
       ball.stuckTimer = 0;
+      ball.stuckAnchorX = ball.x;
+      ball.stuckAnchorY = ball.y;
       if (ball === world.ball) world.stuckTimer = 0;
+    }
+
+    if (!ball.inLaunchLane) {
       checkAndBreakBallLoop(world, ball, isActivelyCradling, eventBus);
     }
   }

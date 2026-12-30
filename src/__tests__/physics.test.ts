@@ -292,7 +292,7 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
     expect(world.ball.vx).toBeLessThan(0);
   });
 
-  it('applies anti-stuck breeze nudge after 2.5s when ball stalls in playfield', () => {
+  it('applies anti-stuck breeze nudge after BREEZE_STUCK_SECONDS (5.0s) when ball stalls in playfield', () => {
     const layout = buildTableLayout(600);
     const world = createPhysicsWorld(layout, 6060);
 
@@ -593,5 +593,122 @@ describe('480Hz deterministic pinball physics engine (M1 TDD)', () => {
     // Within 0.75s the ball must roll smoothly inward onto the flipper blade instead of stalling
     expect(world.ball.x).toBeLessThan(startX - 8);
     expect(Math.hypot(world.ball.x - startX, world.ball.y - startY)).toBeGreaterThan(10);
+  });
+
+  it('glides swiftly from resting left/right flipper pivot to tip (<= 0.55s) with zero breeze nudge', () => {
+    const layout = buildTwinDeckTableLayout(1);
+    for (const side of ['left', 'right'] as const) {
+      const world = createPhysicsWorld(layout, 7777, [], { disableBreezeNudge: false });
+      const fl = world.flippers[side];
+      world.ball.inLaunchLane = false;
+      world.ball.atPlungerRest = false;
+      world.ball.x = fl.pivot.x;
+      world.ball.y = fl.pivot.y - fl.radius - world.ball.radius - 0.5;
+      world.ball.vx = 0;
+      world.ball.vy = 0;
+
+      const dirX = Math.cos(fl.restAngle);
+      const dirY = Math.sin(fl.restAngle);
+      let timeToMidTip = -1;
+
+      for (let f = 1; f <= 90; f += 1) {
+        advancePhysicsFrame(world, 1 / 60, IDLE_INPUT);
+        const frac =
+          ((world.ball.x - fl.pivot.x) * dirX + (world.ball.y - fl.pivot.y) * dirY) / fl.length;
+        if (timeToMidTip < 0 && frac >= 0.75) {
+          timeToMidTip = f / 60;
+        }
+      }
+
+      expect(timeToMidTip).toBeGreaterThan(0);
+      expect(timeToMidTip).toBeLessThanOrEqual(0.55);
+      expect(world.breezeCount).toBe(0);
+      expect(world.stuckTimer).toBe(0);
+    }
+  });
+
+  it('preserves raised flipper cradling and 100% exempts flipper zone from breeze nudge for > 5.0s', () => {
+    const layout = buildTwinDeckTableLayout(1);
+    const world = createPhysicsWorld(layout, 4041, [], { disableBreezeNudge: false });
+
+    // Pre-raise the left flipper fully
+    const holdLeft = { leftPressed: true, rightPressed: false, plungerHeld: false };
+    for (let f = 0; f < 20; f += 1) {
+      advancePhysicsFrame(world, 1 / 60, holdLeft);
+    }
+
+    // Drop ball gently into the raised left flipper root V-pocket
+    const lf = world.flippers.left;
+    world.ball.inLaunchLane = false;
+    world.ball.atPlungerRest = false;
+    world.ball.x = lf.pivot.x - 10;
+    world.ball.y = lf.pivot.y - 34;
+    world.ball.vx = 20;
+    world.ball.vy = 40;
+
+    // Hold cradle for 5.5s (> BREEZE_STUCK_SECONDS)
+    for (let f = 0; f < Math.ceil((BREEZE_STUCK_SECONDS + 0.5) * 60); f += 1) {
+      advancePhysicsFrame(world, 1 / 60, holdLeft);
+    }
+
+    expect(world.breezeCount).toBe(0);
+    expect(world.stuckTimer).toBe(0);
+    expect(world.ball.y).toBeGreaterThan(lf.pivot.y - 55);
+    expect(world.ball.y).toBeLessThan(lf.pivot.y + 15);
+    expect(Math.hypot(world.ball.vx, world.ball.vy)).toBeLessThan(80);
+  });
+
+  it('only triggers non-flipper breeze fallback after >= 5.0s extreme stall and keeps observation active when disabled', () => {
+    const layout = buildTwinDeckTableLayout(1);
+    // Flat horizontal trap shelf well outside any flipper zone
+    const shelf = {
+      kind: 'segment' as const,
+      id: 'test-dead-shelf',
+      tag: 'wall' as const,
+      ax: 130,
+      ay: 880,
+      bx: 210,
+      by: 880,
+      restitution: 0,
+      active: true,
+    };
+
+    // 1) Active breeze nudge: must NOT fire at 2.5s, MUST fire once >= BREEZE_STUCK_SECONDS (5.0s)
+    const world = createPhysicsWorld(layout, 6061, [shelf], { disableBreezeNudge: false });
+    world.ball.inLaunchLane = false;
+    world.ball.atPlungerRest = false;
+    world.ball.x = 170;
+    world.ball.y = 880 - BALL_RADIUS;
+    world.ball.vx = 0;
+    world.ball.vy = 0;
+
+    for (let f = 0; f < Math.round(2.5 * 60); f += 1) {
+      advancePhysicsFrame(world, 1 / 60, IDLE_INPUT);
+    }
+    expect(world.breezeCount).toBe(0);
+    expect(world.stuckTimer).toBeGreaterThan(2.0);
+    expect(world.stuckTimer).toBeLessThan(BREEZE_STUCK_SECONDS);
+
+    for (let f = 0; f < Math.ceil((BREEZE_STUCK_SECONDS - 2.5 + 0.25) * 60); f += 1) {
+      advancePhysicsFrame(world, 1 / 60, IDLE_INPUT);
+      if (world.breezeCount > 0) break;
+    }
+    expect(world.breezeCount).toBe(1);
+    expect(Math.hypot(world.ball.vx, world.ball.vy)).toBeGreaterThan(150);
+
+    // 2) disableBreezeNudge: true still observes stall duration without intervening
+    const obsWorld = createPhysicsWorld(layout, 6062, [shelf], { disableBreezeNudge: true });
+    obsWorld.ball.inLaunchLane = false;
+    obsWorld.ball.atPlungerRest = false;
+    obsWorld.ball.x = 170;
+    obsWorld.ball.y = 880 - BALL_RADIUS;
+    obsWorld.ball.vx = 0;
+    obsWorld.ball.vy = 0;
+
+    for (let f = 0; f < Math.ceil((BREEZE_STUCK_SECONDS + 0.2) * 60); f += 1) {
+      advancePhysicsFrame(obsWorld, 1 / 60, IDLE_INPUT);
+    }
+    expect(obsWorld.breezeCount).toBe(0);
+    expect(obsWorld.stuckTimer).toBeGreaterThanOrEqual(BREEZE_STUCK_SECONDS);
   });
 });
