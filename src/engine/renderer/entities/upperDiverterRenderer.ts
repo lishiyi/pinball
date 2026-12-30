@@ -4,8 +4,13 @@ import {
   type DiverterDef,
   type DiverterState,
 } from '../../upperDiverter';
-import type { OffscreenGlowCache } from '../offscreenCache';
-import { drawPlayfieldInsert, getTableArtTheme, hexToRgba } from '../playfieldInserts';
+import { drawAdditiveGlow, type OffscreenGlowCache } from '../offscreenCache';
+import {
+  drawPlayfieldInsert,
+  getTableArtTheme,
+  getTableRivetColors,
+  hexToRgba,
+} from '../playfieldInserts';
 
 interface DiverterMetalPalette {
   readonly dark: string;
@@ -82,6 +87,7 @@ export function renderUpperDiverterStatic(
   tableNumber: TableNumber,
 ): void {
   const pal = getDiverterPalette(tableNumber);
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
   const { pivot, length, orbitAngle, divertAngle } = def;
   const trackR = length * 0.78;
   const startA = Math.min(orbitAngle, divertAngle);
@@ -109,7 +115,7 @@ export function renderUpperDiverterStatic(
   ctx.lineWidth = 3.2;
   ctx.stroke();
 
-  // 2. Twin metallic stop pins at orbit & divert swing limits
+  // 2. Twin metallic stop pins at orbit & divert swing limits (antique bronze on Table 4)
   const stopAngles = [orbitAngle - 0.14, divertAngle + 0.16];
   for (let i = 0; i < stopAngles.length; i += 1) {
     const a = stopAngles[i]!;
@@ -121,9 +127,9 @@ export function renderUpperDiverterStatic(
     ctx.fill();
 
     const pinGrad = ctx.createRadialGradient(px - 0.9, py - 0.9, 0.3, px, py, 2.6);
-    pinGrad.addColorStop(0, pal.light);
-    pinGrad.addColorStop(0.55, pal.mid);
-    pinGrad.addColorStop(1, pal.dark);
+    pinGrad.addColorStop(0, rivet.highlight);
+    pinGrad.addColorStop(0.55, rivet.light);
+    pinGrad.addColorStop(1, rivet.dark);
     ctx.beginPath();
     ctx.arc(px, py, 2.5, 0, Math.PI * 2);
     ctx.fillStyle = pinGrad;
@@ -156,7 +162,7 @@ export function renderUpperDiverterStatic(
 
 /**
  * Dynamic Upper Arch Mechanical Diverter renderer:
- * - Embedded dual-route playfield arrow inserts (outer orbit + inner dive chase glow)
+ * - Embedded dual-route playfield arrow inserts (outer orbit + 3-chevron inner dive chase glow)
  * - 3D beveled metallic blade animated via bladeAnim + backside flutterTimer
  * - Pivot dome cap & status LED
  * Zero shadowBlur / ctx.filter / setLineDash.
@@ -171,6 +177,7 @@ export function renderUpperDiverterDynamic(
 ): void {
   const pal = getDiverterPalette(tableNumber);
   const theme = getTableArtTheme(tableNumber);
+  const rivet = getTableRivetColors(theme);
   const { pivot, length, orbitAngle, divertAngle, orbitSensor, divertExitDir } = def;
   const isDivert = state.activeState === 'divert';
   const isDivertArmed = isDivert || state.desiredState === 'divert';
@@ -211,36 +218,46 @@ export function renderUpperDiverterDynamic(
     });
   }
 
-  // 1b. Inner dive arrow insert along divertExitDir (chase pulse when divert active/armed)
-  const diveArrowX = pivot.x + divertExitDir.x * 46;
-  const diveArrowY = pivot.y + divertExitDir.y * 46;
+  // 1b. 3 staggered inner dive chase chevrons along divertExitDir when DIVERT active/armed
   const diveAngle = Math.atan2(divertExitDir.y, divertExitDir.x);
-  const chasePulse = isDivertArmed ? 0.62 + 0.38 * Math.sin(elapsedSeconds * 11) : 0.1;
+  const diveDists = [30, 44, 58] as const;
+  const diveRadii = [4.6, 5.8, 4.9] as const;
+  for (let i = 0; i < diveDists.length; i += 1) {
+    const dist = diveDists[i]!;
+    const ax = pivot.x + divertExitDir.x * dist;
+    const ay = pivot.y + divertExitDir.y * dist;
+    const chaseWave = isDivertArmed
+      ? 0.36 + 0.64 * Math.max(0, Math.sin(elapsedSeconds * 11 - i * 1.15))
+      : i === 1
+        ? 0.1
+        : 0.05;
 
-  if (isDivertArmed) {
-    const chaseGlow = glowCache.getGlowSprite(pal.divertColor, 18, 0.65);
-    if (chaseGlow) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.24 + chasePulse * 0.28;
-      ctx.drawImage(chaseGlow as CanvasImageSource, diveArrowX - 18, diveArrowY - 18, 36, 36);
-      ctx.restore();
+    if (isDivertArmed && chaseWave > 0.45) {
+      drawAdditiveGlow(
+        ctx,
+        glowCache,
+        ax,
+        ay,
+        pal.divertColor,
+        i === 1 ? 18 : 13,
+        0.14 + chaseWave * 0.2,
+      );
     }
-  }
 
-  ctx.save();
-  ctx.translate(diveArrowX, diveArrowY);
-  ctx.rotate(diveAngle + Math.PI * 0.5);
-  drawPlayfieldInsert(ctx, {
-    x: 0,
-    y: 0,
-    radius: 6.2,
-    color: pal.divertColor,
-    lit: isDivertArmed,
-    intensity: chasePulse,
-    shape: 'chevron',
-  });
-  ctx.restore();
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(diveAngle + Math.PI * 0.5);
+    drawPlayfieldInsert(ctx, {
+      x: 0,
+      y: 0,
+      radius: diveRadii[i]!,
+      color: pal.divertColor,
+      lit: isDivertArmed && chaseWave > 0.42,
+      intensity: chaseWave,
+      shape: 'chevron',
+    });
+    ctx.restore();
+  }
 
   // 2. 3D beveled metallic diverter blade
   const animT = Math.max(0, Math.min(1, state.bladeAnim));
@@ -314,11 +331,11 @@ export function renderUpperDiverterDynamic(
   }
   ctx.restore();
 
-  // 2c. Domed hinge bolt cap & micro status LED at pivot
+  // 2c. Domed hinge bolt cap & micro status LED at pivot (antique bronze cap on Table 4)
   const capGrad = ctx.createRadialGradient(-1.6, -1.6, 0.5, 0, 0, 5.2);
-  capGrad.addColorStop(0, pal.light);
-  capGrad.addColorStop(0.55, pal.mid);
-  capGrad.addColorStop(1, pal.dark);
+  capGrad.addColorStop(0, rivet.highlight);
+  capGrad.addColorStop(0.55, rivet.light);
+  capGrad.addColorStop(1, rivet.dark);
   ctx.beginPath();
   ctx.arc(0, 0, 5.1, 0, Math.PI * 2);
   ctx.fillStyle = capGrad;
@@ -332,14 +349,17 @@ export function renderUpperDiverterDynamic(
   ctx.arc(0, 0, 2.1, 0, Math.PI * 2);
   ctx.fillStyle = isDivertArmed ? pal.ledOn : pal.ledOff;
   ctx.fill();
-  if (isDivertArmed) {
-    const ledGlow = glowCache.getGlowSprite(theme.accentBright, 10, 0.7);
-    if (ledGlow) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.5 + 0.25 * Math.sin(elapsedSeconds * 10);
-      ctx.drawImage(ledGlow as CanvasImageSource, -10, -10, 20, 20);
-    }
-  }
-
   ctx.restore();
+
+  if (isDivertArmed) {
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      pivot.x,
+      pivot.y,
+      theme.accentBright,
+      11,
+      0.34 + 0.2 * Math.sin(elapsedSeconds * 10),
+    );
+  }
 }

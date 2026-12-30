@@ -10,7 +10,18 @@ import type { TableNumber } from '../data/biomes';
 import { ALL_SPRITE_CREATURE_IDS, COLLECTIBLE_CREATURE_IDS, CREATURES } from '../data/creatures';
 import { buildTableStageEncounter } from '../data/encounters';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
-import { renderEnemy } from '../engine/renderer/entityRenderer';
+import {
+  renderBrazier,
+  renderCurseTile,
+  renderForgeAnvil,
+} from '../engine/renderer/dungeonGimmickRenderer';
+import {
+  renderBall,
+  renderEchoBumper,
+  renderEnemy,
+  renderKickback,
+  renderPickupMote,
+} from '../engine/renderer/entityRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import {
   drawContrastArcGauge,
@@ -21,6 +32,7 @@ import {
 } from '../engine/renderer/miniaturePrimitives';
 import { type OffscreenCanvasLike, OffscreenGlowCache } from '../engine/renderer/offscreenCache';
 import { getTableArtTheme } from '../engine/renderer/playfieldInserts';
+import { renderStaticTableBackdrop } from '../engine/renderer/tableBackdropCache';
 import { buildEnemyFromStageSpawn } from '../engine/simulation/createRoomSimulation';
 import { createRoomSimulation, stepRoomFrame, triggerSkillPulse } from '../engine/tableSimulation';
 
@@ -325,5 +337,226 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
     expect(silhouetteHtml).toContain('<img ');
     expect(silhouetteHtml).toContain('alt="未收录萌宠"');
     expect(silhouetteHtml).toContain('brightness-0 opacity-45');
+  });
+
+  it('safely renders all 4 tables static/dynamic mechanics (Ballista, Saucer, Diverter, Master Matrix Wizard, Camp Landmark, Ramp, Vault, Kickback, ForgeAnvil 0/1/2, Braziers, Echo, Mote, Curse, MoltenVulnerable & stacked Ball states) without DOM', () => {
+    const { ctx, calls } = createMock2dContext();
+    const noDomGlowCache = new OffscreenGlowCache(() => null);
+    const effects = new HudEffectsRenderer();
+    const mockSprite = { width: 256, height: 256 } as unknown as CanvasImageSource;
+
+    for (const table of [1, 2, 3, 4] as readonly TableNumber[]) {
+      const sim = createRoomSimulation(640, 900 + table, {
+        mode: 'dungeon',
+        tableNumber: table,
+        stage: 3,
+      });
+
+      // 1. Static backdrop bake (4-table Apron, Side Blades, Camp Landmarks, Vault skins, Ballista/Saucer/Diverter bases)
+      renderStaticTableBackdrop(ctx, sim.layout);
+
+      // 2. Activate all dynamic upper/lower states
+      if (sim.upperBallista) {
+        sim.upperBallista.capturedBallId = sim.world.ball.id;
+        sim.upperBallista.aimTimer = 0.9;
+        sim.upperBallista.recoilAnim = 0.5;
+      }
+      if (sim.upperSaucer) {
+        sim.upperSaucer.capturedBallId = sim.world.ball.id;
+        sim.upperSaucer.holdTimer = 0.18;
+        sim.upperSaucer.kickAnim = 0.6;
+      }
+      if (sim.diverter) {
+        sim.diverter.activeState = 'divert';
+        sim.diverter.bladeAnim = 0.8;
+        sim.diverter.flutterTimer = 0.08;
+      }
+      if (sim.vaultState) {
+        sim.vaultState.gateOpen = true;
+        sim.vaultState.lockedCount = 2;
+        sim.vaultState.targetsUp = [false, true, false];
+        sim.vaultState.targetDropAnim = [0.05, 1, 0.2];
+      }
+      sim.masterMatrix.wizardActive = true;
+      sim.masterMatrix.wizardTimer = 14;
+      sim.campPrepBuffTimer = 5;
+      sim.rampComboCount = 2;
+      sim.rampComboTimer = 4;
+      sim.bellowsBoostTimer = table === 4 ? 5 : 0;
+
+      // Mark boss with low HP + moltenVulnerableTimer to verify sprite cracks & armor-break crack ring
+      const boss = sim.enemies.find((e) => e.isBoss);
+      if (boss) {
+        boss.hp = Math.max(1, Math.round(boss.maxHp * 0.25));
+        boss.moltenVulnerableTimer = 3.2;
+        renderEnemy(ctx, boss, true, false, 2.2, noDomGlowCache, mockSprite, table, false);
+      }
+
+      // Render full playfield frame (upper & lower decks)
+      sim.camera.activeDeck = 'upper';
+      renderPinballFrame(ctx, sim, noDomGlowCache, effects, 360, 640, 2);
+      sim.camera.activeDeck = 'lower';
+      renderPinballFrame(ctx, sim, noDomGlowCache, effects, 360, 640, 2);
+
+      // Direct coverage of Kickback firing with leader crest, Braziers, EchoBumper, PickupMote, CurseTile
+      renderKickback(
+        ctx,
+        {
+          id: 'kb-test',
+          type: 'kickback',
+          x: 26,
+          y: 1120,
+          radius: 10,
+          lit: true,
+          pulse: 0.7,
+          pistonAnim: 0.75,
+          pistonBaseY: 1144,
+        },
+        noDomGlowCache,
+        table,
+        1.4,
+        undefined,
+        sim.leaderElement,
+        sim.leaderColor,
+      );
+      renderBrazier(
+        ctx,
+        { id: 'br-test', type: 'brazier', x: 96, y: 920, radius: 12, lit: true, pulse: 0.6 },
+        1.4,
+        noDomGlowCache,
+        table,
+        0.85,
+      );
+      renderEchoBumper(
+        ctx,
+        {
+          id: 'echo-1',
+          x: 140,
+          y: 880,
+          radius: 15,
+          hits: 1,
+          maxHits: 3,
+          ttl: 6,
+          maxTtl: 10,
+          hitCooldown: 0,
+          pulse: 0.5,
+          collider: {
+            kind: 'circle',
+            id: 'echo-1',
+            tag: 'echo-bumper',
+            x: 140,
+            y: 880,
+            radius: 15,
+            restitution: 1,
+          },
+        },
+        1.4,
+        noDomGlowCache,
+        table,
+      );
+      renderPickupMote(
+        ctx,
+        {
+          id: 'mote-1',
+          x: 190,
+          y: 880,
+          radius: 12,
+          visualRadius: 6,
+          ttl: 4,
+          maxTtl: 8,
+          phase: 0.4,
+          collected: false,
+          collider: {
+            kind: 'circle',
+            id: 'mote-1',
+            tag: 'pickup-mote',
+            x: 190,
+            y: 880,
+            radius: 12,
+            restitution: 0,
+            isSensor: true,
+          },
+        },
+        1.4,
+        noDomGlowCache,
+        table,
+      );
+      renderCurseTile(
+        ctx,
+        {
+          id: 'curse-1',
+          x: 166,
+          y: 960,
+          radius: 22,
+          deck: 'lower',
+          casterId: 'e1',
+          ttl: 1.4,
+          maxTtl: 6,
+          dispelled: false,
+          collider: {
+            kind: 'circle',
+            id: 'curse-1',
+            tag: 'curse-tile',
+            x: 166,
+            y: 960,
+            radius: 22,
+            restitution: 0,
+            isSensor: true,
+          },
+        },
+        1.4,
+        noDomGlowCache,
+      );
+
+      // Stacked multi-buff ball rendering (Ballista piercing + Wizard + Enchant + CampPrep + BubbleShield)
+      sim.world.ball.ballistaShotTimer = 2.0;
+      sim.world.ball.bubbleShieldTimer = 4.0;
+      sim.world.ball.isWizardBall = true;
+      renderBall(
+        ctx,
+        sim.world.ball,
+        [
+          { x: sim.world.ball.x - 10, y: sim.world.ball.y + 12 },
+          { x: sim.world.ball.x - 4, y: sim.world.ball.y + 5 },
+        ],
+        noDomGlowCache,
+        sim.leaderColor,
+        5,
+        2.1,
+        false,
+        table,
+        table === 4 ? 'molten-hammer' : 'frost-prism',
+        true,
+        '#ff8c2e',
+        0.6,
+        true,
+        true,
+        true,
+      );
+    }
+
+    // Table 4 Forge Anvil heat stages 0, 1, 2 + impact sparks
+    for (const heat of [0, 1, 2] as const) {
+      renderForgeAnvil(
+        ctx,
+        {
+          id: `anvil-${heat}`,
+          type: 'forge-anvil',
+          x: 166,
+          y: 420,
+          radius: 18,
+          lit: heat > 0,
+          pulse: 0.65,
+          charge: heat,
+        },
+        noDomGlowCache,
+        2.5,
+        heat * 0.4,
+      );
+    }
+
+    expect(calls.drawImage ?? 0).toBeGreaterThanOrEqual(4);
+    expect(calls.save).toBe(calls.restore);
+    expect(calls.setLineDash ?? 0).toBe(0);
   });
 });

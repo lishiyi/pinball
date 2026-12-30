@@ -1,4 +1,5 @@
 import type { TableNumber } from '../../../data/biomes';
+import type { ElementType } from '../../../data/creatures';
 import type { MechanicVisualState } from '../../mechanics/types';
 import type { ComboShotTargetState } from '../../tableSimulation';
 import { drawGimmickTag } from '../dungeonGimmickRenderer';
@@ -22,6 +23,7 @@ import {
   SHADOW_OFFSET_X,
   SHADOW_OFFSET_Y,
 } from '../playfieldInserts';
+import { drawElementCrest } from '../tableGuidesRenderer';
 import { getTableThemeColors } from './mechanicEffectsRenderer';
 
 export function renderKickback(
@@ -30,6 +32,9 @@ export function renderKickback(
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
   elapsedSeconds = 0,
+  sampleIncandescent?: (id: string, target: number) => number,
+  leaderElement?: ElementType,
+  leaderColor?: string,
 ): void {
   const theme = getTableArtTheme(tableNumber);
   const accent = theme.accent;
@@ -37,34 +42,54 @@ export function renderKickback(
   const relightFlash = visual.relightFlash ?? 0;
   const pistonAnim = visual.pistonAnim ?? 0;
   const pistonBaseY = visual.pistonBaseY ?? visual.y + 24;
+  const rawIntensity = visual.lit
+    ? Math.min(1, breathe + relightFlash * 0.2)
+    : Math.max(visual.pulse * 0.6, pistonAnim * 0.85);
+  const lampIntensity = sampleIncandescent
+    ? sampleIncandescent(`kickback-${Math.round(visual.x)}`, rawIntensity)
+    : rawIntensity;
 
-  // 1. Subtle breathing glow when armed (cached sprite, zero shadowBlur)
-  if (visual.lit || visual.pulse > 0.05 || relightFlash > 0.05) {
-    drawGlow(
+  // 1. Subtle breathing additive glow when armed or firing (zero shadowBlur)
+  if (lampIntensity > 0.12 || relightFlash > 0.05) {
+    drawAdditiveGlow(
       ctx,
       glowCache,
       visual.x,
       visual.y,
-      accent,
+      pistonAnim > 0.2 && leaderColor ? leaderColor : accent,
       24,
-      visual.lit
-        ? 0.34 + 0.14 * Math.sin(elapsedSeconds * 3.6) + relightFlash * 0.35
-        : Math.max(visual.pulse * 0.55, relightFlash * 0.45),
+      Math.min(0.68, lampIntensity * 0.36 + relightFlash * 0.3 + pistonAnim * 0.24),
     );
   }
 
-  // 2. Embedded upward arrow playfield insert (▲)
+  // 2. Embedded upward chevron playfield insert (replaces circle + text '▲', with ~100ms thermal afterglow)
   drawPlayfieldInsert(ctx, {
     x: visual.x,
     y: visual.y,
-    radius: 10.5,
-    color: accent,
-    lit: visual.lit,
-    intensity: visual.lit ? Math.min(1, breathe + relightFlash * 0.2) : visual.pulse * 0.5,
-    shape: 'circle',
-    label: '▲',
-    labelColor: visual.lit ? '#151020' : 'rgba(210, 224, 240, 0.3)',
+    radius: 10.2,
+    color: pistonAnim > 0.25 && leaderColor ? leaderColor : accent,
+    lit: visual.lit || lampIntensity > 0.35,
+    intensity: lampIntensity,
+    shape: 'chevron',
   });
+
+  // 2b. Active leader elemental crest silhouette flash on Kickback save fire
+  if (pistonAnim > 0.15 && leaderElement) {
+    const crestAlpha = Math.min(1, (pistonAnim - 0.15) / 0.65);
+    const crestColor = leaderColor ?? '#ffd166';
+    drawAdditiveGlow(ctx, glowCache, visual.x, visual.y - 16, crestColor, 18, crestAlpha * 0.45);
+    ctx.save();
+    ctx.globalAlpha = crestAlpha * 0.92;
+    drawElementCrest(
+      ctx,
+      visual.x,
+      visual.y - 14 - (1 - crestAlpha) * 8,
+      6.4 + crestAlpha * 2.2,
+      leaderElement,
+      crestColor,
+    );
+    ctx.restore();
+  }
 
   // 3. Relight confirmation ring pulse
   if (relightFlash > 0.04) {
@@ -506,7 +531,7 @@ export function renderGuardPost(
   ctx.save();
   ctx.translate(visual.x, visual.y);
 
-  // Recessed outer remaining-time solid arc around collar
+  // Recessed outer remaining-time solid arc around collar (high contrast on Table 4 lava forge)
   if (remaining > 0) {
     drawSolidProgressArc(
       ctx,
@@ -515,10 +540,40 @@ export function renderGuardPost(
       r + 4.3,
       remaining,
       remaining < 0.25 ? '#ff5263' : isForge ? '#ffd166' : '#ffbe55',
-      2.2,
-      'rgba(10, 8, 18, 0.72)',
-      3.1,
+      2.3,
+      'rgba(10, 8, 12, 0.84)',
+      3.6,
     );
+  }
+
+  // Impact shock-ring & iron spark burst when ball rebounds off the guard post
+  if (visual.pulse > 0.08) {
+    const p = Math.min(1, visual.pulse);
+    const ringR = r + 3.5 + (1 - p) * 14;
+    drawRingGlow(
+      ctx,
+      glowCache,
+      0,
+      0,
+      isForge ? '#ffd166' : theme.accentBright,
+      ringR,
+      p * 0.72,
+      2.2,
+    );
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3 + elapsedSeconds * 2.4;
+      const d0 = r + 2.5 + (1 - p) * 7;
+      const d1 = d0 + 4.5 + p * 4.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * d0, Math.sin(a) * d0);
+      ctx.lineTo(Math.cos(a) * d1, Math.sin(a) * d1);
+      ctx.strokeStyle = hexToRgba(i % 2 === 0 ? '#fff6d1' : themeColor, p * 0.9);
+      ctx.lineWidth = i % 2 === 0 ? 1.8 : 1.25;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Table 4 orbiting ember-spark readiness halo around the molten-iron guard post

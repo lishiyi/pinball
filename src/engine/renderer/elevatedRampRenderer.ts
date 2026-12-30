@@ -11,7 +11,7 @@ import {
 } from '../elevatedRamp';
 import type { TableLayout } from '../tableBuilder';
 import type { RoomSimulation } from '../tableSimulation';
-import { drawCachedGlow, type OffscreenGlowCache } from './offscreenCache';
+import { drawAdditiveGlow, drawCachedGlow, type OffscreenGlowCache } from './offscreenCache';
 import { drawPlayfieldInsert } from './playfieldInserts';
 
 const GANTRY_SAMPLE_SCRATCH: ElevatedRampSampleOut = {
@@ -243,19 +243,20 @@ function drawCountersunkRivet(
   x: number,
   y: number,
   palette: RampMaterialPalette,
+  tableNumber: TableNumber,
 ): void {
   // Dark recessed socket
   ctx.fillStyle = 'rgba(8, 10, 14, 0.78)';
   ctx.beginPath();
   ctx.arc(x, y, 2.0, 0, Math.PI * 2);
   ctx.fill();
-  // Domed metallic cap
-  ctx.fillStyle = palette.railMid;
+  // Domed metallic cap (antique bronze on Table 4)
+  ctx.fillStyle = tableNumber === 4 ? palette.clampRim : palette.railMid;
   ctx.beginPath();
   ctx.arc(x, y, 1.35, 0, Math.PI * 2);
   ctx.fill();
   // Top-left 35° specular pinpoint
-  ctx.fillStyle = palette.railHighlight;
+  ctx.fillStyle = tableNumber === 4 ? palette.accentBright : palette.railHighlight;
   ctx.beginPath();
   ctx.arc(x - 0.45, y - 0.45, 0.55, 0, Math.PI * 2);
   ctx.fill();
@@ -269,6 +270,7 @@ function drawEntranceBaseAndFlap(
   ctx: CanvasRenderingContext2D,
   ramp: ElevatedRampDef,
   palette: RampMaterialPalette,
+  tableNumber: TableNumber,
 ): void {
   const angle = Math.atan2(ramp.entryDirY, ramp.entryDirX);
   const halfW = ramp.entryWidth * 0.5;
@@ -334,10 +336,10 @@ function drawEntranceBaseAndFlap(
   ctx.globalAlpha = 1;
 
   // Countersunk fastener rivets along left & right edges of the metal entry plate
-  drawCountersunkRivet(ctx, -5.2, -(halfW - 6.5), palette);
-  drawCountersunkRivet(ctx, -5.2, halfW - 6.5, palette);
-  drawCountersunkRivet(ctx, 7.5, -(throatHalfW + 3.2), palette);
-  drawCountersunkRivet(ctx, 7.5, throatHalfW + 3.2, palette);
+  drawCountersunkRivet(ctx, -5.2, -(halfW - 6.5), palette, tableNumber);
+  drawCountersunkRivet(ctx, -5.2, halfW - 6.5, palette, tableNumber);
+  drawCountersunkRivet(ctx, 7.5, -(throatHalfW + 3.2), palette, tableNumber);
+  drawCountersunkRivet(ctx, 7.5, throatHalfW + 3.2, palette, tableNumber);
 
   // 3. Flared 4-layer 3D metallic funnel side wing plates guiding off-center shots inward
   for (const side of [-1, 1] as const) {
@@ -521,14 +523,31 @@ function drawEntranceOverpassGantry(
 
   ctx.fillStyle = palette.accentBright;
   ctx.beginPath();
-  if (tableNumber === 2 || tableNumber === 3) {
-    // Ice crystal / Astral gold diamond crest
-    ctx.moveTo(3.2, 0);
-    ctx.lineTo(0, -3.0);
+  if (tableNumber === 2) {
+    // Table 2: Ice crystal diamond crest
+    ctx.moveTo(3.4, 0);
+    ctx.lineTo(0, -3.1);
+    ctx.lineTo(-2.6, 0);
+    ctx.lineTo(0, 3.1);
+  } else if (tableNumber === 3) {
+    // Table 3: 4-point astral star crest
+    for (let i = 0; i < 8; i += 1) {
+      const a = (Math.PI * i) / 4;
+      const rr = i % 2 === 0 ? 3.5 : 1.3;
+      const px = Math.cos(a) * rr + 0.3;
+      const py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+  } else if (tableNumber === 4) {
+    // Table 4: Forged anvil/ingot crest bar + bronze trim dots
+    ctx.moveTo(3.2, -2.0);
+    ctx.lineTo(3.2, 2.0);
+    ctx.lineTo(-1.2, 2.8);
     ctx.lineTo(-2.4, 0);
-    ctx.lineTo(0, 3.0);
+    ctx.lineTo(-1.2, -2.8);
   } else {
-    // Antique bronze emerald / Molten forged steel chevron crest
+    // Table 1: Antique bronze emerald chevron leaf crest
     ctx.moveTo(3.4, 0);
     ctx.lineTo(-1.8, -3.2);
     ctx.lineTo(-0.5, 0);
@@ -649,7 +668,7 @@ export function renderElevatedRampUnderLayer(
     }
 
     // 3. Beveled metal entry flap, flared 3D side wing plates & decorative front post caps
-    drawEntranceBaseAndFlap(ctx, ramp, palette);
+    drawEntranceBaseAndFlap(ctx, ramp, palette, layout.tableNumber);
 
     // 4. Translucent dark trough tint between lower wire rails for depth readability
     traceOffsetPolyline(ctx, lut, 0);
@@ -759,6 +778,7 @@ export function renderRampEntranceInserts(
   layout: TableLayout,
   sim: RoomSimulation,
   glowCache: OffscreenGlowCache,
+  sampleIncandescent?: (id: string, target: number) => number,
 ): void {
   const ramps = layout.elevatedRamps;
   if (!ramps || ramps.length === 0) return;
@@ -772,18 +792,21 @@ export function renderRampEntranceInserts(
     for (let i = 0; i < ramp.guideArrows.length; i += 1) {
       const arrow = ramp.guideArrows[i]!;
       const wave = 0.5 + 0.5 * Math.sin(flowPhase - i * 1.15);
-      const intensity = chainActive ? 0.52 + wave * 0.48 : 0.24 + wave * 0.42;
+      const rawIntensity = chainActive ? 0.52 + wave * 0.48 : 0.24 + wave * 0.42;
+      const intensity = sampleIncandescent
+        ? sampleIncandescent(`ramp-arrow-${r}-${i}`, rawIntensity)
+        : rawIntensity;
       const color = chainActive ? palette.accentBright : palette.accent;
 
-      if (chainActive || wave > 0.55) {
-        drawCachedGlow(
+      if (chainActive || intensity > 0.45) {
+        drawAdditiveGlow(
           ctx,
           glowCache,
           arrow.x,
           arrow.y,
           color,
-          chainActive ? 15 : 10,
-          intensity * (chainActive ? 0.44 : 0.22),
+          chainActive ? 15 : 11,
+          intensity * (chainActive ? 0.36 : 0.2),
         );
       }
 
@@ -796,7 +819,7 @@ export function renderRampEntranceInserts(
         radius: 6.4,
         shape: 'chevron',
         color,
-        lit: intensity > 0.45,
+        lit: intensity > 0.42,
         intensity,
       });
       ctx.restore();

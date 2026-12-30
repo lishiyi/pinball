@@ -531,18 +531,24 @@ export function drawContrastArcGauge(
   ctx.translate(x, y);
   ctx.lineCap = 'round';
 
-  // 1. Deep charcoal anti-blend backing groove
+  // 1. Deep charcoal anti-blend backing groove + outer contrast rim (protects against Table 4 molten glow)
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(10, 10, 14, 0.82)';
-  ctx.lineWidth = strokeW + 2.8;
+  ctx.strokeStyle = 'rgba(10, 8, 12, 0.84)';
+  ctx.lineWidth = strokeW + 3.2;
   ctx.stroke();
 
-  // Subtle metallic rim separator
   ctx.beginPath();
-  ctx.arc(0, 0, radius + (strokeW + 2.8) * 0.5, 0, Math.PI * 2);
-  ctx.strokeStyle = inactiveDeck ? 'rgba(128, 150, 178, 0.25)' : 'rgba(255, 248, 232, 0.18)';
-  ctx.lineWidth = 0.75;
+  ctx.arc(0, 0, radius + (strokeW + 3.2) * 0.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(10, 8, 12, 0.78)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Subtle inner metallic rim separator
+  ctx.beginPath();
+  ctx.arc(0, 0, radius - (strokeW + 2.2) * 0.5, 0, Math.PI * 2);
+  ctx.strokeStyle = inactiveDeck ? 'rgba(128, 150, 178, 0.25)' : 'rgba(255, 248, 232, 0.16)';
+  ctx.lineWidth = 0.7;
   ctx.stroke();
 
   // 2. Boss ultimate charge-cut residual fading arc (from new progress -> old progress)

@@ -159,9 +159,13 @@ export function renderPressurePlate(
     ctx.stroke();
   }
 
-  // 3. Physical sculpted dungeon stone slab (depresses 1.7u when triggered/cooling)
-  const depressY = !lit ? 1.7 : pulse > 0.05 ? Math.min(2.0, pulse * 2.1) : 0;
-  const slabR = r - 3.6;
+  // 3. Physical sculpted dungeon stone slab (depresses cleanly inside recessed cavity without clipping rim)
+  const depressY = !lit
+    ? Math.max(0.25, Math.min(1.25, cdFrac * 1.25))
+    : pulse > 0.05
+      ? Math.min(1.25, pulse * 1.4)
+      : 0;
+  const slabR = r - 3.7;
   const stoneTop =
     tableNumber === 2
       ? '#6e849c'
@@ -324,7 +328,7 @@ export function renderCurseTile(
   ctx.fillStyle = poolGrad;
   ctx.fill();
 
-  // 2. Rotating mid-layer geometric serrated sawtooth rune ring (pure solid paths, zero setLineDash)
+  // 2. Rotating mid-layer continuous geometric serrated sawtooth rune ring (pure solid path, zero setLineDash)
   const rot = elapsedSeconds * (urgent ? 2.2 : 0.85);
   ctx.save();
   ctx.rotate(rot);
@@ -335,12 +339,16 @@ export function renderCurseTile(
   for (let i = 0; i < toothCount; i += 1) {
     const a0 = (i * Math.PI * 2) / toothCount;
     const aMid = a0 + Math.PI / toothCount;
-    ctx.moveTo(Math.cos(a0) * innerToothR, Math.sin(a0) * innerToothR);
+    const ix = Math.cos(a0) * innerToothR;
+    const iy = Math.sin(a0) * innerToothR;
+    if (i === 0) ctx.moveTo(ix, iy);
+    else ctx.lineTo(ix, iy);
     ctx.lineTo(Math.cos(aMid) * outerToothR, Math.sin(aMid) * outerToothR);
   }
-  ctx.strokeStyle = hexToRgba(runeColor, 0.56 + pulse * 0.26);
-  ctx.lineWidth = 1.35;
-  ctx.lineCap = 'round';
+  ctx.closePath();
+  ctx.strokeStyle = hexToRgba(runeColor, 0.58 + pulse * 0.26);
+  ctx.lineWidth = 1.3;
+  ctx.lineJoin = 'round';
   ctx.stroke();
 
   // Inner carved arcane hexagram
@@ -423,7 +431,7 @@ export function renderCurseTile(
 
 /**
  * Renders an embedded 3D miniature dungeon brazier cauldron (r=12 sensor).
- * Beveled wrought-metal basin rim + 4 corner claw rivets + dark charcoal pit +
+ * 4-table hollowed metal firebowl rim + 4 corner claw rivets + dark charcoal ember bed +
  * sculpted multi-layered swaying storybook flames & rising embers when lit.
  */
 export function renderBrazier(
@@ -477,6 +485,28 @@ export function renderBrazier(
   ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
   ctx.fill();
 
+  // 4-table hollowed wrought-metal outer firebowl cradle (leaf brackets / hex flange / astral crown / forged iron collar)
+  const cradleSides = tableNumber === 2 ? 6 : tableNumber === 4 ? 8 : 0;
+  if (cradleSides > 0) {
+    traceRegularPolygon(ctx, cradleSides, r + 2.4, Math.PI / cradleSides);
+    ctx.fillStyle = theme.metalDark;
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(theme.metalLight, 0.6);
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+  } else if (tableNumber === 3) {
+    // Table 3: Gilded brass scalloped sun-ring prongs around brazier rim
+    ctx.strokeStyle = hexToRgba('#e2c06b', 0.68);
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (r - 0.2), Math.sin(a) * (r - 0.2));
+      ctx.lineTo(Math.cos(a) * (r + 2.6), Math.sin(a) * (r + 2.6));
+      ctx.stroke();
+    }
+  }
+
   // 4 forged corner claw rivets (antique bronze on Table 4)
   const rLight = tableNumber === 4 ? '#d97736' : lit ? theme.metalHighlight : theme.metalLight;
   const rDark = tableNumber === 4 ? '#5c2a12' : theme.metalDark;
@@ -499,29 +529,40 @@ export function renderBrazier(
     swirlArms: lit ? 3 : 0,
   });
 
-  // 4 carved metal vent cutouts along cardinal rim (hollowed brazier craft)
-  ctx.strokeStyle = lit ? hexToRgba(flameMid, 0.65) : 'rgba(8, 6, 12, 0.78)';
-  ctx.lineWidth = 1.4;
+  // 4 carved hollowed vent cutouts along cardinal rim (shining ember hue when lit)
+  ctx.strokeStyle = lit ? hexToRgba(flameMid, 0.72) : 'rgba(8, 6, 12, 0.82)';
+  ctx.lineWidth = 1.5;
   ctx.lineCap = 'round';
   for (let i = 0; i < 4; i += 1) {
     const a = (i * Math.PI) / 2;
     ctx.beginPath();
-    ctx.arc(0, 0, r + 0.55, a - 0.22, a + 0.22);
+    ctx.arc(0, 0, r + 0.55, a - 0.24, a + 0.24);
     ctx.stroke();
   }
 
-  // Dark gray charcoal cinder bed + inner shadow embers
+  // Dark charred charcoal chunks resting over glowing ember crevices (high contrast even when lit)
+  if (lit) {
+    ctx.beginPath();
+    ctx.ellipse(0, 2.6, r * 0.58, r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(flameOuter, 0.65);
+    ctx.fill();
+  }
   const coals = [
-    { cx: -3.2, cy: 2.2, rx: 2.5, ry: 1.7 },
-    { cx: 2.9, cy: 2.4, rx: 2.3, ry: 1.6 },
-    { cx: 0.1, cy: 3.5, rx: 2.7, ry: 1.5 },
+    { cx: -3.2, cy: 2.2, rx: 2.4, ry: 1.55 },
+    { cx: 2.9, cy: 2.4, rx: 2.2, ry: 1.45 },
+    { cx: 0.1, cy: 3.5, rx: 2.5, ry: 1.35 },
   ];
   for (let i = 0; i < coals.length; i += 1) {
     const c = coals[i]!;
     ctx.beginPath();
     ctx.ellipse(c.cx, c.cy, c.rx, c.ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = lit ? hexToRgba(flameOuter, 0.7) : '#2e2b34';
+    ctx.fillStyle = lit ? '#221c24' : '#2e2b34';
     ctx.fill();
+    if (lit) {
+      ctx.strokeStyle = hexToRgba(flameMid, 0.78);
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    }
   }
 
   if (lit) {
@@ -898,36 +939,48 @@ export function renderSporeGeyser(
   ctx.fillStyle = 'rgba(6, 12, 9, 0.52)';
   ctx.fill();
 
-  // Crossed bronze grate bars with top-left catch highlight
+  // Crossed bronze perforated grate bars + inner ring with top-left catch highlight
   ctx.strokeStyle = theme.metalDark;
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  for (let i = 0; i < 3; i += 1) {
-    const a = (i * Math.PI) / 3;
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 4;
     ctx.moveTo(-Math.cos(a) * grateR, -Math.sin(a) * grateR);
     ctx.lineTo(Math.cos(a) * grateR, Math.sin(a) * grateR);
   }
   ctx.stroke();
 
   ctx.strokeStyle = erupting ? theme.metalHighlight : theme.metalLight;
-  ctx.lineWidth = 1.1;
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
-  for (let i = 0; i < 3; i += 1) {
-    const a = (i * Math.PI) / 3;
-    ctx.moveTo(-Math.cos(a) * (grateR - 1), -Math.sin(a) * (grateR - 1) - 0.4);
-    ctx.lineTo(Math.cos(a) * (grateR - 1), Math.sin(a) * (grateR - 1) - 0.4);
+  ctx.arc(0, 0, grateR * 0.68, 0, Math.PI * 2);
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 4;
+    ctx.moveTo(-Math.cos(a) * (grateR - 1), -Math.sin(a) * (grateR - 1) - 0.35);
+    ctx.lineTo(Math.cos(a) * (grateR - 1), Math.sin(a) * (grateR - 1) - 0.35);
   }
   ctx.stroke();
 
-  // Scalloped umbrella mushroom-gill center nozzle cap
+  // Scalloped umbrella mushroom-gill center nozzle cap with radial gill pleats
   const capGrad = ctx.createRadialGradient(-2.2, -2.4, 0.8, 0, 0, 7.2);
   capGrad.addColorStop(0, erupting ? '#e8fff6' : '#c9f5dc');
   capGrad.addColorStop(0.55, erupting ? '#5bd1a4' : '#3a8c68');
   capGrad.addColorStop(1, '#183d2e');
   ctx.beginPath();
-  ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+  ctx.arc(0, 0, 6.4, 0, Math.PI * 2);
   ctx.fillStyle = capGrad;
   ctx.fill();
+  ctx.strokeStyle = 'rgba(18, 46, 34, 0.56)';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  for (let g = 0; g < 8; g += 1) {
+    const ga = (g * Math.PI) / 4;
+    ctx.moveTo(Math.cos(ga) * 1.8, Math.sin(ga) * 1.8);
+    ctx.lineTo(Math.cos(ga) * 6.0, Math.sin(ga) * 6.0);
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.4, 0, Math.PI * 2);
   ctx.strokeStyle = theme.metalLight;
   ctx.lineWidth = 1.1;
   ctx.stroke();
@@ -987,25 +1040,27 @@ export function renderSporeGeyser(
     'rgba(8, 12, 10, 0.74)',
   );
 
-  // Smooth rising translucent spore airflow arcs + floating spore motes during eruption
-  if (erupting) {
+  // Rising translucent spore airflow arcs (full updraft during eruption, gentle wisps during late charge)
+  if (erupting || prog > 0.45) {
+    const wispScale = erupting ? 1 : (prog - 0.45) / 0.55;
+    const streamCount = erupting ? 3 : 2;
     ctx.lineCap = 'round';
-    for (let i = 0; i < 3; i += 1) {
-      const cycle = (elapsedSeconds * 2.5 + i * 0.333) % 1;
-      const laneX = (i - 1) * 7.2;
-      const baseY = r * 0.48 - cycle * r * 1.45;
-      const alpha = Math.sin(cycle * Math.PI);
+    for (let i = 0; i < streamCount; i += 1) {
+      const cycle = (elapsedSeconds * (erupting ? 2.5 : 1.4) + i * (1 / streamCount)) % 1;
+      const laneX = streamCount === 3 ? (i - 1) * 7.2 : i === 0 ? -5.0 : 5.0;
+      const baseY = r * 0.48 - cycle * r * (erupting ? 1.45 : 0.95);
+      const alpha = Math.sin(cycle * Math.PI) * (erupting ? 1 : 0.42 * wispScale);
       const sway = Math.sin(elapsedSeconds * 6 + i * 2.1) * 2.6;
 
       ctx.strokeStyle = hexToRgba('#c6ffe4', alpha * 0.78);
-      ctx.lineWidth = 1.75;
+      ctx.lineWidth = erupting ? 1.75 : 1.25;
       ctx.beginPath();
       ctx.moveTo(laneX - 2.0, baseY + 7.5);
       ctx.quadraticCurveTo(laneX + sway, baseY + 1.5, laneX + 1.2, baseY - 6.5);
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(laneX + sway * 0.7, baseY - 3.5, 1.85, 0, Math.PI * 2);
+      ctx.arc(laneX + sway * 0.7, baseY - 3.5, erupting ? 1.85 : 1.3, 0, Math.PI * 2);
       ctx.fillStyle = hexToRgba('#e8fff6', alpha * 0.9);
       ctx.fill();
     }
@@ -1160,18 +1215,20 @@ export function renderPrismTurret(
   }
   ctx.restore();
 
-  // Center luminous crystal crown core
-  const gemGrad = ctx.createRadialGradient(-1.5, -1.5, 0.5, 0, 0, 5.2);
+  // Center luminous hexagonal crystal crown table facet (rotates with prism)
+  ctx.save();
+  ctx.rotate(angle);
+  const gemGrad = ctx.createLinearGradient(-4.5, -4.5, 4.5, 4.5);
   gemGrad.addColorStop(0, '#ffffff');
-  gemGrad.addColorStop(0.48, '#b6f0ff');
+  gemGrad.addColorStop(0.5, '#b6f0ff');
   gemGrad.addColorStop(1, '#2b78bd');
-  ctx.beginPath();
-  ctx.arc(0, 0, 4.9, 0, Math.PI * 2);
+  traceRegularPolygon(ctx, 6, 5.2, 0);
   ctx.fillStyle = gemGrad;
   ctx.fill();
   ctx.strokeStyle = '#eefcff';
   ctx.lineWidth = 0.95;
   ctx.stroke();
+  ctx.restore();
 
   ctx.restore();
 
@@ -1180,8 +1237,8 @@ export function renderPrismTurret(
 
 /**
  * Renders Table 3's Astral Gravity Well (outer r=56 orbital field + inner r=12 elastic repulsion core)
- * with fine brass astrolabe graduation ring, counter-rotating solid star-arcs (zero setLineDash),
- * deep violet-gold inner swirl, and reflective mithril star-jewel core.
+ * with precessing brass astrolabe graduation ring, 4 cardinal diamond pointers, counter-rotating solid
+ * star-arcs (zero setLineDash), deep violet-gold inner swirl, and reflective mithril star-jewel core.
  * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderGravityWell(
@@ -1216,10 +1273,12 @@ export function renderGravityWell(
   ctx.fillStyle = wellGrad;
   ctx.fill();
 
-  // Brass astrolabe fine degree rim + 24 graduated ticks (pure solid strokes, zero setLineDash)
+  // Gently precessing brass astrolabe fine degree rim + 24 graduated ticks + 4 cardinal diamond pointers
+  ctx.save();
+  ctx.rotate(swirl * 0.12);
   ctx.beginPath();
   ctx.arc(0, 0, outerR - 1.4, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(226, 192, 107, 0.28)';
+  ctx.strokeStyle = 'rgba(226, 192, 107, 0.3)';
   ctx.lineWidth = 1.0;
   ctx.stroke();
 
@@ -1229,7 +1288,7 @@ export function renderGravityWell(
     const isMid = i % 2 === 0;
     const innerTick = isCard ? outerR - 7.0 : isMid ? outerR - 4.6 : outerR - 3.1;
     ctx.strokeStyle = isCard
-      ? 'rgba(255, 242, 196, 0.56)'
+      ? 'rgba(255, 242, 196, 0.58)'
       : isMid
         ? 'rgba(226, 192, 107, 0.36)'
         : 'rgba(226, 192, 107, 0.2)';
@@ -1238,7 +1297,22 @@ export function renderGravityWell(
     ctx.moveTo(Math.cos(a) * innerTick, Math.sin(a) * innerTick);
     ctx.lineTo(Math.cos(a) * (outerR - 1.4), Math.sin(a) * (outerR - 1.4));
     ctx.stroke();
+
+    if (isCard) {
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(outerR - 1.2, 0);
+      ctx.lineTo(outerR - 4.2, -2.1);
+      ctx.lineTo(outerR - 7.2, 0);
+      ctx.lineTo(outerR - 4.2, 2.1);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 242, 196, 0.62)';
+      ctx.fill();
+      ctx.restore();
+    }
   }
+  ctx.restore();
 
   // Counter-rotating solid brass & starlight orbital star-arcs via shared primitive
   drawRotatingRuneSegments(
@@ -1491,15 +1565,17 @@ export function renderForgeAnvil(
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Hardy-hole square recess on right flat heel
+  // Hardy-hole square recess on right flat heel & antique bronze anvil foot flange rivets
   ctx.fillStyle = '#121317';
   ctx.fillRect(r * 0.42, -r * 0.36, 2.6, 2.2);
+  drawMetalRivet(ctx, -r * 0.5, r * 0.48, 1.3, '#d97736', '#5c2a12', '#ffd166');
+  drawMetalRivet(ctx, r * 0.5, r * 0.48, 1.3, '#d97736', '#5c2a12', '#ffd166');
 
-  // 3. Three physical recessed quenching heat lamp slots on front anvil waist (heat 0 | 1 | 2)
+  // 3. Three physical recessed quenching heat lamp slots on front anvil waist (0 dark iron / 1 red-hot / 2 white-hot pulse)
   for (let i = 0; i < 3; i += 1) {
     const sx = (i - 1) * 5.2;
     const sy = r * 0.24;
-    const isLit = i < heat || pulse > 0.42;
+    const isLit = i < heat;
 
     // Dark recessed iron slot bezel
     ctx.beginPath();
@@ -1511,15 +1587,37 @@ export function renderForgeAnvil(
     ctx.beginPath();
     ctx.roundRect(sx - 1.65, sy - 1.35, 3.3, 2.7, 0.8);
     if (isLit) {
-      ctx.fillStyle =
-        heat >= 2 ? (highFreq > 0.5 ? '#fff8d6' : '#ffd166') : i === 0 ? '#ff6a2b' : '#ff8c2e';
+      ctx.fillStyle = heat >= 2 ? (highFreq > 0.5 ? '#fff8d6' : '#ffd166') : '#d94520';
     } else {
       ctx.fillStyle = '#202229';
     }
     ctx.fill();
-    ctx.strokeStyle = isLit ? '#fff2c2' : 'rgba(217, 119, 54, 0.4)';
+    ctx.strokeStyle = isLit
+      ? heat >= 2
+        ? '#fff6cc'
+        : '#ff8c42'
+      : pulse > 0.35
+        ? 'rgba(255, 209, 102, 0.65)'
+        : 'rgba(217, 119, 54, 0.4)';
     ctx.lineWidth = 0.65;
     ctx.stroke();
+  }
+
+  // Impact directional flying iron sparks when ball strikes the anvil
+  if (pulse > 0.08) {
+    const sp = Math.min(1, pulse);
+    ctx.lineCap = 'round';
+    for (let s = 0; s < 5; s += 1) {
+      const a = -Math.PI * 0.88 + (s * Math.PI * 0.76) / 4;
+      const d0 = r * 0.46 + (1 - sp) * 8;
+      const d1 = d0 + 4.5 + sp * 5.2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * d0, -r * 0.28 + Math.sin(a) * d0);
+      ctx.lineTo(Math.cos(a) * d1, -r * 0.28 + Math.sin(a) * d1);
+      ctx.strokeStyle = hexToRgba(s % 2 === 0 ? '#fff6d1' : '#ff9838', sp * 0.94);
+      ctx.lineWidth = s % 2 === 0 ? 1.65 : 1.2;
+      ctx.stroke();
+    }
   }
 
   // Stage 2 incandescent leaping sparks along anvil rim (clear "next hit detonates!" cue)

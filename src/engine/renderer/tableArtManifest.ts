@@ -7,7 +7,7 @@ export type TableBackdropArtLookup = (tableNumber: TableNumber) => CanvasImageSo
 export interface TableArtConfig {
   readonly tableNumber: TableNumber;
   readonly artPath: string;
-  /** Exported pixel dimensions matching logical 360x1280 twin-deck aspect ratio (1.5x). */
+  /** Exported pixel dimensions matching logical 360x1280 twin-deck aspect ratio (2x). */
   readonly naturalWidth: number;
   readonly naturalHeight: number;
   /** Alpha for compositing the hand-painted board art over the procedural baseplate. */
@@ -52,8 +52,8 @@ export const TABLE_ART_MANIFEST: Readonly<Record<TableNumber, TableArtConfig>> =
     naturalWidth: 720,
     naturalHeight: 2560,
     artOpacity: 0.92,
-    readabilityScrim: 0.16,
-    scrimColor: '#0e0b0c',
+    readabilityScrim: 0.24,
+    scrimColor: '#0d090a',
   },
 };
 

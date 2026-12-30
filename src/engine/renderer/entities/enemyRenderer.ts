@@ -22,7 +22,7 @@ import {
   getTableArtTheme,
   hexToRgba,
 } from '../playfieldInserts';
-import { renderBossFigurine } from './bossSculptures';
+import { renderBossDamageCracks, renderBossFigurine } from './bossSculptures';
 import {
   renderDirectionalHitFlash,
   renderEliteFigurine,
@@ -336,6 +336,53 @@ function drawVenomOrBurnRing(
   ctx.restore();
 }
 
+/**
+ * Table 4 Molten Armor-Break ("熔甲易伤") indicator:
+ * Segmented orange-gold jagged crack ring outside the enemy pedestal rim, strictly distinct
+ * in geometry and hue (#ffd166 / #ff8c2e) from the #ff3b4e solid enemy charge arc.
+ */
+function drawMoltenArmorBreakRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  remainingSeconds: number,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+): void {
+  const pulse = 0.65 + 0.35 * Math.sin(elapsedSeconds * 11);
+  const fade = Math.min(1, remainingSeconds / 0.8);
+  const ringR = radius + 2.8;
+
+  drawAdditiveGlow(ctx, glowCache, x, y + 1, '#ff8c2e', radius * 1.48, 0.16 * fade * pulse);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(elapsedSeconds * 0.55);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Dark charcoal backing behind 6 jagged armor-break crack segments
+  for (let i = 0; i < 6; i += 1) {
+    const a0 = (i * Math.PI) / 3 + 0.1;
+    const aMid = a0 + 0.19;
+    const a1 = a0 + 0.38;
+    const drawCrackSeg = (stroke: string, width: number) => {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a0) * ringR, Math.sin(a0) * ringR);
+      ctx.lineTo(Math.cos(aMid) * (ringR + 2.8), Math.sin(aMid) * (ringR + 2.8));
+      ctx.lineTo(Math.cos(a1) * ringR, Math.sin(a1) * ringR);
+      ctx.stroke();
+    };
+    drawCrackSeg(`rgba(10, 8, 12, ${(0.82 * fade).toFixed(3)})`, 3.4);
+    drawCrackSeg(hexToRgba('#ff8c2e', 0.88 * fade), 2.1);
+    drawCrackSeg(hexToRgba('#ffd166', (0.72 + 0.28 * pulse) * fade), 1.0);
+  }
+  ctx.restore();
+}
+
 export function renderEnemy(
   ctx: CanvasRenderingContext2D,
   enemy: SimEnemy,
@@ -404,6 +451,19 @@ export function renderEnemy(
     accentColor: inDangerWindow ? '#ff3b4e' : theme.accent,
     ringPulse: inDangerWindow ? 0.5 + 0.5 * dangerWave : 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.5),
   });
+
+  // 2b. Table 4 Molten Armor-Break crack ring around outer pedestal edge (distinct from red charge gauge)
+  if (enemy.moltenVulnerableTimer > 0) {
+    drawMoltenArmorBreakRing(
+      ctx,
+      enemy.x,
+      enemy.y,
+      r,
+      enemy.moltenVulnerableTimer,
+      elapsedSeconds,
+      glowCache,
+    );
+  }
 
   // 3. High-contrast outer charge arc gauge (active charging, off-deck paused grey-blue, or Boss charge-cut residual)
   const showChargeGauge =
@@ -508,6 +568,20 @@ export function renderEnemy(
       ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(110, 200, 255, 0.24)';
       ctx.fill();
+    }
+    // 3-stage low-HP micro-cracks overlaid cleanly on WebP Boss & low-HP Elite sprites
+    if (enemy.isBoss && hpRatio <= 0.66) {
+      const crackCore =
+        tableNumber === 2
+          ? '#82e6ff'
+          : tableNumber === 3
+            ? '#ffe082'
+            : tableNumber === 4
+              ? '#ff6b2e'
+              : '#7df7c8';
+      renderBossDamageCracks(ctx, r * 0.92, hpRatio, crackCore, elapsedSeconds);
+    } else if (enemy.isElite && hpRatio <= 0.35) {
+      renderBossDamageCracks(ctx, r * 0.72, 0.5, theme.accent, elapsedSeconds);
     }
   } else if (enemy.isChest || enemy.shape === 'chest') {
     renderMimicFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
@@ -702,16 +776,11 @@ export function renderWaveSummonIndicator(
     1.55,
   );
 
+  // Sharp 4-point center cross glint
   ctx.translate(spawn.x, spawn.y);
-  ctx.rotate(elapsedSeconds * 1.2);
-  const cr = 4.2 + pulse * 1.4;
-  ctx.beginPath();
-  ctx.moveTo(0, -cr);
-  ctx.lineTo(cr, 0);
-  ctx.lineTo(0, cr);
-  ctx.lineTo(-cr, 0);
-  ctx.closePath();
-  ctx.fillStyle = hexToRgba('#fff8e6', alpha * 0.85);
-  ctx.fill();
+  ctx.rotate(elapsedSeconds * 0.9);
+  const outerR = 5.4 + pulse * 1.8;
+  const innerR = 1.4 + pulse * 0.3;
+  drawFourPointStar(ctx, 0, 0, outerR, innerR, hexToRgba('#fff8e6', alpha * 0.92));
   ctx.restore();
 }

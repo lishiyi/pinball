@@ -314,6 +314,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       return () => {
         backdropCacheRef.current?.clear();
         backdropCacheRef.current = null;
+        glowCacheRef.current?.clear();
+        glowCacheRef.current = null;
       };
     }, []);
 

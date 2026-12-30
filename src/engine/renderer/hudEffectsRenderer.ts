@@ -1365,8 +1365,9 @@ export class HudEffectsRenderer {
       case 'forge-anvil-hit': {
         const heat = Math.round(event.value);
         const maxHeat = Math.max(3, Math.round(event.secondaryValue));
-        this.spawnBurst(event.x, event.y, 11, '#ffd166', 175);
-        this.spawnRing(event.x, event.y, 10, 38, '#ff8c2e', 0.26, 2.4);
+        this.spawnBurst(event.x, event.y, 10, '#ffd166', 195);
+        this.spawnBurst(event.x, event.y, 6, '#ff8c2e', 145);
+        this.spawnRing(event.x, event.y, 10, 40, '#ff8c2e', 0.26, 2.4, 'starburst');
         this.spawnText(event.x, event.y - 18, `⚒️ 余温锻打 ${heat}/${maxHeat}`, '#ffd166', 0.9, 0.7);
         break;
       }

@@ -263,6 +263,76 @@ function traceInsertPath(
   }
 }
 
+export interface TableRivetColors {
+  readonly light: string;
+  readonly dark: string;
+  readonly highlight: string;
+}
+
+/**
+ * Shared 4-table rivet palette: Table 4 uses antique bronze (#d97736) rivets on dark carbon steel;
+ * Tables 1-3 harmonize with their brushed bronze / titanium / brass housings.
+ */
+export function getTableRivetColors(theme: TableArtTheme): TableRivetColors {
+  if (theme.tableNumber === 4) {
+    return { light: '#d97736', dark: '#5c2a12', highlight: '#ffd166' };
+  }
+  return {
+    light: theme.metalLight,
+    dark: theme.metalDark,
+    highlight: theme.metalHighlight,
+  };
+}
+
+/**
+ * Draws molded acrylic radial prism diffraction ribs, incandescent bulb core, and diagonal glass sheen.
+ * Caller must already have translated to insert center and clipped to the lens interior.
+ */
+export function drawPrismLensTexture(
+  ctx: CanvasRenderingContext2D,
+  radius: number,
+  color: string,
+  glowLevel: number,
+  ribCount = 8,
+): void {
+  const ribAlpha = 0.065 + glowLevel * 0.145;
+  ctx.strokeStyle = `rgba(255, 252, 240, ${ribAlpha.toFixed(3)})`;
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  for (let i = 0; i < ribCount; i += 1) {
+    const a = (Math.PI * 2 * i) / ribCount + 0.18;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    ctx.moveTo(c * radius * 0.18, s * radius * 0.18);
+    ctx.lineTo(c * radius * 0.98, s * radius * 0.98);
+  }
+  ctx.stroke();
+
+  if (glowLevel > 0.06) {
+    const coreR = Math.max(1.4, radius * (0.22 + glowLevel * 0.14));
+    const coreGrad = ctx.createRadialGradient(0, 0, 0.2, 0, 0, coreR);
+    coreGrad.addColorStop(0, `rgba(255, 254, 245, ${(0.82 * glowLevel).toFixed(3)})`);
+    coreGrad.addColorStop(0.55, hexToRgba(color, 0.45 * glowLevel));
+    coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(-radius * 0.85, -radius * 0.15);
+  ctx.lineTo(-radius * 0.12, -radius * 0.88);
+  ctx.lineTo(radius * 0.24, -radius * 0.88);
+  ctx.lineTo(-radius * 0.85, radius * 0.22);
+  ctx.closePath();
+  ctx.fillStyle =
+    glowLevel > 0.35
+      ? `rgba(255, 255, 255, ${(0.14 + glowLevel * 0.2).toFixed(3)})`
+      : 'rgba(255, 255, 255, 0.14)';
+  ctx.fill();
+}
+
 /**
  * Draws an embedded backlit pinball playfield acrylic insert (Playfield Insert).
  * - Recessed dark bezel + lower-right inner lip highlight so it looks set into the board.
@@ -373,46 +443,7 @@ export function drawPlayfieldInsert(
   ctx.save();
   traceInsertPath(ctx, shape, Math.max(1.8, radius - 1.2));
   ctx.clip();
-
-  // 8 fine radial prism scatter lines inside the molded acrylic lens
-  const ribAlpha = 0.065 + glowLevel * 0.145;
-  ctx.strokeStyle = `rgba(255, 252, 240, ${ribAlpha.toFixed(3)})`;
-  ctx.lineWidth = 0.65;
-  ctx.beginPath();
-  for (let i = 0; i < 8; i += 1) {
-    const a = (Math.PI * i) / 4 + 0.18;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    ctx.moveTo(c * radius * 0.18, s * radius * 0.18);
-    ctx.lineTo(c * radius * 0.98, s * radius * 0.98);
-  }
-  ctx.stroke();
-
-  // Warm incandescent bulb hot-core underneath the prism center
-  if (glowLevel > 0.06) {
-    const coreR = Math.max(1.4, radius * (0.22 + glowLevel * 0.14));
-    const coreGrad = ctx.createRadialGradient(0, 0, 0.2, 0, 0, coreR);
-    coreGrad.addColorStop(0, `rgba(255, 254, 245, ${(0.82 * glowLevel).toFixed(3)})`);
-    coreGrad.addColorStop(0.55, hexToRgba(color, 0.45 * glowLevel));
-    coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = coreGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Diagonal acrylic glass sheen
-  ctx.beginPath();
-  ctx.moveTo(-radius * 0.85, -radius * 0.15);
-  ctx.lineTo(-radius * 0.12, -radius * 0.88);
-  ctx.lineTo(radius * 0.24, -radius * 0.88);
-  ctx.lineTo(-radius * 0.85, radius * 0.22);
-  ctx.closePath();
-  ctx.fillStyle =
-    glowLevel > 0.35
-      ? `rgba(255, 255, 255, ${(0.14 + glowLevel * 0.2).toFixed(3)})`
-      : 'rgba(255, 255, 255, 0.14)';
-  ctx.fill();
+  drawPrismLensTexture(ctx, radius, color, glowLevel, 8);
   ctx.restore();
 
   if (label) {
@@ -634,9 +665,7 @@ export function drawBeveledMetalBase(
 
   // Evenly distributed countersunk rivets (antique bronze on Table 4)
   if (rivetCount > 0) {
-    const rLight = theme.tableNumber === 4 ? '#d97736' : theme.metalLight;
-    const rDark = theme.tableNumber === 4 ? '#5c2a12' : theme.metalDark;
-    const rHi = theme.tableNumber === 4 ? '#ffd166' : theme.metalHighlight;
+    const rivet = getTableRivetColors(theme);
     for (let i = 0; i < rivetCount; i += 1) {
       const a = Math.PI * 0.25 + (i * Math.PI * 2) / rivetCount;
       drawMetalRivet(
@@ -644,9 +673,9 @@ export function drawBeveledMetalBase(
         Math.cos(a) * rivetOffset,
         Math.sin(a) * rivetOffset,
         rivetRadius,
-        rLight,
-        rDark,
-        rHi,
+        rivet.light,
+        rivet.dark,
+        rivet.highlight,
       );
     }
   }

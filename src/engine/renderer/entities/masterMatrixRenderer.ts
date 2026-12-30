@@ -1,8 +1,13 @@
 import type { MasterBadgeKey, RoomSimulation } from '../../simulation/types';
 import { MASTER_BADGE_KEYS } from '../../simulation/types';
 import type { TableLayout } from '../../tableBuilder';
-import type { OffscreenGlowCache } from '../offscreenCache';
-import { getTableArtTheme, hexToRgba, traceRegularPolygon } from '../playfieldInserts';
+import { drawAdditiveGlow, type OffscreenGlowCache } from '../offscreenCache';
+import {
+  drawPrismLensTexture,
+  getTableArtTheme,
+  hexToRgba,
+  traceRegularPolygon,
+} from '../playfieldInserts';
 
 export interface MasterMatrixSlotLayout {
   readonly key: MasterBadgeKey;
@@ -251,59 +256,86 @@ export function renderMasterMatrixDynamic(
       : targetIntensity;
 
     // Additive Glow Sprite Cache bloom (zero shadowBlur)
-    if (intensity > 0.22) {
-      const glowR = wizardActive ? 20 : isLit ? 16 + flashBoost * 6 : 15;
-      const sprite = glowCache.getGlowSprite(slotColor, glowR, 0.64);
-      if (sprite) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = wizardActive
-          ? 0.24 + intensity * 0.3
-          : isLit
-            ? 0.16 + intensity * 0.24
-            : 0.12 + intensity * 0.2;
-        ctx.drawImage(sprite as CanvasImageSource, sx - glowR, sy - glowR, glowR * 2, glowR * 2);
-        ctx.restore();
-      }
-      if (emitLight && (wizardActive || isLit)) {
-        emitLight(sx, sy, slotColor, 26, 0.07 + intensity * 0.09);
+    if (intensity > 0.14) {
+      const glowR = wizardActive ? 20 : intensity > 0.45 ? 16 + flashBoost * 6 : 14;
+      drawAdditiveGlow(
+        ctx,
+        glowCache,
+        sx,
+        sy,
+        slotColor,
+        glowR,
+        wizardActive ? 0.22 + intensity * 0.26 : 0.1 + intensity * 0.22,
+      );
+      if (emitLight && intensity > 0.28) {
+        emitLight(sx, sy, slotColor, 26, 0.06 + intensity * 0.09);
       }
     }
 
-    // Hexagonal frosted acrylic lens
+    // Hexagonal frosted acrylic lens (always paint recessed dark lens first for smooth ~100ms thermal afterglow)
     ctx.save();
     ctx.translate(sx, sy);
     traceRegularPolygon(ctx, 6, MASTER_HEX_INNER_R, -Math.PI / 2);
-    if (isLit) {
-      const lensGrad = ctx.createRadialGradient(-1.5, -1.8, 0.6, 0, 0, MASTER_HEX_INNER_R * 1.12);
-      lensGrad.addColorStop(0, '#fffdf5');
-      lensGrad.addColorStop(0.38, hexToRgba(slotColor, 0.78 + intensity * 0.2));
-      lensGrad.addColorStop(1, hexToRgba(slotColor, 0.3 + intensity * 0.35));
-      ctx.fillStyle = lensGrad;
-    } else if (isFinalHint) {
-      ctx.fillStyle = hexToRgba('#ffd166', 0.12 + breathe * 0.24);
-    } else {
-      ctx.fillStyle = 'rgba(22, 17, 34, 0.86)';
-    }
+    ctx.fillStyle = 'rgba(20, 15, 32, 0.88)';
     ctx.fill();
 
-    // Rim highlight (bright golden pulse on 4/5 final unlit slot)
+    if (intensity > 0.07) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, intensity);
+      const lensGrad = ctx.createRadialGradient(-1.5, -1.8, 0.6, 0, 0, MASTER_HEX_INNER_R * 1.12);
+      lensGrad.addColorStop(0, '#fffdf5');
+      lensGrad.addColorStop(0.38, hexToRgba(slotColor, 0.94));
+      lensGrad.addColorStop(1, hexToRgba(slotColor, 0.52));
+      ctx.fillStyle = lensGrad;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Molded acrylic prism ribs & diagonal glass sheen
+    ctx.save();
+    traceRegularPolygon(ctx, 6, MASTER_HEX_INNER_R - 0.6, -Math.PI / 2);
+    ctx.clip();
+    drawPrismLensTexture(ctx, MASTER_HEX_INNER_R, slotColor, intensity, 6);
+    ctx.restore();
+
+    // Rim highlight (smoothly decays with thermal intensity; golden pulse on 4/5 final slot)
+    traceRegularPolygon(ctx, 6, MASTER_HEX_INNER_R, -Math.PI / 2);
     ctx.lineWidth = isFinalHint ? 1.35 : wizardActive ? 1.3 : 0.95;
-    ctx.strokeStyle = isLit
-      ? hexToRgba(slotColor, 0.82)
-      : isFinalHint
-        ? hexToRgba('#ffd166', 0.45 + breathe * 0.5)
+    ctx.strokeStyle =
+      intensity > 0.16
+        ? hexToRgba(slotColor, 0.28 + intensity * 0.62)
         : hexToRgba(theme.metalLight, 0.26);
     ctx.stroke();
     ctx.restore();
 
-    // Crisp vector icon inside the lens
-    const glyphFill = isLit
-      ? '#1b1024'
-      : isFinalHint
-        ? hexToRgba('#ffe699', 0.48 + breathe * 0.42)
-        : 'rgba(205, 198, 224, 0.26)';
-    const glyphStroke = isLit ? '#1b1024' : glyphFill;
+    // Crisp vector icon inside the lens (smoothly switches contrast with thermal intensity)
+    const glyphFill =
+      intensity > 0.48
+        ? '#1b1024'
+        : isFinalHint
+          ? hexToRgba('#ffe699', 0.48 + breathe * 0.42)
+          : `rgba(218, 212, 236, ${(0.26 + intensity * 0.5).toFixed(3)})`;
+    const glyphStroke = intensity > 0.48 ? '#1b1024' : glyphFill;
     drawBadgeGlyph(ctx, slot.key, sx, sy, glyphStroke, glyphFill);
+  }
+
+  // Restrained 18s Wizard Mode perimeter cabinet rail chase lamps (strictly along outer side rails, never obscuring steel ball)
+  if (wizardActive) {
+    const leftX = sim.layout.bounds.left + 5.5;
+    const rightX = sim.layout.launchLane.dividerX - 5.5;
+    const railLampYs = [220, 340, 460, 740, 860, 980, 1100] as const;
+    for (let i = 0; i < railLampYs.length; i += 1) {
+      const ly = railLampYs[i]!;
+      const wave = 0.5 + 0.5 * Math.sin(t * 10.5 - i * 0.9);
+      const lampColor = i % 2 === 0 ? '#ffd166' : theme.accentBright;
+      const alpha = 0.18 + wave * 0.44 + preludeFrac * 0.22;
+      for (const lx of [leftX, rightX] as const) {
+        drawAdditiveGlow(ctx, glowCache, lx, ly, lampColor, 13, alpha * 0.42);
+        ctx.beginPath();
+        ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(lampColor, Math.min(0.92, alpha + 0.22));
+        ctx.fill();
+      }
+    }
   }
 }

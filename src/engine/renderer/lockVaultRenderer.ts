@@ -1,6 +1,13 @@
 import type { TableNumber } from '../../data/biomes';
 import type { LockVaultDef, VaultState } from '../lockVault';
-import type { OffscreenGlowCache } from './offscreenCache';
+import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
+import {
+  drawMetalRivet,
+  drawPlayfieldInsert,
+  getTableArtTheme,
+  getTableRivetColors,
+  hexToRgba,
+} from './playfieldInserts';
 
 interface VaultPalette {
   readonly frameBase: string;
@@ -87,6 +94,7 @@ function drawStorageTubeShell(
   ctx: CanvasRenderingContext2D,
   vault: LockVaultDef,
   pal: VaultPalette,
+  tableNumber: TableNumber,
 ): void {
   const s0 = vault.storageSlots[0];
   const s1 = vault.storageSlots[1];
@@ -94,6 +102,7 @@ function drawStorageTubeShell(
   const tubeY = s0.y - 12;
   const tubeW = 20;
   const tubeH = s1.y - s0.y + 24;
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
 
   ctx.save();
   // Cast drop shadow (upper-left 35 deg lighting)
@@ -131,6 +140,36 @@ function drawStorageTubeShell(
   ctx.roundRect(tubeX, tubeY, tubeW, tubeH, 9);
   ctx.stroke();
 
+  // Top & bottom metallic clamping end-cap collars + center collar band
+  const collarYs = [tubeY + 2.5, (s0.y + s1.y) * 0.5 - 1.5, tubeY + tubeH - 5.5] as const;
+  for (let c = 0; c < collarYs.length; c += 1) {
+    const cy = collarYs[c]!;
+    ctx.fillStyle = pal.frameDark;
+    ctx.fillRect(tubeX - 0.8, cy, tubeW + 1.6, 3.2);
+    ctx.fillStyle = pal.frameBase;
+    ctx.fillRect(tubeX - 0.5, cy + 0.5, tubeW + 1.0, 1.8);
+    ctx.fillStyle = pal.frameHi;
+    ctx.fillRect(tubeX + 1.5, cy + 0.5, tubeW * 0.45, 0.8);
+  }
+  drawMetalRivet(
+    ctx,
+    s0.x - 7.5,
+    (s0.y + s1.y) * 0.5,
+    1.15,
+    rivet.light,
+    rivet.dark,
+    rivet.highlight,
+  );
+  drawMetalRivet(
+    ctx,
+    s0.x + 7.5,
+    (s0.y + s1.y) * 0.5,
+    1.15,
+    rivet.light,
+    rivet.dark,
+    rivet.highlight,
+  );
+
   // Top-left specular bezel rim
   ctx.lineWidth = 1;
   ctx.strokeStyle = pal.frameHi;
@@ -142,8 +181,8 @@ function drawStorageTubeShell(
 }
 
 /**
- * Bakes the static Drop-Target Gate & Ball Lock Vault recess, metal slide tracks,
- * beveled portal arch, and 2-slot transparent storage tube casing into the offscreen backdrop.
+ * Bakes the static Drop-Target Gate & Ball Lock Vault recess, 4-table themed housing trim,
+ * metal slide tracks, beveled portal arch, and 2-slot transparent storage tube casing.
  * Zero ctx.shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderLockVaultStatic(
@@ -152,6 +191,7 @@ export function renderLockVaultStatic(
   tableNumber: TableNumber,
 ): void {
   const pal = getVaultPalette(tableNumber);
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
   const poly = vault.cavityPolygon;
   if (poly.length < 4) return;
 
@@ -184,6 +224,49 @@ export function renderLockVaultStatic(
   }
   ctx.closePath();
   ctx.fill();
+
+  // 2b. Subtle table-specific cellar architectural inlay (wood grain / crystal facets / runes / forge plate)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(poly[0]!.x, poly[0]!.y);
+  for (let i = 1; i < poly.length; i += 1) {
+    ctx.lineTo(poly[i]!.x, poly[i]!.y);
+  }
+  ctx.closePath();
+  ctx.clip();
+  ctx.strokeStyle = hexToRgba(pal.accent, 0.16);
+  ctx.lineWidth = 1.0;
+  if (tableNumber === 1) {
+    // Table 1: Forest vine-bronze plank seams & curling moss tendril
+    for (let s = -24; s <= 24; s += 10) {
+      ctx.beginPath();
+      ctx.moveTo(vault.scoopPos.x - 26, vault.scoopPos.y + s);
+      ctx.lineTo(vault.scoopPos.x + 26, vault.scoopPos.y + s - 6);
+      ctx.stroke();
+    }
+  } else if (tableNumber === 2) {
+    // Table 2: Prismatic titanium diagonal crystal facets
+    ctx.beginPath();
+    ctx.moveTo(vault.scoopPos.x - 24, vault.scoopPos.y - 16);
+    ctx.lineTo(vault.scoopPos.x + 20, vault.scoopPos.y + 22);
+    ctx.moveTo(vault.scoopPos.x + 22, vault.scoopPos.y - 18);
+    ctx.lineTo(vault.scoopPos.x - 18, vault.scoopPos.y + 22);
+    ctx.stroke();
+  } else if (tableNumber === 3) {
+    // Table 3: Engraved brass astrolabe concentric ring
+    ctx.beginPath();
+    ctx.arc(vault.scoopPos.x, vault.scoopPos.y, vault.scoopRadius + 5, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    // Table 4: Forged iron diamond-plate crosshatching
+    for (let s = -20; s <= 20; s += 12) {
+      ctx.beginPath();
+      ctx.moveTo(vault.scoopPos.x + s - 8, vault.scoopPos.y - 18);
+      ctx.lineTo(vault.scoopPos.x + s + 8, vault.scoopPos.y + 18);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 
   // 3. Static scoop well recess rim
   ctx.beginPath();
@@ -236,24 +319,34 @@ export function renderLockVaultStatic(
     ctx.moveTo(w.ax - 0.8, w.ay - 1);
     ctx.lineTo(w.bx - 0.8, w.by - 1);
     ctx.stroke();
+
+    // Table-specific wall hardware trim (mid-wall rivet / vine leaf / rune tick / prism crease)
+    const mx = (w.ax + w.bx) * 0.5;
+    const my = (w.ay + w.by) * 0.5;
+    if (tableNumber === 4) {
+      drawMetalRivet(ctx, mx, my, 1.5, rivet.light, rivet.dark, rivet.highlight);
+    } else if (tableNumber === 1) {
+      ctx.fillStyle = hexToRgba(pal.accent, 0.7);
+      ctx.beginPath();
+      ctx.ellipse(mx, my, 2.4, 1.1, Math.atan2(w.by - w.ay, w.bx - w.ax), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (tableNumber === 3) {
+      ctx.fillStyle = pal.frameHi;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // Corner brass/steel rivets at portal cheek vertices
+  // Corner brass/steel/antique-bronze rivets at portal cheek vertices
   const rivets = [poly[0]!, poly[1]!, poly[4]!];
   for (let i = 0; i < rivets.length; i += 1) {
     const r = rivets[i]!;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = pal.frameBase;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(r.x - 0.8, r.y - 0.8, 1.3, 0, Math.PI * 2);
-    ctx.fillStyle = pal.frameHi;
-    ctx.fill();
+    drawMetalRivet(ctx, r.x, r.y, 2.8, rivet.light, rivet.dark, rivet.highlight);
   }
 
   // 6. Right-flank 2-slot metallic storage tube housing
-  drawStorageTubeShell(ctx, vault, pal);
+  drawStorageTubeShell(ctx, vault, pal, tableNumber);
 
   ctx.restore();
 }
@@ -290,24 +383,26 @@ function drawChromeStoredBall(
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Subtle themed rim reflection
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = accent;
-  ctx.globalAlpha = 0.6;
+  // Crisp dark rim + subtle themed reflection
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = 'rgba(14, 12, 20, 0.72)';
+  ctx.stroke();
+  ctx.lineWidth = 0.85;
+  ctx.strokeStyle = hexToRgba(accent, 0.55);
   ctx.stroke();
 
   // Crisp upper-left specular glint
-  ctx.globalAlpha = 0.92;
   ctx.beginPath();
-  ctx.arc(x - radius * 0.32, y - radius * 0.34, radius * 0.24, 0, Math.PI * 2);
+  ctx.arc(x - radius * 0.32, y - radius * 0.34, radius * 0.26, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.restore();
 }
 
 /**
- * Renders the dynamic 3D Drop Targets, sliding inner iron gate, glowing scoop pit,
- * embedded guide LEDs + chasing LOCK arrows, and live chrome steel balls in the 2-slot tube.
+ * Renders the dynamic 3D Drop Targets (with recessed backlit slots when sunken),
+ * sliding inner iron gate, glowing scoop pit, embedded guide LEDs + chasing LOCK chevron inserts,
+ * and live chrome steel balls in the 2-slot transparent tube.
  * Strictly zero ctx.shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderLockVaultDynamic(
@@ -322,7 +417,7 @@ export function renderLockVaultDynamic(
 
   ctx.save();
 
-  // 1. Embedded playfield guide LEDs (3 pips in front of targets) & chasing LOCK chevrons
+  // 1. Embedded playfield guide LEDs (3 pips in front of targets) & chasing LOCK chevron inserts
   for (let i = 0; i < 3; i += 1) {
     const led = vault.guideLights[i]!;
     const isDown = !state.targetsUp[i];
@@ -339,83 +434,57 @@ export function renderLockVaultDynamic(
     ctx.globalAlpha = 1;
 
     if (isDown) {
-      const sprite = glowCache.getGlowSprite(pal.accent, 11, 0.55);
-      if (sprite) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.45;
-        ctx.drawImage(sprite as CanvasImageSource, led.x - 11, led.y - 11, 22, 22);
-        ctx.restore();
-      }
+      drawAdditiveGlow(ctx, glowCache, led.x, led.y, pal.accent, 11, 0.36);
     }
   }
 
-  // Chasing LOCK chevrons when gate is open (or pulsing faintly during multiball)
+  // Chasing LOCK chevron playfield inserts when gate is open (or pulsing during multiball)
   const chevronAngle = Math.atan2(vault.inNormal.y, vault.inNormal.x) + Math.PI * 0.5;
   const activeStep = Math.floor(elapsedSeconds * 6) % 3;
   for (let i = 0; i < 3; i += 1) {
     const pos = vault.lockChevrons[i]!;
     const lit = state.gateOpen;
     const isChasePeak = lit && i === activeStep;
+    const chevColor = state.multiballActive ? '#ffbe55' : pal.accent;
+    const chevIntensity = lit ? (isChasePeak ? 0.98 : 0.56) : state.multiballActive ? 0.45 : 0.1;
+
+    if (isChasePeak) {
+      drawAdditiveGlow(ctx, glowCache, pos.x, pos.y, chevColor, 14, 0.36);
+    }
+
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.rotate(chevronAngle);
-    ctx.beginPath();
-    ctx.moveTo(0, -5);
-    ctx.lineTo(6.5, 2.5);
-    ctx.lineTo(3.2, 4.2);
-    ctx.lineTo(0, 0.5);
-    ctx.lineTo(-3.2, 4.2);
-    ctx.lineTo(-6.5, 2.5);
-    ctx.closePath();
-    ctx.fillStyle = state.multiballActive
-      ? '#ffbe55'
-      : lit
-        ? isChasePeak
-          ? '#fff6cf'
-          : pal.accent
-        : 'rgba(255, 240, 210, 0.16)';
-    ctx.globalAlpha = lit ? (isChasePeak ? 0.96 : 0.62) : 0.25;
-    ctx.fill();
+    drawPlayfieldInsert(ctx, {
+      x: 0,
+      y: 0,
+      radius: 5.1,
+      shape: 'chevron',
+      color: chevColor,
+      lit: lit || state.multiballActive,
+      intensity: chevIntensity,
+    });
     ctx.restore();
-
-    if (isChasePeak) {
-      const glow = glowCache.getGlowSprite(state.multiballActive ? '#ffbe55' : pal.accent, 14, 0.5);
-      if (glow) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.42;
-        ctx.drawImage(glow as CanvasImageSource, pos.x - 14, pos.y - 14, 28, 28);
-        ctx.restore();
-      }
-    }
   }
 
   // 2. Magnetic scoop pit beacon inside vault cavity
   const scoopGlowColor = state.multiballActive ? '#ffbe55' : pal.accent;
   const scoopPulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (state.multiballActive ? 10 : 5.5));
   if (state.gateOpen || state.capturingBall) {
-    const beacon = glowCache.getGlowSprite(scoopGlowColor, 26, 0.65);
-    if (beacon) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = state.capturingBall ? 0.78 : 0.34 + scoopPulse * 0.24;
-      ctx.drawImage(
-        beacon as CanvasImageSource,
-        vault.scoopPos.x - 26,
-        vault.scoopPos.y - 26,
-        52,
-        52,
-      );
-      ctx.restore();
-    }
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      vault.scoopPos.x,
+      vault.scoopPos.y,
+      scoopGlowColor,
+      26,
+      state.capturingBall ? 0.65 : 0.28 + scoopPulse * 0.2,
+    );
     ctx.beginPath();
     ctx.arc(vault.scoopPos.x, vault.scoopPos.y, 11 + scoopPulse * 2.5, 0, Math.PI * 2);
     ctx.lineWidth = 1.8;
-    ctx.strokeStyle = scoopGlowColor;
-    ctx.globalAlpha = 0.68;
+    ctx.strokeStyle = hexToRgba(scoopGlowColor, 0.72);
     ctx.stroke();
-    ctx.globalAlpha = 1;
   }
 
   // 3. Sliding double-leaf inner iron gate (slides apart outward as gateOpenAnim 0 -> 1)
@@ -476,11 +545,30 @@ export function renderLockVaultDynamic(
     ctx.restore();
   }
 
-  // 4. 3D Drop Targets (smooth vertical drop into recessed floor tracks as targetDropAnim 1 -> 0)
+  // 4. 3D Drop Targets (smooth vertical drop into backlit recessed floor slots as targetDropAnim 1 -> 0)
   for (let i = 0; i < 3; i += 1) {
     const t = vault.dropTargets[i]!;
     const anim = state.targetDropAnim[i]!;
     const flash = state.targetHitFlash[i]!;
+
+    // Backlit sunken slot glow becomes visible as target drops flush into the board
+    if (anim < 0.45) {
+      const slotGlow = Math.min(1, (0.45 - anim) / 0.45);
+      drawAdditiveGlow(ctx, glowCache, t.cx, t.cy, pal.accent, 11, 0.24 * slotGlow);
+      ctx.save();
+      ctx.translate(t.cx, t.cy);
+      ctx.rotate(vault.tiltRad);
+      ctx.fillStyle = hexToRgba(pal.accent, 0.52 * slotGlow);
+      ctx.beginPath();
+      ctx.roundRect(-t.length * 0.46, -2.1, t.length * 0.92, 4.2, 1.5);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 252, 240, ${(0.55 * slotGlow).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.roundRect(-t.length * 0.34, -0.9, t.length * 0.68, 1.8, 0.8);
+      ctx.fill();
+      ctx.restore();
+    }
+
     if (anim <= 0.02) continue;
 
     const lift = anim * 6.5; // 3D extruded height above floor
@@ -539,18 +627,26 @@ export function renderLockVaultDynamic(
     }
   }
 
-  // Translucent acrylic glass tube highlight over the stored chrome balls
+  // Curved acrylic glass tube reflection bands over the stored chrome balls
   const s0 = vault.storageSlots[0];
   const s1 = vault.storageSlots[1];
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
   ctx.beginPath();
-  ctx.moveTo(s0.x - 5.2, s0.y - 8);
-  ctx.lineTo(s0.x - 5.2, s1.y + 8);
+  ctx.moveTo(s0.x - 5.2, s0.y - 7);
+  ctx.lineTo(s0.x - 5.2, s1.y + 7);
   ctx.stroke();
 
-  // Compact world-space LOCK counter label on top of storage tube
-  ctx.font = 'bold 7.5px sans-serif';
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(s0.x + 5.6, s0.y - 6);
+  ctx.lineTo(s0.x + 5.6, s1.y + 6);
+  ctx.stroke();
+
+  // Compact legible world-space LOCK counter label (>= 8.5px) on top of storage tube
+  ctx.font = 'bold 8.5px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = state.multiballActive ? '#ffbe55' : pal.frameHi;

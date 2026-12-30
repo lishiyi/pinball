@@ -12,7 +12,7 @@ const INK = '#1c1226';
  * - 0.33..0.66: subtle dark + faint core hairline cracks
  * - <= 0.33: blazing core-lit fissures radiating high-tension critical energy
  */
-function renderBossDamageCracks(
+export function renderBossDamageCracks(
   ctx: CanvasRenderingContext2D,
   r: number,
   hpRatio: number,

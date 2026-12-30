@@ -29,8 +29,8 @@ export function CreatureBadge({ creatureId, size = 40, silhouette = false }: Cre
     });
   }, []);
 
-  const spriteUrl =
-    manifestReadyId !== undefined ? updateManager.resolveMediaUrl(c.spritePath) : '';
+  void manifestReadyId;
+  const spriteUrl = updateManager.resolveMediaUrl(c.spritePath);
   const imgFailed = failedUrl === spriteUrl;
   const showSprite = !imgFailed && Boolean(spriteUrl);
   const gilded = isEvolved || isBoss;

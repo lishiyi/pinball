@@ -401,7 +401,9 @@ export function renderPinballFrame(
         realism.emitGiLightBleed(ctx, glowCache, x, y, color, radius, alpha),
     );
 
-    renderRampEntranceInserts(ctx, layout, sim, glowCache);
+    renderRampEntranceInserts(ctx, layout, sim, glowCache, (id, target) =>
+      realism.sampleIncandescent(id, target),
+    );
   }
 
   // Animated launch-lane chevron inserts when ball is staged for launch
@@ -535,7 +537,16 @@ export function renderPinballFrame(
       }
       renderSlingshot(ctx, vis, glowCache, sim.tableNumber);
     } else if (vis.type === 'kickback') {
-      renderKickback(ctx, vis, glowCache, sim.tableNumber, sim.elapsedSeconds);
+      renderKickback(
+        ctx,
+        vis,
+        glowCache,
+        sim.tableNumber,
+        sim.elapsedSeconds,
+        (id, target) => realism.sampleIncandescent(id, target),
+        sim.leaderElement,
+        sim.leaderColor,
+      );
     } else if (vis.type === 'target') {
       const guided = sim.upperTargetGuideSide !== null && vis.bank === sim.upperTargetGuideSide;
       const guidePulse = guided && !vis.lit ? 0.5 + 0.5 * Math.sin(sim.elapsedSeconds * 11) : 0;
@@ -926,6 +937,8 @@ export function renderPinballFrame(
         ambient.color,
         ambient.strength,
         hasRampSurge,
+        hasDivertedStrike,
+        hasCampPrepBuff,
       );
     }
   }

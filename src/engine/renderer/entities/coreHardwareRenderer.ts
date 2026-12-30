@@ -172,18 +172,30 @@ export function renderMushroomBumper(
 
   ctx.scale(jelly.sx, jelly.sy);
 
-  // 2. Translucent backlit lower bumper skirt (molten lava skirt on Table 4)
+  // 2. Translucent backlit lower bumper skirt (segmented molten lava fissure skirt on Table 4)
   const skirtGrad = ctx.createRadialGradient(0, 0, r * 0.52, 0, 0, r + 2.0);
-  skirtGrad.addColorStop(0, hexToRgba(isForge ? '#ffd166' : baseGlow, 0.3));
+  skirtGrad.addColorStop(0, hexToRgba(isForge ? '#ffd166' : baseGlow, 0.34));
   skirtGrad.addColorStop(
     0.68,
-    hexToRgba(isForge ? '#e85d1a' : baseGlow, (isForge ? 0.62 : 0.55) + lampPulse * 0.35),
+    hexToRgba(isForge ? '#ff7b24' : baseGlow, (isForge ? 0.7 : 0.55) + lampPulse * 0.3),
   );
-  skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.88)');
+  skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.9)');
   ctx.beginPath();
   ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
   ctx.fillStyle = skirtGrad;
   ctx.fill();
+
+  if (isForge) {
+    // Segmented dark basalt crust ribs around the skirt leaving glowing molten lava fissures between them
+    ctx.strokeStyle = 'rgba(16, 13, 16, 0.86)';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 6; i += 1) {
+      const a0 = (i * Math.PI) / 3 + 0.14;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 0.65, a0, a0 + 0.68);
+      ctx.stroke();
+    }
+  }
 
   // 3. Brushed silver/bronze/brass/forged-steel metallic clamping ring
   const ringGrad = ctx.createLinearGradient(-r, -r, r, r);
@@ -303,14 +315,23 @@ export function renderMushroomBumper(
     ctx.lineWidth = 1.15;
     ctx.stroke();
 
-    // Crossed forged vent grooves
-    ctx.strokeStyle = 'rgba(12, 10, 14, 0.75)';
-    ctx.lineWidth = 1.3;
+    // Crossed forged vent grooves with molten furnace glow shining through on impact
+    ctx.strokeStyle = 'rgba(12, 10, 14, 0.82)';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(-capR * 0.56, 0);
     ctx.lineTo(capR * 0.56, 0);
     ctx.moveTo(0, -capR * 0.56);
     ctx.lineTo(0, capR * 0.56);
+    ctx.stroke();
+
+    ctx.strokeStyle = hexToRgba('#ff8c2e', 0.32 + lampPulse * 0.64);
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-capR * 0.5, 0);
+    ctx.lineTo(capR * 0.5, 0);
+    ctx.moveTo(0, -capR * 0.5);
+    ctx.lineTo(0, capR * 0.5);
     ctx.stroke();
 
     // 4 antique-bronze dome rivets around the furnace cap perimeter
@@ -756,6 +777,37 @@ export function renderPlunger(
   // Crisp specular bar across striker face
   ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
   ctx.fillRect(cx - 7, headY - 3.6, 8, 1.3);
+
+  // 4. 5-level recessed glowing Skill Shot power gauge lamps beside plunger lane
+  const gaugeX = launchLane.dividerX + 3.4;
+  const gaugeTopY = launchLane.restY + 12;
+  const gaugeBottomY = launchLane.floorY - 8;
+  const gaugeSpan = Math.max(16, gaugeBottomY - gaugeTopY);
+  for (let i = 0; i < 5; i += 1) {
+    const frac = i / 4;
+    const ly = gaugeBottomY - frac * gaugeSpan;
+    const threshold = (i + 1) * 0.2;
+    const lit = inLaunchLane && plunger.charge >= threshold - 0.08;
+    const isSweetLamp = i === 3;
+    const lampColor = isSweetLamp ? '#ffd166' : i === 4 ? '#ff7b6b' : theme.accent;
+
+    ctx.beginPath();
+    ctx.arc(gaugeX, ly, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f0c16';
+    ctx.fill();
+    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = isSweetLamp ? 'rgba(255, 209, 102, 0.72)' : hexToRgba(theme.metalLight, 0.35);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(gaugeX, ly, 1.65, 0, Math.PI * 2);
+    if (lit) {
+      ctx.fillStyle = isSweetLamp && inSweetSpot ? '#fff9db' : lampColor;
+    } else {
+      ctx.fillStyle = isSweetLamp ? 'rgba(255, 209, 102, 0.24)' : 'rgba(110, 118, 138, 0.22)';
+    }
+    ctx.fill();
+  }
 
   ctx.restore();
 }

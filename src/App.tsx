@@ -994,7 +994,7 @@ export function App() {
               {/* Stage Objective Pill (🎯 / 👑) — prioritized never to truncate on 375px during Multiball */}
               <span
                 data-testid="battle-objective-pill"
-                className="flex-1 whitespace-nowrap rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-1.5 py-0.5 text-center text-[10px] font-extrabold tracking-tight text-[#ffbe55]"
+                className="min-w-0 flex-1 truncate whitespace-nowrap rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-1.5 py-0.5 text-center text-[10px] font-extrabold tracking-tight text-[#ffbe55]"
               >
                 {objectiveLabel}
               </span>

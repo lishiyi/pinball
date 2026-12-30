@@ -251,7 +251,7 @@ export function BattleStageView({
                     void audioEngine.unlock();
                     canvasHandleRef.current?.triggerSkill();
                   }}
-                  className={`ult-bevel-shell sticker-btn relative flex h-[54px] w-[128px] items-center gap-1.5 overflow-hidden px-1.5 text-left transition-transform ${
+                  className={`ult-bevel-shell sticker-btn relative flex h-[54px] w-[144px] items-center gap-1.5 overflow-hidden px-1.5 text-left transition-transform ${
                     leaderCastable
                       ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
                       : leaderStandby

@@ -75,48 +75,57 @@ export function renderBall(
       const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
       if (segLen > 85) continue; // Guard against warp/respawn teleport jumps
 
+      const isBallistaShot = ball.ballistaShotTimer > 0;
       const trailColor = isWizardBall
         ? i % 2 === 1
           ? theme.accentBright
           : wizardAccent
-        : enchantColor !== null
+        : isBallistaShot
           ? i % 2 === 1
-            ? theme.accentBright
-            : enchantColor
-          : isElevated || hasRampSurge
+            ? '#fff7d6'
+            : '#ffbe55'
+          : enchantColor !== null
             ? i % 2 === 1
               ? theme.accentBright
-              : theme.accent
-            : isPrismatic
-              ? PRISMATIC_TRAIL_COLORS[
-                  (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
-                ]!
-              : isUpgradedTrail && i % 2 === 1
-                ? '#ffe49e'
-                : ballCoreColor;
+              : enchantColor
+            : isElevated || hasRampSurge
+              ? i % 2 === 1
+                ? theme.accentBright
+                : theme.accent
+              : isPrismatic
+                ? PRISMATIC_TRAIL_COLORS[
+                    (i + Math.floor(elapsedSeconds * 12)) % PRISMATIC_TRAIL_COLORS.length
+                  ]!
+                : isUpgradedTrail && i % 2 === 1
+                  ? '#ffe49e'
+                  : ballCoreColor;
 
       const widthBoost = isWizardBall
         ? 1.46
-        : enchantColor !== null
-          ? 1.38
-          : isElevated
-            ? 1.24 * zScale
-            : isPrismatic
-              ? 1.35
-              : isUpgradedTrail
-                ? 1.18
-                : 0.96;
+        : isBallistaShot
+          ? 1.42
+          : enchantColor !== null
+            ? 1.38
+            : isElevated
+              ? 1.24 * zScale
+              : isPrismatic
+                ? 1.35
+                : isUpgradedTrail
+                  ? 1.18
+                  : 0.96;
       const alphaBoost = isWizardBall
         ? 0.62
-        : enchantColor !== null
-          ? 0.56
-          : isElevated
-            ? 0.46
-            : isPrismatic
-              ? 0.5
-              : isUpgradedTrail
-                ? 0.38
-                : 0.26;
+        : isBallistaShot
+          ? 0.58
+          : enchantColor !== null
+            ? 0.56
+            : isElevated
+              ? 0.46
+              : isPrismatic
+                ? 0.5
+                : isUpgradedTrail
+                  ? 0.38
+                  : 0.26;
       const width = ball.radius * (0.28 + frac * widthBoost);
       const alpha = frac * frac * alphaBoost;
 
@@ -129,7 +138,7 @@ export function renderBall(
 
       // Inner bright core ribbon on upper trail segment
       if (frac > 0.45) {
-        ctx.strokeStyle = `rgba(255, 253, 245, ${(alpha * (isWizardBall ? 0.72 : 0.55)).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(255, 253, 245, ${(alpha * (isWizardBall || isBallistaShot ? 0.76 : 0.55)).toFixed(3)})`;
         ctx.lineWidth = width * 0.38;
         ctx.beginPath();
         ctx.moveTo(pA.x, pA.y);
@@ -155,7 +164,9 @@ export function renderBall(
     ball.y,
     isWizardBall
       ? wizardAccent
-      : (enchantColor ??
+      : ball.ballistaShotTimer > 0
+        ? '#ffd166'
+        : (enchantColor ??
           (hasDivertedStrike
             ? '#ffd166'
             : hasRampSurge
@@ -167,14 +178,14 @@ export function renderBall(
       zScale *
       (isWizardBall
         ? 2.75
-        : enchantColor
+        : enchantColor || ball.ballistaShotTimer > 0
           ? 2.55
           : isPrismatic || hasRampSurge || hasDivertedStrike
             ? 2.3
             : 2.0),
     (isWizardBall
       ? 0.54
-      : enchantColor
+      : enchantColor || ball.ballistaShotTimer > 0
         ? 0.48
         : isPrismatic
           ? 0.44
@@ -256,159 +267,125 @@ export function renderBall(
     ctx.scale(zScale, zScale);
   }
 
-  // Staggered concentric status rings (distinct radii + restrained alpha so chrome steel ball never muddies):
-  // Ring L0 (r + 2.8): Wizard Mode temporary spirit ball golden energy ring + twin rotating arcs
+  // Prioritized non-overlapping concentric status ring system (max 2 active buff tiers + shield shell)
+  // Guarantees crisp readability even when 4+ buffs stack simultaneously and never muddies the chrome steel body.
+  let usedOuterTier = false;
+
+  // --- TIER 1 (Primary Combat Identity: inner ring r + 2.4..3.8) ---
   if (isWizardBall) {
+    // Priority 1: Wizard Mode spirit ball golden ring + twin rotating theme arcs
     const wizSpin = elapsedSeconds * 5.4;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(0, 0, r + 2.8, 0, Math.PI * 2);
+    ctx.arc(0, 0, r + 2.6, 0, Math.PI * 2);
     ctx.lineWidth = 1.65;
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.88)';
     ctx.stroke();
 
     ctx.lineCap = 'round';
-    ctx.lineWidth = 1.45;
+    ctx.lineWidth = 1.3;
     ctx.strokeStyle = hexToRgba(theme.accentBright, 0.82);
     for (let i = 0; i < 2; i += 1) {
       const a0 = wizSpin + i * Math.PI;
       ctx.beginPath();
-      ctx.arc(0, 0, r + 4.5, a0, a0 + 1.15);
+      ctx.arc(0, 0, r + 4.4, a0, a0 + 1.1);
       ctx.stroke();
     }
     ctx.restore();
-  }
-
-  // Ring L1 (r + 2.3): Tempered forge-heat arcs (or Rank 5 Prismatic rim)
-  if (tempered) {
-    const tempSpin = -elapsedSeconds * 3.8;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = 'rgba(255, 209, 102, 0.74)';
-    for (let i = 0; i < 2; i += 1) {
-      const a0 = tempSpin + i * Math.PI;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 2.3, a0, a0 + 1.05);
-      ctx.stroke();
-    }
-    ctx.restore();
-  } else if (isPrismatic && !enchantKind) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 2.5, 0, Math.PI * 2);
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = 'rgba(255, 212, 71, 0.65)';
-    ctx.stroke();
-  }
-
-  // Ring L2 (r + 4.1): Active Elemental Enchantment rotating 3-segment arcs + glints
-  if (enchantKind && enchantColor) {
+    usedOuterTier = true;
+  } else if (enchantKind && enchantColor) {
+    // Priority 2: Active Elemental Enchantment 3-segment orbiting arcs + elemental glints
     const spin = elapsedSeconds * 4.6;
-    const orbitR = r + 4.1;
+    const orbitR = r + 3.4;
     ctx.save();
-    ctx.strokeStyle = hexToRgba(enchantColor, 0.76);
-    ctx.lineWidth = 1.65;
+    ctx.strokeStyle = hexToRgba(enchantColor, 0.8);
+    ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i += 1) {
       const a0 = spin + (i * Math.PI * 2) / 3;
       ctx.beginPath();
-      ctx.arc(0, 0, orbitR, a0, a0 + 1.05);
+      ctx.arc(0, 0, orbitR, a0, a0 + 1.0);
       ctx.stroke();
 
-      const gx = Math.cos(a0 + 1.22) * orbitR;
-      const gy = Math.sin(a0 + 1.22) * orbitR;
+      const gx = Math.cos(a0 + 1.2) * orbitR;
+      const gy = Math.sin(a0 + 1.2) * orbitR;
       ctx.save();
       ctx.translate(gx, gy);
-      ctx.rotate(a0 + 1.22);
+      ctx.rotate(a0 + 1.2);
       if (enchantKind === 'frost-prism') {
         ctx.fillStyle = '#e8fbff';
         ctx.beginPath();
-        ctx.moveTo(0, -2.3);
-        ctx.lineTo(1.6, 0);
-        ctx.lineTo(0, 2.3);
-        ctx.lineTo(-1.6, 0);
+        ctx.moveTo(0, -2.2);
+        ctx.lineTo(1.5, 0);
+        ctx.lineTo(0, 2.2);
+        ctx.lineTo(-1.5, 0);
         ctx.closePath();
         ctx.fill();
       } else if (enchantKind === 'starfall') {
         ctx.fillStyle = '#fff2be';
         ctx.beginPath();
-        ctx.moveTo(0, -2.6);
-        ctx.lineTo(0.8, -0.8);
-        ctx.lineTo(2.6, 0);
-        ctx.lineTo(0.8, 0.8);
-        ctx.lineTo(0, 2.6);
-        ctx.lineTo(-0.8, 0.8);
-        ctx.lineTo(-2.6, 0);
-        ctx.lineTo(-0.8, -0.8);
+        ctx.moveTo(0, -2.4);
+        ctx.lineTo(0.75, -0.75);
+        ctx.lineTo(2.4, 0);
+        ctx.lineTo(0.75, 0.75);
+        ctx.lineTo(0, 2.4);
+        ctx.lineTo(-0.75, 0.75);
+        ctx.lineTo(-2.4, 0);
+        ctx.lineTo(-0.75, -0.75);
         ctx.closePath();
         ctx.fill();
       } else if (enchantKind === 'molten-hammer') {
         ctx.fillStyle = '#ffd166';
         ctx.beginPath();
-        ctx.moveTo(0, -2.4);
-        ctx.lineTo(1.6, 0);
-        ctx.lineTo(0, 2.4);
-        ctx.lineTo(-1.6, 0);
+        ctx.moveTo(0, -2.3);
+        ctx.lineTo(1.5, 0);
+        ctx.lineTo(0, 2.3);
+        ctx.lineTo(-1.5, 0);
         ctx.closePath();
         ctx.fill();
       } else {
         ctx.fillStyle = '#d8ff9e';
         ctx.beginPath();
-        ctx.arc(0, 0, 1.7, 0, Math.PI * 2);
+        ctx.arc(0, 0, 1.6, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
     ctx.restore();
-  }
-
-  // Ring L3 (r + 5.9): Ramp Surge & Diverted Armor-Break restrained twin flow arcs (offset 90° when both active)
-  if ((hasRampSurge || hasDivertedStrike) && !isElevated) {
-    const flowSpin = elapsedSeconds * 5.2;
-    const outerFlowR = r + (enchantKind ? 5.9 : 4.2);
+  } else if (tempered) {
+    // Priority 3: Forge Anvil tempered molten-amber opposing arcs
+    const tempSpin = -elapsedSeconds * 3.8;
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.lineWidth = 1.35;
-    if (hasRampSurge) {
-      ctx.strokeStyle = hexToRgba(theme.accentBright, 0.64);
-      for (let i = 0; i < 2; i += 1) {
-        const a0 = flowSpin + i * Math.PI;
-        ctx.beginPath();
-        ctx.arc(0, 0, outerFlowR, a0, a0 + 1.15);
-        ctx.stroke();
-      }
-    }
-    if (hasDivertedStrike) {
-      ctx.strokeStyle = 'rgba(255, 224, 130, 0.72)';
-      const offset = hasRampSurge ? Math.PI * 0.5 : 0;
-      for (let i = 0; i < 2; i += 1) {
-        const a0 = flowSpin + offset + i * Math.PI;
-        ctx.beginPath();
-        ctx.arc(0, 0, outerFlowR + (hasRampSurge ? 0.6 : 0), a0, a0 + 0.95);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-
-  // Restrained warm-gold sharpened edge rim when Camp Prep (+20% ballDirect) is active
-  if (hasCampPrepBuff && !isElevated) {
-    const prepSpin = -elapsedSeconds * 4.4;
-    const prepR = r + (tempered ? 3.2 : 2.1);
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 1.25;
-    ctx.strokeStyle = 'rgba(255, 214, 102, 0.74)';
+    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = 'rgba(255, 148, 56, 0.84)';
     for (let i = 0; i < 2; i += 1) {
-      const a0 = prepSpin + i * Math.PI;
+      const a0 = tempSpin + i * Math.PI;
       ctx.beginPath();
-      ctx.arc(0, 0, prepR, a0, a0 + 1.25);
+      ctx.arc(0, 0, r + 2.5, a0, a0 + 1.05);
       ctx.stroke();
     }
     ctx.restore();
+  } else if (isElevated) {
+    // Priority 4: Elevated ramp kinetic altitude sheen arc
+    const elevSpin = elapsedSeconds * 5.6;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.78);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 2.6, elevSpin, elevSpin + 1.55);
+    ctx.stroke();
+    ctx.restore();
+  } else if (isPrismatic) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 2.4, 0, Math.PI * 2);
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(255, 212, 71, 0.65)';
+    ctx.stroke();
   }
 
-  // Sharp high-speed piercing slipstream edge for Upper Ballista Piercing Shot (+35% ballDirect)
+  // --- DIRECTIONAL SPEARHEAD OVERLAY: Upper Ballista Piercing Shot (+35% ballDirect) ---
   if (ball.ballistaShotTimer > 0 && !isElevated) {
     const spd = Math.hypot(ball.vx, ball.vy);
     const velAngle = spd > 15 ? Math.atan2(ball.vy, ball.vx) : -Math.PI * 0.5;
@@ -416,42 +393,79 @@ export function renderBall(
     ctx.rotate(velAngle);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, 0, r + 3.0, -0.78, 0.78);
+    ctx.arc(0, 0, r + 3.1, -0.78, 0.78);
     ctx.strokeStyle = 'rgba(255, 232, 138, 0.92)';
-    ctx.lineWidth = 2.0;
+    ctx.lineWidth = 1.95;
     ctx.stroke();
-    // Crisp spearhead leading glint
     ctx.beginPath();
     ctx.moveTo(r + 6.8, 0);
-    ctx.lineTo(r + 1.8, -3.2);
+    ctx.lineTo(r + 1.8, -3.1);
     ctx.lineTo(r + 2.8, 0);
-    ctx.lineTo(r + 1.8, 3.2);
+    ctx.lineTo(r + 1.8, 3.1);
     ctx.closePath();
     ctx.fillStyle = '#fff3b8';
     ctx.fill();
     ctx.restore();
-  } else if (ball.saucerChargeTimer > 0 && !isElevated) {
-    const chSpin = elapsedSeconds * 4.8;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 1.35;
-    ctx.strokeStyle = hexToRgba(theme.accentBright, 0.78);
-    for (let i = 0; i < 2; i += 1) {
-      const a0 = chSpin + i * Math.PI;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 2.6, a0, a0 + 1.05);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
-  // Ring L4 (r + 7.2 or r + 4.6): Bubble Shield crisp cyan shell outside inner buff arcs
+  // --- TIER 2 (Secondary Kinetic / Prep Buff: single clean outer accent arc at r + 5.1) ---
+  if (!usedOuterTier && !isElevated) {
+    const secondaryR = enchantKind ? r + 5.3 : r + 4.3;
+    if (hasDivertedStrike || hasRampSurge) {
+      const flowSpin = elapsedSeconds * 5.0;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = hasDivertedStrike
+        ? 'rgba(255, 224, 130, 0.76)'
+        : hexToRgba(theme.accentBright, 0.68);
+      for (let i = 0; i < 2; i += 1) {
+        const a0 = flowSpin + i * Math.PI;
+        ctx.beginPath();
+        ctx.arc(0, 0, secondaryR, a0, a0 + 1.0);
+        ctx.stroke();
+      }
+      ctx.restore();
+      usedOuterTier = true;
+    } else if (ball.saucerChargeTimer > 0) {
+      const chSpin = elapsedSeconds * 4.8;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = hexToRgba(theme.accentBright, 0.76);
+      for (let i = 0; i < 2; i += 1) {
+        const a0 = chSpin + i * Math.PI;
+        ctx.beginPath();
+        ctx.arc(0, 0, secondaryR, a0, a0 + 0.95);
+        ctx.stroke();
+      }
+      ctx.restore();
+      usedOuterTier = true;
+    } else if (hasCampPrepBuff) {
+      // Restrained warm-amber sharpened edge rim when Camp Prep (+20% ballDirect) is active
+      const prepSpin = -elapsedSeconds * 4.0;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.15;
+      ctx.strokeStyle = 'rgba(255, 204, 112, 0.68)';
+      for (let i = 0; i < 2; i += 1) {
+        const a0 = prepSpin + i * Math.PI;
+        ctx.beginPath();
+        ctx.arc(0, 0, secondaryR - 0.8, a0, a0 + 1.1);
+        ctx.stroke();
+      }
+      ctx.restore();
+      usedOuterTier = true;
+    }
+  }
+
+  // --- TIER 3 (Outermost Defensive Shell): Bubble Shield crisp cyan ring ---
   if (ball.bubbleShieldTimer > 0) {
-    const shieldR = r + (enchantKind || hasRampSurge || hasDivertedStrike ? 7.1 : 4.6);
+    const shieldR = r + (usedOuterTier || enchantKind ? 6.8 : 4.6);
     ctx.beginPath();
     ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
-    ctx.lineWidth = 1.65;
-    ctx.strokeStyle = 'rgba(110, 200, 255, 0.76)';
+    ctx.lineWidth = 1.55;
+    ctx.strokeStyle = 'rgba(110, 200, 255, 0.78)';
     ctx.stroke();
   }
 

@@ -59,7 +59,11 @@ export class OffscreenGlowCache {
     if (!canvas) return null;
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
 
     const grad = ctx.createRadialGradient(
       quantizedR,
@@ -100,7 +104,11 @@ export class OffscreenGlowCache {
     if (!canvas) return null;
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
 
     // Soft outer bloom stroke (layered translucent strokes instead of shadowBlur)
     ctx.lineCap = 'round';
@@ -136,7 +144,11 @@ export class OffscreenGlowCache {
     if (!canvas) return null;
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
 
     // Subtle soft glow backing
     const grad = ctx.createRadialGradient(
@@ -189,7 +201,11 @@ export class OffscreenGlowCache {
     if (!canvas) return null;
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
 
     const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
     grad.addColorStop(0, color);

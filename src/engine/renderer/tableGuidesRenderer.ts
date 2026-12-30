@@ -2,11 +2,12 @@ import type { TableNumber } from '../../data/biomes';
 import type { ElementType } from '../../data/creatures';
 import type { RoomSimulation } from '../simulation/types';
 import type { TableLayout } from '../tableBuilder';
-import type { OffscreenGlowCache } from './offscreenCache';
+import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
 import {
   drawContactShadowEllipse,
   drawMetalRivet,
   getTableArtTheme,
+  getTableRivetColors,
   hexToRgba,
   SHADOW_COLOR,
   SHADOW_OFFSET_X,
@@ -105,7 +106,7 @@ export function getLowerShotLaneSpecs(
       startHalfW: 7,
       endHalfW: 14,
       color: isForge ? '#b88360' : tableNumber === 3 ? '#c490ff' : '#ff9234',
-      staticAlpha: isForge ? 0.095 : 0.135,
+      staticAlpha: isForge ? 0.105 : 0.135,
     },
   ];
 }
@@ -254,9 +255,8 @@ export function drawPlayfieldShotGuideRibbons(
 }
 
 /**
- * Renders restrained additive ('lighter') breathing halos at the entrance mouth of
- * high-value lower-deck shot lanes (active ramp combo chain, Cross-Shot target orbit,
- * open diverter up-rail phase, or open Lock Vault / multiball jackpot).
+ * Renders restrained additive ('lighter') traveling chase chevrons and entrance mouth halos
+ * along active high-value lower-deck shot lanes (ramp combo, Cross-Shot orbit, diverter, or Vault).
  */
 export function renderDynamicShotLaneHighlights(
   ctx: CanvasRenderingContext2D,
@@ -265,13 +265,15 @@ export function renderDynamicShotLaneHighlights(
 ): void {
   if (!sim.layout.isTwinDeck) return;
   const specs = getLowerShotLaneSpecs(sim.layout, sim.tableNumber);
-  const pulse = 0.5 + 0.5 * Math.sin(sim.elapsedSeconds * 5.8);
+  const tSec = sim.elapsedSeconds;
+  const pulse = 0.5 + 0.5 * Math.sin(tSec * 5.8);
   const diverterOpen = sim.diverter?.activeState === 'divert';
   const comboTarget = sim.comboShotTarget.timer > 0 ? sim.comboShotTarget.target : null;
   const rampHot = (sim.rampComboTimer > 0 && sim.rampComboCount > 0) || sim.rampEntryFlashTimer > 0;
   const vaultHot = Boolean(
     sim.vaultState && (sim.vaultState.gateOpen || sim.vaultState.multiballActive),
   );
+  const chaseTs = [0.46, 0.68, 0.88] as const;
 
   for (let i = 0; i < specs.length; i += 1) {
     const lane = specs[i]!;
@@ -287,47 +289,51 @@ export function renderDynamicShotLaneHighlights(
     }
     if (!isHot) continue;
 
-    const haloR = lane.endHalfW * 2.55;
-    const sprite = glowCache.getGlowSprite(lane.color, haloR, 0.58);
-    if (sprite) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.14 + pulse * 0.16;
-      ctx.drawImage(
-        sprite as CanvasImageSource,
-        lane.endX - haloR,
-        lane.endY - haloR,
-        haloR * 2,
-        haloR * 2,
-      );
-      ctx.restore();
-    }
-
-    // Pulsing directional entry chevron right at the lane mouth
-    const pt = evalQuadPoint(
-      lane.startX,
-      lane.startY,
-      lane.ctrlX,
-      lane.ctrlY,
+    // Restrained additive bloom at the lane entrance mouth
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
       lane.endX,
       lane.endY,
-      0.92,
+      lane.color,
+      lane.endHalfW * 2.4,
+      0.14 + pulse * 0.14,
     );
-    const angle = Math.atan2(pt.ty, pt.tx);
-    const w = lane.endHalfW * 0.62;
-    ctx.save();
-    ctx.translate(pt.x, pt.y);
-    ctx.rotate(angle);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.6, -w);
-    ctx.lineTo(w * 0.55, 0);
-    ctx.lineTo(-w * 0.6, w);
-    ctx.strokeStyle = hexToRgba(lane.color, 0.42 + pulse * 0.36);
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
-    ctx.restore();
+
+    // 3-step sequential traveling chase chevrons along the ribbon (matches baked grooves)
+    for (let c = 0; c < chaseTs.length; c += 1) {
+      const u = chaseTs[c]!;
+      const wave = 0.28 + 0.72 * Math.max(0, Math.sin(tSec * 7.8 - c * 1.15));
+      const pt = evalQuadPoint(
+        lane.startX,
+        lane.startY,
+        lane.ctrlX,
+        lane.ctrlY,
+        lane.endX,
+        lane.endY,
+        u,
+      );
+      const angle = Math.atan2(pt.ty, pt.tx);
+      const w = (lane.startHalfW + (lane.endHalfW - lane.startHalfW) * u) * 0.58;
+
+      if (wave > 0.55) {
+        drawAdditiveGlow(ctx, glowCache, pt.x, pt.y, lane.color, w * 1.7, (wave - 0.35) * 0.26);
+      }
+
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(angle);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.62, -w);
+      ctx.lineTo(w * 0.54, 0);
+      ctx.lineTo(-w * 0.62, w);
+      ctx.strokeStyle = hexToRgba(lane.color, 0.24 + wave * 0.58);
+      ctx.lineWidth = c === 2 ? 2.1 : 1.7;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 
@@ -337,6 +343,7 @@ export function renderDynamicShotLaneHighlights(
  * - Top 3 curved backlit segments: Wave progress (W1 / W2 / W3; warm red-gold pulse on Boss)
  * - Lower-left 3 micro-flame jewel LEDs: Brazier enchantment (0/3; unified pulse when enchanted)
  * - Lower-right 2 metallic keyhole LEDs: Physical Ball Lock count (0/2; blink when gate open)
+ * Smoothly blends ~100ms incandescent afterglow intensity with molded prism ribs.
  * Zero <8px text, zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderCenterDungeonProgressRing(
@@ -412,33 +419,45 @@ export function renderCenterDungeonProgressRing(
     ctx.arc(0, 0, segInnerR, a1, a0, true);
     ctx.closePath();
 
-    if (intensity > 0.2) {
+    // Always paint frosted dark lens base first so thermal afterglow smoothly fades out
+    ctx.fillStyle = 'rgba(22, 17, 32, 0.78)';
+    ctx.fill();
+
+    if (intensity > 0.08) {
       const mx = Math.cos(aMid) * ((segInnerR + segOuterR) * 0.5);
       const my = Math.sin(aMid) * ((segInnerR + segOuterR) * 0.5);
-      const g = ctx.createRadialGradient(mx, my, 0.5, mx, my, 7);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, intensity);
+      const g = ctx.createRadialGradient(mx, my, 0.5, mx, my, 7.5);
       g.addColorStop(0, '#fff9e6');
-      g.addColorStop(0.42, hexToRgba(segColor, 0.78 + intensity * 0.2));
-      g.addColorStop(1, hexToRgba(segColor, 0.32 + intensity * 0.35));
+      g.addColorStop(0.42, hexToRgba(segColor, 0.94));
+      g.addColorStop(1, hexToRgba(segColor, 0.5));
       ctx.fillStyle = g;
       ctx.fill();
-      if (emitLight && intensity > 0.5) {
-        emitLight(cx + mx, cy + my, segColor, 14, 0.06 + intensity * 0.07);
+      ctx.restore();
+      if (emitLight && intensity > 0.35) {
+        emitLight(cx + mx, cy + my, segColor, 14, 0.05 + intensity * 0.07);
       }
-    } else {
-      ctx.fillStyle = 'rgba(26, 20, 36, 0.74)';
-      ctx.fill();
     }
 
-    // Crisp recessed bezel outline + inner prism rib
-    ctx.strokeStyle = isLit ? hexToRgba(segColor, 0.7) : hexToRgba(theme.metalLight, 0.24);
+    // Crisp recessed bezel outline driven smoothly by intensity
+    ctx.strokeStyle =
+      intensity > 0.14
+        ? hexToRgba(segColor, 0.25 + intensity * 0.58)
+        : hexToRgba(theme.metalLight, 0.24);
     ctx.lineWidth = 0.85;
     ctx.stroke();
 
+    // 3 fine molded acrylic prism scatter ribs across each curved lens segment
+    const ribAlpha = 0.08 + intensity * 0.34;
+    ctx.strokeStyle = `rgba(255, 252, 240, ${ribAlpha.toFixed(3)})`;
+    ctx.lineWidth = 0.65;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(aMid) * (segInnerR + 0.8), Math.sin(aMid) * (segInnerR + 0.8));
-    ctx.lineTo(Math.cos(aMid) * (segOuterR - 0.8), Math.sin(aMid) * (segOuterR - 0.8));
-    ctx.strokeStyle = isLit ? 'rgba(255, 255, 255, 0.45)' : 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 0.7;
+    for (let r = 0; r < 3; r += 1) {
+      const ra = a0 + segSpan * (0.24 + r * 0.26);
+      ctx.moveTo(Math.cos(ra) * (segInnerR + 0.7), Math.sin(ra) * (segInnerR + 0.7));
+      ctx.lineTo(Math.cos(ra) * (segOuterR - 0.7), Math.sin(ra) * (segOuterR - 0.7));
+    }
     ctx.stroke();
   }
 
@@ -453,15 +472,8 @@ export function renderCenterDungeonProgressRing(
     const rawTarget = isEnchanted ? 0.7 + enchantPulse * 0.3 : isLit ? 0.92 : 0.08;
     const intensity = sample(`hud-ring-b${i}`, rawTarget);
 
-    if (intensity > 0.32) {
-      const sp = glowCache.getGlowSprite(enchantColor, 10, 0.6);
-      if (sp) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.16 + intensity * 0.22;
-        ctx.drawImage(sp as CanvasImageSource, bx - 10, by - 10, 20, 20);
-        ctx.restore();
-      }
+    if (intensity > 0.16) {
+      drawAdditiveGlow(ctx, glowCache, bx, by, enchantColor, 10, 0.12 + intensity * 0.24);
     }
 
     // Recessed circular bezel housing
@@ -470,16 +482,21 @@ export function renderCenterDungeonProgressRing(
     ctx.fillStyle = '#120c1a';
     ctx.fill();
     ctx.lineWidth = 0.9;
-    ctx.strokeStyle = isLit ? hexToRgba(enchantColor, 0.76) : hexToRgba(theme.metalLight, 0.28);
+    ctx.strokeStyle =
+      intensity > 0.16
+        ? hexToRgba(enchantColor, 0.26 + intensity * 0.6)
+        : hexToRgba(theme.metalLight, 0.28);
     ctx.stroke();
 
-    // Inner lens fill
+    // Inner lens fill (smoothly blends incandescent decay instead of boolean snap)
     ctx.beginPath();
     ctx.arc(bx, by, 3.1, 0, Math.PI * 2);
-    ctx.fillStyle = isLit
-      ? hexToRgba(enchantColor, 0.45 + intensity * 0.5)
-      : 'rgba(32, 26, 44, 0.72)';
+    ctx.fillStyle = 'rgba(28, 22, 40, 0.78)';
     ctx.fill();
+    if (intensity > 0.08) {
+      ctx.fillStyle = hexToRgba(enchantColor, Math.min(0.95, intensity * 0.92));
+      ctx.fill();
+    }
 
     // Micro flame droplet symbol inside each bead
     ctx.beginPath();
@@ -487,7 +504,10 @@ export function renderCenterDungeonProgressRing(
     ctx.quadraticCurveTo(bx + 1.7, by + 0.8, bx, by - 2.1);
     ctx.quadraticCurveTo(bx - 1.7, by + 0.8, bx, by + 1.8);
     ctx.closePath();
-    ctx.fillStyle = isLit ? '#fff9e6' : 'rgba(200, 190, 215, 0.22)';
+    ctx.fillStyle =
+      intensity > 0.35
+        ? `rgba(255, 249, 230, ${(0.35 + intensity * 0.65).toFixed(3)})`
+        : 'rgba(200, 190, 215, 0.22)';
     ctx.fill();
   }
 
@@ -509,15 +529,8 @@ export function renderCenterDungeonProgressRing(
     const intensity = sample(`hud-ring-v${i}`, rawTarget);
     const lockColor = vaultMultiball ? '#6ec8ff' : '#ffd166';
 
-    if (intensity > 0.3) {
-      const sp = glowCache.getGlowSprite(lockColor, 11, 0.6);
-      if (sp) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.15 + intensity * 0.24;
-        ctx.drawImage(sp as CanvasImageSource, lx - 11, ly - 11, 22, 22);
-        ctx.restore();
-      }
+    if (intensity > 0.16) {
+      drawAdditiveGlow(ctx, glowCache, lx, ly, lockColor, 11, 0.12 + intensity * 0.25);
     }
 
     // Metallic octagonal/circular lock housing
@@ -527,20 +540,23 @@ export function renderCenterDungeonProgressRing(
     ctx.fill();
     ctx.lineWidth = 1.05;
     ctx.strokeStyle =
-      isSolidLit || isBlinkingReady
-        ? hexToRgba(lockColor, 0.5 + intensity * 0.45)
+      intensity > 0.16
+        ? hexToRgba(lockColor, 0.28 + intensity * 0.62)
         : hexToRgba(theme.metalLight, 0.32);
     ctx.stroke();
 
-    // Inner backlit plate
+    // Inner backlit plate (smooth thermal decay)
     ctx.beginPath();
     ctx.arc(lx, ly, 3.25, 0, Math.PI * 2);
-    ctx.fillStyle =
-      intensity > 0.2 ? hexToRgba(lockColor, 0.32 + intensity * 0.62) : 'rgba(34, 28, 46, 0.72)';
+    ctx.fillStyle = 'rgba(30, 24, 42, 0.78)';
     ctx.fill();
+    if (intensity > 0.08) {
+      ctx.fillStyle = hexToRgba(lockColor, Math.min(0.95, intensity * 0.92));
+      ctx.fill();
+    }
 
     // Crisp keyhole glyph (circle + vertical slot)
-    ctx.fillStyle = intensity > 0.35 ? '#1e1226' : 'rgba(190, 182, 204, 0.28)';
+    ctx.fillStyle = intensity > 0.38 ? '#1e1226' : 'rgba(190, 182, 204, 0.3)';
     ctx.beginPath();
     ctx.arc(lx, ly - 0.7, 1.05, 0, Math.PI * 2);
     ctx.fill();
@@ -551,9 +567,13 @@ export function renderCenterDungeonProgressRing(
 }
 
 /**
- * Draws the baked static 2.5D miniature Camp Landmark (pitched canopy tent + lantern sign post)
- * outside `layout.campHole` on the safe upper-right flank (zero collision, zero playfield occlusion).
- * Styled per table (Bronze Forest / Titanium Ice / Brass Starlight / Carbon-Steel Forge).
+ * Draws a 4-table themed baked static 2.5D miniature Camp Landmark outside `layout.campHole`
+ * on the safe upper-right flank (zero collision, zero playfield occlusion):
+ * - Table 1: Forest campfire canopy tent + warm camp lantern
+ * - Table 2: Faceted titanium crystal beacon shrine + ice-prism lamp
+ * - Table 3: Gilded brass astrolabe waypost + starlight orb
+ * - Table 4: Forged carbon-steel & bronze-riveted hearth plaque + warm forge lantern
+ * Keeps the lantern beacon anchored at local (-9.6, 1.2) -> world (campHole.x + 15.4, campHole.y - 16.8).
  */
 export function drawCampLandmarkStatic(
   ctx: CanvasRenderingContext2D,
@@ -561,41 +581,17 @@ export function drawCampLandmarkStatic(
   theme: TableArtTheme,
 ): void {
   if (!layout.isTwinDeck || !layout.campHole) return;
-  const cx = layout.campHole.x + 25; // 293 (safely inside x=318 wall & clear of r=16 hole edge at 284)
-  const cy = layout.campHole.y - 18; // 938 (102u below right rail y=836, 60u above right targets y=998)
-
-  const roofLight =
-    layout.tableNumber === 2
-      ? '#d8ecfa'
-      : layout.tableNumber === 3
-        ? '#f2d98d'
-        : layout.tableNumber === 4
-          ? '#737987'
-          : '#d6a469';
-  const roofDark =
-    layout.tableNumber === 2
-      ? '#496482'
-      : layout.tableNumber === 3
-        ? '#5b3f82'
-        : layout.tableNumber === 4
-          ? '#2a2e38'
-          : '#6b4726';
-  const trimColor =
-    layout.tableNumber === 2
-      ? '#6ec8ff'
-      : layout.tableNumber === 3
-        ? '#c490ff'
-        : layout.tableNumber === 4
-          ? '#ff8c2e'
-          : '#5bd1a4';
+  const cx = layout.campHole.x + 25;
+  const cy = layout.campHole.y - 18;
+  const rivet = getTableRivetColors(theme);
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Southeast contact shadow under the miniature tent & lantern post (top-left 35deg light)
+  // Southeast contact shadow under the miniature landmark (top-left 35deg light)
   drawContactShadowEllipse(ctx, 0, 1, 13.5, 9.5, 0.34);
 
-  // Wooden/metallic base platform pad
+  // Base platform pad
   ctx.fillStyle = '#181120';
   ctx.beginPath();
   ctx.roundRect(-12, -8, 24, 17, 4);
@@ -604,54 +600,164 @@ export function drawCampLandmarkStatic(
   ctx.lineWidth = 0.9;
   ctx.stroke();
 
-  // Left roof slope (lit by top-left 35deg directional light)
-  ctx.beginPath();
-  ctx.moveTo(0, -10.5);
-  ctx.lineTo(-11.5, 5.5);
-  ctx.lineTo(0, 7.2);
-  ctx.closePath();
-  const leftSlopeGrad = ctx.createLinearGradient(-11, -10, 0, 7);
-  leftSlopeGrad.addColorStop(0, roofLight);
-  leftSlopeGrad.addColorStop(1, theme.metalMid);
-  ctx.fillStyle = leftSlopeGrad;
-  ctx.fill();
+  if (layout.tableNumber === 2) {
+    // Table 2: Faceted titanium crystal camp beacon shrine
+    const spireGrad = ctx.createLinearGradient(-8, -11, 8, 6);
+    spireGrad.addColorStop(0, '#eef9ff');
+    spireGrad.addColorStop(0.45, '#6ec8ff');
+    spireGrad.addColorStop(1, '#204e7c');
+    ctx.beginPath();
+    ctx.moveTo(0, -11.5);
+    ctx.lineTo(7.5, -1.5);
+    ctx.lineTo(5.2, 6.4);
+    ctx.lineTo(-5.2, 6.4);
+    ctx.lineTo(-7.5, -1.5);
+    ctx.closePath();
+    ctx.fillStyle = spireGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#16273d';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
 
-  // Right roof slope (shaded side)
-  ctx.beginPath();
-  ctx.moveTo(0, -10.5);
-  ctx.lineTo(11.5, 5.5);
-  ctx.lineTo(0, 7.2);
-  ctx.closePath();
-  const rightSlopeGrad = ctx.createLinearGradient(0, -10, 11.5, 6);
-  rightSlopeGrad.addColorStop(0, roofDark);
-  rightSlopeGrad.addColorStop(1, '#1a1322');
-  ctx.fillStyle = rightSlopeGrad;
-  ctx.fill();
+    // Central crystal facet ridge + icy top-left specular face
+    ctx.beginPath();
+    ctx.moveTo(0, -11.2);
+    ctx.lineTo(-7.2, -1.5);
+    ctx.lineTo(0, 6.2);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(235, 250, 255, 0.35)';
+    ctx.fill();
 
-  // Tent entrance doorway triangle facing toward campHole (lower-left)
-  ctx.beginPath();
-  ctx.moveTo(-2.5, 6.8);
-  ctx.lineTo(-6.2, 6.1);
-  ctx.lineTo(-4.2, 0.4);
-  ctx.closePath();
-  ctx.fillStyle = '#2d150c';
-  ctx.fill();
+    // Side crystal shards
+    ctx.fillStyle = '#8fd8ff';
+    ctx.beginPath();
+    ctx.moveTo(9.8, 5.8);
+    ctx.lineTo(6.2, 5.8);
+    ctx.lineTo(8.4, -4.5);
+    ctx.closePath();
+    ctx.fill();
+    drawMetalRivet(ctx, 0, 5.4, 1.45, rivet.light, rivet.dark, rivet.highlight);
+  } else if (layout.tableNumber === 3) {
+    // Table 3: Gilded brass astrolabe waypost
+    ctx.strokeStyle = theme.metalMid;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(0, -1.2, 8.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = theme.metalHighlight;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.arc(0, -1.2, 8.2, Math.PI * 0.9, Math.PI * 1.65);
+    ctx.stroke();
 
-  // Theme accent pennant trim along tent eaves & crisp ridge specular
-  ctx.strokeStyle = hexToRgba(trimColor, 0.72);
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(-11, 5.1);
-  ctx.lineTo(0, 6.9);
-  ctx.lineTo(11, 5.1);
-  ctx.stroke();
+    // Tilted equatorial brass band
+    ctx.save();
+    ctx.translate(0, -1.2);
+    ctx.rotate(-0.42);
+    ctx.strokeStyle = '#e2c06b';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9.2, 3.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
 
-  ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.72);
-  ctx.lineWidth = 1.05;
-  ctx.beginPath();
-  ctx.moveTo(0, -10.2);
-  ctx.lineTo(0, 6.8);
-  ctx.stroke();
+    // Glowing violet-gold center star core
+    ctx.beginPath();
+    ctx.arc(0, -1.2, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff1c9';
+    ctx.fill();
+    ctx.strokeStyle = '#c490ff';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    drawMetalRivet(ctx, 0, -9.6, 1.45, rivet.light, rivet.dark, rivet.highlight);
+  } else if (layout.tableNumber === 4) {
+    // Table 4: Forged carbon-steel & antique-bronze riveted hearth plaque
+    const plateGrad = ctx.createLinearGradient(-10, -8, 10, 7);
+    plateGrad.addColorStop(0, '#6a707d');
+    plateGrad.addColorStop(0.5, '#3b3f48');
+    plateGrad.addColorStop(1, '#1a1c22');
+    ctx.beginPath();
+    ctx.roundRect(-9.8, -7.2, 19.6, 14.4, 2.8);
+    ctx.fillStyle = plateGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#121318';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Recessed warm forge hearth louver slots glowing molten amber
+    ctx.fillStyle = '#140b09';
+    ctx.beginPath();
+    ctx.roundRect(-6.2, -3.4, 12.4, 7.6, 1.8);
+    ctx.fill();
+    ctx.strokeStyle = '#ff8c2e';
+    ctx.lineWidth = 1.1;
+    for (const ly of [-1.4, 0.5, 2.4] as const) {
+      ctx.beginPath();
+      ctx.moveTo(-4.8, ly);
+      ctx.lineTo(4.8, ly);
+      ctx.stroke();
+    }
+
+    // 4 antique bronze corner rivets
+    for (const [rx, ry] of [
+      [-7.6, -5.0],
+      [7.6, -5.0],
+      [-7.6, 5.0],
+      [7.6, 5.0],
+    ] as const) {
+      drawMetalRivet(ctx, rx, ry, 1.35, rivet.light, rivet.dark, rivet.highlight);
+    }
+  } else {
+    // Table 1: Forest campfire canopy tent
+    ctx.beginPath();
+    ctx.moveTo(0, -10.5);
+    ctx.lineTo(-11.5, 5.5);
+    ctx.lineTo(0, 7.2);
+    ctx.closePath();
+    const leftSlopeGrad = ctx.createLinearGradient(-11, -10, 0, 7);
+    leftSlopeGrad.addColorStop(0, '#d6a469');
+    leftSlopeGrad.addColorStop(1, theme.metalMid);
+    ctx.fillStyle = leftSlopeGrad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, -10.5);
+    ctx.lineTo(11.5, 5.5);
+    ctx.lineTo(0, 7.2);
+    ctx.closePath();
+    const rightSlopeGrad = ctx.createLinearGradient(0, -10, 11.5, 6);
+    rightSlopeGrad.addColorStop(0, '#6b4726');
+    rightSlopeGrad.addColorStop(1, '#1a1322');
+    ctx.fillStyle = rightSlopeGrad;
+    ctx.fill();
+
+    // Tent entrance doorway triangle facing toward campHole (lower-left)
+    ctx.beginPath();
+    ctx.moveTo(-2.5, 6.8);
+    ctx.lineTo(-6.2, 6.1);
+    ctx.lineTo(-4.2, 0.4);
+    ctx.closePath();
+    ctx.fillStyle = '#2d150c';
+    ctx.fill();
+
+    // Emerald pennant trim along tent eaves & ridge specular
+    ctx.strokeStyle = hexToRgba('#5bd1a4', 0.72);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-11, 5.1);
+    ctx.lineTo(0, 6.9);
+    ctx.lineTo(11, 5.1);
+    ctx.stroke();
+
+    ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.72);
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(0, -10.2);
+    ctx.lineTo(0, 6.8);
+    ctx.stroke();
+
+    drawMetalRivet(ctx, 0, -10.2, 1.5, rivet.light, rivet.dark, rivet.highlight, false);
+  }
 
   // Miniature warm camp lantern post anchored at lower-left corner near the hole rim
   ctx.fillStyle = theme.metalDark;
@@ -665,18 +771,6 @@ export function drawCampLandmarkStatic(
   ctx.strokeStyle = '#2a1810';
   ctx.lineWidth = 0.7;
   ctx.stroke();
-
-  // Tiny metallic ridge finial rivet
-  drawMetalRivet(
-    ctx,
-    0,
-    -10.2,
-    1.5,
-    theme.metalLight,
-    theme.metalDark,
-    theme.metalHighlight,
-    false,
-  );
 
   ctx.restore();
 }

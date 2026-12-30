@@ -6,7 +6,13 @@ import {
 } from '../../upperBallista';
 import type { UpperSaucerDef, UpperSaucerState } from '../../upperSaucer';
 import { drawAdditiveGlow, type OffscreenGlowCache } from '../offscreenCache';
-import { drawMetalRivet, drawSolidProgressArc, hexToRgba } from '../playfieldInserts';
+import {
+  drawMetalRivet,
+  drawSolidProgressArc,
+  getTableArtTheme,
+  getTableRivetColors,
+  hexToRgba,
+} from '../playfieldInserts';
 
 interface UpperGimmickPalette {
   readonly dark: string;
@@ -87,6 +93,7 @@ export function renderUpperBallistaStatic(
   tableNumber: TableNumber,
 ): void {
   const pal = getUpperGimmickPalette(tableNumber);
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
   const { pos, sweepMinAngle, sweepMaxAngle, side } = def;
   const wallX = side === 'right' ? pos.x + 17.5 : pos.x - 17.5;
   const railR = 17.5;
@@ -142,10 +149,13 @@ export function renderUpperBallistaStatic(
   ctx.lineWidth = 1.1;
   ctx.stroke();
 
-  // 4 metallic mounting rivets
-  const rivetX = side === 'right' ? pos.x + 12.5 : pos.x - 12.5;
-  drawMetalRivet(ctx, rivetX, pos.y - 13.5, 1.8, pal.light, pal.dark);
-  drawMetalRivet(ctx, rivetX, pos.y + 13.5, 1.8, pal.light, pal.dark);
+  // 4 metallic mounting rivets (antique bronze on Table 4)
+  const rivetOuterX = side === 'right' ? pos.x + 13.8 : pos.x - 13.8;
+  const rivetInnerX = side === 'right' ? pos.x + 8.4 : pos.x - 8.4;
+  drawMetalRivet(ctx, rivetOuterX, pos.y - 13.5, 1.75, rivet.light, rivet.dark, rivet.highlight);
+  drawMetalRivet(ctx, rivetOuterX, pos.y + 13.5, 1.75, rivet.light, rivet.dark, rivet.highlight);
+  drawMetalRivet(ctx, rivetInnerX, pos.y - 11.5, 1.45, rivet.light, rivet.dark, rivet.highlight);
+  drawMetalRivet(ctx, rivetInnerX, pos.y + 11.5, 1.45, rivet.light, rivet.dark, rivet.highlight);
 
   // 3. Recessed circular turret socket under breech pivot
   ctx.beginPath();
@@ -176,7 +186,7 @@ export function renderUpperBallistaStatic(
 
 /**
  * Dynamic 2.5D rotating Sweeping Ballista: bow arms, drawn string with recoil snap,
- * non-dashed chevron aiming guide, solid countdown arc, and restrained additive glow.
+ * non-dashed solid micro-triangle aiming guide, solid countdown arc, and restrained additive glow.
  */
 export function renderUpperBallistaDynamic(
   ctx: CanvasRenderingContext2D,
@@ -187,6 +197,7 @@ export function renderUpperBallistaDynamic(
   glowCache: OffscreenGlowCache,
 ): void {
   const pal = getUpperGimmickPalette(tableNumber);
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
   const { pos } = def;
   const loaded = state.capturedBallId !== null;
   const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 7.5);
@@ -214,12 +225,12 @@ export function renderUpperBallistaDynamic(
   if (loaded) {
     const remaining = Math.max(0, Math.min(1, 1 - state.aimTimer / BALLISTA_MAX_AIM_SECONDS));
     const arcColor = remaining < 0.28 ? '#ffbe55' : pal.accentBright;
-    drawSolidProgressArc(ctx, 0, 0, 14.8, remaining, arcColor, 2.3);
+    drawSolidProgressArc(ctx, 0, 0, 14.8, remaining, arcColor, 2.4, 'rgba(10, 8, 12, 0.84)', 3.8);
   }
 
   ctx.rotate(state.angle);
 
-  // 3. Aiming guidance while loaded: translucent cone + 3 solid tapering chevron arrows (ZERO setLineDash!)
+  // 3. Aiming guidance while loaded: translucent cone + 3 solid tapering micro-triangles (ZERO setLineDash!)
   if (loaded) {
     const coneGrad = ctx.createLinearGradient(14, 0, 118, 0);
     coneGrad.addColorStop(0, hexToRgba(pal.accentBright, 0.26));
@@ -234,20 +245,23 @@ export function renderUpperBallistaDynamic(
     ctx.fillStyle = coneGrad;
     ctx.fill();
 
-    // 3 solid gliding chevron arrowheads fading cleanly with distance
+    // 3 solid gliding micro-triangles fading cleanly with distance
     const glide = (elapsedSeconds * 1.9) % 1;
     for (let i = 0; i < 3; i += 1) {
       const dist = 26 + i * 26 + glide * 10;
-      const alpha = Math.max(0.14, 0.86 - i * 0.24 - glide * 0.12);
-      const halfW = 5.4 - i * 0.9;
+      const alpha = Math.max(0.16, 0.88 - i * 0.24 - glide * 0.12);
+      const halfW = 4.6 - i * 0.75;
+      const triLen = 7.4 - i * 1.0;
       ctx.beginPath();
-      ctx.moveTo(dist + 6.5, 0);
-      ctx.lineTo(dist - 2.5, -halfW);
-      ctx.lineTo(dist, 0);
-      ctx.lineTo(dist - 2.5, halfW);
+      ctx.moveTo(dist + triLen * 0.65, 0);
+      ctx.lineTo(dist - triLen * 0.45, -halfW);
+      ctx.lineTo(dist - triLen * 0.45, halfW);
       ctx.closePath();
       ctx.fillStyle = hexToRgba(pal.accentBright, alpha);
       ctx.fill();
+      ctx.strokeStyle = `rgba(10, 8, 12, ${(alpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
     }
   }
 
@@ -315,8 +329,8 @@ export function renderUpperBallistaDynamic(
   ctx.fillStyle = loaded ? hexToRgba(pal.accent, 0.72) : pal.wellFloor;
   ctx.fill();
 
-  // Pivot cap rivet
-  drawMetalRivet(ctx, -1 - recoilPx * 0.4, 0, 2.6, pal.light, pal.dark);
+  // Pivot cap rivet (antique bronze on Table 4)
+  drawMetalRivet(ctx, -1 - recoilPx * 0.4, 0, 2.6, rivet.light, rivet.dark, rivet.highlight);
 
   ctx.restore();
 }
@@ -332,6 +346,7 @@ export function renderUpperSaucerStatic(
   tableNumber: TableNumber,
 ): void {
   const pal = getUpperGimmickPalette(tableNumber);
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
   const { pos, outerRadius, scoopRadius, ejectAngles } = def;
 
   ctx.save();
@@ -398,7 +413,7 @@ export function renderUpperSaucerStatic(
     ctx.strokeStyle = hexToRgba(pal.light, 0.22);
     ctx.lineWidth = 0.7;
     ctx.stroke();
-    drawMetalRivet(ctx, outerRadius - 0.5, 0, 1.35, pal.light, pal.dark);
+    drawMetalRivet(ctx, outerRadius - 0.5, 0, 1.35, rivet.light, rivet.dark, rivet.highlight);
     ctx.restore();
   }
 
@@ -409,7 +424,7 @@ export function renderUpperSaucerStatic(
  * Dynamic Upper Kickout Saucer layer:
  * - Idle subtle energy core pulse
  * - 0.40s capture hold: converging 4-claw clamp animation, solid charge ring, additive bright core
- * - Eject burst: concentric theme-colored ripple ring & directional micro-sparks
+ * - Eject burst: dual concentric theme-colored ripples & sharp directional exit sparks
  * Zero shadowBlur / ctx.filter / setLineDash.
  */
 export function renderUpperSaucerDynamic(
@@ -481,29 +496,52 @@ export function renderUpperSaucerDynamic(
 
   // 4. Solid charging progress ring around saucer rim during 0.40s hold
   if (capturing) {
-    drawSolidProgressArc(ctx, 0, 0, outerRadius + 3.4, holdProgress, pal.accentBright, 2.6);
+    drawSolidProgressArc(
+      ctx,
+      0,
+      0,
+      outerRadius + 3.4,
+      holdProgress,
+      pal.accentBright,
+      2.6,
+      'rgba(10, 8, 12, 0.84)',
+      4.0,
+    );
   }
 
-  // 5. Eject shockwave concentric ring + directional sparks on kickAnim
+  // 5. Eject shockwave dual concentric ripples + sharp directional spark streaks on kickAnim
   if (state.kickAnim > 0.02) {
     const t = 1 - state.kickAnim;
-    const waveR = scoopRadius + t * 34;
+    const waveR1 = scoopRadius + t * 34;
+    const waveR2 = scoopRadius + Math.max(0, t - 0.14) * 24;
     ctx.beginPath();
-    ctx.arc(0, 0, waveR, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(pal.accentBright, state.kickAnim * 0.82);
+    ctx.arc(0, 0, waveR1, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(pal.accentBright, state.kickAnim * 0.84);
     ctx.lineWidth = 1.6 + state.kickAnim * 2.0;
     ctx.stroke();
 
-    // Directional micro-sparks along lastEjectAngle
-    for (let s = -1; s <= 1; s += 1) {
-      const a = state.lastEjectAngle + s * 0.22;
-      const dist = scoopRadius + 6 + t * 28;
-      const sx = Math.cos(a) * dist;
-      const sy = Math.sin(a) * dist;
+    if (t > 0.14) {
       ctx.beginPath();
-      ctx.arc(sx, sy, 1.6 + state.kickAnim * 1.4, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(pal.accentBright, state.kickAnim * 0.9);
-      ctx.fill();
+      ctx.arc(0, 0, waveR2, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(pal.accent, state.kickAnim * 0.62);
+      ctx.lineWidth = 1.2 + state.kickAnim * 1.1;
+      ctx.stroke();
+    }
+
+    // Sharp directional exit spark streaks along lastEjectAngle
+    ctx.lineCap = 'round';
+    for (let s = -2; s <= 2; s += 1) {
+      const a = state.lastEjectAngle + s * 0.17;
+      const dist = scoopRadius + 6 + t * (28 + (s % 2 === 0 ? 6 : 0));
+      const len = 5.5 + state.kickAnim * 5.0;
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
+      ctx.beginPath();
+      ctx.moveTo(c * dist, sn * dist);
+      ctx.lineTo(c * (dist + len), sn * (dist + len));
+      ctx.strokeStyle = hexToRgba(s === 0 ? '#fff9e6' : pal.accentBright, state.kickAnim * 0.92);
+      ctx.lineWidth = s === 0 ? 2.1 : 1.45;
+      ctx.stroke();
     }
   }
 

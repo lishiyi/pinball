@@ -14,6 +14,7 @@ import {
   drawMetalRivet,
   drawPlayfieldInsert,
   getTableArtTheme,
+  getTableRivetColors,
   hexToRgba,
   SHADOW_COLOR,
   SHADOW_OFFSET_X,
@@ -1014,14 +1015,41 @@ function drawApronAndLaunchLane(
   const laneW = ll.rightX - ll.dividerX;
 
   ctx.save();
+  const rivet = getTableRivetColors(theme);
+  const apronPal =
+    layout.tableNumber === 1
+      ? { laneMid: '#18241d', laneEdge: '#0b120e', top: '#253328', mid: '#17211a', bot: '#0c120e' }
+      : layout.tableNumber === 2
+        ? {
+            laneMid: '#122030',
+            laneEdge: '#08101a',
+            top: '#203145',
+            mid: '#142030',
+            bot: '#0a111a',
+          }
+        : layout.tableNumber === 3
+          ? {
+              laneMid: '#1d152e',
+              laneEdge: '#0b0814',
+              top: '#2d2142',
+              mid: '#1b1429',
+              bot: '#0e0a17',
+            }
+          : {
+              laneMid: '#201918',
+              laneEdge: '#0e0a0a',
+              top: '#30282a',
+              mid: '#1e191b',
+              bot: '#100d0e',
+            };
 
   // --- Launch Lane recessed grooved track ---
   const laneGrad = ctx.createLinearGradient(ll.dividerX, 0, ll.rightX, 0);
-  laneGrad.addColorStop(0, '#09060e');
-  laneGrad.addColorStop(0.22, '#171222');
-  laneGrad.addColorStop(0.5, '#1d172a');
-  laneGrad.addColorStop(0.82, '#130e1c');
-  laneGrad.addColorStop(1, '#08050d');
+  laneGrad.addColorStop(0, apronPal.laneEdge);
+  laneGrad.addColorStop(0.22, apronPal.mid);
+  laneGrad.addColorStop(0.5, apronPal.laneMid);
+  laneGrad.addColorStop(0.82, apronPal.mid);
+  laneGrad.addColorStop(1, apronPal.laneEdge);
   ctx.fillStyle = laneGrad;
   ctx.fillRect(ll.dividerX, ll.gateTopY, laneW, ll.floorY - ll.gateTopY);
 
@@ -1081,7 +1109,7 @@ function drawApronAndLaunchLane(
   ctx.fillStyle = floorGrad;
   ctx.fillRect(ll.dividerX, ll.floorY, laneW, h - ll.floorY);
 
-  // --- Bottom Cabinet Apron (solid beveled plates flanking the drain) ---
+  // --- Bottom Cabinet Apron (4-table skinned solid beveled plates flanking the drain) ---
   if (layout.isTwinDeck) {
     // Left Apron polygon: strictly outside wall-lower-left-outlane (14,1172) -> (66,1254)
     const leftApron = [
@@ -1105,9 +1133,9 @@ function drawApronAndLaunchLane(
           ? ctx.createLinearGradient(0, 1172, 66, h)
           : ctx.createLinearGradient(266, 1172, ll.dividerX, h);
       grad.addColorStop(0, theme.metalLight);
-      grad.addColorStop(0.18, '#2d2336');
-      grad.addColorStop(0.55, '#1b1424');
-      grad.addColorStop(1, '#0e0a14');
+      grad.addColorStop(0.18, apronPal.top);
+      grad.addColorStop(0.55, apronPal.mid);
+      grad.addColorStop(1, apronPal.bot);
 
       ctx.beginPath();
       ctx.moveTo(poly[0]!.x, poly[0]!.y);
@@ -1139,51 +1167,15 @@ function drawApronAndLaunchLane(
         ctx.lineTo(276, 1264);
       }
       ctx.lineWidth = 1.4;
-      ctx.strokeStyle = hexToRgba(theme.accent, 0.45);
+      ctx.strokeStyle = hexToRgba(theme.accent, 0.48);
       ctx.stroke();
     }
 
-    // Slotted corner mounting screws on both apron plates
-    drawMetalRivet(
-      ctx,
-      18,
-      1222,
-      2.5,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-      true,
-    );
-    drawMetalRivet(
-      ctx,
-      44,
-      1264,
-      2.5,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-      true,
-    );
-    drawMetalRivet(
-      ctx,
-      304,
-      1222,
-      2.5,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-      true,
-    );
-    drawMetalRivet(
-      ctx,
-      282,
-      1264,
-      2.5,
-      theme.metalLight,
-      theme.metalDark,
-      theme.metalHighlight,
-      true,
-    );
+    // Slotted corner mounting screws on both apron plates (antique bronze on Table 4)
+    drawMetalRivet(ctx, 18, 1222, 2.5, rivet.light, rivet.dark, rivet.highlight, true);
+    drawMetalRivet(ctx, 44, 1264, 2.5, rivet.light, rivet.dark, rivet.highlight, true);
+    drawMetalRivet(ctx, 304, 1222, 2.5, rivet.light, rivet.dark, rivet.highlight, true);
+    drawMetalRivet(ctx, 282, 1264, 2.5, rivet.light, rivet.dark, rivet.highlight, true);
 
     // Subtle recessed drain trough shadow between left and right apron lips
     const drainGrad = ctx.createLinearGradient(0, h - 22, 0, h);
@@ -1223,15 +1215,15 @@ function drawApronAndLaunchLane(
       ctx.roundRect(slotX - slotW * 0.5, slotTop, slotW, slotH, 3);
       ctx.stroke();
 
-      // Base mounting rivets flanking the solenoid collar
+      // Base mounting rivets flanking the solenoid collar (antique bronze on Table 4)
       drawMetalRivet(
         ctx,
         slotX - 7.5,
         baseY + 7,
         1.7,
-        theme.metalLight,
-        theme.metalDark,
-        theme.metalHighlight,
+        rivet.light,
+        rivet.dark,
+        rivet.highlight,
         false,
       );
       drawMetalRivet(
@@ -1239,9 +1231,9 @@ function drawApronAndLaunchLane(
         slotX + 7.5,
         baseY + 7,
         1.7,
-        theme.metalLight,
-        theme.metalDark,
-        theme.metalHighlight,
+        rivet.light,
+        rivet.dark,
+        rivet.highlight,
         false,
       );
     }
@@ -1592,7 +1584,10 @@ export class TableBackdropCache {
     if (!canvas) return null;
 
     const offCtx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
-    if (!offCtx) return null;
+    if (!offCtx) {
+      releaseCanvasMemory(canvas);
+      return null;
+    }
 
     offCtx.save();
     offCtx.setTransform(qDpr, 0, 0, qDpr, 0, 0);

@@ -52,6 +52,8 @@ export class MicroTextureCache {
       typeof ctx.createImageData !== 'function' ||
       typeof ctx.putImageData !== 'function'
     ) {
+      canvas.width = 0;
+      canvas.height = 0;
       return null;
     }
 
@@ -307,11 +309,32 @@ export function drawInnerCabinetSideBlades(
 
   ctx.save();
 
+  const bladeTint =
+    theme.tableNumber === 1
+      ? { top: 'rgba(22, 26, 18, 0.56)', mid: 'rgba(13, 18, 12, 0.68)', bot: 'rgba(6, 9, 6, 0.84)' }
+      : theme.tableNumber === 2
+        ? {
+            top: 'rgba(14, 24, 38, 0.56)',
+            mid: 'rgba(9, 16, 28, 0.68)',
+            bot: 'rgba(4, 8, 16, 0.84)',
+          }
+        : theme.tableNumber === 3
+          ? {
+              top: 'rgba(20, 14, 34, 0.56)',
+              mid: 'rgba(12, 8, 22, 0.68)',
+              bot: 'rgba(5, 3, 12, 0.84)',
+            }
+          : {
+              top: 'rgba(24, 18, 18, 0.62)',
+              mid: 'rgba(14, 10, 11, 0.74)',
+              bot: 'rgba(6, 4, 5, 0.88)',
+            };
+
   // Left inner cabinet side blade (angled inward recessed box wall)
   const leftBladeGrad = ctx.createLinearGradient(left, 110, left + bladeW, h);
-  leftBladeGrad.addColorStop(0, 'rgba(18, 13, 26, 0.54)');
-  leftBladeGrad.addColorStop(0.5, 'rgba(10, 7, 16, 0.66)');
-  leftBladeGrad.addColorStop(1, 'rgba(4, 2, 8, 0.82)');
+  leftBladeGrad.addColorStop(0, bladeTint.top);
+  leftBladeGrad.addColorStop(0.5, bladeTint.mid);
+  leftBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = leftBladeGrad;
   ctx.beginPath();
   ctx.moveTo(left, 108);
@@ -322,7 +345,7 @@ export function drawInnerCabinetSideBlades(
   ctx.fill();
 
   // Fine inner cabinet top-rim catch-light along left side blade
-  ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.24);
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, theme.tableNumber === 4 ? 0.34 : 0.24);
   ctx.lineWidth = 0.85;
   ctx.beginPath();
   ctx.moveTo(left + 0.5, 110);
@@ -331,9 +354,9 @@ export function drawInnerCabinetSideBlades(
 
   // Right outer cabinet inner side blade (inside right launch lane wall)
   const rightBladeGrad = ctx.createLinearGradient(right - bladeW, 110, right, h);
-  rightBladeGrad.addColorStop(0, 'rgba(14, 10, 22, 0.52)');
-  rightBladeGrad.addColorStop(0.55, 'rgba(8, 6, 14, 0.68)');
-  rightBladeGrad.addColorStop(1, 'rgba(4, 2, 8, 0.84)');
+  rightBladeGrad.addColorStop(0, bladeTint.top);
+  rightBladeGrad.addColorStop(0.55, bladeTint.mid);
+  rightBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = rightBladeGrad;
   ctx.beginPath();
   ctx.moveTo(right, 108);
@@ -345,8 +368,8 @@ export function drawInnerCabinetSideBlades(
 
   // Launch divider inner cheek blade (gives box depth on right side of main playfield)
   const divBladeGrad = ctx.createLinearGradient(divX - 3.6, 150, divX, h);
-  divBladeGrad.addColorStop(0, 'rgba(14, 10, 22, 0.36)');
-  divBladeGrad.addColorStop(1, 'rgba(5, 3, 10, 0.64)');
+  divBladeGrad.addColorStop(0, bladeTint.top);
+  divBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = divBladeGrad;
   ctx.fillRect(divX - 3.6, layout.launchLane.gateBottomY, 3.6, h - layout.launchLane.gateBottomY);
 
