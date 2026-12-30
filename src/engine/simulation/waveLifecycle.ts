@@ -44,6 +44,7 @@ import {
   addCombo,
   addSquadEnergy,
   addTableRankEnergy,
+  buildCameraFocusContext,
   deckFromY,
   getDefaultArcStyle,
   requestDiverterOpen,
@@ -651,6 +652,9 @@ export function resetRoomBall(sim: RoomSimulation): void {
   if (sim.upperBallista && sim.layout.upperBallista) {
     resetUpperBallistaState(sim.upperBallista, sim.layout.upperBallista);
   }
+  sim.upperBallistaPostFireTimer = 0;
+  sim.cameraManualOverrideDeck = null;
+  sim.cameraManualOverrideTimer = 0;
   if (sim.upperSaucer) {
     resetUpperSaucerState(sim.upperSaucer);
   }
@@ -683,7 +687,7 @@ export function setRoomCameraConfig(
   sim.viewportHeight = viewportHeight;
   sim.camera.viewportHeight = viewportHeight;
   sim.camera.mode = cameraMode;
-  updateCameraState(sim.camera, sim.world.balls, 0);
+  updateCameraState(sim.camera, sim.world.balls, 0, buildCameraFocusContext(sim));
 }
 
 export function rotateRollovers(sim: RoomSimulation, direction: -1 | 1): void {

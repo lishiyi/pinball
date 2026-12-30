@@ -1986,6 +1986,9 @@ export class HudEffectsRenderer {
       ctx.restore();
     }
 
+    // Lightweight edge radar for offscreen balls on the opposite deck (zero shadowBlur/setLineDash)
+    this.renderOffscreenBallRadar(ctx, sim);
+
     // Viewport-anchored screen-space floating texts (clamped to current viewport height)
     for (let i = 0; i < this.screenTexts.length; i += 1) {
       const t = this.screenTexts[i]!;
@@ -2004,6 +2007,82 @@ export class HudEffectsRenderer {
       ctx.fillText(t.text, t.x, clampedY);
       ctx.restore();
     }
+  }
+
+  /**
+   * Renders lightweight horizontal edge markers tracking offscreen balls on the opposite deck
+   * during split multiball (zero shadowBlur, zero ctx.filter, zero setLineDash).
+   * - Viewing upper deck: bottom-edge inverted triangles track lower-deck balls; balls entering
+   *   the flipper approach zone (y > 1050) pulse warm amber for blind-flip saves.
+   * - Viewing lower deck: top-edge triangles track upper-deck balls.
+   */
+  private renderOffscreenBallRadar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+    if (!sim.layout.isTwinDeck || sim.camera.mode === 'continuous') return;
+    const w = sim.layout.width;
+    const h = sim.camera.viewportHeight;
+    const viewingUpper = sim.camera.activeDeck === 'upper';
+
+    let offscreenCount = 0;
+    for (let i = 0; i < sim.world.balls.length; i += 1) {
+      const b = sim.world.balls[i]!;
+      if (b.respawnTimer > 0 || b.inLaunchLane) continue;
+      if (viewingUpper ? b.y >= DECK_SPLIT_Y : b.y < DECK_SPLIT_Y) {
+        offscreenCount += 1;
+      }
+    }
+    if (offscreenCount === 0) return;
+
+    const theme = getTableArtTheme(sim.tableNumber);
+    const pulse = 0.78 + 0.22 * Math.sin(sim.elapsedSeconds * 16);
+
+    ctx.save();
+    // Subtle edge track strip
+    ctx.fillStyle = hexToRgba(viewingUpper ? theme.accent : theme.accentBright, 0.2);
+    ctx.fillRect(14, viewingUpper ? h - 3.5 : 1, w - 28, 2.5);
+
+    for (let i = 0; i < sim.world.balls.length; i += 1) {
+      const b = sim.world.balls[i]!;
+      if (b.respawnTimer > 0 || b.inLaunchLane) continue;
+      const isOffscreen = viewingUpper ? b.y >= DECK_SPLIT_Y : b.y < DECK_SPLIT_Y;
+      if (!isOffscreen) continue;
+
+      const bx = Math.max(18, Math.min(w - 18, b.x));
+      const inFlipperZone = viewingUpper && b.y > 1050;
+      const halfW = inFlipperZone ? 7.5 : 5.5;
+
+      if (viewingUpper) {
+        if (inFlipperZone) {
+          ctx.fillStyle = `rgba(255, 190, 85, ${(0.55 * pulse).toFixed(3)})`;
+          ctx.fillRect(bx - 14, h - 4, 28, 3);
+        }
+        ctx.beginPath();
+        ctx.moveTo(bx, h - 1.5);
+        ctx.lineTo(bx - halfW, h - (inFlipperZone ? 11 : 8.5));
+        ctx.lineTo(bx + halfW, h - (inFlipperZone ? 11 : 8.5));
+        ctx.closePath();
+        ctx.fillStyle = inFlipperZone
+          ? `rgba(255, 190, 85, ${pulse.toFixed(3)})`
+          : b.isGhost
+            ? hexToRgba(theme.accentBright, 0.55)
+            : hexToRgba(theme.accentBright, 0.88);
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(18, 10, 26, 0.88)';
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(bx, 1.5);
+        ctx.lineTo(bx - halfW, 8.5);
+        ctx.lineTo(bx + halfW, 8.5);
+        ctx.closePath();
+        ctx.fillStyle = b.isGhost ? hexToRgba(theme.accentBright, 0.52) : hexToRgba('#5bd1a4', 0.9);
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(18, 10, 26, 0.88)';
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   private renderWireframe(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {

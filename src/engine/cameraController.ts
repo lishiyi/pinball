@@ -13,11 +13,15 @@ export const UPPER_ENTER_Y = DECK_SPLIT_Y - DECK_HYSTERESIS; // 604
 export const LOWER_ENTER_Y = DECK_SPLIT_Y + DECK_HYSTERESIS; // 676
 export const MAX_CAMERA_SPEED = 1450;
 export const DECK_SWITCH_COOLDOWN = 0.35;
+export const MULTIBALL_SWITCH_COOLDOWN = 0.85;
+export const MANUAL_DECK_OVERRIDE_SECONDS = 4.5;
+export const UPPER_BALLISTA_POST_FIRE_HOLD = 0.8;
 export const EMERGENCY_LOWER_Y = 760;
 export const EMERGENCY_UPPER_Y = 480;
 export const UPPER_EXIT_MIN_Y = 618; // Past upper flipper tips (~607u) + ball radius (~8.5u): point of no return
 export const LOWER_LEAD_TIME = 0.15;
 export const FAST_DROP_VY = 400;
+export const LAST_BALL_FAST_DROP_VY = 360;
 export const UPPER_APEX_Y = 560;
 export const UPPER_DWELL_SWITCH_SECONDS = 0.28;
 export const CAMERA_GRAVITY = 740;
@@ -29,6 +33,17 @@ export interface CameraBallSample {
   readonly inLaunchLane: boolean;
   readonly atPlungerRest: boolean;
   readonly respawnTimer: number;
+  readonly isGhost?: boolean;
+}
+
+export interface CameraFocusContext {
+  readonly upperAliveEnemies?: number;
+  readonly lowerAliveEnemies?: number;
+  readonly upperBallistaCaptured?: boolean;
+  readonly upperBallistaPostFireTimer?: number;
+  readonly waveTransitionActive?: boolean;
+  readonly manualOverrideDeck?: ActiveDeck | null;
+  readonly manualOverrideTimer?: number;
 }
 
 export interface CameraState {
@@ -124,6 +139,12 @@ function isFastDropLower(ball: CameraBallSample): boolean {
   return vy > FAST_DROP_VY && shouldSwitchLower(ball);
 }
 
+function isLastBallFastDrop(ball: CameraBallSample): boolean {
+  const vy = ball.vy ?? 0;
+  if (vy > LAST_BALL_FAST_DROP_VY && ball.y > LOWER_ENTER_Y) return true;
+  return ball.y >= UPPER_EXIT_MIN_Y && vy > 0 && ball.y + vy * LOWER_LEAD_TIME > DECK_SPLIT_Y;
+}
+
 function canEnterUpperDeck(ball: CameraBallSample): boolean {
   if (ball.y >= UPPER_ENTER_Y || shouldSwitchLower(ball)) return false;
   if (ball.vy === undefined) return true;
@@ -131,14 +152,52 @@ function canEnterUpperDeck(ball: CameraBallSample): boolean {
   return predictedApexY <= UPPER_APEX_Y;
 }
 
+function isBallOnDeck(ball: CameraBallSample, deck: ActiveDeck): boolean {
+  return deck === 'upper' ? ball.y < DECK_SPLIT_Y : ball.y >= DECK_SPLIT_Y;
+}
+
 /**
- * Updates the twin-deck camera with gated predictive lower-deck lead, fast-drop & deep-upper
- * cooldown overrides, upward apex anti-jitter guard, continuous vertical deadzone, and speed-capped SmoothDamp.
+ * Picks the vertical focus anchor for continuous / micro-follow modes.
+ * Upper-deck focus tracks the highest entity ball on the upper deck;
+ * lower-deck focus tracks the deepest entity ball on the lower deck.
+ */
+function pickFocusY(
+  activeDeck: ActiveDeck,
+  decisionBalls: readonly CameraBallSample[],
+  liveBalls: readonly CameraBallSample[],
+): number {
+  const deckDecisionBalls = decisionBalls.filter((b) => isBallOnDeck(b, activeDeck));
+  const pool =
+    deckDecisionBalls.length > 0
+      ? deckDecisionBalls
+      : liveBalls.filter((b) => isBallOnDeck(b, activeDeck));
+  const candidates = pool.length > 0 ? pool : decisionBalls;
+
+  let focusY = candidates[0]!.y;
+  if (activeDeck === 'upper') {
+    for (let i = 1; i < candidates.length; i += 1) {
+      const y = candidates[i]!.y;
+      if (y < focusY) focusY = y;
+    }
+  } else {
+    for (let i = 1; i < candidates.length; i += 1) {
+      const y = candidates[i]!.y;
+      if (y > focusY) focusY = y;
+    }
+  }
+  return focusY;
+}
+
+/**
+ * Updates the twin-deck camera with 4-tier multiball focus priority, ghost-ball filtering,
+ * upper ballista lock, objective-driven deck selection, manual override lock,
+ * anti-jitter cooldowns, and speed-capped SmoothDamp.
  */
 export function updateCameraState(
   camera: CameraState,
   balls: readonly CameraBallSample[],
   dt: number,
+  context?: CameraFocusContext,
 ): void {
   const safeDt = Math.max(0, dt);
   camera.switchCooldown = Math.max(0, camera.switchCooldown - safeDt);
@@ -179,31 +238,54 @@ export function updateCameraState(
     return;
   }
 
+  // T0: Entity (non-ghost) primary ball filter.
+  // Whenever >= 1 real ball is active, ghost balls never steal camera deck priority.
+  const realBalls = liveBalls.filter((b) => !b.isGhost);
+  const decisionBalls = realBalls.length > 0 ? realBalls : liveBalls;
+
+  const manualDeck = context?.manualOverrideDeck ?? null;
+  const manualTimer = context?.manualOverrideTimer ?? 0;
+  const manualLockActive =
+    manualDeck !== null && manualTimer > 0 && liveBalls.some((b) => isBallOnDeck(b, manualDeck));
+
+  const upperBallistaFocus =
+    Boolean(context?.upperBallistaCaptured) || (context?.upperBallistaPostFireTimer ?? 0) > 0;
+  const waveTransitionActive = Boolean(context?.waveTransitionActive);
+
   // If the sole ball is resting on the plunger, stay pinned at bottom (no up-down-up oscillation)
   const singleAtRest = liveBalls.length === 1 && liveBalls[0]!.atPlungerRest;
   if (singleAtRest) {
     camera.activeDeck = 'lower';
     camera.upperDwellTime = 0;
-  } else {
-    const allAboveUpperEnter = liveBalls.every((b) => b.y < UPPER_ENTER_Y && !shouldSwitchLower(b));
-    if (camera.activeDeck === 'lower' && allAboveUpperEnter) {
+  } else if (manualLockActive && manualDeck !== null) {
+    // Priority 0: Explicit player manual deck lock (holds while target deck has at least one live ball)
+    camera.activeDeck = manualDeck;
+    camera.upperDwellTime = 0;
+  } else if (upperBallistaFocus) {
+    // T1: Upper Ballista aiming / 0.8s post-fire observation immediately breaks cooldown
+    if (camera.activeDeck !== 'upper') {
+      camera.activeDeck = 'upper';
+      camera.switchCooldown = DECK_SWITCH_COOLDOWN;
+    }
+    camera.upperDwellTime = 0;
+  } else if (waveTransitionActive) {
+    // Hold current deck steady during wave transition buffer
+    camera.upperDwellTime = 0;
+  } else if (decisionBalls.length === 1) {
+    // Single entity ball: preserve exact single-ball hysteresis, dwell, and emergency-break semantics
+    const ball = decisionBalls[0]!;
+    const aboveUpperEnter = ball.y < UPPER_ENTER_Y && !shouldSwitchLower(ball);
+    if (camera.activeDeck === 'lower' && aboveUpperEnter) {
       camera.upperDwellTime += safeDt;
     } else {
       camera.upperDwellTime = 0;
     }
 
-    // Emergency lower break: if viewing upper deck and any ball is diving fast past upper flippers
-    // or already deep below EMERGENCY_LOWER_Y, immediately override cooldown.
     const emergencyLower =
       camera.activeDeck === 'upper' &&
-      liveBalls.some((b) => b.y > EMERGENCY_LOWER_Y || isFastDropLower(b));
-
-    // Emergency upper break: if viewing lower deck and all live balls are deep inside the upper deck
-    // (e.g. Starlight Warp Vortex teleport or remaining upper ball after lower multiball drains),
-    // immediately override cooldown so the player never stares at an empty lower deck.
+      (ball.y > EMERGENCY_LOWER_Y || isFastDropLower(ball) || isLastBallFastDrop(ball));
     const emergencyUpper =
-      camera.activeDeck === 'lower' &&
-      liveBalls.every((b) => b.y < EMERGENCY_UPPER_Y && !shouldSwitchLower(b));
+      camera.activeDeck === 'lower' && ball.y < EMERGENCY_UPPER_Y && !shouldSwitchLower(ball);
 
     if (emergencyLower) {
       camera.activeDeck = 'lower';
@@ -214,33 +296,86 @@ export function updateCameraState(
       camera.switchCooldown = DECK_SWITCH_COOLDOWN;
       camera.upperDwellTime = 0;
     } else if (camera.switchCooldown <= 0) {
-      // Multi-ball priority: if ANY ball is on/entering the lower deck, lock lower deck to prevent drains
-      const hasLowerBallStrict = liveBalls.some(shouldSwitchLower);
-      const hasLowerBallSoft = liveBalls.some((b) => b.y >= DECK_SPLIT_Y || shouldSwitchLower(b));
-      const allUpper =
-        liveBalls.every(canEnterUpperDeck) ||
-        (allAboveUpperEnter && camera.upperDwellTime >= UPPER_DWELL_SWITCH_SECONDS);
+      const canGoUpper =
+        canEnterUpperDeck(ball) ||
+        (aboveUpperEnter && camera.upperDwellTime >= UPPER_DWELL_SWITCH_SECONDS);
 
       if (camera.activeDeck === 'lower') {
-        if (allUpper) {
+        if (canGoUpper) {
           camera.activeDeck = 'upper';
           camera.switchCooldown = DECK_SWITCH_COOLDOWN;
           camera.upperDwellTime = 0;
         }
-      } else if (hasLowerBallStrict || (liveBalls.length > 1 && hasLowerBallSoft)) {
+      } else if (shouldSwitchLower(ball)) {
         camera.activeDeck = 'lower';
         camera.switchCooldown = DECK_SWITCH_COOLDOWN;
         camera.upperDwellTime = 0;
       }
     }
+  } else {
+    // Multi-ball (>= 2 real balls): T2 objective-driven selection + T3 0.85s anti-jitter & last-ball save
+    const upperRealBalls = decisionBalls.filter((b) => b.y < DECK_SPLIT_Y && !shouldSwitchLower(b));
+    const lowerRealBalls = decisionBalls.filter((b) => b.y >= DECK_SPLIT_Y || shouldSwitchLower(b));
+
+    if (lowerRealBalls.length === 0) {
+      // All real balls are on upper deck
+      const allAboveUpperEnter = decisionBalls.every(
+        (b) => b.y < UPPER_ENTER_Y && !shouldSwitchLower(b),
+      );
+      if (camera.activeDeck === 'lower' && allAboveUpperEnter) {
+        camera.upperDwellTime += safeDt;
+      } else {
+        camera.upperDwellTime = 0;
+      }
+      const emergencyUpper =
+        camera.activeDeck === 'lower' &&
+        decisionBalls.every((b) => b.y < EMERGENCY_UPPER_Y && !shouldSwitchLower(b));
+
+      if (emergencyUpper) {
+        camera.activeDeck = 'upper';
+        camera.switchCooldown = MULTIBALL_SWITCH_COOLDOWN;
+        camera.upperDwellTime = 0;
+      } else if (camera.activeDeck === 'lower' && camera.switchCooldown <= 0) {
+        const allUpper =
+          decisionBalls.every(canEnterUpperDeck) ||
+          (allAboveUpperEnter && camera.upperDwellTime >= UPPER_DWELL_SWITCH_SECONDS);
+        if (allUpper) {
+          camera.activeDeck = 'upper';
+          camera.switchCooldown = MULTIBALL_SWITCH_COOLDOWN;
+          camera.upperDwellTime = 0;
+        }
+      }
+    } else if (upperRealBalls.length === 0) {
+      // Zero real balls remain on upper deck: fast-drop emergency break protects last lower balls
+      camera.upperDwellTime = 0;
+      const emergencyLower =
+        camera.activeDeck === 'upper' &&
+        decisionBalls.some(
+          (b) => b.y > EMERGENCY_LOWER_Y || isFastDropLower(b) || isLastBallFastDrop(b),
+        );
+      if (emergencyLower) {
+        camera.activeDeck = 'lower';
+        camera.switchCooldown = MULTIBALL_SWITCH_COOLDOWN;
+      } else if (camera.activeDeck === 'upper' && camera.switchCooldown <= 0) {
+        camera.activeDeck = 'lower';
+        camera.switchCooldown = MULTIBALL_SWITCH_COOLDOWN;
+      }
+    } else {
+      // Split multiball: real balls occupy both upper and lower decks simultaneously.
+      // T2: If all remaining combat objectives are on upper deck, focus upper; otherwise focus lower.
+      camera.upperDwellTime = 0;
+      const upperAlive = context?.upperAliveEnemies ?? 0;
+      const lowerAlive = context?.lowerAliveEnemies ?? 0;
+      const desiredDeck: ActiveDeck = upperAlive > 0 && lowerAlive === 0 ? 'upper' : 'lower';
+
+      if (camera.activeDeck !== desiredDeck && camera.switchCooldown <= 0) {
+        camera.activeDeck = desiredDeck;
+        camera.switchCooldown = MULTIBALL_SWITCH_COOLDOWN;
+      }
+    }
   }
 
-  // Pick focus ball Y (deepest lower ball when multi-ball or lower deck active, else primary ball)
-  let focusY = liveBalls[0]!.y;
-  for (let i = 1; i < liveBalls.length; i += 1) {
-    const b = liveBalls[i]!;
-    if (b.y > focusY) focusY = b.y;
-  }
+  const focusY = pickFocusY(camera.activeDeck, decisionBalls, liveBalls);
 
   if (camera.mode === 'continuous') {
     // Plan B: smooth continuous follow with ±42u vertical deadzone around viewport center

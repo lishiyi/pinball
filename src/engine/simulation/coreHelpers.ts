@@ -6,7 +6,12 @@ import {
   hasStarElementBonus,
   STAR_ELEMENT_ENERGY_BONUS,
 } from '../../data/creatures';
-import { type ActiveDeck, DECK_SPLIT_Y } from '../cameraController';
+import {
+  type ActiveDeck,
+  type CameraFocusContext,
+  DECK_SPLIT_Y,
+  MANUAL_DECK_OVERRIDE_SECONDS,
+} from '../cameraController';
 import { getSquadBaseAttack } from '../combatPipeline';
 import { grantBottomShield, spawnExtraBall } from '../physics';
 import {
@@ -493,4 +498,47 @@ export function requestDiverterOpen(sim: RoomSimulation, reasonCode: 0 | 1 | 2):
       def.id,
     );
   }
+}
+
+/**
+ * Builds the live twin-deck camera focus context from the current room simulation state.
+ */
+export function buildCameraFocusContext(sim: RoomSimulation): CameraFocusContext {
+  let upperAliveEnemies = 0;
+  let lowerAliveEnemies = 0;
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const e = sim.enemies[i]!;
+    if (!e.alive) continue;
+    if (e.deck === 'upper') upperAliveEnemies += 1;
+    else lowerAliveEnemies += 1;
+  }
+  return {
+    upperAliveEnemies,
+    lowerAliveEnemies,
+    upperBallistaCaptured: Boolean(sim.upperBallista && sim.upperBallista.capturedBallId !== null),
+    upperBallistaPostFireTimer: sim.upperBallistaPostFireTimer,
+    waveTransitionActive: sim.waveTransitionTimer > 0,
+    manualOverrideDeck: sim.cameraManualOverrideDeck,
+    manualOverrideTimer: sim.cameraManualOverrideTimer,
+  };
+}
+
+/**
+ * Player-initiated manual camera deck lock (4.5s) during split multiball.
+ * Refuses to lock onto a deck with zero live balls. Immediately updates `activeDeck`
+ * so HUD and same-deck Leader Ultimates align on the same frame, while letting SmoothDamp
+ * glide `cameraY` at <= MAX_CAMERA_SPEED.
+ */
+export function requestCameraDeckOverride(sim: RoomSimulation, deck: ActiveDeck): boolean {
+  if (sim.status !== 'playing') return false;
+  const hasBallOnDeck = sim.world.balls.some(
+    (b) => b.respawnTimer <= 0 && (deck === 'upper' ? b.y < DECK_SPLIT_Y : b.y >= DECK_SPLIT_Y),
+  );
+  if (!hasBallOnDeck) return false;
+  sim.cameraManualOverrideDeck = deck;
+  sim.cameraManualOverrideTimer = MANUAL_DECK_OVERRIDE_SECONDS;
+  sim.camera.activeDeck = deck;
+  sim.camera.switchCooldown = 0;
+  sim.camera.upperDwellTime = 0;
+  return true;
 }

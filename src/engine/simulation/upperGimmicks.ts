@@ -1,4 +1,4 @@
-import { DECK_SPLIT_Y } from '../cameraController';
+import { DECK_SPLIT_Y, UPPER_BALLISTA_POST_FIRE_HOLD } from '../cameraController';
 import { type BallState, MAX_BALL_SPEED } from '../physics';
 import type { UpperBallistaDef } from '../upperBallista';
 import {
@@ -123,6 +123,16 @@ export function handleUpperBallistaFire(
   autoTimeout: boolean,
 ): void {
   if (sim.status !== 'playing') return;
+  sim.upperBallistaPostFireTimer = UPPER_BALLISTA_POST_FIRE_HOLD;
+  if (sim.cameraManualOverrideDeck === 'upper') {
+    const hasUpperRealBall = sim.world.balls.some(
+      (b) => b.respawnTimer <= 0 && !b.isGhost && b.y < DECK_SPLIT_Y,
+    );
+    if (!hasUpperRealBall) {
+      sim.cameraManualOverrideDeck = null;
+      sim.cameraManualOverrideTimer = 0;
+    }
+  }
   addCombo(sim, 2, { deck: 'upper' });
   sim.totalHits += 1;
   addSquadEnergy(sim, 3);

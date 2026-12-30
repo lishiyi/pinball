@@ -4,6 +4,7 @@ export {
   addTableRankEnergy,
   getActiveBallDecks,
   getEffectiveUltChargeMultiplier,
+  requestCameraDeckOverride,
   triggerMultiball,
 } from './simulation/coreHelpers';
 export { createRoomSimulation, createTableSimulation } from './simulation/createRoomSimulation';

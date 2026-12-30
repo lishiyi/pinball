@@ -31,6 +31,7 @@ import {
   addSquadEnergy,
   addTableRankEnergy,
   applyTeamDamage,
+  buildCameraFocusContext,
   buildSupportPassiveState,
   deckFromY,
   findNextAliveEnemyIndex,
@@ -937,8 +938,34 @@ export function stepRoomFrame(
   sim.prevMainBallAtPlungerRest =
     sim.world.balls.length === 1 && sim.world.ball.atPlungerRest && !sim.world.ball.isGhost;
 
-  // Update twin-deck camera with hysteresis & one-way launch climb
-  updateCameraState(sim.camera, sim.world.balls, simDt);
+  // Decay upper ballista post-fire hold & manual camera deck override timers
+  if (sim.upperBallistaPostFireTimer > 0) {
+    sim.upperBallistaPostFireTimer = Math.max(0, sim.upperBallistaPostFireTimer - simDt);
+  }
+  if (sim.cameraManualOverrideTimer > 0) {
+    sim.cameraManualOverrideTimer = Math.max(0, sim.cameraManualOverrideTimer - simDt);
+    if (sim.cameraManualOverrideTimer === 0) {
+      sim.cameraManualOverrideDeck = null;
+    }
+  }
+  if (sim.cameraManualOverrideDeck !== null) {
+    const targetDeck = sim.cameraManualOverrideDeck;
+    const hasLiveOnTarget = sim.world.balls.some(
+      (b) =>
+        b.respawnTimer <= 0 && (targetDeck === 'upper' ? b.y < DECK_SPLIT_Y : b.y >= DECK_SPLIT_Y),
+    );
+    const ballistaFiredWithoutUpperReal =
+      targetDeck === 'upper' &&
+      sim.upperBallistaPostFireTimer > 0 &&
+      !sim.world.balls.some((b) => b.respawnTimer <= 0 && !b.isGhost && b.y < DECK_SPLIT_Y);
+    if (!hasLiveOnTarget || ballistaFiredWithoutUpperReal) {
+      sim.cameraManualOverrideDeck = null;
+      sim.cameraManualOverrideTimer = 0;
+    }
+  }
+
+  // Update twin-deck camera with 4-tier multiball focus & hysteresis
+  updateCameraState(sim.camera, sim.world.balls, simDt, buildCameraFocusContext(sim));
 
   // Record smooth per-ball trails scaled by Rank (Lv.1: 6, Lv.2-4: 10, Lv.5: 12)
   const maxTrailLen = sim.rankLevel >= RANK_MAX_DMG_LEVEL ? 12 : sim.rankLevel >= 2 ? 10 : 6;

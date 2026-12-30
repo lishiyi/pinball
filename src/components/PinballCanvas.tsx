@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { getExpeditionTable, type TableNumber, type TableStageNumber } from '../data/biomes';
 import { buildTableStageEncounter } from '../data/encounters';
-import type { CameraMode } from '../engine/cameraController';
+import { type ActiveDeck, type CameraMode, DECK_SPLIT_Y } from '../engine/cameraController';
 import { renderPinballFrame } from '../engine/renderer/canvasRenderer';
 import { HudEffectsRenderer } from '../engine/renderer/hudEffectsRenderer';
 import { OffscreenGlowCache } from '../engine/renderer/offscreenCache';
@@ -17,6 +17,7 @@ import {
   type RoomBattleConfig,
   type RoomHudSnapshot,
   type RoomSimulation,
+  requestCameraDeckOverride,
   resetRoomBall,
   setRoomCameraConfig,
   stepRoomFrame,
@@ -84,6 +85,7 @@ export interface PinballCanvasHandle {
   resetBall: () => void;
   nudgeTable: () => boolean;
   triggerSkill: () => boolean;
+  requestCameraDeckOverride: (deck: ActiveDeck) => boolean;
   forceRoomClearForDebug: (capturedIds?: string[]) => void;
   captureCreatureForDebug: (creatureId?: string) => string | null;
   clearCurrentWaveForDebug: () => boolean;
@@ -747,6 +749,27 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             setLocalHud(snap);
             onHudUpdateRef.current(snap);
           }
+        } else if (!e.repeat && e.code === 'Tab') {
+          const sim = simRef.current;
+          if (sim && sim.status === 'playing') {
+            let hasUpper = false;
+            let hasLower = false;
+            for (let i = 0; i < sim.world.balls.length; i += 1) {
+              const b = sim.world.balls[i]!;
+              if (b.respawnTimer > 0) continue;
+              if (b.y < DECK_SPLIT_Y) hasUpper = true;
+              else hasLower = true;
+            }
+            if (hasUpper && hasLower) {
+              e.preventDefault();
+              const targetDeck: ActiveDeck = sim.camera.activeDeck === 'lower' ? 'upper' : 'lower';
+              if (requestCameraDeckOverride(sim, targetDeck)) {
+                const snap = getRoomHudSnapshot(sim);
+                setLocalHud(snap);
+                onHudUpdateRef.current(snap);
+              }
+            }
+          }
         }
       };
       const handleKeyUp = (e: KeyboardEvent) => {
@@ -1169,6 +1192,17 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           if (!sim) return false;
           const ok = triggerSkillPulse(sim);
           sim.eventBus.flush();
+          if (ok) {
+            const snap = getRoomHudSnapshot(sim);
+            setLocalHud(snap);
+            onHudUpdate(snap);
+          }
+          return ok;
+        },
+        requestCameraDeckOverride: (deck: ActiveDeck) => {
+          const sim = simRef.current;
+          if (!sim || pausedRef.current) return false;
+          const ok = requestCameraDeckOverride(sim, deck);
           if (ok) {
             const snap = getRoomHudSnapshot(sim);
             setLocalHud(snap);

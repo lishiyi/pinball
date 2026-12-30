@@ -1,5 +1,5 @@
 import { WAVES_PER_TABLE } from '../../data/biomes';
-import type { ActiveDeck } from '../cameraController';
+import { type ActiveDeck, DECK_SPLIT_Y } from '../cameraController';
 import { getRankProgressFraction } from '../rankSystem';
 import { clamp } from '../vector';
 import { hasLeaderUltimateTarget } from './combatSkills';
@@ -18,14 +18,29 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
   let enemiesRemaining = 0;
   let hasUpperAlive = false;
   let hasLowerAlive = false;
+  let upperEnemyChargingDanger = false;
   let bossEnemy: SimEnemy | null = null;
   for (const enemy of sim.enemies) {
     if (enemy.alive) {
       enemiesRemaining += 1;
-      if (enemy.deck === 'upper') hasUpperAlive = true;
-      else hasLowerAlive = true;
+      if (enemy.deck === 'upper') {
+        hasUpperAlive = true;
+        if (!enemy.broken && enemy.chargeProgress >= DANGER_CHARGE_THRESHOLD) {
+          upperEnemyChargingDanger = true;
+        }
+      } else {
+        hasLowerAlive = true;
+      }
     }
     if (enemy.isBoss) bossEnemy = enemy;
+  }
+  let upperBallCount = 0;
+  let lowerBallCount = 0;
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    if (b.respawnTimer > 0) continue;
+    if (b.y < DECK_SPLIT_Y) upperBallCount += 1;
+    else lowerBallCount += 1;
   }
   const activeBallDecks = getActiveBallDecks(sim);
   const activeEnemy = sim.enemies[sim.activeEnemyIndex];
@@ -168,6 +183,11 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     cameraMode: sim.camera.mode,
     skillShotLaneIndex: sim.skillShotLaneIndex,
     ballCount: sim.world.balls.length,
+    upperBallCount,
+    lowerBallCount,
+    upperBallistaCaptured: Boolean(sim.upperBallista && sim.upperBallista.capturedBallId !== null),
+    upperEnemyChargingDanger,
+    cameraManualOverrideDeck: sim.cameraManualOverrideDeck,
     rankLevel: sim.rankLevel,
     rankEnergy: sim.rankEnergy,
     rankProgress: getRankProgressFraction(sim.rankLevel, sim.rankEnergy),

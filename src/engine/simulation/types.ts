@@ -383,6 +383,11 @@ export interface RoomHudSnapshot {
   cameraMode: CameraMode;
   skillShotLaneIndex: number;
   ballCount: number;
+  upperBallCount: number;
+  lowerBallCount: number;
+  upperBallistaCaptured: boolean;
+  upperEnemyChargingDanger: boolean;
+  cameraManualOverrideDeck: ActiveDeck | null;
   rankLevel: number;
   rankEnergy: number;
   rankProgress: number;
@@ -574,6 +579,9 @@ export interface RoomSimulation extends BotTimerState {
   vaultSurgeBonus: number;
   readonly diverter: DiverterState | null;
   readonly upperBallista: UpperBallistaState | null;
+  upperBallistaPostFireTimer: number;
+  cameraManualOverrideDeck: ActiveDeck | null;
+  cameraManualOverrideTimer: number;
   readonly upperSaucer: UpperSaucerState | null;
   divertedStrikeTimer: number;
   divertedStrikeBoost: number;

@@ -175,6 +175,11 @@ const INITIAL_HUD: RoomHudSnapshot = {
   cameraMode: 'discrete-640',
   skillShotLaneIndex: 1,
   ballCount: 1,
+  upperBallCount: 0,
+  lowerBallCount: 1,
+  upperBallistaCaptured: false,
+  upperEnemyChargingDanger: false,
+  cameraManualOverrideDeck: null,
   rankLevel: 1,
   rankEnergy: 0,
   rankProgress: 0,
@@ -1252,6 +1257,41 @@ export function App() {
               onRerollSeed={handleRerollSeed}
             />
           </Suspense>
+        )}
+
+        {/* Top-center split-multiball deck-switch capsule (strictly below top HUD bar, never in bottom flipper zone) */}
+        {phase === 'battle' && !isPaused && hud.upperBallCount > 0 && hud.lowerBallCount > 0 && (
+          <div
+            data-no-flipper="true"
+            className="pointer-events-auto absolute top-1.5 left-1/2 z-20 -translate-x-1/2"
+          >
+            <button
+              type="button"
+              data-testid="deck-switch-pill"
+              data-no-flipper="true"
+              onClick={() => {
+                const targetDeck = hud.activeDeck === 'lower' ? 'upper' : 'lower';
+                canvasHandleRef.current?.requestCameraDeckOverride(targetDeck);
+              }}
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-tight shadow-md backdrop-blur-[2px] active:scale-95 ${
+                hud.activeDeck === 'lower'
+                  ? 'border-[#5bd1a4]/80 bg-[#16342a]/85 text-[#d8fff0]'
+                  : 'border-[#ffbe55]/80 bg-[#352316]/85 text-[#fff2d2]'
+              }`}
+            >
+              <span>
+                {hud.activeDeck === 'lower'
+                  ? `▲ 切上层 · ${hud.upperBallCount}球`
+                  : `▼ 切下层 · ${hud.lowerBallCount}球`}
+              </span>
+              {hud.activeDeck === 'lower' && hud.upperBallistaCaptured && (
+                <span aria-hidden="true">🏹</span>
+              )}
+              {hud.activeDeck === 'lower' && hud.upperEnemyChargingDanger && (
+                <span aria-hidden="true">⚠️</span>
+              )}
+            </button>
+          </div>
         )}
 
         {phase === 'm0-checklist' && (
