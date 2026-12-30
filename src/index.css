@@ -131,6 +131,15 @@ textarea,
   -webkit-overflow-scrolling: touch;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .sticker-card {
   background-color: var(--poko-cream);
   color: var(--poko-cocoa);
