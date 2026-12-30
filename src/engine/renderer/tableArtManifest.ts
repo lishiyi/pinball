@@ -61,6 +61,16 @@ export const TABLE_ART_MANIFEST: Readonly<Record<TableNumber, TableArtConfig>> =
     lowerDeckExtraScrim: 0.18,
     scrimColor: '#0d090a',
   },
+  5: {
+    tableNumber: 5,
+    artPath: 'tables/table5.webp',
+    naturalWidth: 720,
+    naturalHeight: 2560,
+    artOpacity: 0.9,
+    readabilityScrim: 0.22,
+    lowerDeckExtraScrim: 0.18,
+    scrimColor: '#0a0b12',
+  },
 };
 
 export function getTableArtConfig(tableNumber: TableNumber): TableArtConfig {

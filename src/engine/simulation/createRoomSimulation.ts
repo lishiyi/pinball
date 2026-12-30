@@ -60,6 +60,7 @@ import {
   RANK_MAX_DMG_LEVEL,
 } from '../rankSystem';
 import { buildTwinDeckTableLayout, type TableLayout } from '../tableBuilder';
+import { createInitialBelfryBossState } from './belfryBoss';
 import { createInitialCaptureWindow } from './captureWindow';
 import { buildSupportPassiveState, computeSupportPassiveAggregates } from './coreHelpers';
 import { createMasterMatrixState } from './masterMatrix';
@@ -256,8 +257,12 @@ export function createRoomSimulation(
 ): RoomSimulation {
   const mode: RoomMode = options?.mode ?? 'sandbox';
   const tableNumber: TableNumber = options?.tableNumber ?? ((options?.floor ?? 1) as TableNumber);
+  const isSecretFinal = tableNumber === 5;
   const stage: TableStageNumber =
-    options?.stage ?? (options?.roomType === 'boss' ? 3 : options?.roomType === 'elite' ? 2 : 1);
+    isSecretFinal && mode === 'dungeon'
+      ? 3
+      : (options?.stage ??
+        (options?.roomType === 'boss' ? 3 : options?.roomType === 'elite' ? 2 : 1));
   const roomType = options?.roomType ?? (stage === 3 ? 'boss' : stage === 2 ? 'elite' : 'normal');
   const floor = options?.floor ?? tableNumber;
   const step = options?.step ?? stage;
@@ -460,9 +465,11 @@ export function createRoomSimulation(
   const startHp = rawHp <= 0 ? 0 : Math.min(maxHp, roundToHalfHeart(rawHp, HP_PER_HALF_HEART));
 
   const continuousWaves =
-    mode === 'dungeon' && (options?.stage !== undefined || options?.roomType === undefined);
+    !isSecretFinal &&
+    mode === 'dungeon' &&
+    (options?.stage !== undefined || options?.roomType === undefined);
   const tableVariantBase = options?.tableVariantBase ?? options?.variantIndex ?? seed;
-  const initialWaveIndex = (stage - 1) as 0 | 1 | 2;
+  const initialWaveIndex = (isSecretFinal ? 2 : stage - 1) as 0 | 1 | 2;
   const initialWaveCoinsEarned = Math.max(0, Math.floor(options?.initialWaveCoinsEarned ?? 0));
   const initialChestBonusCoins = Math.max(0, Math.floor(options?.initialChestBonusCoins ?? 0));
   const initialWavesCleared = Math.max(0, Math.floor(options?.initialWavesCleared ?? 0));
@@ -539,6 +546,7 @@ export function createRoomSimulation(
     bellowsBoostTimer: 0,
     guardPostCounterCooldown: 0,
     moltenHammerHitCount: 0,
+    belfryBoss: isSecretFinal ? createInitialBelfryBossState() : null,
     rampComboCount: 0,
     rampComboTimer: 0,
     rampSurgeTimer: 0,

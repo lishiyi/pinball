@@ -1,10 +1,10 @@
 import {
   EXPEDITION_TABLES,
   getExpeditionTable,
+  STANDARD_EXPEDITION_TABLES,
   type TableExpeditionConfig,
   type TableNumber,
   type TableStageNumber,
-  TOTAL_TABLES,
 } from '../data/biomes';
 import { deriveSeed } from './prng';
 
@@ -48,6 +48,34 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
 
 export function getTableStages(tableNumber: TableNumber): readonly StageDescriptor[] {
   const cfg = getExpeditionTable(tableNumber);
+  if (cfg.isSecretFinal) {
+    return [
+      {
+        stage: 1,
+        stageId: 'stage1',
+        title: '一阶段 · 铜钟封印',
+        shortGoal: '击碎下层双锚破甲',
+        targetCount: 1,
+        icon: '🔔',
+      },
+      {
+        stage: 2,
+        stageId: 'stage2',
+        title: '二阶段 · 齿轮接管',
+        shortGoal: '反制诅咒压制领主',
+        targetCount: 1,
+        icon: '⚙️',
+      },
+      {
+        stage: 3,
+        stageId: 'boss',
+        title: `三阶段 · ${cfg.bossName}`,
+        shortGoal: '破招贯穿午夜终结',
+        targetCount: 1,
+        icon: '🕰️',
+      },
+    ];
+  }
   return [
     TABLE1_STAGES[0]!,
     TABLE1_STAGES[1]!,
@@ -94,7 +122,8 @@ export interface ExpeditionTableStatus {
 }
 
 /**
- * Computes display state for all configured expedition tables.
+ * Computes display state for expedition tables.
+ * Keeps the standard 4-table itinerary intact; appends Table 5 only when active or cleared.
  */
 export function buildExpeditionItinerary(
   activeTable: TableNumber,
@@ -102,7 +131,13 @@ export function buildExpeditionItinerary(
   clearedTables: readonly number[],
 ): ExpeditionTableStatus[] {
   const clearedSet = new Set(clearedTables);
-  return EXPEDITION_TABLES.map((config) => {
+  const visibleTables = EXPEDITION_TABLES.filter(
+    (config) =>
+      !config.isSecretFinal ||
+      config.tableNumber === activeTable ||
+      clearedSet.has(config.tableNumber),
+  );
+  return visibleTables.map((config) => {
     if (clearedSet.has(config.tableNumber)) {
       return {
         config,
@@ -125,8 +160,12 @@ export function buildExpeditionItinerary(
   });
 }
 
+/**
+ * Returns the next standard expedition table (1 -> 2 -> 3 -> 4 -> null).
+ * Table 5 (Shadow Belfry) is entered strictly via the post-Table-4 optional secret choice.
+ */
 export function getNextPlayableTable(tableNumber: TableNumber): TableNumber | null {
-  const idx = EXPEDITION_TABLES.findIndex((t) => t.tableNumber === tableNumber);
-  if (idx < 0 || idx + 1 >= TOTAL_TABLES) return null;
-  return EXPEDITION_TABLES[idx + 1]!.tableNumber;
+  const idx = STANDARD_EXPEDITION_TABLES.findIndex((t) => t.tableNumber === tableNumber);
+  if (idx < 0 || idx + 1 >= STANDARD_EXPEDITION_TABLES.length) return null;
+  return STANDARD_EXPEDITION_TABLES[idx + 1]!.tableNumber;
 }

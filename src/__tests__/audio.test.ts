@@ -16,18 +16,24 @@ import {
 } from '../platform/bgmTracks';
 
 describe('procedural 4-voice BGM track library (bgmTracks.ts)', () => {
-  it('defines 4 dungeon tracks (T1-T4) with equal 4-voice arrangements, holds, and multi-section variation', () => {
-    expect(DUNGEON_BGM_TRACKS).toHaveLength(4);
-    expect(ALL_BGM_TRACKS).toHaveLength(5);
+  it('defines 5 dungeon tracks (T1-T5) with equal 4-voice arrangements, holds, and multi-section variation', () => {
+    expect(DUNGEON_BGM_TRACKS).toHaveLength(5);
+    expect(ALL_BGM_TRACKS).toHaveLength(6);
     expect(getBgmThemeForTable(1)).toBe('table1');
     expect(getBgmThemeForTable(2)).toBe('table2');
     expect(getBgmThemeForTable(3)).toBe('table3');
     expect(getBgmThemeForTable(4)).toBe('table4');
+    expect(getBgmThemeForTable(5)).toBe('table5');
     expect(getBgmTrackSpec('camp')).toBe(CAMP_BGM_TRACK);
 
-    // External MP3 manifest registers all 4 dungeon themes + camp with procedural fallback
+    // External MP3 manifest registers all 5 dungeon themes + camp with procedural fallback
     expect(getBgmManifestEntry('table4').assetPath).toBe('audio/table4.mp3');
     expect(BGM_ASSET_MANIFEST.table4.fallback).toBe('procedural');
+    expect(getBgmManifestEntry('table5').assetPath).toBe('audio/table5.mp3');
+    expect(BGM_ASSET_MANIFEST.table5.fallback).toBe('procedural');
+    const t5 = getBgmTrackSpec('table5');
+    expect(t5.bpm).toBe(142);
+    expect(t5.scaleMode).toBe('harmonic_minor');
 
     const bpms = new Set<number>();
     for (const track of DUNGEON_BGM_TRACKS) {
@@ -102,7 +108,7 @@ describe('procedural 4-voice BGM track library (bgmTracks.ts)', () => {
     expect(getScaleDegreeFreq(t4, 1)).toBeCloseTo(349.23, 1);
 
     // Distinct tempo identity per table
-    expect(bpms.size).toBe(4);
+    expect(bpms.size).toBe(5);
 
     // Camp ambient track is softer, slower, and 64-step 4-voice aligned
     expect(CAMP_BGM_TRACK.bpm).toBeLessThan(DUNGEON_BGM_TRACKS[0]!.bpm);
@@ -944,5 +950,13 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
 
     expect(() => engine.setBgmDucked(false)).not.toThrow();
     expect(pauseGain.gain.ops.some((op) => op.startsWith('target:1'))).toBe(true);
+  });
+
+  it('supports Table 5 Shadow Belfry BGM context and bell/breach SFX without throwing', () => {
+    const engine = new AudioEngine();
+    expect(() => engine.setBgmContext({ tableNumber: 5, intensity: 'boss' })).not.toThrow();
+    expect(engine.getStatus().bgmTheme).toBe('table5');
+    expect(() => engine.playBelfryBellToll()).not.toThrow();
+    expect(() => engine.playWeakpointBreach()).not.toThrow();
   });
 });

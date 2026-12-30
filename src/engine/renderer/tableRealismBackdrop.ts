@@ -105,7 +105,7 @@ export class MicroTextureCache {
             g = stone * 0.88;
             b = stone * 1.12;
           }
-        } else {
+        } else if (tableNumber === 4) {
           // Table 4 (Molten Forge): coarse cast-iron / basalt micro-pores + dark brushed iron streaks
           // Luminance strictly suppressed to preserve high contrast for red charge bars & purple curses
           const brushed = tileHash(x >> 2, y, 409);
@@ -114,6 +114,19 @@ export class MicroTextureCache {
           r = base * 0.96;
           g = base * 0.92;
           b = base * 0.9;
+        } else {
+          // Table 5 (Shadow Belfry): dark obsidian slate grain + restrained moonlit silver flecks
+          const slate = 82 + (n1 - 0.5) * 38 + (n2 - 0.5) * 24;
+          const silverFleck = n1 > 0.978 && n2 > 0.5;
+          if (silverFleck) {
+            r = 168;
+            g = 176;
+            b = 204;
+          } else {
+            r = slate * 0.88;
+            g = slate * 0.9;
+            b = slate * 1.08;
+          }
         }
 
         data[idx] = clampByte(r);
@@ -162,6 +175,7 @@ export function applyProceduralMicroTexture(
     2: 0.048,
     3: 0.048,
     4: 0.044,
+    5: 0.044,
   };
 
   ctx.save();

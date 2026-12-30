@@ -18,6 +18,7 @@ import {
   SAVE_STORAGE_KEY,
   SaveManager,
 } from '../game/saveManager';
+import { migrateSave } from '../game/saveMigrations';
 import type { StorageAdapter } from '../game/storageAdapter';
 import { AudioEngine, getBgmThemeForTable } from '../platform/audio';
 import { DUNGEON_BGM_TRACKS, getBgmTrackSpec } from '../platform/bgmTracks';
@@ -237,21 +238,59 @@ describe('M4 offscreen glow cache, jelly motion, and 3 dungeon BGM tracks', () =
     expect(fastBall.sy).toBeLessThan(1);
   });
 
-  it('defines 4 distinct procedural dungeon BGM tracks for Tables 1-4', () => {
-    expect(DUNGEON_BGM_TRACKS).toHaveLength(4);
+  it('defines 5 distinct procedural dungeon BGM tracks for Tables 1-5', () => {
+    expect(DUNGEON_BGM_TRACKS).toHaveLength(5);
     expect(getBgmThemeForTable(1)).toBe('table1');
     expect(getBgmThemeForTable(2)).toBe('table2');
     expect(getBgmThemeForTable(3)).toBe('table3');
     expect(getBgmThemeForTable(4)).toBe('table4');
+    expect(getBgmThemeForTable(5)).toBe('table5');
 
     const ids = new Set(DUNGEON_BGM_TRACKS.map((t) => t.id));
-    expect(ids.size).toBe(4);
+    expect(ids.size).toBe(5);
     for (const track of DUNGEON_BGM_TRACKS) {
       expect(track.leadNotes.length).toBeGreaterThanOrEqual(16);
       expect(track.bassNotes.length).toBeGreaterThanOrEqual(16);
       expect(track.stepMs).toBeGreaterThan(150);
       expect(getBgmTrackSpec(track.id).name).toBe(track.name);
     }
+  });
+
+  it('migrates legacy v2 saves without Table 5 fields cleanly and preserves secretBossCleared / trueClearCount', () => {
+    const legacy = migrateSave({
+      saveVersion: 2,
+      updatedAt: 1700000000000,
+      meta: {
+        starterPicked: true,
+        starCoins: 240,
+        unlockedCreatures: ['ember_fox'],
+        candies: {},
+        squad: ['ember_fox'],
+        firstClearFloors: [1, 2, 3, 4],
+        bestFloor: 4,
+        totalRuns: 3,
+        tutorialSeen: true,
+        campLevels: { tent: 1, wax: 1, cookie: 0, pocket: 0, nest: 0 },
+        creatureStars: {},
+        settings: { controlMode: 'dual' },
+      },
+      activeRun: null,
+    });
+    expect(legacy).not.toBeNull();
+    expect(legacy!.meta.secretBossCleared).toBeUndefined();
+    expect(legacy!.meta.trueClearCount).toBeUndefined();
+
+    const withTrueClear = migrateSave({
+      ...legacy!,
+      meta: {
+        ...legacy!.meta,
+        secretBossCleared: true,
+        trueClearCount: 2,
+      },
+    });
+    expect(withTrueClear?.meta.secretBossCleared).toBe(true);
+    expect(withTrueClear?.meta.trueClearCount).toBe(2);
+    expect(withTrueClear?.meta.firstClearFloors).toEqual([1, 2, 3, 4]);
   });
 
   it('stops BGM and clears bgmPlaying when AudioEngine is muted', () => {

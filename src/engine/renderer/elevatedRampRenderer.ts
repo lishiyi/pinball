@@ -83,6 +83,20 @@ export function getRampMaterialPalette(tableNumber: TableNumber): RampMaterialPa
       pillarBase: '#14161b',
     };
   }
+  if (tableNumber === 5) {
+    // Table 5 (Shadow Belfry): Moonlit dark silver wireform rails + antique purple-gold clamps
+    return {
+      railDark: '#232736',
+      railMid: '#8c96b2',
+      railHighlight: '#e3e8f8',
+      clampBody: '#362a52',
+      clampRim: '#d6b26e',
+      accent: '#a879e6',
+      accentBright: '#f0d8a8',
+      archFill: '#1f1d30',
+      pillarBase: '#11121c',
+    };
+  }
   // Table 1: Antique bronze / Emerald green
   return {
     railDark: '#3f2e1b',

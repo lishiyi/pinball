@@ -1,6 +1,9 @@
 export type MapNodeType = 'normal' | 'elite' | 'treasure' | 'bonfire' | 'boss';
-export type TableNumber = 1 | 2 | 3 | 4;
+export type TableNumber = 1 | 2 | 3 | 4 | 5;
 export type TableStageNumber = 1 | 2 | 3;
+
+export const STANDARD_TABLE_COUNT = 4;
+export const TOTAL_TABLE_COUNT = 5;
 
 export interface StageEnemySpawn {
   readonly creatureId: string;
@@ -45,6 +48,7 @@ export interface TableExpeditionConfig {
   readonly name: string;
   readonly subtitle: string;
   readonly icon: string;
+  readonly isSecretFinal?: boolean;
   readonly lockLabel?: string;
   readonly upperSummary: string;
   readonly lowerSummary: string;
@@ -222,11 +226,57 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
       ambientRim: '#ff8c2e',
     },
   },
+  {
+    tableNumber: 5,
+    id: 'shadow_belfry',
+    name: '幽影钟楼',
+    subtitle: '隐藏终局 · 三阶段真首领战（高难）',
+    icon: '🕰️',
+    isSecretFinal: true,
+    upperSummary: '顶部 3 🕰️ 通道 · 幽影钟摆力场 · 弱点贯穿口 · 时骸钟楼领主',
+    lowerSummary: '跨层回落长丝轨 · 对称钟表撞柱阵 · 双钟锚晶柱 · 刹那凝滞火盆',
+    bossName: '时骸钟楼领主',
+    bossId: 'boss_clockwork_lord',
+    bossBabyId: 'sleepy_dragon_baby',
+    bossBabyName: '眠眠龙',
+    bossBabyIcon: '🕰️',
+    summonId: 'summon_clockwork_doll',
+    summonHp: 520,
+    wildCapturePool: [
+      { creatureId: 'stardust_hamster', weight: 2 },
+      { creatureId: 'lantern_wisp', weight: 2 },
+      { creatureId: 'cinder_ferret', weight: 2 },
+      { creatureId: 'magma_beetle', weight: 2 },
+    ],
+    stageCoins: { 1: 30, 2: 50, 3: 120 },
+    accentColor: '#a879e6',
+    palette: {
+      bgTop: '#0f1018',
+      bgUpperMid: '#131520',
+      bgLowerMid: '#161824',
+      bgBottom: '#191b28',
+      railTint: 'rgba(168, 121, 230, 0.13)',
+      railChevron: 'rgba(214, 178, 110, 0.65)',
+      wallStroke: '#8c96b2',
+      accent: '#a879e6',
+      metalLight: '#8c96b2',
+      metalDark: '#2f3445',
+      metalHighlight: '#d6b26e',
+      woodAccent: '#1c1d2b',
+      ambientRim: '#a879e6',
+    },
+  },
 ];
 
-export const TOTAL_TABLES = EXPEDITION_TABLES.length;
+export const STANDARD_EXPEDITION_TABLES: readonly TableExpeditionConfig[] =
+  EXPEDITION_TABLES.filter((t) => !t.isSecretFinal);
+export const TOTAL_TABLES = STANDARD_TABLE_COUNT;
 export const WAVES_PER_TABLE = 3;
 export const WAVE_TRANSITION_DURATION = 1.8;
+
+export function isSecretFinalTable(tableNumber: TableNumber): boolean {
+  return Boolean(getExpeditionTable(tableNumber).isSecretFinal);
+}
 
 export function getExpeditionTable(tableNumber: TableNumber): TableExpeditionConfig {
   return EXPEDITION_TABLES.find((t) => t.tableNumber === tableNumber) ?? EXPEDITION_TABLES[0]!;
@@ -283,6 +333,14 @@ export const HP_PER_HALF_HEART = 5;
 export function roundToHalfHeart(value: number, min = HP_PER_HALF_HEART): number {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.round(value / HP_PER_HALF_HEART) * HP_PER_HALF_HEART);
+}
+
+/**
+ * Computes the half-HP floor guaranteed when entering hidden Table 5 (Shadow Belfry),
+ * strictly quantized to 5-HP (0.5❤) atomic increments.
+ */
+export function getSecretBossHalfHpFloor(maxHp: number): number {
+  return roundToHalfHeart(maxHp / 2, HP_PER_HALF_HEART);
 }
 
 export function formatHeartsValue(hp: number): string {

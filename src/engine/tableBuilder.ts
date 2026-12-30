@@ -28,6 +28,7 @@ import {
   buildTwinDeckPresetForTable,
   type CampHoleConfig,
   type LowerLaunchExitDef,
+  type PhantomPendulumDef,
   type StaticPostCap,
   TWIN_DECK_WORLD_HEIGHT,
   type TwinDeckGeometryMetrics,
@@ -114,6 +115,7 @@ export interface TableLayout {
   readonly prismTurret?: PrismTurretMechanicConfig;
   readonly gravityWell?: GravityWellMechanicConfig;
   readonly forgeAnvil?: ForgeAnvilMechanicConfig;
+  readonly phantomPendulum?: PhantomPendulumDef;
   readonly chestSafeSlots?: readonly Vec2[];
   readonly curseSafeSlots?: {
     readonly upper: readonly Vec2[];
@@ -281,6 +283,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     prismTurret: preset.prismTurret,
     gravityWell: preset.gravityWell,
     forgeAnvil: preset.forgeAnvil,
+    phantomPendulum: preset.phantomPendulum,
     chestSafeSlots: preset.chestSafeSlots,
     curseSafeSlots: preset.curseSafeSlots,
     campHole: preset.campHole,

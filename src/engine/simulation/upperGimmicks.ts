@@ -219,7 +219,13 @@ export function handleUpperSaucerEject(
   if (target) {
     const perShotDmg = Math.max(1, Math.round(sim.baseAtk * SAUCER_ARC_DAMAGE_MULT));
     const arcStyle = getDefaultArcStyle(sim.tableNumber);
-    interruptOrStaggerEnemy(sim, target, SAUCER_ENEMY_STAGGER, true, false);
+    interruptOrStaggerEnemy(
+      sim,
+      target,
+      SAUCER_ENEMY_STAGGER,
+      !(target.isBoss && sim.belfryBoss),
+      false,
+    );
     for (let s = 0; s < SAUCER_ARC_COUNT; s += 1) {
       if (!target.alive) break;
       spawnArcProjectile(sim, def.pos.x, def.pos.y, target.x, target.y, arcStyle, 0.22 + s * 0.05);

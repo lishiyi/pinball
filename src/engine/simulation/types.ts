@@ -160,7 +160,7 @@ export interface SimEnemy {
   readonly deck: ActiveDeck;
   readonly radius: number;
   readonly maxHp: number;
-  readonly attackDamage: number;
+  attackDamage: number;
   readonly capturable: boolean;
   readonly baseCaptureRate: number;
   readonly isElite: boolean;
@@ -433,7 +433,25 @@ export interface LowerLaunchDiverterState {
   gateKickAnim: number;
 }
 
-export type BallEnchantKind = 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer';
+export type BallEnchantKind =
+  'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer' | 'chrono-stasis';
+
+export interface BelfryBossState {
+  phase: 1 | 2 | 3;
+  phaseInvulnTimer: number;
+  armorBreakResonanceTimer: number;
+  interferenceTimer: number;
+  lowerRefillTimer: number;
+  weakpointTimer: number;
+  readonly weakpointMaxDuration: number;
+  readonly weakpointPos: { readonly x: number; readonly y: number };
+  readonly weakpointRadius: number;
+  weakpointCollider: CircleCollider | null;
+  pendulumPhase: number;
+  pendulumDeflectActive: boolean;
+  chronoStasisHitCount: number;
+  spawnCounter: number;
+}
 
 export interface SimCurseTile {
   readonly id: string;
@@ -461,7 +479,7 @@ export interface SimDungeonChest {
 }
 
 export type ArcProjectileStyle =
-  'spore' | 'crystal-shard' | 'star-meteor' | 'curse-counter' | 'molten-slag';
+  'spore' | 'crystal-shard' | 'star-meteor' | 'curse-counter' | 'molten-slag' | 'belfry-chime';
 
 export interface ActiveArcProjectile {
   readonly startX: number;
@@ -613,6 +631,7 @@ export interface RoomSimulation extends BotTimerState {
   bellowsBoostTimer: number;
   guardPostCounterCooldown: number;
   moltenHammerHitCount: number;
+  belfryBoss: BelfryBossState | null;
   rampComboCount: number;
   rampComboTimer: number;
   rampSurgeTimer: number;

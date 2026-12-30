@@ -34,6 +34,7 @@ export interface CameraBallSample {
   readonly atPlungerRest: boolean;
   readonly respawnTimer: number;
   readonly isGhost?: boolean;
+  readonly elevatedCrossDeck?: boolean;
 }
 
 export interface CameraFocusContext {
@@ -373,6 +374,30 @@ export function updateCameraState(
         camera.switchCooldown = MULTIBALL_SWITCH_COOLDOWN;
       }
     }
+  }
+
+  const crossDeckBall = decisionBalls.find((b) => b.elevatedCrossDeck);
+  if (crossDeckBall) {
+    // Smoothly track cross-deck elevated wireform descent across y=640 without abrupt deck snap
+    camera.activeDeck = crossDeckBall.y < DECK_SPLIT_Y ? 'upper' : 'lower';
+    camera.upperDwellTime = 0;
+    const anchorOffset = camera.viewportHeight * 0.48;
+    camera.targetY = clamp(crossDeckBall.y - anchorOffset, 0, maxCameraY);
+    const damped = smoothDampCamera(
+      camera.cameraY,
+      camera.targetY,
+      camera.cameraVy,
+      0.085,
+      MAX_CAMERA_SPEED,
+      safeDt,
+    );
+    camera.cameraY = clamp(damped.value, 0, maxCameraY);
+    camera.cameraVy = damped.velocity;
+    if (Math.abs(camera.targetY - camera.cameraY) < 0.25 && Math.abs(camera.cameraVy) < 1) {
+      camera.cameraY = camera.targetY;
+      camera.cameraVy = 0;
+    }
+    return;
   }
 
   const focusY = pickFocusY(camera.activeDeck, decisionBalls, liveBalls);

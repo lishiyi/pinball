@@ -103,8 +103,8 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
     }
   });
 
-  it('keeps all colliders in legal bounds and zero overlap across Tables 1-4 x Stages 1-3 x 3 variants', () => {
-    for (const tableNumber of [1, 2, 3, 4] as const) {
+  it('keeps all colliders in legal bounds and zero overlap across Tables 1-5 x Stages 1-3 x 3 variants', () => {
+    for (const tableNumber of [1, 2, 3, 4, 5] as const) {
       const layout = buildTwinDeckTableLayout(tableNumber);
       expect(layout.captureRing.x).toBe(166);
       expect(layout.captureRing.y).toBe(210);
@@ -148,6 +148,32 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         expect(layout.forgeAnvil).toBeDefined();
         expect(layout.myceliumRing?.theme).toBe('bellows');
         expect(layout.guardPost?.durationSeconds).toBe(9);
+      }
+      if (tableNumber === 5) {
+        expect(layout.phantomPendulum).toBeDefined();
+        expect(layout.phantomPendulum!.x).toBe(166);
+        expect(layout.phantomPendulum!.y).toBe(392);
+        expect(layout.phantomPendulum!.radius).toBeGreaterThanOrEqual(44);
+        expect(layout.phantomPendulum!.radius).toBeLessThanOrEqual(50);
+        // Symmetrical 3-bumper lower clockwork dial triad with >= 28u mutual gaps
+        const lowerBumpers = layout.bumpers.filter((b) => b.y > 640);
+        expect(lowerBumpers).toHaveLength(3);
+        for (let i = 0; i < lowerBumpers.length; i += 1) {
+          for (let j = i + 1; j < lowerBumpers.length; j += 1) {
+            const a = lowerBumpers[i]!;
+            const b = lowerBumpers[j]!;
+            expect(Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius).toBeGreaterThanOrEqual(
+              28,
+            );
+          }
+        }
+        // Signature Cross-Deck Belfry Wireform ramp present with safe 300-360 u/s exit speed
+        const crossRamp = layout.elevatedRamps?.find((r) => r.crossDeck);
+        expect(crossRamp).toBeDefined();
+        expect(crossRamp!.entryY).toBeLessThan(640);
+        expect(crossRamp!.exitY).toBeGreaterThan(1050);
+        expect(crossRamp!.exitSpeed).toBeGreaterThanOrEqual(300);
+        expect(crossRamp!.exitSpeed).toBeLessThanOrEqual(360);
       }
 
       // Check top 3 channel divider top caps maintain >= 28u clear gap to the elliptical arch
@@ -241,7 +267,7 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
       // Check all 3 stages x 3 encounter variants (+ sandbox for Table 1)
       const configs: {
         mode: 'sandbox' | 'dungeon';
-        tableNumber: 1 | 2 | 3 | 4;
+        tableNumber: 1 | 2 | 3 | 4 | 5;
         stage?: 1 | 2 | 3;
         variantIndex?: number;
       }[] = tableNumber === 1 ? [{ mode: 'sandbox', tableNumber: 1 }] : [];
@@ -668,7 +694,7 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
 
   function runZeroRescueFuzzSeed(
     seed: number,
-    options: { mode: 'sandbox' | 'dungeon'; tableNumber: 1 | 2 | 3 | 4; stage?: 1 | 2 | 3 },
+    options: { mode: 'sandbox' | 'dungeon'; tableNumber: 1 | 2 | 3 | 4 | 5; stage?: 1 | 2 | 3 },
     durationSec: number,
     rngSalt: number,
   ): { worstDwellSec: number; totalHits: number } {
@@ -811,20 +837,24 @@ describe('M2.5a Headless Fuzz Anti-Jam Suite (disableBreezeNudge: true, observe-
     expect(worstDwellSec).toBeLessThanOrEqual(2.5);
   }, 60_000);
 
-  it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 2 (Crystal Mine), Table 3 (Starlight Ruins, incl. seed 53038), and Table 4 (Magma Forge) across all active balls', async () => {
-    for (const tableNumber of [2, 3, 4] as const) {
+  it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Tables 2, 3 (incl. seed 53038), 4, and 5 (Shadow Belfry) across all active balls', async () => {
+    for (const tableNumber of [2, 3, 4, 5] as const) {
       for (let s = 0; s < 20; s += 1) {
         if (s > 0 && s % 4 === 0) await yieldEventLoop();
         const seed = tableNumber === 3 && s === 0 ? 53038 : tableNumber * 1000 + 101 + s;
         runZeroRescueFuzzSeed(
           seed,
-          { mode: 'dungeon', tableNumber, stage: ((s % 3) + 1) as 1 | 2 | 3 },
+          {
+            mode: 'dungeon',
+            tableNumber,
+            stage: tableNumber === 5 ? 3 : (((s % 3) + 1) as 1 | 2 | 3),
+          },
           45,
           tableNumber * 31,
         );
       }
     }
-  }, 90_000);
+  }, 120_000);
 
   it('passes strict zero-rescue anti-jam & loop-detection fuzz tests on Table 1 dungeon mode (20 seeds x 45s with all dungeon gimmicks & active balls)', async () => {
     for (let s = 0; s < 20; s += 1) {

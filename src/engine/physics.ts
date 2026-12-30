@@ -156,6 +156,8 @@ export interface BallState {
   rampZ: number;
   /** Active spline ride progress when `elevation === 'elevated'`, otherwise null. */
   rampRide: BallRampRideState | null;
+  /** True while riding a cross-deck elevated wireform (drives smooth camera glide across y=640). */
+  elevatedCrossDeck?: boolean;
   /** Per-ball exit cooldown preventing immediate ramp re-entry after landing. */
   rampExitCooldown: number;
   /** Per-ball cooldown preventing half-ramp reject spam. */
@@ -349,9 +351,47 @@ export function clearBallRampState(ball: BallState): void {
   ball.elevation = 'playfield';
   ball.rampZ = 0;
   ball.rampRide = null;
+  ball.elevatedCrossDeck = false;
   ball.rampExitCooldown = 0;
   ball.rampRejectCooldown = 0;
   ball.rampWasInEntry = false;
+}
+
+/**
+ * Directly boards a playfield ball onto a named elevated wireform ramp (e.g. Table 5 Phase 3
+ * Weakpoint Breach transferring the ball onto the Cross-Deck Belfry Wireform).
+ */
+export function boardBallOntoElevatedRamp(
+  world: PhysicsWorld,
+  ball: BallState,
+  rampId: string,
+  initSpeed = 580,
+): boolean {
+  const ramps = world.layout.elevatedRamps;
+  if (!ramps || ramps.length === 0) return false;
+  const ramp = ramps.find((r) => r.id === rampId);
+  if (!ramp) return false;
+  const clampedSpeed = clamp(initSpeed, RAMP_MIN_RIDE_SPEED, RAMP_MAX_RIDE_SPEED);
+  ball.elevation = 'elevated';
+  ball.rampZ = 0.05;
+  ball.elevatedCrossDeck = Boolean(ramp.crossDeck);
+  ball.rampRide = {
+    rampId: ramp.id,
+    distance: 0,
+    speed: clampedSpeed,
+    entryLateralOffset: 0,
+  };
+  ball.rampWasInEntry = true;
+  ball.rampExitCooldown = 0;
+  sampleElevatedRamp(ramp, 0, RAMP_SAMPLE_SCRATCH);
+  ball.x = RAMP_SAMPLE_SCRATCH.x;
+  ball.y = RAMP_SAMPLE_SCRATCH.y;
+  ball.vx = RAMP_SAMPLE_SCRATCH.tx * clampedSpeed;
+  ball.vy = RAMP_SAMPLE_SCRATCH.ty * clampedSpeed;
+  ball.stuckTimer = 0;
+  if (ball === world.ball) world.stuckTimer = 0;
+  resetBallLoopTracker(ball);
+  return true;
 }
 
 function makeFlipperState(cfg: FlipperGeometryConfig): FlipperState {
@@ -1930,6 +1970,7 @@ export function stepPhysics(
           ball.elevation = 'playfield';
           ball.rampZ = 0;
           ball.rampRide = null;
+          ball.elevatedCrossDeck = false;
           ball.rampExitCooldown = RAMP_EXIT_COOLDOWN_SECONDS;
           ball.rampWasInEntry = false;
           ball.x = ramp.exitX;
@@ -2158,6 +2199,7 @@ export function stepPhysics(
               const startDistance = clamp(along, 0, ramp.entryDepth * 0.5);
               ball.elevation = 'elevated';
               ball.rampZ = 0.02;
+              ball.elevatedCrossDeck = Boolean(ramp.crossDeck);
               ball.rampRide = {
                 rampId: ramp.id,
                 distance: startDistance,

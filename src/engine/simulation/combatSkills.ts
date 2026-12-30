@@ -14,6 +14,12 @@ import { evaluateMercyBreak, MERCY_BREAK_DURATION, MERCY_INVULN_DURATION } from 
 import { recordDamageBySource } from '../combatPipeline';
 import { grantBottomShield } from '../physics';
 import { getRankDmgMultiplier, RANK_ENERGY_REWARDS } from '../rankSystem';
+import {
+  applyBelfryBossPhaseTransitions,
+  getBelfryBossDamageMultiplier,
+  handleBelfryEnemyDefeated,
+  openBelfryP3WeakpointIfEligible,
+} from './belfryBoss';
 import { tryActivateCaptureWindow } from './captureWindow';
 import {
   addCombo,
@@ -91,10 +97,17 @@ export function applyEnemyDamage(
   options?: { readonly fromUlt?: boolean; readonly hitDirX?: number; readonly hitDirY?: number },
 ): void {
   if (!enemy.alive || enemy.mercyInvulnTimer > 0) return;
+  const belfryMult = getBelfryBossDamageMultiplier(sim, enemy);
+  if (belfryMult <= 0) return;
+  const scaledRawDamage =
+    belfryMult < 0.999 ? Math.max(1, Math.round(rawDamage * belfryMult)) : rawDamage;
   const fromUlt = Boolean(options?.fromUlt);
-  const mercy = evaluateMercyBreak(enemy, rawDamage, sim.unlockedSet);
+  const mercy = evaluateMercyBreak(enemy, scaledRawDamage, sim.unlockedSet);
   const hpBefore = enemy.hp;
   enemy.hp = Math.max(0, enemy.hp - mercy.finalDamage);
+  if (enemy.isBoss && sim.belfryBoss) {
+    applyBelfryBossPhaseTransitions(sim, enemy);
+  }
   const effectiveDamage = Math.max(0, hpBefore - enemy.hp);
   if (effectiveDamage > 0) {
     recordDamageBySource(sim.damageBySource, source, effectiveDamage);
@@ -173,6 +186,10 @@ export function applyEnemyDamage(
       return;
     }
 
+    if (sim.belfryBoss) {
+      handleBelfryEnemyDefeated(sim, enemy);
+    }
+
     // Spawn an Echo Bumper + 2 Pickup Motes at the defeated non-Boss enemy's coordinates
     // (tagged noUltEnergy when defeated by Leader Ultimate to prevent self-refill loops)
     spawnEchoBumperWithMotes(sim, enemy.x, enemy.y, fromUlt);
@@ -194,21 +211,36 @@ export function interruptOrStaggerEnemy(
   forceBreak = false,
 ): boolean {
   if (!enemy.alive || enemy.broken) return false;
-  if (forceBreak || (allowDangerInterrupt && enemy.chargeProgress >= DANGER_CHARGE_THRESHOLD)) {
+  const prevCharge = enemy.chargeProgress;
+  if (forceBreak || (allowDangerInterrupt && prevCharge >= DANGER_CHARGE_THRESHOLD)) {
     enemy.broken = true;
     enemy.breakTimer = Math.max(enemy.breakTimer, 3.2);
     enemy.breakStunTimer = Math.max(enemy.breakStunTimer, 0.45);
     enemy.chargeProgress = 0;
     sim.eventBus.push('enemy-break', enemy.x, enemy.y, 1, 1, enemy.id);
+    if (enemy.isBoss && sim.belfryBoss?.phase === 3) {
+      openBelfryP3WeakpointIfEligible(sim, enemy);
+    }
     return true;
   }
   if (baseStagger > 0) {
     enemy.chargeProgress = Math.max(0, enemy.chargeProgress - baseStagger);
+    if (
+      enemy.isBoss &&
+      sim.belfryBoss?.phase === 3 &&
+      prevCharge >= 0.15 &&
+      enemy.chargeProgress <= 0
+    ) {
+      openBelfryP3WeakpointIfEligible(sim, enemy);
+      sim.eventBus.push('enemy-break', enemy.x, enemy.y, 1, 1, enemy.id);
+      return true;
+    }
   }
   return false;
 }
 
 export function spawnBossSporeling(sim: RoomSimulation): void {
+  if (sim.tableNumber === 5) return;
   const tableCfg = getExpeditionTable(sim.tableNumber);
   const aliveSummons = sim.enemies.filter((e) => e.alive && e.creatureId === tableCfg.summonId);
   if (aliveSummons.length >= 2) return;
@@ -396,6 +428,9 @@ export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boole
         if (prevCharge > enemy.chargeProgress + 0.01) {
           enemy.chargeCutFrom = prevCharge;
           enemy.chargeCutTimer = 0.35;
+        }
+        if (sim.belfryBoss?.phase === 3 && prevCharge >= 0.45 && enemy.chargeProgress <= 0) {
+          openBelfryP3WeakpointIfEligible(sim, enemy);
         }
       }
     } else {

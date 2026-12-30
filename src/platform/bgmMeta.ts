@@ -6,7 +6,7 @@
 
 import type { TableNumber } from '../data/biomes';
 
-export type BgmTheme = 'table1' | 'table2' | 'table3' | 'table4' | 'camp';
+export type BgmTheme = 'table1' | 'table2' | 'table3' | 'table4' | 'table5' | 'camp';
 
 export type BgmIntensity = 'normal' | 'boss' | 'multiball' | 'boss_multiball';
 
@@ -14,7 +14,7 @@ export type BgmPercHit = 'kick' | 'hat' | 'rim' | 'kick+hat' | 'snare' | 'openha
 
 export type BgmSourceMode = 'procedural' | 'external';
 
-export type BgmScaleMode = 'major' | 'dorian' | 'minor' | 'phrygian';
+export type BgmScaleMode = 'major' | 'dorian' | 'minor' | 'phrygian' | 'harmonic_minor';
 
 export type BgmStingerType = 'boss_intro' | 'victory' | 'defeat';
 
@@ -65,6 +65,15 @@ export const DUNGEON_BGM_META: readonly BgmTrackMeta[] = [
     scaleRootMidi: 64, // E4
     scaleMode: 'phrygian',
   },
+  {
+    id: 'table5',
+    tableNumber: 5,
+    name: '幽影钟楼',
+    shortLabel: '台5 钟楼',
+    mood: '142 BPM · D和声小调 · 钟楼管风琴',
+    scaleRootMidi: 62, // D4
+    scaleMode: 'harmonic_minor',
+  },
 ];
 
 export const CAMP_BGM_META: BgmTrackMeta = {
@@ -84,6 +93,7 @@ const SCALE_INTERVALS: Readonly<Record<BgmScaleMode, readonly number[]>> = {
   dorian: [0, 2, 3, 5, 7, 9, 10],
   minor: [0, 2, 3, 5, 7, 8, 10],
   phrygian: [0, 1, 3, 5, 7, 8, 10],
+  harmonic_minor: [0, 2, 3, 5, 7, 8, 11],
 };
 
 export function midiToFreq(midi: number): number {
@@ -111,6 +121,7 @@ export function getBgmThemeForTable(tableNumber: TableNumber): BgmTheme {
   if (tableNumber === 2) return 'table2';
   if (tableNumber === 3) return 'table3';
   if (tableNumber === 4) return 'table4';
+  if (tableNumber === 5) return 'table5';
   return 'table1';
 }
 

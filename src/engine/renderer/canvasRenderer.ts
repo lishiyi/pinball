@@ -5,6 +5,7 @@ import {
   getActiveBallDecks,
   type RoomSimulation,
 } from '../tableSimulation';
+import { renderBelfryWeakpointBreach, renderPhantomPendulum } from './belfryRenderer';
 import {
   renderBrazier,
   renderCaptureWindow,
@@ -686,6 +687,18 @@ export function renderPinballFrame(
       }
       renderForgeAnvil(ctx, vis, glowCache, sim.elapsedSeconds, smoothedAnvil, sampleLamp);
     }
+  }
+  if (layout.phantomPendulum) {
+    renderPhantomPendulum(
+      ctx,
+      layout.phantomPendulum,
+      sim.belfryBoss,
+      sim.elapsedSeconds,
+      glowCache,
+    );
+  }
+  if (sim.belfryBoss && sim.belfryBoss.weakpointTimer > 0) {
+    renderBelfryWeakpointBreach(ctx, sim.belfryBoss, sim.elapsedSeconds, glowCache);
   }
   if (layout.campHole) {
     const campStatus =

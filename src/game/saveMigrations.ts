@@ -115,6 +115,8 @@ export interface ActiveRunState {
   readonly tableWaveCoins?: number;
   readonly tableChestCoins?: number;
   readonly tableWavesClearedCount?: number;
+  /** True after clearing standard Table 4 Boss while offering optional entry to Table 5 Shadow Belfry. */
+  readonly awaitingSecretBossChoice?: boolean;
   readonly pendingStageRest: PendingStageRestState | null;
 }
 
@@ -127,6 +129,10 @@ export interface SaveMetaState {
   readonly firstClearFloors: readonly number[];
   readonly bestFloor: number;
   readonly totalRuns: number;
+  /** True once the player has conquered hidden Table 5 (Shadow Belfry). */
+  readonly secretBossCleared?: boolean;
+  /** Total count of True Clear victories on hidden Table 5. */
+  readonly trueClearCount?: number;
   readonly tutorialSeen: boolean;
   readonly seenHints?: readonly string[];
   readonly campLevels: CampLevels;
@@ -271,6 +277,9 @@ export function migrateSave(raw: unknown): SaveData | null {
         ).slice(0, 32)
       : undefined;
 
+  const trueClearCount = parseNonNegInt(metaRaw.trueClearCount, 0);
+  const secretBossCleared = Boolean(metaRaw.secretBossCleared) || trueClearCount > 0;
+
   const meta: SaveMetaState = {
     starterPicked: Boolean(metaRaw.starterPicked) && unlockedCreatures.length > 0,
     starCoins: parseNonNegInt(metaRaw.starCoins, 0),
@@ -280,6 +289,8 @@ export function migrateSave(raw: unknown): SaveData | null {
     firstClearFloors,
     bestFloor: parseNonNegInt(metaRaw.bestFloor, 0),
     totalRuns: parseNonNegInt(metaRaw.totalRuns, 0),
+    ...(secretBossCleared ? { secretBossCleared: true } : {}),
+    ...(trueClearCount > 0 ? { trueClearCount } : {}),
     tutorialSeen: version >= 2 ? Boolean(metaRaw.tutorialSeen) : false,
     ...(seenHints && seenHints.length > 0 ? { seenHints } : {}),
     campLevels: version >= 2 ? parseCampLevels(metaRaw.campLevels) : { ...ZERO_CAMP_LEVELS },
@@ -420,6 +431,7 @@ export function migrateSave(raw: unknown): SaveData | null {
           ...(tableWaveCoins ? { tableWaveCoins } : {}),
           ...(tableChestCoins ? { tableChestCoins } : {}),
           ...(tableWavesClearedCount ? { tableWavesClearedCount } : {}),
+          ...(run.awaitingSecretBossChoice ? { awaitingSecretBossChoice: true } : {}),
           pendingStageRest: parsePendingStageRest(run.pendingStageRest),
         };
       }

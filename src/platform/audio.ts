@@ -99,6 +99,7 @@ const TABLE_SFX_FLAVOR: Readonly<Record<TableNumber, TableSfxFlavor>> = {
   2: { pitchMult: 1.07, lpfMult: 1.22, rollHz: 1960, rollQ: 8.0 },
   3: { pitchMult: 1.12, lpfMult: 1.32, rollHz: 2220, rollQ: 8.4 },
   4: { pitchMult: 0.89, lpfMult: 0.92, rollHz: 1260, rollQ: 6.4 },
+  5: { pitchMult: 0.94, lpfMult: 1.08, rollHz: 1720, rollQ: 7.8 },
 };
 
 const AUDIO_PREFS_STORAGE_KEY = 'pokopinball:audio_prefs';
@@ -234,6 +235,7 @@ export class AudioEngine {
     if (this.status.bgmTheme === 'table2') return 2;
     if (this.status.bgmTheme === 'table3') return 3;
     if (this.status.bgmTheme === 'table4') return 4;
+    if (this.status.bgmTheme === 'table5') return 5;
     return 1;
   }
 
@@ -1635,6 +1637,30 @@ export class AudioEngine {
         this.scheduleSfxTone(ctx, dest, 'triangle', 880, 660, 0, 0.09, 0.22);
         this.scheduleSfxTone(ctx, dest, 'sine', 1760, 1480, 0.008, 0.14, 0.14);
       }
+    });
+  }
+
+  /** Deep cathedral bell toll with inharmonic metallic partials for Table 5 Boss phase transitions. */
+  playBelfryBellToll(): void {
+    if (!this.canPlayThrottled('belfry-bell', 180)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.duckBgm(0.55, 0.2, 0.35);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 146.83, 145.5, 0, 0.72, 0.34);
+      this.scheduleSfxTone(ctx, dest, 'sine', 293.66, 292.0, 0.006, 0.56, 0.22);
+      this.scheduleSfxTone(ctx, dest, 'sine', 704.8, 698.0, 0.01, 0.34, 0.15);
+      this.scheduleSfxTone(ctx, dest, 'square', 440.0, 392.0, 0.004, 0.12, 0.09);
+    });
+  }
+
+  /** High-impact crystalline shatter + bell resonance for Table 5 Phase 3 Weakpoint Breach strike. */
+  playWeakpointBreach(): void {
+    if (!this.canPlayThrottled('belfry-breach', 120)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.duckBgm(0.52, 0.18, 0.28);
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.055, 0.2, 'bandpass', 2400, 2.2);
+      this.scheduleSfxTone(ctx, dest, 'sawtooth', 176, 68, 0, 0.26, 0.32);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 587.33, 1174.66, 0.012, 0.22, 0.22);
+      this.scheduleSfxTone(ctx, dest, 'sine', 1396.91, 1760, 0.032, 0.28, 0.18);
     });
   }
 

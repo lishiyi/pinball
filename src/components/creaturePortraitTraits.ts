@@ -178,6 +178,43 @@ export const CREATURE_PORTRAIT_TRAITS: Readonly<Record<string, CreaturePortraitT
     eyes: 'fierce',
   },
 
+  // Table 5 Secret Final Boss & Summons
+  boss_clockwork_lord: {
+    ears: 'horn',
+    headgear: 'halo',
+    body: 'armor',
+    acc: 'crown',
+    eyes: 'fierce',
+  },
+  summon_belfry_anchor: {
+    ears: 'none',
+    headgear: 'crystal',
+    body: 'gem',
+    acc: 'none',
+    eyes: 'fierce',
+  },
+  summon_belfry_guard: {
+    ears: 'horn',
+    headgear: 'goggles',
+    body: 'armor',
+    acc: 'none',
+    eyes: 'fierce',
+  },
+  summon_clockwork_doll: {
+    ears: 'none',
+    headgear: 'goggles',
+    body: 'armor',
+    acc: 'none',
+    eyes: 'fierce',
+  },
+  summon_shadow_shard: {
+    ears: 'none',
+    headgear: 'star',
+    body: 'blob',
+    acc: 'halo',
+    eyes: 'fierce',
+  },
+
   // 3 Chest Mimics
   chest_stardust: { ears: 'none', headgear: 'chest', body: 'box', acc: 'none', eyes: 'fierce' },
   chest_crystal: { ears: 'none', headgear: 'chest', body: 'box', acc: 'none', eyes: 'fierce' },

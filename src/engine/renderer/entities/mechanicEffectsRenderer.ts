@@ -604,6 +604,10 @@ export function renderArcProjectile(
     mainColor = '#ff8c2e';
     coreColor = '#fff4d1';
     accentColor = '#ffd166';
+  } else if (proj.style === 'belfry-chime') {
+    mainColor = '#a879e6';
+    coreColor = '#fff6dc';
+    accentColor = '#d6b26e';
   }
 
   const headAlpha = t < 0.88 ? 1 : Math.max(0, (1 - t) / 0.12);

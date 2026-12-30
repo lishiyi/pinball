@@ -900,6 +900,15 @@ export class GuardPostMechanic implements TableMechanic {
     return this.remainingTimer;
   }
 
+  reduceTimer(seconds: number): boolean {
+    if (!this.isActive() || seconds <= 0) return false;
+    this.remainingTimer = Math.max(0, this.remainingTimer - seconds);
+    if (this.remainingTimer === 0) {
+      this.collider.active = false;
+    }
+    return true;
+  }
+
   getRemainingFraction(): number {
     if (this.maxDuration <= 0 || this.remainingTimer <= 0) return 0;
     return Math.max(0, Math.min(1, this.remainingTimer / this.maxDuration));

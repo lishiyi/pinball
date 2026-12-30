@@ -21,7 +21,13 @@ export function renderBall(
   elapsedSeconds = 0,
   isExtraBall = false,
   tableNumber: TableNumber = 1,
-  enchantKind: 'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer' | null = null,
+  enchantKind:
+    | 'venom-fire'
+    | 'frost-prism'
+    | 'starfall'
+    | 'molten-hammer'
+    | 'chrono-stasis'
+    | null = null,
   tempered = false,
   ambientLightColor: string | null = null,
   ambientLightStrength = 0,
@@ -48,9 +54,11 @@ export function renderBall(
           ? '#d6a4ff'
           : enchantKind === 'molten-hammer'
             ? '#ff8c2e'
-            : tempered
-              ? '#ffd166'
-              : null;
+            : enchantKind === 'chrono-stasis'
+              ? '#a879e6'
+              : tempered
+                ? '#ffd166'
+                : null;
   const wizardAccent = '#ffd166';
   const ballCoreColor = isWizardBall
     ? wizardAccent

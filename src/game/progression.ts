@@ -5,10 +5,12 @@ import {
   DUPLICATE_CAPTURE_CANDIES,
   formatHeartsText,
   getExpeditionTable,
+  getSecretBossHalfHpFloor,
   HP_PER_HALF_HEART,
   roundToHalfHeart,
   STAGE_BASE_HEAL,
   STAGE_REST_HEAL_PERCENT,
+  STANDARD_TABLE_COUNT,
   STARTER_BONUS_COINS,
   type TableNumber,
   type TableStageNumber,
@@ -694,8 +696,9 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   if (!run || run.pendingStageRest) return save;
 
   const tableCfg = getExpeditionTable(run.tableNumber);
+  const isSecretTable = Boolean(tableCfg.isSecretFinal);
   const clearedStage = input.clearedStage ?? run.stage;
-  const isTableBoss = clearedStage === 3;
+  const isTableBoss = clearedStage === 3 || isSecretTable;
   const hasNextTable = getNextPlayableTable(run.tableNumber) !== null;
 
   const unlocked = new Set(save.meta.unlockedCreatures);
@@ -767,7 +770,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   let bossRepeatCandyId: string | null = null;
   const firstClearFloors = new Set(save.meta.firstClearFloors);
 
-  if (isTableBoss) {
+  if (isTableBoss && !isSecretTable) {
     const babyId = tableCfg.bossBabyId;
     if (!firstClearFloors.has(run.tableNumber)) {
       firstClearFloors.add(run.tableNumber);
@@ -784,7 +787,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   }
 
   const relicBonuses = summarizeRelicPostBattleBonuses(run.relicIds);
-  const baseHeal = roundToHalfHeart(STAGE_BASE_HEAL + relicBonuses.extraPostBattleHeal, 0);
+  const skipPostBossHeal =
+    isTableBoss && (run.tableNumber === STANDARD_TABLE_COUNT || isSecretTable);
+  const baseHeal = skipPostBossHeal
+    ? 0
+    : roundToHalfHeart(STAGE_BASE_HEAL + relicBonuses.extraPostBattleHeal, 0);
   const safeEndingHp = Math.min(
     run.maxHp,
     roundToHalfHeart(Math.max(HP_PER_HALF_HEART, input.endingHp), HP_PER_HALF_HEART),
@@ -818,12 +825,32 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const relicBonusCoins = Math.max(0, coinsAfterRelic - coinsAfterRank);
   const coinsAfterSynergy = Math.round(coinsAfterRelic * synergyCoinMult);
   const synergyBonusCoins = Math.max(0, coinsAfterSynergy - coinsAfterRelic);
-  const coinsEarned = coinsAfterSynergy + sustainOverflowCoins;
-  const supportBonusCoins = 0;
+  const baseCoinsEarned = coinsAfterSynergy + sustainOverflowCoins;
   const alreadyBankedCoins = run.tableBankedCoins ?? 0;
-  const remainingCoinsDelta = Math.max(0, coinsEarned - alreadyBankedCoins);
+  const baseRemainingCoinsDelta = Math.max(0, baseCoinsEarned - alreadyBankedCoins);
 
-  // Offer Relic 3-choice on cross-table rest (Table 1/2 clear) or legacy stage 1/2 rest; none on final table clear
+  // Table 5 True Clear awards +50% endgame bounty (star coins + candies) on top of regular settlement
+  let trueClearBonusCoins = 0;
+  if (isTableBoss && isSecretTable) {
+    trueClearBonusCoins = Math.round((run.coinsEarned + baseRemainingCoinsDelta) * 0.5);
+    const candyKeys = Object.keys(candiesEarned);
+    for (const cid of candyKeys) {
+      const extra = Math.max(1, Math.ceil((candiesEarned[cid] ?? 0) * 0.5));
+      candies[cid] = (candies[cid] ?? 0) + extra;
+      candiesEarned[cid] = (candiesEarned[cid] ?? 0) + extra;
+    }
+    for (const sid of squad) {
+      const squadBonus = 2;
+      candies[sid] = (candies[sid] ?? 0) + squadBonus;
+      candiesEarned[sid] = (candiesEarned[sid] ?? 0) + squadBonus;
+    }
+  }
+
+  const coinsEarned = baseCoinsEarned + trueClearBonusCoins;
+  const supportBonusCoins = 0;
+  const remainingCoinsDelta = baseRemainingCoinsDelta + trueClearBonusCoins;
+
+  // Offer Relic 3-choice on cross-table rest (Table 1/2/3 clear) or legacy stage 1/2 rest; none on Table 4/5 clear
   const offersRestChoices = !isTableBoss || hasNextTable;
   const relicChoices = offersRestChoices
     ? rollStageRelicChoices(
@@ -877,6 +904,11 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
   const alreadyCountedWaves = run.tableWavesClearedCount ?? 0;
   const totalWavesForTable = Math.max(alreadyCountedWaves + 1, Math.floor(input.wavesCleared ?? 1));
   const wavesClearedDelta = Math.max(1, totalWavesForTable - alreadyCountedWaves);
+  const nextSecretBossCleared =
+    Boolean(save.meta.secretBossCleared) || (isTableBoss && isSecretTable);
+  const nextTrueClearCount =
+    (save.meta.trueClearCount ?? 0) + (isTableBoss && isSecretTable ? 1 : 0);
+  const awaitingSecretBossChoice = isTableBoss && run.tableNumber === STANDARD_TABLE_COUNT;
 
   return {
     ...save,
@@ -888,7 +920,12 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       candies,
       squad: metaSquad,
       firstClearFloors: Array.from(firstClearFloors).sort((a, b) => a - b),
-      bestFloor: isTableBoss ? Math.max(save.meta.bestFloor, run.tableNumber) : save.meta.bestFloor,
+      bestFloor:
+        isTableBoss && !isSecretTable
+          ? Math.max(save.meta.bestFloor, run.tableNumber)
+          : save.meta.bestFloor,
+      ...(nextSecretBossCleared ? { secretBossCleared: true } : {}),
+      ...(nextTrueClearCount > 0 ? { trueClearCount: nextTrueClearCount } : {}),
     },
     activeRun: {
       ...run,
@@ -913,6 +950,7 @@ export function resolveStageCleared(save: SaveData, input: StageClearInput): Sav
       tableCandiesEarned: candiesEarned,
       tableBondStacksGained: bondStacksGained,
       tableWavesClearedCount: totalWavesForTable,
+      ...(awaitingSecretBossChoice ? { awaitingSecretBossChoice: true } : {}),
       pendingStageRest,
     },
   };
@@ -1108,6 +1146,49 @@ export function completeStageRestAndAdvance(
     runCompleted: false,
     campSummary,
     hatchedCreatureId,
+  };
+}
+
+/**
+ * Transitions a post-Table-4 active run directly into hidden Table 5 (Shadow Belfry).
+ * Strictly grants NO extra relic, NO skill upgrade, and NO full heal:
+ * - Preserves current squad (including any free leader swap), relics, and skillLevels
+ * - Raises HP to `roundToHalfHeart(maxHp / 2)` ONLY if current HP is strictly below that floor
+ * - Keeps original HP unchanged when `run.hp >= halfFloor`
+ */
+export function enterSecretFinalTable(save: SaveData): SaveData {
+  const run = save.activeRun;
+  if (!run) return save;
+  if (run.tableNumber !== STANDARD_TABLE_COUNT && !run.awaitingSecretBossChoice) {
+    return save;
+  }
+
+  const halfFloor = getSecretBossHalfHpFloor(run.maxHp);
+  const entryHp = Math.max(run.hp, halfFloor);
+
+  return {
+    ...save,
+    updatedAt: Date.now(),
+    activeRun: {
+      ...run,
+      tableNumber: 5,
+      stage: 3,
+      hp: Math.min(run.maxHp, entryHp),
+      rankLevel: 1,
+      rankEnergy: 0,
+      tableBondStacks: 0,
+      carryMultiball: false,
+      tableCapturedIds: undefined,
+      tableNewUnlocks: undefined,
+      tableCandiesEarned: undefined,
+      tableBondStacksGained: undefined,
+      tableBankedCoins: undefined,
+      tableWaveCoins: undefined,
+      tableChestCoins: undefined,
+      tableWavesClearedCount: undefined,
+      awaitingSecretBossChoice: false,
+      pendingStageRest: null,
+    },
   };
 }
 

@@ -50,6 +50,7 @@ export function getDefaultArcStyle(tableNumber: TableNumber): ArcProjectileStyle
   if (tableNumber === 2) return 'crystal-shard';
   if (tableNumber === 3) return 'star-meteor';
   if (tableNumber === 4) return 'molten-slag';
+  if (tableNumber === 5) return 'belfry-chime';
   return 'spore';
 }
 
@@ -60,6 +61,7 @@ export function getTableThemeRippleColors(tableNumber: TableNumber): {
   if (tableNumber === 2) return { color: '#6ec8ff', accent: '#ff99c8' };
   if (tableNumber === 3) return { color: '#c490ff', accent: '#ffdf7a' };
   if (tableNumber === 4) return { color: '#ff8c2e', accent: '#ffd166' };
+  if (tableNumber === 5) return { color: '#a879e6', accent: '#d6b26e' };
   return { color: '#5bd1a4', accent: '#ffbe55' };
 }
 
@@ -270,7 +272,7 @@ export function addCombo(sim: RoomSimulation, delta: number, options?: AddComboO
         0.24,
         p.slotIndex === 1 ? -1 : 1,
       );
-      interruptOrStaggerEnemy(sim, target, 0.15, true, false);
+      interruptOrStaggerEnemy(sim, target, 0.15, !(target.isBoss && sim.belfryBoss), false);
       applyEnemyDamage(sim, target, dmg, true, 'assistComboBolt');
       sim.eventBus.push('passive-proc', target.x, target.y, dmg, p.slotIndex, p.creatureId);
     }

@@ -1,5 +1,6 @@
 import type { TableNumber } from '../../../data/biomes';
 import type { SimEnemy } from '../../tableSimulation';
+import { renderBelfryBossSculpture } from '../belfryRenderer';
 import { drawExpressiveEyes, drawSculptedBody } from '../miniaturePrimitives';
 import { drawRotatingRuneSegments, hexToRgba, type TableArtTheme } from '../playfieldInserts';
 import { resolveEyeState } from './enemySculptures';
@@ -74,6 +75,11 @@ export function renderBossFigurine(
   const hpRatio = enemy.maxHp > 0 ? Math.max(0, Math.min(1, enemy.hp / enemy.maxHp)) : 1;
   const eyeState = resolveEyeState(enemy, isCharging);
   const sway = Math.sin(elapsedSeconds * 2.4 + phaseOffset) * 0.06;
+
+  if (enemy.creatureId === 'boss_clockwork_lord' || tableNumber === 5) {
+    renderBelfryBossSculpture(ctx, enemy, theme, elapsedSeconds, phaseOffset, eyeState);
+    return;
+  }
 
   if (enemy.creatureId === 'boss_gem_tortoise' || tableNumber === 2) {
     // === TABLE 2 BOSS: Crystal Prism Monarch ===

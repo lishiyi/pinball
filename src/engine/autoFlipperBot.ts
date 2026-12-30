@@ -116,6 +116,7 @@ export interface BotAimEnemy {
   readonly x: number;
   readonly y: number;
   readonly chargeProgress: number;
+  readonly creatureId?: string;
 }
 
 function normalizeAngleNear(angle: number, reference: number): number {

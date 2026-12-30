@@ -40,6 +40,7 @@ import {
 } from '../upperDiverter';
 import { resetUpperSaucerState } from '../upperSaucer';
 import { clamp } from '../vector';
+import { openBelfryP3WeakpointIfEligible } from './belfryBoss';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
@@ -856,6 +857,28 @@ export function handleDiverterFrontDeflect(
       sim.forgeAnvil.setHeat(sim.forgeAnvilHeat);
     }
     sim.temperedBallTimer = Math.max(sim.temperedBallTimer, 2.5);
+  } else if (sim.tableNumber === 5) {
+    spawnResonanceWave(sim, contactX, contactY, 150, '#a879e6', '#d6b26e', 0.34);
+    if (hasUpperEnemy) {
+      const microDmg = Math.max(1, Math.round(sim.baseAtk * 0.55));
+      for (let i = 0; i < sim.enemies.length; i += 1) {
+        const e = sim.enemies[i]!;
+        if (!e.alive || e.deck !== 'upper') continue;
+        const prevCharge = e.chargeProgress;
+        applyEnemyDamage(sim, e, microDmg, false, DMG_TABLE);
+        if (e.alive && prevCharge > 0 && !e.broken) {
+          e.chargeProgress = Math.max(0, e.chargeProgress - 0.16);
+          if (
+            e.isBoss &&
+            sim.belfryBoss?.phase === 3 &&
+            prevCharge >= 0.45 &&
+            e.chargeProgress <= 0
+          ) {
+            openBelfryP3WeakpointIfEligible(sim, e);
+          }
+        }
+      }
+    }
   }
 
   sim.eventBus.push(

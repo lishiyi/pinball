@@ -608,6 +608,59 @@ const TABLE4_PERC = parsePercBars([
 ]);
 
 // ============================================================================
+// Table 5: Shadow Belfry (幽影钟楼) — 142 BPM, D Harmonic Minor (D E F G A Bb C#)
+// 8 bars (64 eighth-note steps): Gothic cathedral organ + bell percussion + driving bass
+// ============================================================================
+const TABLE5_LEAD = parseMelodicBars([
+  // Section A (bars 1-2): Dm -> A7 (harmonic minor C# leading tone)
+  'D5 ~  F5 E5 D5 A5 ~  G5',
+  'F5 E5 D5 C#5 E5 A5 ~  - ',
+  // Section A' (bars 3-4): Bb -> Gm -> A7 organ spire ascent
+  'Bb5 ~ A5 G5 F5 G5 A5 F5',
+  'E5 ~  C#5 E5 A5 G5 F5 E5',
+  // Section B (bars 5-6): midnight belfry counter-theme
+  'D6 ~  C#6 A5 Bb5 A5 G5 F5',
+  'G5 ~  Bb5 A5 G5 F5 E5 C#5',
+  // Section C (bars 7-8): dramatic D harmonic minor cadence
+  'F5 A5 D6 ~  C#6 Bb5 A5 G5',
+  'F5 E5 C#5 E5 D5 ~  D5 - ',
+]);
+
+const TABLE5_ARP = parseMelodicBars([
+  'D4 F4 A4 D5 A4 F4 A4 F4',
+  'A3 C#4 E4 A4 E4 C#4 E4 C#4',
+  'Bb3 D4 F4 Bb4 F4 D4 F4 D4',
+  'G3 Bb3 D4 G4 A3 C#4 E4 A4',
+  'D4 F4 A4 D5 F5 D5 A4 F4',
+  'G3 Bb3 D4 G4 E4 C#4 A3 E4',
+  'Bb3 D4 F4 Bb4 G3 Bb3 D4 G4',
+  'A3 C#4 E4 A4 D4 F4 A4 D5',
+]);
+
+const TABLE5_BASS = parseMelodicBars([
+  'D2 ~  D2 A2 D2 ~  F2 E2',
+  'A2 ~  E2 A2 C#2 ~ E2 A2',
+  'Bb1 ~ F2 Bb2 Bb1 ~ A1 - ',
+  'G2 ~  D2 G2 A2 ~  E2 A1',
+  'D2 ~  A2 D2 F2 ~  D2 C#2',
+  'G2 ~  D2 G2 A2 ~  C#2 A1',
+  'Bb1 ~ F2 Bb2 G2 ~  D2 G2',
+  'A2 ~  C#2 E2 D2 ~  D2 - ',
+]);
+
+const TABLE5_PERC = parsePercBars([
+  // Bell rim strikes on beat 1/3 + rapid double-kick organ drive
+  'X R S H K R S H',
+  'X H S R K K S O',
+  'X R S H X K S H',
+  'X R S K X R S O',
+  'X H S R K R S H',
+  'X R S H K K S O',
+  'X R S R K R S H',
+  'X R S K X R S O',
+]);
+
+// ============================================================================
 // Camp / Expedition Map: Starlight Camp — 92 BPM, F Major cozy hearth ambience
 // 8 bars (64 eighth-note steps): gentle harp & warm celesta lullaby
 // ============================================================================
@@ -939,6 +992,79 @@ export const DUNGEON_BGM_TRACKS: readonly BgmTrackSpec[] = [
     leadWave: 'sawtooth',
     bassWave: 'sawtooth',
     shimmerRatio: 1.5,
+  },
+  {
+    id: 'table5',
+    tableNumber: 5,
+    name: '幽影钟楼',
+    shortLabel: '台5 钟楼',
+    mood: '142 BPM · D和声小调 · 钟楼管风琴',
+    bpm: 142,
+    stepsPerBeat: 2,
+    stepMs: stepMsFromBpm(142, 2),
+    sectionLength: 16,
+    busFilterHz: 2850,
+    bossBpmMultiplier: 1.045,
+    gainScale: 1.0,
+    delayFeedback: 0.28,
+    delayWet: 0.16,
+    delayStepRatio: 1.5,
+    scaleRootMidi: 62, // D4
+    scaleMode: 'harmonic_minor',
+    leadTimbre: {
+      wave: 'sawtooth',
+      filterCutoffHz: 1850,
+      filterQ: 1.8,
+      filterEnvHz: 4200,
+      filterEnvDecaySec: 0.11,
+      attackSec: 0.01,
+      decaySec: 0.14,
+      sustainLevel: 0.68,
+      releaseSec: 0.22,
+      gain: 0.092,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.26,
+      detuneCents: 7,
+      pluckClick: 0.22,
+      delaySend: 0.52,
+    },
+    arpTimbre: {
+      wave: 'triangle',
+      filterCutoffHz: 2300,
+      filterEnvHz: 3600,
+      filterEnvDecaySec: 0.08,
+      attackSec: 0.008,
+      decaySec: 0.1,
+      sustainLevel: 0.45,
+      releaseSec: 0.18,
+      gain: 0.068,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.18,
+      delaySend: 0.55,
+    },
+    bassTimbre: {
+      wave: 'sawtooth',
+      filterCutoffHz: 340,
+      filterQ: 1.5,
+      filterEnvHz: 1050,
+      filterEnvDecaySec: 0.085,
+      attackSec: 0.005,
+      decaySec: 0.1,
+      sustainLevel: 0.7,
+      releaseSec: 0.16,
+      gain: 0.14,
+    },
+    percGain: 0.12,
+    leadNotes: TABLE5_LEAD.notes,
+    leadHolds: TABLE5_LEAD.holds,
+    arpNotes: TABLE5_ARP.notes,
+    arpHolds: TABLE5_ARP.holds,
+    bassNotes: TABLE5_BASS.notes,
+    bassHolds: TABLE5_BASS.holds,
+    percSteps: TABLE5_PERC,
+    leadWave: 'sawtooth',
+    bassWave: 'sawtooth',
+    shimmerRatio: 2.0,
   },
 ];
 

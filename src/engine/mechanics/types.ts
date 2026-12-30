@@ -24,7 +24,8 @@ export type ColliderTag =
   | 'dungeon-chest'
   | 'prism-turret'
   | 'gravity-well-core'
-  | 'forge-anvil';
+  | 'forge-anvil'
+  | 'belfry-weakpoint';
 
 export interface CircleCollider {
   readonly kind: 'circle';

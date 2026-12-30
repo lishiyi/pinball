@@ -448,12 +448,22 @@ export default function SettingsModal({
                         📖 图鉴 {previewUnlockedCount}/{COLLECTIBLE_CREATURE_IDS.length}
                       </span>
                       <span>
-                        🏆 首通 {pendingImport.meta.firstClearFloors.length}/{TOTAL_TABLES} 台
+                        🏆 首通{' '}
+                        {
+                          pendingImport.meta.firstClearFloors.filter((f) => f <= TOTAL_TABLES)
+                            .length
+                        }
+                        /{TOTAL_TABLES} 台
                       </span>
+                      {(pendingImport.meta.secretBossCleared ||
+                        (pendingImport.meta.trueClearCount ?? 0) > 0) && (
+                        <span>🕰️ 幽影钟楼征服者</span>
+                      )}
                       {pendingImport.activeRun && (
                         <span>
-                          ⚔️ 第 {pendingImport.activeRun.tableNumber} 台 阶段{' '}
-                          {pendingImport.activeRun.stage}/3
+                          {pendingImport.activeRun.tableNumber === 5
+                            ? '⚔️ 隐藏终局 幽影钟楼'
+                            : `⚔️ 第 ${pendingImport.activeRun.tableNumber} 台 阶段 ${pendingImport.activeRun.stage}/3`}
                         </span>
                       )}
                     </div>

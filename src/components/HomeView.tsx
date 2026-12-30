@@ -84,9 +84,20 @@ export function HomeView({
             <span className="whitespace-nowrap rounded-full bg-[#ffbe55]/40 px-2.5 py-0.5 text-xs font-extrabold text-[#462c49]">
               ⭐ {meta.starCoins} 星币
             </span>
-            {meta.firstClearFloors.length > 0 && (
-              <span className="whitespace-nowrap rounded-full bg-[#5bd1a4]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#1d543e]">
-                🏆 已首通 {meta.firstClearFloors.length}/{TOTAL_TABLES} 台
+            {(() => {
+              const stdCleared = meta.firstClearFloors.filter((f) => f <= TOTAL_TABLES).length;
+              return stdCleared > 0 ? (
+                <span className="whitespace-nowrap rounded-full bg-[#5bd1a4]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#1d543e]">
+                  🏆 已首通 {stdCleared}/{TOTAL_TABLES} 台
+                </span>
+              ) : null;
+            })()}
+            {(meta.secretBossCleared || (meta.trueClearCount ?? 0) > 0) && (
+              <span
+                data-testid="home-secret-conqueror-badge"
+                className="whitespace-nowrap rounded-full bg-[#a879e6]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#3c1f63]"
+              >
+                🕰️ 幽影钟楼征服者
               </span>
             )}
           </div>
@@ -108,9 +119,11 @@ export function HomeView({
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-extrabold">▶ {zhCN.m2.homeContinue}</div>
                 <div className="truncate text-[11px] font-bold opacity-85">
-                  第 {activeRun.tableNumber} 台 · 第 {activeRun.stage}/3 波 · ❤️{' '}
-                  {formatHeartsValue(activeRun.hp)}/{formatHeartsValue(activeRun.maxHp)} · 遗物{' '}
-                  {activeRun.relicIds.length}
+                  {activeRun.awaitingSecretBossChoice
+                    ? '四台已通 · 待抉择幽影钟楼'
+                    : activeRun.tableNumber === 5
+                      ? `隐藏终局 · 幽影钟楼 · ❤️ ${formatHeartsValue(activeRun.hp)}/${formatHeartsValue(activeRun.maxHp)}`
+                      : `第 ${activeRun.tableNumber} 台 · 第 ${activeRun.stage}/3 波 · ❤️ ${formatHeartsValue(activeRun.hp)}/${formatHeartsValue(activeRun.maxHp)} · 遗物 ${activeRun.relicIds.length}`}
                 </div>
               </div>
               <span className="ml-2 shrink-0 text-base font-extrabold">→</span>

@@ -19,6 +19,7 @@ import {
 } from '../physics';
 import { RANK_ENERGY_REWARDS, RANK_MAX_DMG_LEVEL } from '../rankSystem';
 import { clamp } from '../vector';
+import { BELFRY_CHRONO_STASIS_CHARGE_MULT, stepBelfryBossFrame } from './belfryBoss';
 import {
   applyInRunCreatureCapture,
   checkCaptureWindowSensorForBall,
@@ -848,6 +849,9 @@ export function stepRoomFrame(
       }
     }
     stepMasterMatrixFrame(sim, simDt);
+    if (sim.belfryBoss) {
+      stepBelfryBossFrame(sim, simDt);
+    }
     if (sim.waveTransitionTimer > 0) {
       // Hold enemy charging & sandbox respawn while wave transition banner is active
     } else if (sim.mode === 'sandbox' && sim.waveRespawnTimer > 0) {
@@ -880,9 +884,17 @@ export function stepRoomFrame(
         !sim.vaultState?.capturingBall
       ) {
         const prevCharge = active.chargeProgress;
-        const chargeRateMult = active.deck === 'upper' && hasUpperCaptureSlowdown(sim) ? 0.25 : 1;
+        let chargeRateMult = active.deck === 'upper' && hasUpperCaptureSlowdown(sim) ? 0.25 : 1;
+        if (sim.ballEnchantTimer > 0 && sim.ballEnchantKind === 'chrono-stasis') {
+          chargeRateMult *= BELFRY_CHRONO_STASIS_CHARGE_MULT;
+        }
         active.chargeProgress += (simDt / active.chargeDuration) * chargeRateMult;
-        if ((active.isElite || active.isBoss) && prevCharge < 0.5 && active.chargeProgress >= 0.5) {
+        if (
+          (active.isElite || active.isBoss) &&
+          prevCharge < 0.5 &&
+          active.chargeProgress >= 0.5 &&
+          (!sim.belfryBoss || sim.belfryBoss.phase >= 2)
+        ) {
           spawnCurseTileForCaster(sim, active);
         }
         if (active.chargeProgress >= 1) {
@@ -905,7 +917,7 @@ export function stepRoomFrame(
             offscreenDir,
             active.id,
           );
-          if (active.isBoss && sim.status === 'playing') {
+          if (active.isBoss && !sim.belfryBoss && sim.status === 'playing') {
             spawnBossSporeling(sim);
           }
           const nextIdx = findNextEligibleEnemyIndexOnDecks(

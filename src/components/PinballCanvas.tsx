@@ -143,6 +143,7 @@ const SKILL_SHOT_LABELS_BY_TABLE: Record<TableNumber, readonly [string, string, 
   2: ['左💎', '中💎', '右💎'],
   3: ['左✦', '中✦', '右✦'],
   4: ['左🔥', '中🔥', '右🔥'],
+  5: ['左🕰️', '中🕰️', '右🕰️'],
 };
 
 type BeginnerToastKey =
@@ -674,7 +675,15 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'rank-up':
           case 'multiball-start':
           case 'multiball-overflow':
+          case 'belfry-armor-break':
+          case 'belfry-breach-open':
             audioEngine.playRankUp();
+            break;
+          case 'belfry-phase-change':
+            audioEngine.playBelfryBellToll();
+            break;
+          case 'belfry-breach-hit':
+            audioEngine.playWeakpointBreach();
             break;
           case 'ball-launched':
             setOpeningHintDismissed(true);

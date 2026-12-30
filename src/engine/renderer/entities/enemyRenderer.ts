@@ -556,7 +556,9 @@ export function renderEnemy(
   }
 
   // 6. Storybook sticker WebP sprite (primary) with sculpted miniature figurine fallback
-  if (sprite) {
+  // Table 5 True Boss uses its custom 3-phase procedural clockwork sculpture
+  const useSprite = Boolean(sprite) && enemy.creatureId !== 'boss_clockwork_lord';
+  if (useSprite && sprite) {
     const drawSize = r * (enemy.isBoss ? 2.7 : 2.55);
     ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
     if (enemy.broken) {
@@ -574,7 +576,9 @@ export function renderEnemy(
             ? '#ffe082'
             : tableNumber === 4
               ? '#ff6b2e'
-              : '#7df7c8';
+              : tableNumber === 5
+                ? '#a879e6'
+                : '#7df7c8';
       renderBossDamageCracks(ctx, r * 0.92, hpRatio, crackCore, elapsedSeconds);
     } else if (enemy.isElite && hpRatio <= 0.35) {
       renderBossDamageCracks(ctx, r * 0.72, hpRatio, theme.accent, elapsedSeconds);

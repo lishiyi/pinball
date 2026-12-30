@@ -13,6 +13,16 @@ import {
 } from '../upperBallista';
 import { DIVERTER_BOSS_EXTRA_STAGGER } from '../upperDiverter';
 import { SAUCER_CHARGE_DAMAGE_BONUS } from '../upperSaucer';
+import {
+  BELFRY_CHRONO_STASIS_DIRECT_BONUS,
+  BELFRY_CHRONO_STASIS_WAVE_ATK_MULT,
+  BELFRY_CHRONO_STASIS_WAVE_HITS,
+  BELFRY_CHRONO_STASIS_WAVE_RADIUS,
+  BELFRY_P1_RESONANCE_DIRECT_BONUS,
+  BELFRY_P2_CURSE_DISPEL_STAGGER,
+  handleBelfryWeakpointSensorHit,
+  openBelfryP3WeakpointIfEligible,
+} from './belfryBoss';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
@@ -52,6 +62,10 @@ import {
 export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
   const { sim, collider, impactSpeed, hitBall, hitDeck, triggered } = ctx;
   const { enemyById } = sim;
+  if (collider.tag === 'belfry-weakpoint' && collider.kind === 'circle') {
+    handleBelfryWeakpointSensorHit(sim, hitBall);
+    return;
+  }
   if (collider.tag === 'echo-bumper' && collider.kind === 'circle') {
     const echo = sim.echoBumperById.get(collider.id);
     if (!echo || echo.hitCooldown > 0 || echo.hits >= echo.maxHits) return;
@@ -144,7 +158,17 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     let counterDmg = 0;
     if (target) {
       counterDmg = Math.max(2, Math.round(sim.baseAtk * 1.35));
-      target.chargeProgress = Math.max(0, target.chargeProgress - 0.3);
+      const prevCharge = target.chargeProgress;
+      const curseCut = sim.tableNumber === 5 ? BELFRY_P2_CURSE_DISPEL_STAGGER : 0.3;
+      target.chargeProgress = Math.max(0, target.chargeProgress - curseCut);
+      if (
+        target.isBoss &&
+        sim.belfryBoss?.phase === 3 &&
+        prevCharge >= 0.45 &&
+        target.chargeProgress <= 0
+      ) {
+        openBelfryP3WeakpointIfEligible(sim, target);
+      }
       applyEnemyDamage(sim, target, counterDmg, true, DMG_TABLE);
       spawnArcProjectile(sim, cx, cy, target.x, target.y, 'curse-counter', 0.24);
     } else {
@@ -186,6 +210,9 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.ballEnchantMaxDuration = BALL_ENCHANT_DURATION;
       sim.ballEnchantKind = enchantKind;
       sim.moltenHammerHitCount = 0;
+      if (sim.belfryBoss) {
+        sim.belfryBoss.chronoStasisHitCount = 0;
+      }
       sim.eventBus.push(
         'ball-enchant-start',
         collider.x,
@@ -383,11 +410,13 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       (hadRampSurge ? 0.12 : 0) +
       (hadDivertedStrike && enemy.isBoss ? DIVERTER_BOSS_EXTRA_STAGGER : 0) +
       (hadBallistaPierce ? (enemy.isBoss ? BALLISTA_STAGGER_BOSS : BALLISTA_STAGGER_NORMAL) : 0);
+    const isBelfryTrueBoss = Boolean(enemy.isBoss && sim.belfryBoss);
     const highSpeedBreak =
+      !isBelfryTrueBoss &&
       (!enemy.isBoss || !hadBallistaPierce) &&
       (impactSpeed >= 1080 || (hadDivertedStrike && !enemy.isBoss));
     const prevEnemyCharge = enemy.chargeProgress;
-    const allowDangerInterrupt = !(hadBallistaPierce && enemy.isBoss);
+    const allowDangerInterrupt = !isBelfryTrueBoss && !(hadBallistaPierce && enemy.isBoss);
     const brokeEnemy = interruptOrStaggerEnemy(
       sim,
       enemy,
@@ -409,6 +438,10 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     const hasCampPrepBuff = sim.campPrepBuffTimer > 0;
     const hasWizardDirectBuff = sim.masterMatrix.wizardActive;
     const isHighSpeedCrit = impactSpeed >= 940;
+    const hasBelfryResonance = Boolean(
+      enemy.isBoss && sim.belfryBoss?.phase === 1 && sim.belfryBoss.armorBreakResonanceTimer > 0,
+    );
+    const hasChronoStasis = activeEnchant === 'chrono-stasis';
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
       impactSpeed,
@@ -430,6 +463,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       ballistaPierceBonus: hadBallistaPierce ? BALLISTA_PIERCE_DAMAGE_BONUS : 0,
       saucerChargeBonus: hadSaucerCharge ? SAUCER_CHARGE_DAMAGE_BONUS : 0,
       synergyBallDirectBonus: sim.synergyBallDirectBonus,
+      belfryResonanceBonus: hasBelfryResonance ? BELFRY_P1_RESONANCE_DIRECT_BONUS : 0,
+      chronoStasisBonus: hasChronoStasis ? BELFRY_CHRONO_STASIS_DIRECT_BONUS : 0,
     });
 
     applyEnemyDamage(
@@ -447,7 +482,9 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hadSaucerCharge ||
         hasMoltenVuln ||
         hasCampPrepBuff ||
-        hasWizardDirectBuff,
+        hasWizardDirectBuff ||
+        hasBelfryResonance ||
+        hasChronoStasis,
       'ballDirect',
       {
         hitDirX: enemy.x - hitBall.x,
@@ -556,6 +593,45 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         );
       } else {
         sim.eventBus.push('enchant-proc', enemy.x, enemy.y, 0, 4, enemy.id);
+      }
+    } else if (activeEnchant === 'chrono-stasis') {
+      let hitCount: number;
+      if (sim.belfryBoss) {
+        sim.belfryBoss.chronoStasisHitCount += 1;
+        hitCount = sim.belfryBoss.chronoStasisHitCount;
+      } else {
+        sim.moltenHammerHitCount += 1;
+        hitCount = sim.moltenHammerHitCount;
+      }
+      if (hitCount >= BELFRY_CHRONO_STASIS_WAVE_HITS) {
+        if (sim.belfryBoss) sim.belfryBoss.chronoStasisHitCount = 0;
+        else sim.moltenHammerHitCount = 0;
+        const waveDmg = Math.max(1, Math.round(sim.baseAtk * BELFRY_CHRONO_STASIS_WAVE_ATK_MULT));
+        spawnResonanceWave(
+          sim,
+          enemy.x,
+          enemy.y,
+          BELFRY_CHRONO_STASIS_WAVE_RADIUS,
+          '#a879e6',
+          '#d6b26e',
+          0.32,
+        );
+        let hitAny = 0;
+        for (let i = 0; i < sim.enemies.length; i += 1) {
+          const other = sim.enemies[i]!;
+          if (!other.alive || other.deck !== enemy.deck) continue;
+          if (Math.hypot(other.x - enemy.x, other.y - enemy.y) > BELFRY_CHRONO_STASIS_WAVE_RADIUS) {
+            continue;
+          }
+          hitAny += 1;
+          applyEnemyDamage(sim, other, waveDmg, false, DMG_TABLE);
+          if (other.id !== enemy.id) {
+            spawnArcProjectile(sim, enemy.x, enemy.y, other.x, other.y, 'belfry-chime', 0.2);
+          }
+        }
+        sim.eventBus.push('enchant-proc', enemy.x, enemy.y, hitAny > 0 ? waveDmg : 0, 5, enemy.id);
+      } else {
+        sim.eventBus.push('enchant-proc', enemy.x, enemy.y, 0, 5, enemy.id);
       }
     }
 

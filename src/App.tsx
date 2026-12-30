@@ -31,6 +31,7 @@ import {
   type CampSupplyAction,
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
+  enterSecretFinalTable,
   evolveCreature,
   finishRunAsDefeatOrAbandon,
   flushUnbankedTableCoins,
@@ -303,7 +304,17 @@ export function App() {
       }
       saveRef.current = loaded;
       setSave(loaded);
-      if (loaded.activeRun?.pendingStageRest) {
+      if (loaded.activeRun?.awaitingSecretBossChoice) {
+        setRunSummary({
+          victory: true,
+          tableNumber: loaded.activeRun.tableNumber,
+          stagesCleared: loaded.activeRun.stagesCleared,
+          coinsEarned: loaded.activeRun.coinsEarned,
+          capturedIds: loaded.activeRun.capturedInRun,
+          bossBabiesUnlocked: loaded.activeRun.bossBabiesUnlockedInRun ?? [],
+        });
+        setPhase('result');
+      } else if (loaded.activeRun?.pendingStageRest) {
         setPhase('reward');
       } else {
         setPhase('home');
@@ -519,6 +530,16 @@ export function App() {
     });
     if (!imported.meta.starterPicked) {
       setPhase('starter');
+    } else if (imported.activeRun?.awaitingSecretBossChoice) {
+      setRunSummary({
+        victory: true,
+        tableNumber: imported.activeRun.tableNumber,
+        stagesCleared: imported.activeRun.stagesCleared,
+        coinsEarned: imported.activeRun.coinsEarned,
+        capturedIds: imported.activeRun.capturedInRun,
+        bossBabiesUnlocked: imported.activeRun.bossBabiesUnlockedInRun ?? [],
+      });
+      setPhase('result');
     } else if (imported.activeRun?.pendingStageRest) {
       setPhase('reward');
     } else {
@@ -556,7 +577,17 @@ export function App() {
   const handleContinueRun = useCallback(() => {
     if (!save?.activeRun) return;
     setQuickSandboxBattle(false);
-    if (save.activeRun.pendingStageRest) {
+    if (save.activeRun.awaitingSecretBossChoice) {
+      setRunSummary({
+        victory: true,
+        tableNumber: save.activeRun.tableNumber,
+        stagesCleared: save.activeRun.stagesCleared,
+        coinsEarned: save.activeRun.coinsEarned,
+        capturedIds: save.activeRun.capturedInRun,
+        bossBabiesUnlocked: save.activeRun.bossBabiesUnlockedInRun ?? [],
+      });
+      setPhase('result');
+    } else if (save.activeRun.pendingStageRest) {
       setPhase('reward');
     } else {
       setPhase('map');
@@ -676,10 +707,24 @@ export function App() {
           activeBallCount: outcome.activeBallCount,
         });
         const nextRun = next.activeRun;
+        const isSecretVictory = run.tableNumber === 5;
+        const isTable4SecretChoice = Boolean(nextRun?.awaitingSecretBossChoice);
         const isFinalTableClear =
           Boolean(nextRun?.pendingStageRest?.isTableBoss) &&
           getNextPlayableTable(run.tableNumber) === null;
-        if (isFinalTableClear && nextRun) {
+        if (isTable4SecretChoice && nextRun) {
+          // Table 4 cleared: persist 4-table victory rewards immediately and present optional Table 5 choice
+          commitSave(next);
+          setRunSummary({
+            victory: true,
+            tableNumber: run.tableNumber,
+            stagesCleared: nextRun.stagesCleared,
+            coinsEarned: nextRun.coinsEarned,
+            capturedIds: nextRun.capturedInRun,
+            bossBabiesUnlocked: nextRun.bossBabiesUnlockedInRun ?? [],
+          });
+          setPhase('result');
+        } else if (isFinalTableClear && nextRun) {
           const { save: finishedSave } = completeStageRestAndAdvance(next, {
             chosenRelicId: null,
             campAction: null,
@@ -692,6 +737,7 @@ export function App() {
             coinsEarned: nextRun.coinsEarned,
             capturedIds: nextRun.capturedInRun,
             bossBabiesUnlocked: nextRun.bossBabiesUnlockedInRun ?? [],
+            trueClear: isSecretVictory,
           });
           setPhase('result');
         } else {
@@ -706,6 +752,8 @@ export function App() {
           outcome.chestBonusCoins,
         );
         const finalRun = flushed.activeRun ?? run;
+        const standardClearedFallback =
+          finalRun.tableNumber === 5 || finalRun.clearedTables.includes(4);
         setRunSummary({
           victory: false,
           tableNumber: finalRun.tableNumber,
@@ -713,6 +761,7 @@ export function App() {
           coinsEarned: finalRun.coinsEarned,
           capturedIds: finalRun.capturedInRun,
           bossBabiesUnlocked: finalRun.bossBabiesUnlockedInRun ?? [],
+          standardClearedFallback,
         });
         commitSave(finishRunAsDefeatOrAbandon(flushed));
         setPhase('result');
@@ -720,6 +769,34 @@ export function App() {
     },
     [commitSave],
   );
+
+  const handleFinishStandardVictory = useCallback(() => {
+    const current = saveRef.current;
+    if (!current?.activeRun) {
+      setRunSummary(null);
+      setPhase('home');
+      return;
+    }
+    const { save: finishedSave } = completeStageRestAndAdvance(current, {
+      chosenRelicId: null,
+      campAction: null,
+    });
+    commitSave(finishedSave);
+    setRunSummary(null);
+    setPhase('home');
+  }, [commitSave]);
+
+  const handleEnterSecretBoss = useCallback(() => {
+    const current = saveRef.current;
+    if (!current?.activeRun) return;
+    const entered = enterSecretFinalTable(current);
+    if (!entered.activeRun) return;
+    commitSave(entered);
+    setRunSummary(null);
+    setManualPause(false);
+    setBattleEntryStage(entered.activeRun.stage);
+    setPhase('battle');
+  }, [commitSave]);
 
   const handleClaimStageRest = useCallback(
     (chosenRelicId: string | null, campAction: CampSupplyAction | null) => {
@@ -1204,6 +1281,10 @@ export function App() {
           <Suspense fallback={null}>
             <RunResultView
               summary={runSummary}
+              secretChoiceRun={save?.activeRun?.awaitingSecretBossChoice ? save.activeRun : null}
+              onSwapLeader={handleSwapRunLeader}
+              onEnterSecretBoss={handleEnterSecretBoss}
+              onFinishStandardVictory={handleFinishStandardVictory}
               onReturnHome={() => {
                 setRunSummary(null);
                 setPhase('home');

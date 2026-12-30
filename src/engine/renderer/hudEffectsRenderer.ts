@@ -1386,7 +1386,9 @@ export class HudEffectsRenderer {
               ? '#d6a4ff'
               : tableNumber === 4
                 ? '#ff8c2e'
-                : '#4ee28a';
+                : tableNumber === 5
+                  ? '#a879e6'
+                  : '#4ee28a';
         const label =
           tableNumber === 2
             ? '💎 冰棱附魔 10s!'
@@ -1394,7 +1396,9 @@ export class HudEffectsRenderer {
               ? '✦ 星陨附魔 10s!'
               : tableNumber === 4
                 ? '🔥 熔核重锤 10s!'
-                : '🍄 毒火附魔 10s!';
+                : tableNumber === 5
+                  ? '🕰️ 刹那凝滞 10s!'
+                  : '🍄 毒火附魔 10s!';
         this.skillFlash = Math.max(this.skillFlash, 0.5);
         this.spawnBurst(event.x, event.y, 18, color, 220);
         this.spawnRing(event.x, event.y, 12, 62, color, 0.4, 3.4);
@@ -1427,7 +1431,75 @@ export class HudEffectsRenderer {
           if (dmg > 0) {
             this.spawnText(event.x, event.y - 18, `🔥 铁花溅射 -${dmg}`, '#ffd166', 0.88, 0.65);
           }
+        } else if (kind === 5) {
+          this.spawnBurst(event.x, event.y, 9, '#a879e6', 150);
+          this.spawnRing(event.x, event.y, 10, 46, '#d6b26e', 0.3, 2.4);
+          if (dmg > 0) {
+            this.spawnText(event.x, event.y - 18, `🕰️ 银紫钟波 -${dmg}`, '#e8d4ff', 0.88, 0.65);
+          }
         }
+        break;
+      }
+      case 'belfry-phase-change': {
+        const nextPhase = Math.round(event.value);
+        this.skillFlash = Math.max(this.skillFlash, 0.65);
+        this.spawnBurst(event.x, event.y, 22, nextPhase === 3 ? '#ffd87a' : '#a879e6', 250);
+        this.spawnRing(event.x, event.y, 16, 110, '#d6b26e', 0.55, 3.6);
+        this.spawnText(
+          166,
+          Math.max(115, event.y - 24),
+          nextPhase === 3 ? '🕰️ 午夜破晓 · 三阶段！' : '🕰️ 齿轮接管 · 二阶段！',
+          '#ffd87a',
+          1.18,
+          1.25,
+        );
+        break;
+      }
+      case 'belfry-armor-break': {
+        this.spawnBurst(event.x, event.y, 16, '#d6b26e', 200);
+        this.spawnRing(166, 144, 18, 92, '#a879e6', 0.45, 3.2);
+        this.spawnText(166, 196, '🔔 破甲共振 12s！', '#ffd87a', 1.08, 1.05);
+        break;
+      }
+      case 'belfry-interference': {
+        this.spawnBurst(event.x, event.y, 8, '#a879e6', 120);
+        this.spawnRing(event.x, event.y, 8, 34, '#a879e6', 0.3, 2.0);
+        this.spawnText(
+          event.x,
+          event.y - 14,
+          event.value === 2 ? '🕰️ 幽影侵蚀 -3s' : '🕰️ 幽影熄灯',
+          '#d8b4ff',
+          0.86,
+          0.75,
+        );
+        break;
+      }
+      case 'belfry-breach-open': {
+        this.spawnBurst(event.x, event.y, 14, '#ffd87a', 190);
+        this.spawnRing(event.x, event.y, 12, 56, '#ffd87a', 0.42, 3.0);
+        this.spawnText(
+          166,
+          Math.max(92, event.y - 16),
+          '⚡ 钟芯贯穿口洞开 5s！',
+          '#fff1b8',
+          1.08,
+          1.05,
+        );
+        break;
+      }
+      case 'belfry-breach-hit': {
+        const dmg = Math.round(event.value);
+        this.skillFlash = Math.max(this.skillFlash, 0.55);
+        this.spawnBurst(event.x, event.y, 24, '#ffd87a', 260);
+        this.spawnRing(event.x, event.y, 14, 98, '#ffd87a', 0.48, 3.6);
+        this.spawnText(
+          166,
+          Math.max(104, event.y - 12),
+          dmg > 0 ? `⚡ 贯穿钟芯！-${dmg}` : '⚡ 贯穿钟芯！',
+          '#fff4c2',
+          1.22,
+          1.15,
+        );
         break;
       }
       case 'dungeon-chest-spawn': {
@@ -2027,7 +2099,9 @@ export class HudEffectsRenderer {
             ? '#d6a4ff'
             : sim.ballEnchantKind === 'molten-hammer'
               ? '#ff8c2e'
-              : '#4ee28a';
+              : sim.ballEnchantKind === 'chrono-stasis'
+                ? '#a879e6'
+                : '#4ee28a';
       const label =
         sim.ballEnchantKind === 'frost-prism'
           ? `💎 冰棱附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
@@ -2035,7 +2109,9 @@ export class HudEffectsRenderer {
             ? `✦ 星陨附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
             : sim.ballEnchantKind === 'molten-hammer'
               ? `🔥 熔核重锤 ${sim.ballEnchantTimer.toFixed(1)}s`
-              : `🍄 毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
+              : sim.ballEnchantKind === 'chrono-stasis'
+                ? `🕰️ 刹那凝滞 ${sim.ballEnchantTimer.toFixed(1)}s`
+                : `🍄 毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
 
       ctx.save();
 

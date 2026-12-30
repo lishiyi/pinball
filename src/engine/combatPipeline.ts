@@ -66,6 +66,8 @@ export interface DamageContext {
   readonly ballistaPierceBonus?: number;
   readonly saucerChargeBonus?: number;
   readonly synergyBallDirectBonus?: number;
+  readonly belfryResonanceBonus?: number;
+  readonly chronoStasisBonus?: number;
   readonly source?: DamageSource;
 }
 
@@ -258,6 +260,12 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.synergyBallDirectBonus && ctx.synergyBallDirectBonus > 0) {
       modifierMult *= 1 + ctx.synergyBallDirectBonus;
+    }
+    if (!ctx.isSkill && ctx.belfryResonanceBonus && ctx.belfryResonanceBonus > 0) {
+      modifierMult *= 1 + ctx.belfryResonanceBonus;
+    }
+    if (!ctx.isSkill && ctx.chronoStasisBonus && ctx.chronoStasisBonus > 0) {
+      modifierMult *= 1 + ctx.chronoStasisBonus;
     }
 
     const raw = ctx.isSkill

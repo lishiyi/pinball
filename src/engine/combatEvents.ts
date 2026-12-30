@@ -97,7 +97,12 @@ export type CombatEventKind =
   | 'ballista-pierce-hit'
   | 'saucer-capture'
   | 'saucer-eject'
-  | 'lower-launch-divert';
+  | 'lower-launch-divert'
+  | 'belfry-phase-change'
+  | 'belfry-armor-break'
+  | 'belfry-interference'
+  | 'belfry-breach-open'
+  | 'belfry-breach-hit';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

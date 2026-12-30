@@ -20,6 +20,7 @@ import { deriveStageSeed, getNextPlayableTable } from '../src/game/expeditionPla
 import {
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
+  enterSecretFinalTable,
   flushUnbankedTableCoins,
   resolveStageCleared,
   startNewRun,
@@ -222,6 +223,7 @@ function simulateFullRun(
   campLevels?: CampLevels,
   starterStars = 1,
   initialSquad?: readonly string[],
+  includeSecret = false,
 ) {
   const starterId = STARTER_IDS[seed % STARTER_IDS.length]!;
   let save = createInitialSaveWithStarter(starterId);
@@ -243,8 +245,9 @@ function simulateFullRun(
   }
   save = startNewRun(save, seed);
   const startStarCoins = save.meta.starCoins;
+  let standardEndStarCoins: number | null = null;
   const runCoinBySource = makeEmptyCoinStats();
-  const perTableCoins: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableCoins: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
 
   let totalCaptures = 0;
   let totalDurationSec = 0;
@@ -268,33 +271,47 @@ function simulateFullRun(
   let failureReason: RunFailureReason = 'none';
   let failureTable: TableNumber | null = null;
 
-  const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTablePlayingSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableEmptyUpperSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableEmptyLowerSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableBallistaHoldSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableUltCasts: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTablePlayingSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableEmptyUpperSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableEmptyLowerSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableBallistaHoldSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableUltCasts: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const perTableRankMaxTimeSec: Record<TableNumber, number | null> = {
     1: null,
     2: null,
     3: null,
     4: null,
+    5: null,
   };
-  const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableRamps: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableVaultGates: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableVaultMultiballs: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableWizardModes: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableBallistaFires: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableSaucerTriggers: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const perTableEntered: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
-  const perTableCleared: Record<TableNumber, boolean> = { 1: false, 2: false, 3: false, 4: false };
+  const perTableDamage: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableNudges: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableRamps: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableVaultGates: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableVaultMultiballs: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableWizardModes: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableBallistaFires: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableSaucerTriggers: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const perTableEntered: Record<TableNumber, boolean> = {
+    1: false,
+    2: false,
+    3: false,
+    4: false,
+    5: false,
+  };
+  const perTableCleared: Record<TableNumber, boolean> = {
+    1: false,
+    2: false,
+    3: false,
+    4: false,
+    5: false,
+  };
   const perTableFailure: Record<TableNumber, RunFailureReason> = {
     1: 'none',
     2: 'none',
     3: 'none',
     4: 'none',
+    5: 'none',
   };
   const totalDamageBySource = makeEmptyDamageStats();
   const perTableDamageBySource: Record<TableNumber, DamageBySourceStats> = {
@@ -302,6 +319,7 @@ function simulateFullRun(
     2: makeEmptyDamageStats(),
     3: makeEmptyDamageStats(),
     4: makeEmptyDamageStats(),
+    5: makeEmptyDamageStats(),
   };
 
   while (save.activeRun) {
@@ -349,13 +367,14 @@ function simulateFullRun(
     let lastWavesCleared = sim.wavesCleared;
     let stageNoProgress = false;
 
+    const isSecretTbl = tbl === 5;
     for (let f = 0; f < maxFrames && sim.status === 'playing'; f += 1) {
       stepRoomFrame(sim, FRAME_DT, IDLE_INPUT);
 
-      totalPlayingSec += FRAME_DT;
+      if (!isSecretTbl) totalPlayingSec += FRAME_DT;
       perTablePlayingSec[tbl] += FRAME_DT;
       if (sim.upperBallista && sim.upperBallista.capturedBallId !== null) {
-        ballistaHoldSec += FRAME_DT;
+        if (!isSecretTbl) ballistaHoldSec += FRAME_DT;
         perTableBallistaHoldSec[tbl] += FRAME_DT;
       }
       if (sim.waveTransitionTimer <= 0) {
@@ -377,10 +396,10 @@ function simulateFullRun(
             else hasLowerBall = true;
           }
           if (!hasUpperAlive && hasLowerAlive && hasUpperBall && !hasLowerBall) {
-            emptyDeckUpperSec += FRAME_DT;
+            if (!isSecretTbl) emptyDeckUpperSec += FRAME_DT;
             perTableEmptyUpperSec[tbl] += FRAME_DT;
           } else if (!hasLowerAlive && hasUpperAlive && hasLowerBall && !hasUpperBall) {
-            emptyDeckLowerSec += FRAME_DT;
+            if (!isSecretTbl) emptyDeckLowerSec += FRAME_DT;
             perTableEmptyLowerSec[tbl] += FRAME_DT;
           }
         }
@@ -405,7 +424,11 @@ function simulateFullRun(
             const e = sim.enemies[ei]!;
             if (!e.alive || e.deck !== sim.camera.activeDeck) continue;
             hasTarget = true;
-            if (e.chargeProgress >= DANGER_CHARGE_THRESHOLD || e.broken) {
+            if (
+              e.chargeProgress >= DANGER_CHARGE_THRESHOLD ||
+              e.broken ||
+              (isSecretTbl && e.isBoss && e.chargeProgress >= 0.48)
+            ) {
               hasPriorityThreat = true;
               break;
             }
@@ -415,7 +438,7 @@ function simulateFullRun(
             const holdLimit = profile === 'skilled' ? 90 : 45;
             if (hasPriorityThreat || ultHoldFrames >= holdLimit) {
               if (triggerSkillPulse(sim)) {
-                totalUltCasts += 1;
+                if (!isSecretTbl) totalUltCasts += 1;
                 perTableUltCasts[tbl] += 1;
                 botUltDelayFrames = 18;
                 ultHoldFrames = 0;
@@ -457,15 +480,20 @@ function simulateFullRun(
     const wizCount = sim.masterMatrix.wizardCompletions;
     const ballistaCount = sim.upperBallista?.firedCount ?? 0;
     const saucerCount = sim.upperSaucer?.triggerCount ?? 0;
-    totalDurationSec += sim.elapsedSeconds;
-    totalDamageTaken += sim.damageTaken;
-    totalBreezeNudges += sim.world.breezeCount;
-    totalRampCompletions += sim.rampCompletions;
-    totalVaultGateClears += vGates;
-    totalVaultMultiballs += vMbs;
-    totalWizardModes += wizCount;
-    totalBallistaFires += ballistaCount;
-    totalSaucerTriggers += saucerCount;
+    if (!isSecretTbl) {
+      totalDurationSec += sim.elapsedSeconds;
+      totalDamageTaken += sim.damageTaken;
+      totalBreezeNudges += sim.world.breezeCount;
+      totalRampCompletions += sim.rampCompletions;
+      totalVaultGateClears += vGates;
+      totalVaultMultiballs += vMbs;
+      totalWizardModes += wizCount;
+      totalBallistaFires += ballistaCount;
+      totalSaucerTriggers += saucerCount;
+      addDamageStats(totalDamageBySource, sim.damageBySource);
+      finalRankLevel = sim.rankLevel;
+      finalBondStacks = sim.tableBondStacks;
+    }
     perTableDuration[tbl] += sim.elapsedSeconds;
     perTableDamage[tbl] += sim.damageTaken;
     perTableNudges[tbl] += sim.world.breezeCount;
@@ -475,10 +503,7 @@ function simulateFullRun(
     perTableWizardModes[tbl] += wizCount;
     perTableBallistaFires[tbl] += ballistaCount;
     perTableSaucerTriggers[tbl] += saucerCount;
-    addDamageStats(totalDamageBySource, sim.damageBySource);
     addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
-    finalRankLevel = sim.rankLevel;
-    finalBondStacks = sim.tableBondStacks;
 
     if (sim.status !== 'victory') {
       const reason: RunFailureReason =
@@ -487,19 +512,21 @@ function simulateFullRun(
           : stageNoProgress
             ? 'noProgress'
             : 'timeout';
-      failureReason = reason;
-      failureTable = tbl;
       perTableFailure[tbl] = reason;
-      save = flushUnbankedTableCoins(save, sim.waveCoinsEarned, sim.chestBonusCoins);
-      const failTableCoins = sim.waveCoinsEarned + sim.chestBonusCoins;
-      perTableCoins[tbl] += failTableCoins;
-      runCoinBySource.combatClear += sim.coinBySource.combatClear;
-      runCoinBySource.mechanic += sim.coinBySource.mechanic;
-      runCoinBySource.bonus += Math.max(0, sim.coinBySource.bonus - sim.sustainOverflowCoins);
+      if (!isSecretTbl) {
+        failureReason = reason;
+        failureTable = tbl;
+        save = flushUnbankedTableCoins(save, sim.waveCoinsEarned, sim.chestBonusCoins);
+        const failTableCoins = sim.waveCoinsEarned + sim.chestBonusCoins;
+        perTableCoins[tbl] += failTableCoins;
+        runCoinBySource.combatClear += sim.coinBySource.combatClear;
+        runCoinBySource.mechanic += sim.coinBySource.mechanic;
+        runCoinBySource.bonus += Math.max(0, sim.coinBySource.bonus - sim.sustainOverflowCoins);
+      }
       break;
     }
 
-    totalCaptures += sim.capturedCreatureIds.length;
+    if (!isSecretTbl) totalCaptures += sim.capturedCreatureIds.length;
     save = resolveStageCleared(save, {
       endingHp: sim.hp,
       capturedIds: sim.capturedCreatureIds,
@@ -514,21 +541,30 @@ function simulateFullRun(
     });
 
     const pending = save.activeRun!.pendingStageRest!;
-    const tableCfg = getExpeditionTable(tbl);
-    const bossStageCoins = tableCfg.stageCoins[pending.clearedStage] ?? 20;
-    const extraFullSquadCoins = Math.max(0, pending.chestBonusCoins - sim.chestBonusCoins);
-    runCoinBySource.combatClear += bossStageCoins + sim.coinBySource.combatClear;
-    runCoinBySource.mechanic += sim.coinBySource.mechanic;
-    runCoinBySource.bonus +=
-      sim.coinBySource.bonus +
-      extraFullSquadCoins +
-      (pending.rankBonusCoins ?? 0) +
-      (pending.relicBonusCoins ?? 0) +
-      (pending.synergyBonusCoins ?? 0);
+    if (!isSecretTbl) {
+      const tableCfg = getExpeditionTable(tbl);
+      const bossStageCoins = tableCfg.stageCoins[pending.clearedStage] ?? 20;
+      const extraFullSquadCoins = Math.max(0, pending.chestBonusCoins - sim.chestBonusCoins);
+      runCoinBySource.combatClear += bossStageCoins + sim.coinBySource.combatClear;
+      runCoinBySource.mechanic += sim.coinBySource.mechanic;
+      runCoinBySource.bonus +=
+        sim.coinBySource.bonus +
+        extraFullSquadCoins +
+        (pending.rankBonusCoins ?? 0) +
+        (pending.relicBonusCoins ?? 0) +
+        (pending.synergyBonusCoins ?? 0);
+    }
     perTableCoins[tbl] += pending.coinsEarned;
 
     if (pending.isTableBoss) {
       perTableCleared[tbl] = true;
+    }
+
+    if (tbl === 4 && pending.isTableBoss && includeSecret && profile === 'skilled') {
+      cleared = true;
+      standardEndStarCoins = save.meta.starCoins;
+      save = enterSecretFinalTable(save);
+      continue;
     }
 
     const hasNextTable = !pending.isTableBoss || getNextPlayableTable(tbl) !== null;
@@ -551,16 +587,19 @@ function simulateFullRun(
       campAction,
     });
     save = advanced.save;
-    if (save.activeRun) {
+    if (save.activeRun && !isSecretTbl) {
       finalBondStacks = save.activeRun.tableBondStacks;
     }
     if (advanced.runCompleted) {
-      cleared = true;
+      if (!isSecretTbl) cleared = true;
       break;
     }
   }
 
-  const totalCoinsEarned = Math.max(0, save.meta.starCoins - startStarCoins);
+  const totalCoinsEarned = Math.max(
+    0,
+    (standardEndStarCoins ?? save.meta.starCoins) - startStarCoins,
+  );
 
   return {
     cleared,
@@ -632,6 +671,7 @@ function runBatch(
   campLevels?: CampLevels,
   starterStars = 1,
   initialSquad?: readonly string[],
+  includeSecret = false,
 ): ProfileStats {
   const stats: ProfileStats = {
     profile,
@@ -673,8 +713,11 @@ function runBatch(
       2: makeTableBucket(),
       3: makeTableBucket(),
       4: makeTableBucket(),
+      5: makeTableBucket(),
     },
   };
+
+  const tablesToCollect: readonly TableNumber[] = includeSecret ? [1, 2, 3, 4, 5] : ALL_TABLES;
 
   for (let i = 0; i < runs; i += 1) {
     const res = simulateFullRun(
@@ -683,6 +726,7 @@ function runBatch(
       campLevels,
       starterStars,
       initialSquad,
+      includeSecret,
     );
     stats.allCoins.push(res.totalCoinsEarned);
     addCoinStats(stats.allCoinBySource, res.coinBySource);
@@ -724,7 +768,7 @@ function runBatch(
       (stats.finalRankCounts[res.finalRankLevel] ?? 0) + 1;
     stats.durationsSec.push(res.totalDurationSec);
 
-    for (const tbl of ALL_TABLES) {
+    for (const tbl of tablesToCollect) {
       if (res.perTableEntered[tbl]) {
         const b = stats.perTable[tbl];
         b.entries += 1;
@@ -749,7 +793,7 @@ function runBatch(
         const rankMaxSec = res.perTableRankMaxTimeSec[tbl];
         if (rankMaxSec !== null) {
           b.rankMaxTimesSec.push(rankMaxSec);
-          stats.rankMaxTimesSec.push(rankMaxSec);
+          if (tbl !== 5) stats.rankMaxTimesSec.push(rankMaxSec);
         }
         b.totalDamageTaken += res.perTableDamage[tbl];
         b.totalBreezeNudges += res.perTableNudges[tbl];
@@ -918,9 +962,55 @@ function printBatch(label: string, s: ProfileStats): string {
   return mdLines.join('\n');
 }
 
+function printSecretTableSummary(label: string, b: TableMetricBucket): string {
+  const clearPct = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(1) : '0.0';
+  const medClearMin = b.durationsSec.length > 0 ? (median(b.durationsSec) / 60).toFixed(2) : '--';
+  const avgAllMin = b.entries > 0 ? (b.totalElapsedSec / b.entries / 60).toFixed(2) : '--';
+  const avgNudges = b.entries > 0 ? (b.totalBreezeNudges / b.entries).toFixed(2) : '0.00';
+  const avgDmgTaken = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '--';
+  const avgUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
+  const avgBallista = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
+  const avgRamps = b.entries > 0 ? (b.totalRampCompletions / b.entries).toFixed(2) : '0.00';
+  const empUp = formatRatioPct(b.emptyDeckUpperSec, b.totalPlayingSec);
+  const empLo = formatRatioPct(b.emptyDeckLowerSec, b.totalPlayingSec);
+  const empTot = formatRatioPct(b.emptyDeckUpperSec + b.emptyDeckLowerSec, b.totalPlayingSec);
+  const totalDmg = getTotalDamageDealt(b.damageBySource);
+  const ballDirectPct =
+    totalDmg > 0 ? ((b.damageBySource.ballDirect / totalDmg) * 100).toFixed(1) : '0.0';
+  const petTotal = b.damageBySource.leaderUltimate + b.damageBySource.assistPassive;
+  const petTotalPct = totalDmg > 0 ? ((petTotal / totalDmg) * 100).toFixed(1) : '0.0';
+  const mechPct =
+    totalDmg > 0 ? ((b.damageBySource.tableMechanic / totalDmg) * 100).toFixed(1) : '0.0';
+
+  console.log(`\n  [T5 Shadow Belfry | ${label}]`);
+  console.log(
+    `    Clear: ${b.clears}/${b.entries} (${clearPct}%) | hpDeath=${b.hpDeaths}, timeout=${b.timeouts}, noProg=${b.noProgresses}`,
+  );
+  console.log(
+    `    Duration: clearMed=${medClearMin}m (avgAll=${avgAllMin}m) | dmgTaken=${avgDmgTaken} | escapes=${avgNudges}/tbl`,
+  );
+  console.log(
+    `    EmptyDeck: up=${empUp}% lo=${empLo}% tot=${empTot}% | ult=${avgUlt}/tbl | ballista=${avgBallista}/tbl | ramps=${avgRamps}/tbl`,
+  );
+  console.log(
+    `    DamageShare: ballDirect=${ballDirectPct}% | petTotal=${petTotalPct}% (ult=${formatRatioPct(b.damageBySource.leaderUltimate, totalDmg)}%, assist=${formatRatioPct(b.damageBySource.assistPassive, totalDmg)}%) | tableMechanic=${mechPct}%`,
+  );
+
+  return [
+    `### T5 Shadow Belfry (${label})`,
+    `- **Clear**: ${b.clears}/${b.entries} (${clearPct}%) | **hpDeath**: ${b.hpDeaths} | **timeout/noProg**: ${b.timeouts}/${b.noProgresses}`,
+    `- **Duration**: clear median ${medClearMin}m (avg all ${avgAllMin}m) | **Avg Dmg Taken**: ${avgDmgTaken} | **Escapes/Tbl**: ${avgNudges}`,
+    `- **Empty Deck**: up=${empUp}% / lo=${empLo}% / tot=${empTot}% | **Ult/Ballista/Ramp**: ${avgUlt} / ${avgBallista} / ${avgRamps}`,
+    `- **Damage Share**: ballDirect=${ballDirectPct}% | petTotal=${petTotalPct}% | tableMechanic=${mechPct}%`,
+    '',
+  ].join('\n');
+}
+
 const RUNS_PER_PROFILE = Number(process.env.SIM_RUNS ?? 50);
 const SEED_OFFSET = Number(process.env.SIM_SEED_OFFSET ?? 0);
 const INCLUDE_CAMP_PRESET = process.env.SIM_CAMP === '1';
+const INCLUDE_SECRET =
+  process.argv.includes('--include-secret') || process.env.SIM_INCLUDE_SECRET === '1';
 const SIM_ONLY = process.env.SIM_ONLY?.trim();
 const MAX_NUDGES_PER_TABLE = Number(process.env.SIM_MAX_NUDGE_PER_TABLE ?? 1.0);
 const ENFORCE_NUDGE_GATE = process.env.SIM_ENFORCE_NUDGE_GATE !== '0';
@@ -928,7 +1018,7 @@ const MAX_STALL_RATE = Number(process.env.SIM_MAX_STALL_RATE ?? 0.1);
 const ENFORCE_STALL_GATE = process.env.SIM_ENFORCE_STALL_GATE !== '0';
 
 console.log(
-  `\n=== Poko Pinball Dungeon M4 Balance Simulation (${RUNS_PER_PROFILE} runs/profile, maxTable=${MAX_TABLE_SECONDS}s, noProgress=${NO_PROGRESS_SECONDS}s, 360x1280) ===`,
+  `\n=== Poko Pinball Dungeon M4 Balance Simulation (${RUNS_PER_PROFILE} runs/profile, maxTable=${MAX_TABLE_SECONDS}s, noProgress=${NO_PROGRESS_SECONDS}s, 360x1280${INCLUDE_SECRET ? ', +T5 Secret' : ''}) ===`,
 );
 
 const gateFailures: string[] = [];
@@ -940,8 +1030,12 @@ const summarySections: string[] = [
 for (const profile of ['normal', 'skilled'] as const) {
   if (SIM_ONLY && SIM_ONLY !== profile) continue;
   const label = `fresh:${profile}`;
-  const batch = runBatch(profile, RUNS_PER_PROFILE);
+  const runSecret = INCLUDE_SECRET && profile === 'skilled';
+  const batch = runBatch(profile, RUNS_PER_PROFILE, undefined, 1, undefined, runSecret);
   summarySections.push(printBatch(label, batch));
+  if (runSecret) {
+    summarySections.push(printSecretTableSummary(label, batch.perTable[5]));
+  }
 
   if (ENFORCE_NUDGE_GATE) {
     const avgPerTbl = getAvgNudgesPerTable(batch);

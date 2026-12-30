@@ -1,6 +1,7 @@
 import { DECK_SPLIT_Y } from '../cameraController';
 import type { SegmentCollider } from '../mechanics/types';
 import type { TableLayout } from '../tableBuilder';
+import { drawTable5Surface } from './belfryRenderer';
 import { renderElevatedRampOverLayer, renderElevatedRampUnderLayer } from './elevatedRampRenderer';
 import { renderMasterMatrixStatic } from './entities/masterMatrixRenderer';
 import {
@@ -1392,6 +1393,8 @@ export function renderStaticTableBackdrop(
     drawTable3Surface(ctx, layout, theme);
   } else if (layout.tableNumber === 4) {
     drawTable4Surface(ctx, layout, theme);
+  } else if (layout.tableNumber === 5) {
+    drawTable5Surface(ctx, layout, theme);
   } else {
     drawTable1Surface(ctx, layout, theme);
   }

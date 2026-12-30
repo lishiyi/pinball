@@ -614,8 +614,8 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     expect(realism.getLaunchGateAngle()).toBeLessThan(0);
     expect(sim.layout.oneWayGate).toEqual(gateBefore);
 
-    // Render overpass & parallax glass glare cleanly across all 4 tables and camera positions
-    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
+    // Render overpass & parallax glass glare cleanly across all 5 tables and camera positions
+    for (const tableNumber of [1, 2, 3, 4, 5] as readonly TableNumber[]) {
       const tSim = createRoomSimulation(640, 999 + tableNumber, { tableNumber });
       const { ctx, calls } = createMock2dContext();
       tSim.camera.cameraY = 0;
@@ -1214,5 +1214,71 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
 
     cache.clear();
     expect(cache.getActiveBackdropArtStatus()).toBe('procedural');
+  });
+
+  it('bakes Table 5 Shadow Belfry backdrop (procedural fallback & Route B), caches both ramps, and renders full frame with zero setLineDash', () => {
+    const createdCanvases: OffscreenCanvasLike[] = [];
+    const ctxRecords: Array<ReturnType<typeof createMock2dContext>> = [];
+    const factory = (width: number, height: number): OffscreenCanvasLike => {
+      const rec = createMock2dContext();
+      ctxRecords.push(rec);
+      const canvas: OffscreenCanvasLike = {
+        width,
+        height,
+        getContext: () => rec.ctx,
+      };
+      createdCanvases.push(canvas);
+      return canvas;
+    };
+
+    const cache = new TableBackdropCache(factory);
+    const glowCache = new OffscreenGlowCache(factory);
+    const effects = new HudEffectsRenderer();
+    const layout = buildTwinDeckTableLayout(5);
+    expect(layout.elevatedRamps?.length).toBe(2);
+    expect(layout.elevatedRamps?.some((r) => r.crossDeck)).toBe(true);
+    expect(layout.phantomPendulum).toBeDefined();
+
+    const mainRec = createMock2dContext();
+    // Missing table5.webp -> automatic Route A procedural fallback
+    cache.drawBackdrop(mainRec.ctx, layout, 2, null);
+    expect(cache.getActiveBackdropArtStatus()).toBe('procedural');
+    expect(cache.getLastKey()).toContain('|t5|');
+    expect(cache.getLastKey()).toContain('|art0');
+
+    const rampLayers = cache.getRampLayers(layout, 2);
+    expect(rampLayers).not.toBeNull();
+    expect(cache.getRampLayers(layout, 2)).toBe(rampLayers);
+
+    // Full-frame render of Table 5 simulation across P1->P3 breach & pendulum states
+    const sim = createRoomSimulation(640, 505, {
+      mode: 'dungeon',
+      tableNumber: 5,
+      stage: 3,
+      squadIds: ['ember_fox', 'bubble_otter', 'shroom_calf'],
+    });
+    if (sim.belfryBoss) {
+      sim.belfryBoss.phase = 3;
+      sim.belfryBoss.weakpointTimer = 4.5;
+    }
+    sim.ballEnchantKind = 'chrono-stasis';
+    sim.ballEnchantTimer = 8;
+    expect(() =>
+      renderPinballFrame(mainRec.ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache),
+    ).not.toThrow();
+
+    // Evict and verify VRAM zeroing on cached offscreen canvases
+    cache.clear();
+    glowCache.clear();
+    expect(createdCanvases.length).toBeGreaterThan(0);
+    for (const c of createdCanvases) {
+      expect(c.width).toBe(0);
+      expect(c.height).toBe(0);
+    }
+
+    // Zero setLineDash across all baked & runtime 2D contexts
+    for (const rec of [mainRec, ...ctxRecords]) {
+      expect(rec.calls.setLineDash ?? 0).toBe(0);
+    }
   });
 });

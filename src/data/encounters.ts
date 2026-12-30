@@ -708,6 +708,57 @@ export function buildTable4StageEncounter(
   ];
 }
 
+export const TABLE5_BOSS_MAX_HP = 6400;
+export const TABLE5_P1_ANCHOR_HP = 600;
+export const TABLE5_P2_GUARD_HP = 850;
+export const TABLE5_P2_DOLL_HP = 520;
+export const TABLE5_P3_SHARD_HP = 420;
+
+/**
+ * Deterministic Table 5 (幽影钟楼 / Shadow Belfry) seamless 3-phase secret true boss encounter.
+ * Starts directly with upper-deck Boss 「时骸钟楼领主」 + two lower-deck Clock Anchor Crystals (P1).
+ */
+export function buildTable5StageEncounter(): StageEnemySpawn[] {
+  return [
+    {
+      creatureId: 'boss_clockwork_lord',
+      x: 166,
+      y: 144,
+      deck: 'upper',
+      radius: 26,
+      maxHp: TABLE5_BOSS_MAX_HP,
+      attackDamage: 10,
+      chargeDuration: 10.0,
+      capturable: false,
+      isBoss: true,
+    },
+    {
+      creatureId: 'summon_belfry_anchor',
+      x: 92,
+      y: 910,
+      deck: 'lower',
+      radius: 18,
+      maxHp: TABLE5_P1_ANCHOR_HP,
+      attackDamage: 5,
+      chargeDuration: 11.5,
+      capturable: false,
+      customName: '钟锚晶柱·左',
+    },
+    {
+      creatureId: 'summon_belfry_anchor',
+      x: 212,
+      y: 902,
+      deck: 'lower',
+      radius: 18,
+      maxHp: TABLE5_P1_ANCHOR_HP,
+      attackDamage: 5,
+      chargeDuration: 11.5,
+      capturable: false,
+      customName: '钟锚晶柱·右',
+    },
+  ];
+}
+
 export function buildTableStageEncounter(
   tableNumber: TableNumber,
   stage: TableStageNumber,
@@ -716,6 +767,7 @@ export function buildTableStageEncounter(
   if (tableNumber === 2) return buildTable2StageEncounter(stage, variantIndex);
   if (tableNumber === 3) return buildTable3StageEncounter(stage, variantIndex);
   if (tableNumber === 4) return buildTable4StageEncounter(stage, variantIndex);
+  if (tableNumber === 5) return buildTable5StageEncounter();
   return buildTable1StageEncounter(stage, variantIndex);
 }
 

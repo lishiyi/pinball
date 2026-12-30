@@ -68,6 +68,17 @@ export const BGM_TRACK_MANIFEST: Readonly<Record<BgmTheme, BgmManifestEntry>> = 
     fallbackLabel: '合成兜底 · 熔岩锻铁',
     loop: true,
   },
+  table5: {
+    theme: 'table5',
+    assetPath: 'audio/table5.mp3',
+    url: `${BASE_URL}audio/table5.mp3`,
+    gain: 0.96,
+    loopStart: 0.03,
+    loopEnd: 54.08,
+    fallback: 'procedural',
+    fallbackLabel: '合成兜底 · 钟楼管风琴',
+    loop: true,
+  },
   camp: {
     theme: 'camp',
     assetPath: 'audio/camp.mp3',

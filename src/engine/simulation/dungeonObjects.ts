@@ -191,6 +191,15 @@ export function clearDynamicAftermath(sim: RoomSimulation): void {
   sim.bellowsBoostTimer = 0;
   sim.guardPostCounterCooldown = 0;
   sim.moltenHammerHitCount = 0;
+  if (sim.belfryBoss) {
+    sim.belfryBoss.chronoStasisHitCount = 0;
+    sim.belfryBoss.weakpointTimer = 0;
+    if (sim.belfryBoss.weakpointCollider) {
+      sim.belfryBoss.weakpointCollider.active = false;
+      removeDynamicCollider(sim, sim.belfryBoss.weakpointCollider.id);
+      sim.belfryBoss.weakpointCollider = null;
+    }
+  }
   sim.rampComboCount = 0;
   sim.rampComboTimer = 0;
   sim.rampSurgeTimer = 0;
@@ -231,6 +240,7 @@ export function getTableEnchantKind(tableNumber: TableNumber): BallEnchantKind {
   if (tableNumber === 2) return 'frost-prism';
   if (tableNumber === 3) return 'starfall';
   if (tableNumber === 4) return 'molten-hammer';
+  if (tableNumber === 5) return 'chrono-stasis';
   return 'venom-fire';
 }
 

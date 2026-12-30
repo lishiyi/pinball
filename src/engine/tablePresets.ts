@@ -1,5 +1,9 @@
 import type { TableNumber } from '../data/biomes';
-import { buildLowerDeckWireformRamp, type ElevatedRampDef } from './elevatedRamp';
+import {
+  buildBelfryCrossDeckWireformRamp,
+  buildLowerDeckWireformRamp,
+  type ElevatedRampDef,
+} from './elevatedRamp';
 import { buildLowerDeckLockVault, type LockVaultDef } from './lockVault';
 import type {
   BrazierMechanicConfig,
@@ -92,6 +96,17 @@ export interface LowerLaunchExitDef {
   readonly maxExitSpeed: number;
 }
 
+export interface PhantomPendulumDef {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  /** Gentle P1 stabilizing speed multiplier per tick frame (~0.94 target rate). */
+  readonly dampFactor: number;
+  /** Controlled P2/P3 tangential deflection acceleration (u/s^2) while Boss charges >= 50%. */
+  readonly deflectAccel: number;
+}
+
 export interface TwinDeckPresetData {
   readonly id: string;
   readonly name: string;
@@ -138,6 +153,7 @@ export interface TwinDeckPresetData {
   readonly prismTurret?: PrismTurretMechanicConfig;
   readonly gravityWell?: GravityWellMechanicConfig;
   readonly forgeAnvil?: ForgeAnvilMechanicConfig;
+  readonly phantomPendulum?: PhantomPendulumDef;
   readonly chestSafeSlots: readonly Vec2[];
   readonly curseSafeSlots: {
     readonly upper: readonly Vec2[];
@@ -1455,9 +1471,104 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
   };
 }
 
+/**
+ * Builds Table 5 (幽影钟楼 / Shadow Belfry) 360x1280 twin-deck preset:
+ * - Top 3 clock rollover channels (🕰️) + verified twin-deck skeleton (diverter, saucer, ballista, vault, master matrix)
+ * - Symmetrical lower-deck 3-bumper clockwork dial triad keeping left golden ramp & right vault corridors >= 28u clear
+ * - Upper center-axis Phantom Pendulum pure force field at (166, 392, r=46) (zero hard colliders)
+ * - Signature Cross-Deck Belfry Wireform soaring above y=640 from upper right flank to lower right inlane (270, 1094)
+ */
+export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
+  const base = buildMushroomGrottoTwinDeckPreset();
+  const cx = base.playfieldCenterX;
+
+  return {
+    ...base,
+    id: 'shadow_belfry',
+    name: '幽影钟楼',
+    tableNumber: 5,
+    elevatedRamps: [buildLowerDeckWireformRamp(5), buildBelfryCrossDeckWireformRamp()],
+    lockVault: buildLowerDeckLockVault(5),
+    diverter: buildUpperArchDiverter(5),
+    upperBallista: buildUpperBallista(5),
+    upperSaucer: buildUpperSaucer(5),
+    lowerLaunchExit: buildLowerLaunchExit(5, base.dividerX),
+    boostZones: base.boostZones.map((zone) =>
+      zone.id.startsWith('boost-return-rail-')
+        ? {
+            ...zone,
+            accelY: -1220,
+            maxUpwardSpeed: 920,
+            gravityScale: 0.3,
+          }
+        : zone,
+    ),
+    rollovers: [
+      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '🕰️' },
+      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '🕰️' },
+      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '🕰️' },
+    ],
+    bumpers: [
+      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 535, label: '🕰️' },
+      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 535, label: '🕰️' },
+      { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 505, label: '🕰️' },
+      { id: 'bumper-lower-dial-left', x: 132, y: 708, radius: 13, kickSpeed: 485, label: '🕰️' },
+      { id: 'bumper-lower-dial-right', x: 200, y: 708, radius: 13, kickSpeed: 485, label: '🕰️' },
+      { id: 'bumper-lower-center', x: cx, y: 758, radius: 13, kickSpeed: 495, label: '🕰️' },
+    ],
+    sporeGeyser: undefined,
+    forgeAnvil: undefined,
+    phantomPendulum: {
+      id: 'phantom-pendulum',
+      x: cx,
+      y: 392,
+      radius: 46,
+      dampFactor: 0.94,
+      deflectAccel: 420,
+    },
+    chestSafeSlots: [
+      { x: cx, y: 896 },
+      { x: 114, y: 1022 },
+      { x: cx, y: 1068 },
+    ],
+    curseSafeSlots: {
+      upper: [
+        { x: 118, y: 488 },
+        { x: 214, y: 488 },
+        { x: cx, y: 272 },
+      ],
+      lower: [
+        { x: 114, y: 1022 },
+        { x: cx, y: 896 },
+        { x: cx, y: 1068 },
+      ],
+    },
+    myceliumRing: {
+      ...base.myceliumRing,
+      theme: 'vortex',
+      requiredCharges: 3,
+      cooldownSeconds: 0.56,
+    },
+    guardPost: {
+      ...base.guardPost,
+      durationSeconds: 8,
+      kickSpeed: 415,
+    },
+    slingshots: base.slingshots.map((s) => ({
+      ...s,
+      kickSpeed: 550,
+    })),
+    dropTargets: base.dropTargets.map((t) => ({
+      ...t,
+      kickSpeed: 400,
+    })),
+  };
+}
+
 export function buildTwinDeckPresetForTable(tableNumber: TableNumber): TwinDeckPresetData {
   if (tableNumber === 2) return buildCandyCrystalMineTwinDeckPreset();
   if (tableNumber === 3) return buildStarlightRuinsTwinDeckPreset();
   if (tableNumber === 4) return buildMagmaForgeTwinDeckPreset();
+  if (tableNumber === 5) return buildShadowBelfryTwinDeckPreset();
   return buildMushroomGrottoTwinDeckPreset();
 }

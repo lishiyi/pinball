@@ -26,7 +26,8 @@ export interface ElevatedRampGuideArrow {
 
 export interface ElevatedRampDef {
   readonly id: string;
-  readonly deck: 'lower';
+  readonly deck: 'lower' | 'cross-deck';
+  readonly crossDeck?: boolean;
   readonly entryX: number;
   readonly entryY: number;
   readonly entryDirX: number;
@@ -57,6 +58,8 @@ export interface ElevatedRampSampleOut {
 
 export interface BuildElevatedRampOptions {
   readonly id: string;
+  readonly deck?: 'lower' | 'cross-deck';
+  readonly crossDeck?: boolean;
   readonly controlPoints: readonly ElevatedRampControlPoint[];
   readonly entryDirX?: number;
   readonly entryDirY?: number;
@@ -233,7 +236,8 @@ export function buildElevatedRampDef(options: BuildElevatedRampOptions): Elevate
 
   return {
     id: options.id,
-    deck: 'lower',
+    deck: options.deck ?? (options.crossDeck ? 'cross-deck' : 'lower'),
+    ...(options.crossDeck ? { crossDeck: true } : {}),
     entryX: firstPt.x,
     entryY: firstPt.y,
     entryDirX,
@@ -294,11 +298,13 @@ export const RAMP_SHADOW_OFFSET_Y = 10;
 /** Arc-length distance from entrance mouth where the overhead 3D gantry arch sits. */
 export const RAMP_GANTRY_ARC_DISTANCE = 20;
 
+export const BELFRY_CROSS_DECK_RAMP_ID = 'belfry-cross-deck-ramp';
+
 /**
- * Builds the compact single-side lower-deck Elevated Wireform Ramp for Tables 1–4.
+ * Builds the compact single-side lower-deck Elevated Wireform Ramp for Tables 1–5.
  * - Entrance sits in the open left-center golden shooting zone at (112, 828) aligned with
  *   right-flipper sweet-spot cross-shots (entryDir (-0.31, -0.951), ~18.1° upper-left,
- *   width 50u on Tables 1–3 and 52u on Table 4) while also accepting straight-up left-flipper
+ *   width 50u on Tables 1–3/5 and 52u on Table 4) while also accepting straight-up left-flipper
  *   shots through the dot >= 0.45 cone.
  * - Curves through a compact left-flank horseshoe arch (y >= 789, well below DECK_SPLIT_Y = 640
  *   and camera-switch y = 604) staying strictly left of center (x <= 112) and >= 184u clear of
@@ -331,5 +337,40 @@ export function buildLowerDeckWireformRamp(tableNumber: TableNumber): ElevatedRa
     minEntrySpeed: 385,
     rejectMinSpeed: 185,
     lutSegments: 40,
+  });
+}
+
+/**
+ * Table 5 (Shadow Belfry) signature Cross-Deck Belfry Wireform:
+ * Launches from the upper-deck right flank (also catching balls exiting Phase 3's Boss
+ * Weakpoint Breach), soars above the y=640 deck split along the right elevated spine with
+ * zero ground-plane clearance intrusion, and smoothly feeds the lower right inlane (270, 1094)
+ * at a safe 330 u/s onto the lower right flipper.
+ */
+export function buildBelfryCrossDeckWireformRamp(): ElevatedRampDef {
+  return buildElevatedRampDef({
+    id: BELFRY_CROSS_DECK_RAMP_ID,
+    deck: 'cross-deck',
+    crossDeck: true,
+    controlPoints: [
+      { x: 262, y: 188, z: 0.0 },
+      { x: 274, y: 230, z: 0.58 },
+      { x: 274, y: 348, z: 0.96 },
+      { x: 274, y: 540, z: 1.0 },
+      { x: 274, y: 740, z: 1.0 },
+      { x: 274, y: 920, z: 0.65 },
+      { x: 271, y: 1020, z: 0.28 },
+      { x: 270, y: 1094, z: 0.0 },
+    ],
+    entryDirX: 0.68,
+    entryDirY: -0.733,
+    entryWidth: 28,
+    entryDepth: 20,
+    exitDirX: 0,
+    exitDirY: 1,
+    exitSpeed: 330,
+    minEntrySpeed: 540,
+    rejectMinSpeed: 185,
+    lutSegments: 48,
   });
 }
