@@ -122,7 +122,7 @@ describe('Upper Arch Mechanical Diverter physics, safe interlock & state machine
     expect(dv.desiredState).toBe('orbit');
     expect(dv.charge).toBe(0);
     expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + 3);
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 5);
+    expect(sim.chestBonusCoins).toBe(coinsBefore + 3);
     expect(sim.pickupMotes.length).toBe(motesBefore + 2); // Table 1 synergy: +2 upper PickupMotes
     expect(sim.divertedStrikeTimer).toBeGreaterThan(DIVERTER_STRIKE_DURATION - 0.1);
     expect(sim.divertedStrikeBoost).toBeCloseTo(DIVERTER_STRIKE_FULL_CHARGE_BOOST, 5);
@@ -273,7 +273,7 @@ describe('Upper Arch Mechanical Diverter physics, safe interlock & state machine
     expect(sim.damageBySource.tableMechanic).toBe(0);
     expect(sim.damageBySource.ballDirect).toBe(0);
     // Coins kept, divertedStrike extended to 4.0s, energy blocked by 3s lock
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 5);
+    expect(sim.chestBonusCoins).toBe(coinsBefore + 3);
     expect(sim.divertedStrikeTimer).toBeGreaterThan(DIVERTER_STRIKE_EMPTY_DECK_DURATION - 0.1);
     expect(leader.energy).toBe(0);
 
@@ -428,7 +428,7 @@ describe('Upper Arch Mechanical Diverter physics, safe interlock & state machine
     stepRoomFrame(sim, 1 / 60, IDLE);
     expect(sim.runeGates.filter((g) => g.isLit()).length).toBe(1);
 
-    // Light all remaining rune gates manually, clear cooldown, deflect again -> +3 bonus coins (total +8)
+    // Light all remaining rune gates manually, clear cooldown, deflect again -> +2 bonus coins (total +5)
     for (const g of sim.runeGates) g.forceLight();
     dv.ballCooldowns.clear();
     dv.activeState = 'divert';
@@ -436,6 +436,29 @@ describe('Upper Arch Mechanical Diverter physics, safe interlock & state machine
     const coinsBefore = sim.chestBonusCoins;
     placeBallInPlay(sim, hitX, hitY, 380, -480);
     stepRoomFrame(sim, 1 / 60, IDLE);
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 8);
+    expect(sim.chestBonusCoins).toBe(coinsBefore + 5);
+    expect(sim.coinBySource.mechanic).toBe(sim.chestBonusCoins);
+  });
+
+  it('awards 0 star coins on high-frequency diverter orbit passes while preserving combo, energy, and diverter charge', () => {
+    const sim = createRoomSimulation(640, 111, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+    });
+    const dv = sim.diverter!;
+    const sensor = sim.layout.diverter!.orbitSensor;
+    const coinsBefore = sim.chestBonusCoins;
+    const comboBefore = sim.combo;
+    sim.squad[0]!.energy = 0;
+
+    placeBallInPlay(sim, sensor.x - 24, sensor.y, 420, 0);
+    for (let i = 0; i < 4; i += 1) stepRoomFrame(sim, 1 / 60, IDLE);
+
+    expect(dv.charge).toBe(1);
+    expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + 1);
+    expect(sim.squad[0]!.energy).toBeGreaterThan(0);
+    expect(sim.chestBonusCoins).toBe(coinsBefore);
+    expect(sim.coinBySource.mechanic).toBe(0);
   });
 });

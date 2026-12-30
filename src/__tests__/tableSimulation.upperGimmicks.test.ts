@@ -306,7 +306,7 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     expect(simEmpty.world.ball.vy).toBeGreaterThan(450);
     expect(lowerTargets.map((e) => e.hp)).toEqual(lowerHpsBefore);
     expect(simEmpty.damageBySource.tableMechanic).toBe(0);
-    expect(simEmpty.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 6);
+    expect(simEmpty.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 3);
     expect(simEmpty.world.ball.saucerChargeTimer).toBeGreaterThan(
       SAUCER_CHARGE_BUFF_SECONDS - 0.25,
     );

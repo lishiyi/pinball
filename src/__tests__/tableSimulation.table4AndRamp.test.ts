@@ -586,8 +586,8 @@ describe('Elevated Wireform Ramp (Tables 1-4)', () => {
     expect(sim.rampComboCount).toBe(3);
     expect(sim.rampSurgeBonus).toBeCloseTo(0.4, 5);
     expect(sim.pickupMotes.length).toBeGreaterThanOrEqual(motesBefore3 + 2);
-    // 3rd ride awards Math.min(6, 2+3)=5 + 5 master bonus = +10 coins
-    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore3 + 10);
+    // 3rd ride awards Math.min(3, 1+floor(3/2))=2 + 3 master bonus = +5 coins
+    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore3 + 5);
 
     // Next direct hit consumes Ramp Surge (+40% ballDirect + extra 0.12 charge shave)
     lowerEnemy.hitCooldown = 0;

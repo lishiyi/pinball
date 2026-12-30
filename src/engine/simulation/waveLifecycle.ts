@@ -43,6 +43,7 @@ import { clamp } from '../vector';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
+  addSimCoins,
   addSquadEnergy,
   addTableRankEnergy,
   buildCameraFocusContext,
@@ -188,7 +189,7 @@ export function handleElevatedRampComplete(
   const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
   addCombo(sim, 2 * wizardComboMult, { deck: 'lower' });
   sim.totalHits += 1;
-  sim.chestBonusCoins += Math.min(6, 2 + sim.rampComboCount);
+  addSimCoins(sim, Math.min(3, 1 + Math.floor(sim.rampComboCount / 2)), 'mechanic');
   grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
   addSquadEnergy(sim, 4);
 
@@ -215,14 +216,14 @@ export function handleElevatedRampComplete(
     sim.rampSurgeTimer = Math.max(sim.rampSurgeTimer, 4.5);
   }
 
-  // 3-chain Ramp Master bonus: 2 safe lower-deck PickupMotes + 5 bonus coins
+  // 3-chain Ramp Master bonus: 2 safe lower-deck PickupMotes + 3 bonus coins
   if (sim.rampComboCount % 3 === 0) {
     const safeSlot = sim.layout.curseSafeSlots?.lower[0] ?? {
       x: sim.layout.playfieldCenterX,
       y: 1008,
     };
     spawnTreasureMotes(sim, safeSlot.x, safeSlot.y, 2, 24);
-    sim.chestBonusCoins += 5;
+    addSimCoins(sim, 3, 'mechanic');
   }
 
   sim.eventBus.push(
@@ -265,14 +266,13 @@ export function handleVaultTargetHit(
   const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
   addCombo(sim, 1 * wizardComboMult, { deck: 'lower' });
   sim.totalHits += 1;
-  sim.chestBonusCoins += 2;
   grantWizardBonusCoins(sim, WIZARD_MECHANIC_BONUS_COINS);
   addSquadEnergy(sim, 2);
   sim.eventBus.push('vault-target-hit', target.cx, target.cy, targetIndex, remainingUp, target.id);
 
   if (allCleared) {
     addCombo(sim, 3 * wizardComboMult, { deck: 'lower' });
-    sim.chestBonusCoins += 5;
+    addSimCoins(sim, 3, 'mechanic');
     addSquadEnergy(sim, 4);
     tryArmKickback(sim, 'right');
     sim.eventBus.push(
@@ -310,7 +310,7 @@ export function handleVaultCaptureComplete(
 
   if (mode === 'lock1') {
     clearSkillShot(sim);
-    sim.chestBonusCoins += 3;
+    addSimCoins(sim, 2, 'mechanic');
     addSquadEnergy(sim, 4);
     sim.eventBus.push('vault-lock', vault.scoopPos.x, vault.scoopPos.y, 1, 2, vault.id);
     markMasterBadge(sim, 'vault', vault.scoopPos.x, vault.scoopPos.y);
@@ -333,7 +333,7 @@ export function handleVaultCaptureComplete(
   // Multiball Vault Jackpot: strict same-deck targeting (never hits upper deck!)
   addCombo(sim, 5, { deck: 'lower' });
   sim.totalHits += 1;
-  sim.chestBonusCoins += 6;
+  addSimCoins(sim, 3, 'mechanic');
   addSquadEnergy(sim, 4);
 
   const firstLower = findPriorityAliveEnemy(sim, 'lower');
@@ -466,7 +466,9 @@ export function checkRoomOrWaveCleared(sim: RoomSimulation): void {
       const tableCfg = getExpeditionTable(sim.tableNumber);
 
       sim.wavesCleared += 1;
-      sim.waveCoinsEarned += tableCfg.stageCoins[clearedWaveStage] ?? 20;
+      const waveClearCoins = tableCfg.stageCoins[clearedWaveStage] ?? 20;
+      sim.waveCoinsEarned += waveClearCoins;
+      sim.coinBySource.combatClear += waveClearCoins;
 
       // Clear enemy curse traps from the cleared wave while keeping balls, motes, and table mechanics live
       clearCurseTiles(sim);
@@ -528,6 +530,7 @@ export function checkRoomOrWaveCleared(sim: RoomSimulation): void {
           : 0;
       if (overflowCoins > 0) {
         sim.sustainOverflowCoins += overflowCoins;
+        sim.coinBySource.bonus += overflowCoins;
       }
       if (actualHeal > 0 || overflowCoins > 0) {
         const healer = sim.supportPassives.find((p) => p.kind === 'heart_sustain');
@@ -752,7 +755,6 @@ export function triggerReturnRailArc(sim: RoomSimulation, x: number, y: number):
     applyEnemyDamage(sim, target, arcDmg, interrupted, DMG_TABLE);
   } else {
     addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
-    sim.chestBonusCoins += 1;
   }
 
   sim.eventBus.push('rail-arc', x, y, arcDmg, interrupted ? 1 : 0, target?.id ?? '');
@@ -787,7 +789,6 @@ export function handleDiverterOrbitPass(sim: RoomSimulation, _diverter: Diverter
   if (sim.status !== 'playing' || !sim.diverter) return;
   addCombo(sim, 1, { deck: 'upper' });
   sim.totalHits += 1;
-  sim.chestBonusCoins += 2;
   addSquadEnergy(sim, 2);
   sim.diverter.charge = Math.min(2, sim.diverter.charge + 1);
   if (sim.diverter.charge >= 2) {
@@ -809,7 +810,7 @@ export function handleDiverterFrontDeflect(
 
   addCombo(sim, 3, { deck: 'upper' });
   sim.totalHits += 1;
-  sim.chestBonusCoins += 5;
+  addSimCoins(sim, 3, 'mechanic');
   addSquadEnergy(sim, 4);
 
   const hasUpperEnemy = sim.enemies.some((e) => e.alive && e.deck === 'upper');
@@ -847,7 +848,7 @@ export function handleDiverterFrontDeflect(
         unlitGate.id,
       );
     } else {
-      sim.chestBonusCoins += 3;
+      addSimCoins(sim, 2, 'mechanic');
     }
   } else if (sim.tableNumber === 4) {
     if (sim.forgeAnvil && sim.forgeAnvilHeat < 2) {

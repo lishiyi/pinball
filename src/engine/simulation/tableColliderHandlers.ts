@@ -15,6 +15,7 @@ import {
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
+  addSimCoins,
   addSquadEnergy,
   addTableRankEnergy,
   deckFromY,
@@ -112,7 +113,6 @@ export function tryArmKickback(sim: RoomSimulation, side: 'left' | 'right' | 'au
   }
 
   // Fallback feedback when already armed or still in grace/relight cooldown
-  sim.chestBonusCoins += 2;
   addSquadEnergy(sim, 2);
   return false;
 }
@@ -274,7 +274,6 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
       spawnArcProjectile(sim, originX, originY, target.x, target.y, 'crystal-shard', 0.22);
     } else {
       addSquadEnergy(sim, 4);
-      sim.chestBonusCoins += 1;
     }
     sim.eventBus.push('bumper-hit', hitBall.x, hitBall.y, impactSpeed, sim.combo, collider.id);
   } else if (collider.tag === 'star-wheel' && collider.kind === 'circle') {
@@ -329,7 +328,6 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         spawnArcProjectile(sim, collider.x, collider.y, target.x, target.y, 'star-meteor', 0.25);
       } else {
         addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
-        sim.chestBonusCoins += 2;
       }
       sim.eventBus.push(
         'mycelium-burst',
@@ -366,12 +364,12 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
       sim.skillShotReady = false;
 
       addSquadEnergy(sim, SKILL_SHOT_ENERGY);
-      sim.chestBonusCoins += SKILL_SHOT_COINS;
+      addSimCoins(sim, SKILL_SHOT_COINS, 'bonus');
       addCombo(sim, SKILL_SHOT_COMBO, { deck: 'upper' });
 
       const armedKickback = armUnlitKickback(sim);
       if (!armedKickback) {
-        sim.chestBonusCoins += SKILL_SHOT_EXTRA_COINS;
+        addSimCoins(sim, SKILL_SHOT_EXTRA_COINS, 'bonus');
       }
       sim.eventBus.push(
         'skill-shot',
@@ -392,7 +390,6 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         interruptOrStaggerEnemy(sim, target, 0.35, true, true);
       } else {
         addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
-        sim.chestBonusCoins += 1;
       }
       sim.eventBus.push('rollover-all-lit', sim.layout.playfieldCenterX, 108, 20, 0, 'rollovers');
       requestDiverterOpen(sim, 1);

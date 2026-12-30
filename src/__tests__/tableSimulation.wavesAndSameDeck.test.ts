@@ -474,10 +474,10 @@ describe('TableSimulation: mercy protection, continuous 3-wave combat, and same-
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
     expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
-    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBeforeEcho + 2);
+    expect(sim.chestBonusCoins).toBe(coinsBeforeEcho);
     expect(sim.squad[0]!.energy).toBeCloseTo(6, 2);
 
-    // 1c. Lower-deck Cross-Shot hit on center-pad -> 0 upper damage, grants +4 ring + 4 fallback energy & +2 coins
+    // 1c. Lower-deck Cross-Shot hit on center-pad -> 0 upper damage, grants +4 ring + 4 fallback energy (0 coins)
     // Wait out myceliumRing's 0.6s re-entry cooldown after 1a
     for (let f = 0; f < 40; f += 1) {
       ball.x = 166;
@@ -501,7 +501,7 @@ describe('TableSimulation: mercy protection, continuous 3-wave combat, and same-
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
     expect(sim.enemies.map((e) => e.hp)).toEqual(upperBefore);
-    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBeforeCross + 2);
+    expect(sim.chestBonusCoins).toBe(coinsBeforeCross);
     expect(sim.squad[0]!.energy).toBeGreaterThanOrEqual(8);
     expect(sim.squad[0]!.energy).toBeLessThanOrEqual(12);
 

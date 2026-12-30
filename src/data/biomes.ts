@@ -76,7 +76,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '小菇宝',
     bossBabyIcon: '🌿',
     summonId: 'summon_sporeling',
-    summonHp: 180,
+    summonHp: 240,
     wildCapturePool: [
       { creatureId: 'shroom_calf', weight: 3 },
       { creatureId: 'clover_cat', weight: 2 },
@@ -84,7 +84,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
       { creatureId: 'ember_fox', weight: 1 },
       { creatureId: 'slime_drop', weight: 1 },
     ],
-    stageCoins: { 1: 20, 2: 35, 3: 45 },
+    stageCoins: { 1: 15, 2: 25, 3: 40 },
     accentColor: '#5bd1a4',
     palette: {
       bgTop: '#23342a',
@@ -116,7 +116,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '晶晶龟',
     bossBabyIcon: '💧',
     summonId: 'summon_crystal_mite',
-    summonHp: 300,
+    summonHp: 390,
     wildCapturePool: [
       { creatureId: 'snowball_penguin', weight: 3 },
       { creatureId: 'slime_drop', weight: 2 },
@@ -124,7 +124,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
       { creatureId: 'coal_dragon', weight: 1 },
       { creatureId: 'stardust_hamster', weight: 1 },
     ],
-    stageCoins: { 1: 20, 2: 40, 3: 65 },
+    stageCoins: { 1: 15, 2: 30, 3: 55 },
     accentColor: '#6ec8ff',
     palette: {
       bgTop: '#172947',
@@ -156,7 +156,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '眠眠龙',
     bossBabyIcon: '✨',
     summonId: 'summon_star_wisp',
-    summonHp: 400,
+    summonHp: 520,
     wildCapturePool: [
       { creatureId: 'stardust_hamster', weight: 3 },
       { creatureId: 'cotton_sheep', weight: 3 },
@@ -164,7 +164,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
       { creatureId: 'snowball_penguin', weight: 1 },
       { creatureId: 'clover_cat', weight: 1 },
     ],
-    stageCoins: { 1: 20, 2: 45, 3: 95 },
+    stageCoins: { 1: 20, 2: 35, 3: 75 },
     accentColor: '#b58cff',
     palette: {
       bgTop: '#241848',
@@ -196,7 +196,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyName: '熔岩糯米龙',
     bossBabyIcon: '🔥',
     summonId: 'summon_ember_golem',
-    summonHp: 450,
+    summonHp: 600,
     wildCapturePool: [
       { creatureId: 'cinder_ferret', weight: 4 },
       { creatureId: 'magma_beetle', weight: 4 },
@@ -204,7 +204,7 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
       { creatureId: 'lantern_wisp', weight: 2 },
       { creatureId: 'ember_fox', weight: 1 },
     ],
-    stageCoins: { 1: 25, 2: 50, 3: 115 },
+    stageCoins: { 1: 20, 2: 40, 3: 90 },
     accentColor: '#ff8c2e',
     palette: {
       bgTop: '#171315',
@@ -308,6 +308,6 @@ export const CROSS_TABLE_HEAL_PERCENT = 0.4;
 export const CAMP_HOLE_HEAL_HP = 10;
 export const CAMP_HOLE_FIRST_ENERGY = 20;
 export const CAMP_HOLE_REPEAT_ENERGY = 5;
-export const CHEST_BONUS_COINS = 15;
+export const CHEST_BONUS_COINS = 10;
 export const CHEST_BONUS_ENERGY = 30;
 export const CHEST_SHIELD_SECONDS = 8;

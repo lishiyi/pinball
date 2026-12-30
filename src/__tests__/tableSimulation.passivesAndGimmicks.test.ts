@@ -570,13 +570,13 @@ describe('TableSimulation: support passives, Pressure Plate, CurseTile, Enchante
     expect(sim.hp).toBe(85);
     expect(sim.hp % HP_PER_HALF_HEART).toBe(0);
 
-    // Verify Treasure Burst spawns 4 Pickup Motes + 8 coins + 18 energy
+    // Verify Treasure Burst spawns 4 Pickup Motes + 4 coins + 18 energy
     clearDynamicAftermath(sim);
     const coinsBefore = sim.chestBonusCoins;
     const rewardBurst = unsealDungeonChest(sim, 166, 856, 1);
     expect(rewardBurst).toBe('treasure-burst');
     expect(sim.pickupMotes.length).toBe(4);
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 8);
+    expect(sim.chestBonusCoins).toBe(coinsBefore + 4);
 
     // Verify Ghost Ball spawns with 12s TTL, activates multiball ballCount=2, and draining it causes 0 HP / 0 drain penalty
     clearDynamicAftermath(sim);

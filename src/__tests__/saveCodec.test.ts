@@ -65,7 +65,7 @@ describe('M4 PKP1. save code codec (deflate-raw + CRC32 + base64url)', () => {
         ...base,
         meta: {
           ...base.meta,
-          starCoins: 260,
+          starCoins: 1000,
           unlockedCreatures: ['ember_fox', 'bubble_otter', 'slime_drop', 'shroom_baby'],
           candies: { ember_fox: 7, slime_drop: 3 },
           creatureStars: { shroom_baby: 3 },

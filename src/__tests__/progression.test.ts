@@ -8,10 +8,11 @@ import {
   DUPLICATE_CAPTURE_CANDIES,
   EXPEDITION_TABLES,
   getExpeditionTable,
+  HP_PER_HALF_HEART,
   STAGE_REST_HEAL_PERCENT,
   STARTER_BONUS_COINS,
 } from '../data/biomes';
-import { CAMP_UPGRADES } from '../data/campUpgrades';
+import { CAMP_UPGRADES, getCampUpgradeCost } from '../data/campUpgrades';
 import {
   ALL_SPRITE_CREATURE_IDS,
   COLLECTIBLE_CREATURE_IDS,
@@ -492,7 +493,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
       ...save,
       meta: {
         ...save.meta,
-        starCoins: 500,
+        starCoins: 2000,
         unlockedCreatures: ['ember_fox', 'bubble_otter', 'leaf_hedgehog', 'slime_drop'],
         squad: ['ember_fox'],
       },
@@ -874,5 +875,74 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     };
     const afterCapMax = recordMidBattleCapture(maxedSave, 'slime_drop');
     expect(afterCapMax.activeRun!.tableChestCoins).toBe(FULL_SQUAD_CAPTURE_FALLBACK_COINS);
+  });
+
+  it('keeps camp upgrade costs strictly monotonic with steeper late tiers and preserves legacy save balances/levels', () => {
+    for (const cfg of CAMP_UPGRADES) {
+      expect(cfg.costs).toHaveLength(cfg.maxLevel);
+      for (let i = 1; i < cfg.costs.length; i += 1) {
+        expect(cfg.costs[i]!).toBeGreaterThan(cfg.costs[i - 1]!);
+        if (i >= 2) {
+          const prevStep = cfg.costs[i - 1]! - cfg.costs[i - 2]!;
+          const currStep = cfg.costs[i]! - cfg.costs[i - 1]!;
+          expect(currStep).toBeGreaterThanOrEqual(prevStep);
+        }
+      }
+      expect(getCampUpgradeCost(cfg.id, cfg.maxLevel)).toBeNull();
+    }
+
+    // Legacy v2 save with existing starCoins and already-purchased campLevels loads untouched
+    const legacyRaw = {
+      saveVersion: 2,
+      updatedAt: 1700000000000,
+      meta: {
+        starCoins: 245,
+        campLevels: { tent: 3, wax: 2, cookie: 1, pocket: 4, nest: 5 },
+        unlockedCreatures: ['ember_fox'],
+        squad: ['ember_fox'],
+        candies: {},
+        creatureStars: {},
+        firstClearFloors: [1, 2],
+        bestFloor: 2,
+        tutorialSeen: true,
+        seenHints: [],
+      },
+      activeRun: null,
+    };
+    const migrated = migrateSave(legacyRaw);
+    expect(migrated).not.toBeNull();
+    expect(migrated!.meta.starCoins).toBe(245);
+    expect(migrated!.meta.campLevels).toEqual({ tent: 3, wax: 2, cookie: 1, pocket: 4, nest: 5 });
+  });
+
+  it('maintains strictly ascending T1 -> T4 HP gradients for mobs, guards, chests, summons and 5-HP atomic attacks', () => {
+    const tables = [1, 2, 3, 4] as const;
+    const w1Upper = tables.map(
+      (t) => buildTableStageEncounter(t, 1, 0).find((e) => e.deck === 'upper')!.maxHp,
+    );
+    const w1Lower = tables.map(
+      (t) => buildTableStageEncounter(t, 1, 0).find((e) => e.deck === 'lower')!.maxHp,
+    );
+    const w2Guard = tables.map(
+      (t) => buildTableStageEncounter(t, 2, 0).find((e) => !e.isElite && !e.isChest)!.maxHp,
+    );
+    const w2Chest = tables.map(
+      (t) => buildTableStageEncounter(t, 2, 0).find((e) => e.isChest)!.maxHp,
+    );
+    const w3Summon = tables.map((t) => getExpeditionTable(t).summonHp);
+
+    for (const series of [w1Upper, w1Lower, w2Guard, w2Chest, w3Summon]) {
+      for (let i = 1; i < series.length; i += 1) {
+        expect(series[i]!).toBeGreaterThan(series[i - 1]!);
+      }
+    }
+
+    for (const t of tables) {
+      for (const stage of [1, 2, 3] as const) {
+        for (const spawn of buildTableStageEncounter(t, stage, 0)) {
+          expect(spawn.attackDamage % HP_PER_HALF_HEART).toBe(0);
+        }
+      }
+    }
   });
 });

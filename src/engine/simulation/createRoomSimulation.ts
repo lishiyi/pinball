@@ -626,6 +626,7 @@ export function createRoomSimulation(
     maxHp,
     damageTaken: 0,
     damageBySource: createDamageBySourceStats(),
+    coinBySource: { combatClear: 0, mechanic: 0, bonus: 0 },
     chestBonusCoins: initialChestBonusCoins,
     sustainOverflowCoins: 0,
     campHoleHealedThisStage: false,

@@ -1567,8 +1567,8 @@ export interface SquadSynergyResult {
 export const SAME_ELEMENT_SYNERGY_BALL_BONUS = 0.08;
 export const TRI_ELEMENT_SYNERGY_COIN_BONUS = 0.15;
 export const TRI_ELEMENT_SYNERGY_CHARGE_BONUS = 0.1;
-export const HEART_SUSTAIN_OVERFLOW_COINS_PER_HALF_HEART = 4;
-export const FULL_SQUAD_CAPTURE_FALLBACK_COINS = 8;
+export const HEART_SUSTAIN_OVERFLOW_COINS_PER_HALF_HEART = 2;
+export const FULL_SQUAD_CAPTURE_FALLBACK_COINS = 4;
 
 /**
  * Evaluates at most one lightweight squad synergy from the active lineup's elements.

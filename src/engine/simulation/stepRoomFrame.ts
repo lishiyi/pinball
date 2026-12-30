@@ -27,6 +27,7 @@ import {
 import { decayEnemyVisualTimers, spawnBossSporeling } from './combatSkills';
 import {
   addCombo,
+  addSimCoins,
   addSquadEnergy,
   addTableRankEnergy,
   applyTeamDamage,
@@ -333,7 +334,7 @@ export function stepRoomFrame(
           }
           if (sweetSpot && sim.status === 'playing') {
             addCombo(sim, 2, { deck: 'lower' });
-            sim.chestBonusCoins += 3;
+            addSimCoins(sim, 1, 'mechanic');
             addSquadEnergy(sim, 6);
           }
           sim.eventBus.push('lower-launch-divert', ball.x, ball.y, sweetSpot ? 1 : 0, exitSpeed);
@@ -369,12 +370,12 @@ export function stepRoomFrame(
               sim.eventBus.push('camp-hole-prep', hx, hy, 1, 0, hid);
             } else {
               sim.campPrepBuffTimer = CAMP_PREP_BUFF_SECONDS;
-              sim.chestBonusCoins += CAMP_PREP_BUFF_COINS;
+              addSimCoins(sim, CAMP_PREP_BUFF_COINS, 'mechanic');
               sim.eventBus.push('camp-hole-prep', hx, hy, 2, CAMP_PREP_BUFF_COINS, hid);
             }
           } else {
             // Cooling down at full HP: lightweight +2 coins & +1 combo feedback without resetting buff
-            sim.chestBonusCoins += CAMP_PREP_COOLDOWN_COINS;
+            addSimCoins(sim, CAMP_PREP_COOLDOWN_COINS, 'mechanic');
             addCombo(sim, 1, { deck: 'lower' });
             sim.eventBus.push('camp-hole-prep', hx, hy, 0, CAMP_PREP_COOLDOWN_COINS, hid);
           }

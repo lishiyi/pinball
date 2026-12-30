@@ -11,6 +11,7 @@ import {
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
+  addSimCoins,
   addSquadEnergy,
   getDefaultArcStyle,
   getTableThemeRippleColors,
@@ -178,7 +179,7 @@ export function handleUpperSaucerEject(
 
   addCombo(sim, 2, { deck: 'upper' });
   sim.totalHits += 1;
-  sim.chestBonusCoins += 3;
+  addSimCoins(sim, 2, 'mechanic');
   addSquadEnergy(sim, 4);
   spawnTreasureMotes(sim, def.pos.x, def.pos.y, 2, 26);
   lightOneUnlitBrazier(sim);
@@ -233,8 +234,8 @@ export function handleUpperSaucerEject(
       target.id,
     );
   } else {
-    // Strictly forbidden to attack lower deck: grant +3 extra coins & 3.0s Saucer Charge (+15% ballDirect)
-    sim.chestBonusCoins += 3;
+    // Strictly forbidden to attack lower deck: grant +1 extra coin & 3.0s Saucer Charge (+15% ballDirect)
+    addSimCoins(sim, 1, 'mechanic');
     ball.saucerChargeTimer = SAUCER_CHARGE_BUFF_SECONDS;
     sim.eventBus.push('saucer-eject', def.pos.x, def.pos.y, 15, 0, def.id);
   }

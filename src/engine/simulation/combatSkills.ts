@@ -17,6 +17,7 @@ import { getRankDmgMultiplier, RANK_ENERGY_REWARDS } from '../rankSystem';
 import { tryActivateCaptureWindow } from './captureWindow';
 import {
   addCombo,
+  addSimCoins,
   addSquadEnergy,
   addTableRankEnergy,
   findNextAliveEnemyIndex,
@@ -46,7 +47,7 @@ export function triggerChestBreakBonus(
   chest: SimEnemy,
   fromUlt = false,
 ): void {
-  sim.chestBonusCoins += CHEST_BONUS_COINS;
+  addSimCoins(sim, CHEST_BONUS_COINS, 'combatClear');
   if (!fromUlt) {
     addSquadEnergy(sim, CHEST_BONUS_ENERGY);
   }

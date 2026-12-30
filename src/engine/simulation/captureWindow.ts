@@ -11,7 +11,12 @@ import {
 import type { ActiveDeck } from '../cameraController';
 import type { BallState } from '../physics';
 import { getTableBondMultiplier, MAX_TABLE_BOND_STACKS } from '../rankSystem';
-import { addCombo, buildSupportPassiveState, recomputeSquadStats } from './coreHelpers';
+import {
+  addCombo,
+  addSimCoins,
+  buildSupportPassiveState,
+  recomputeSquadStats,
+} from './coreHelpers';
 import {
   CAPTURE_WINDOW_CAPTURED_ANIM_SECONDS,
   CAPTURE_WINDOW_COINS_BONUS,
@@ -149,7 +154,7 @@ export function applyInRunCreatureCapture(
         targetMember.creatureId,
       );
     } else {
-      sim.chestBonusCoins += FULL_SQUAD_CAPTURE_FALLBACK_COINS;
+      addSimCoins(sim, FULL_SQUAD_CAPTURE_FALLBACK_COINS, 'bonus');
       sim.eventBus.push('full-squad-bonus', x, y, FULL_SQUAD_CAPTURE_FALLBACK_COINS, 1, creatureId);
     }
   }
@@ -219,7 +224,7 @@ export function checkCaptureWindowSensorForBall(sim: RoomSimulation, ball: BallS
   cw.lastCapturedPos = { x: hitX, y: hitY };
 
   addCombo(sim, CAPTURE_WINDOW_COMBO_BONUS, { deck: hitDeck });
-  sim.chestBonusCoins += CAPTURE_WINDOW_COINS_BONUS;
+  addSimCoins(sim, CAPTURE_WINDOW_COINS_BONUS, 'bonus');
 
   const capturedId = pickTableWildCapture(
     sim.tableNumber,

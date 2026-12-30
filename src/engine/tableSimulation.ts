@@ -58,6 +58,8 @@ export {
   CAPTURE_WINDOW_MAX_PER_TABLE,
   CAPTURE_WINDOW_RADIUS,
   CAPTURE_WINDOW_UPPER_POS,
+  type CoinBySourceStats,
+  type CoinSource,
   type ComboShotTargetKind,
   type ComboShotTargetState,
   type ControlMode,

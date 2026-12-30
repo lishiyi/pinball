@@ -31,6 +31,7 @@ import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import { findPriorityAliveEnemy } from './echoAndShots';
 import {
   type ArcProjectileStyle,
+  type CoinSource,
   MAX_ULT_CHARGE_RATE_BONUS,
   MULTIBALL_CHARGE_MULTIPLIER,
   RELIC_COMBO_ENERGY_MILESTONE,
@@ -38,6 +39,12 @@ import {
   type SimEnemy,
   type SupportPassiveState,
 } from './types';
+
+export function addSimCoins(sim: RoomSimulation, amount: number, source: CoinSource): void {
+  if (amount <= 0) return;
+  sim.chestBonusCoins += amount;
+  sim.coinBySource[source] += amount;
+}
 
 export function getDefaultArcStyle(tableNumber: TableNumber): ArcProjectileStyle {
   if (tableNumber === 2) return 'crystal-shard';

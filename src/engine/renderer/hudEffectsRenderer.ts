@@ -710,7 +710,15 @@ export class HudEffectsRenderer {
           this.spawnText(204, event.y - 18, '⛺ 营地整备 · 撞击 +20%！', '#ffd166', 0.98, 1.08);
         } else {
           this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
-          this.spawnText(224, event.y - 16, '⛺ 营地小憩 +2星币', '#f7ebd4', 0.88, 0.78);
+          const cdCoins = Math.round(event.secondaryValue);
+          this.spawnText(
+            224,
+            event.y - 16,
+            cdCoins > 0 ? `⛺ 营地小憩 +${cdCoins}星币` : '⛺ 营地小憩 +1连击',
+            '#f7ebd4',
+            0.88,
+            0.78,
+          );
         }
         break;
       }
@@ -721,7 +729,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           event.y + 20,
-          armedKickback ? '🎯 精准发球 · 救球就绪！' : '🎯 精准发球 · +6星币！',
+          armedKickback ? '🎯 精准发球 · 救球就绪！' : '🎯 精准发球 · 额外星币！',
           '#ffd166',
           1.12,
           1.1,

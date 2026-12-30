@@ -8,6 +8,7 @@ import { tryActivateCaptureWindow } from './captureWindow';
 import { applyEnemyDamage } from './combatSkills';
 import {
   addCombo,
+  addSimCoins,
   addSquadEnergy,
   addTableRankEnergy,
   deckFromY,
@@ -456,9 +457,9 @@ export function unsealDungeonChest(
 
   if (branch === 1) {
     spawnTreasureMotes(sim, cx, cy, 4);
-    sim.chestBonusCoins += 8;
+    addSimCoins(sim, 4, 'mechanic');
     addSquadEnergy(sim, 18);
-    sim.eventBus.push('dungeon-chest-unseal', cx, cy, 8, 2, 'treasure-burst');
+    sim.eventBus.push('dungeon-chest-unseal', cx, cy, 4, 2, 'treasure-burst');
     markMasterBadge(sim, 'chest', cx, cy);
     tryActivateCaptureWindow(sim, chestDeck);
     return 'treasure-burst';
@@ -629,7 +630,6 @@ export function triggerCrystalPrismResonance(
   const hitEnemies = hitEnemyIds.size;
   if (hitEnemies === 0 && litTargets === 0) {
     addSquadEnergy(sim, 4);
-    sim.chestBonusCoins += 1;
   }
 
   sim.eventBus.push('prism-laser-fire', originX, originY, hitEnemies, litTargets, 'prism-turret');

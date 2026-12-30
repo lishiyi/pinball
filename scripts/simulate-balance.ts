@@ -1,10 +1,15 @@
 import { appendFileSync } from 'node:fs';
-import type { TableNumber } from '../src/data/biomes.ts';
-import { getCampCaptureBonus, getCampWaxMultiplier } from '../src/data/campUpgrades.ts';
+import { getExpeditionTable, type TableNumber } from '../src/data/biomes.ts';
+import {
+  CAMP_UPGRADES,
+  getCampCaptureBonus,
+  getCampWaxMultiplier,
+} from '../src/data/campUpgrades.ts';
 import { MAX_SKILL_LEVEL, STARTER_IDS } from '../src/data/creatures.ts';
 import { DECK_SPLIT_Y } from '../src/engine/cameraController.ts';
 import {
   type BotSkillProfile,
+  type CoinBySourceStats,
   createTableSimulation,
   DANGER_CHARGE_THRESHOLD,
   type DamageBySourceStats,
@@ -15,6 +20,7 @@ import { deriveStageSeed, getNextPlayableTable } from '../src/game/expeditionPla
 import {
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
+  flushUnbankedTableCoins,
   resolveStageCleared,
   startNewRun,
 } from '../src/game/progression.ts';
@@ -44,6 +50,7 @@ interface TableMetricBucket {
   totalWizardModes: number;
   totalBallistaFires: number;
   totalSaucerTriggers: number;
+  totalCoinsEarned: number;
   damageBySource: DamageBySourceStats;
 }
 
@@ -75,6 +82,12 @@ interface ProfileStats {
   durationsSec: number[];
   clearDurationsSec: number[];
   rankMaxTimesSec: number[];
+  allCoins: number[];
+  clearCoins: number[];
+  failCoins: number[];
+  allCoinBySource: CoinBySourceStats;
+  clearCoinBySource: CoinBySourceStats;
+  failCoinBySource: CoinBySourceStats;
   damageBySource: DamageBySourceStats;
   perTable: Record<TableNumber, TableMetricBucket>;
 }
@@ -91,6 +104,75 @@ function makeEmptyDamageStats(): DamageBySourceStats {
     assistPassive: 0,
     assistComboBolt: 0,
     tableMechanic: 0,
+  };
+}
+
+function makeEmptyCoinStats(): CoinBySourceStats {
+  return {
+    combatClear: 0,
+    mechanic: 0,
+    bonus: 0,
+  };
+}
+
+function addCoinStats(target: CoinBySourceStats, src: CoinBySourceStats): void {
+  target.combatClear += src.combatClear;
+  target.mechanic += src.mechanic;
+  target.bonus += src.bonus;
+}
+
+function countCampUpgradesFromZero(budget: number): {
+  poolCount: number;
+  poolNextPct: number;
+  singleTrackAvg: number;
+  singleTrackRange: string;
+} {
+  const safeBudget = Math.max(0, budget);
+  // 1) Greedy cheapest-first across all 5 facilities starting from Lv.0
+  const levels = CAMP_UPGRADES.map(() => 0);
+  let remaining = safeBudget;
+  let poolCount = 0;
+  let nextCost = 0;
+  while (true) {
+    let bestIdx = -1;
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < CAMP_UPGRADES.length; i += 1) {
+      const lv = levels[i]!;
+      const cost = CAMP_UPGRADES[i]!.costs[lv];
+      if (cost !== undefined && cost < bestCost) {
+        bestCost = cost;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) break;
+    nextCost = bestCost;
+    if (remaining < bestCost) break;
+    remaining -= bestCost;
+    levels[bestIdx]! += 1;
+    poolCount += 1;
+  }
+  const poolNextPct = nextCost > 0 ? Math.min(99, Math.round((remaining / nextCost) * 100)) : 0;
+
+  // 2) Single-facility consecutive levels from Lv.0
+  const perFacility = CAMP_UPGRADES.map((u) => {
+    let rem = safeBudget;
+    let count = 0;
+    for (const c of u.costs) {
+      if (rem < c) break;
+      rem -= c;
+      count += 1;
+    }
+    return count;
+  });
+  const singleTrackAvg =
+    perFacility.reduce((sum, v) => sum + v, 0) / Math.max(1, perFacility.length);
+  const minTrack = Math.min(...perFacility);
+  const maxTrack = Math.max(...perFacility);
+  return {
+    poolCount,
+    poolNextPct,
+    singleTrackAvg,
+    singleTrackRange: minTrack === maxTrack ? `${minTrack}` : `${minTrack}-${maxTrack}`,
   };
 }
 
@@ -129,6 +211,7 @@ function makeTableBucket(): TableMetricBucket {
     totalWizardModes: 0,
     totalBallistaFires: 0,
     totalSaucerTriggers: 0,
+    totalCoinsEarned: 0,
     damageBySource: makeEmptyDamageStats(),
   };
 }
@@ -159,6 +242,9 @@ function simulateFullRun(
     };
   }
   save = startNewRun(save, seed);
+  const startStarCoins = save.meta.starCoins;
+  const runCoinBySource = makeEmptyCoinStats();
+  const perTableCoins: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
 
   let totalCaptures = 0;
   let totalDurationSec = 0;
@@ -404,6 +490,12 @@ function simulateFullRun(
       failureReason = reason;
       failureTable = tbl;
       perTableFailure[tbl] = reason;
+      save = flushUnbankedTableCoins(save, sim.waveCoinsEarned, sim.chestBonusCoins);
+      const failTableCoins = sim.waveCoinsEarned + sim.chestBonusCoins;
+      perTableCoins[tbl] += failTableCoins;
+      runCoinBySource.combatClear += sim.coinBySource.combatClear;
+      runCoinBySource.mechanic += sim.coinBySource.mechanic;
+      runCoinBySource.bonus += Math.max(0, sim.coinBySource.bonus - sim.sustainOverflowCoins);
       break;
     }
 
@@ -413,6 +505,7 @@ function simulateFullRun(
       capturedIds: sim.capturedCreatureIds,
       chestBonusCoins: sim.chestBonusCoins,
       waveCoinsEarned: sim.waveCoinsEarned,
+      sustainOverflowCoins: sim.sustainOverflowCoins,
       clearedStage: sim.stage,
       wavesCleared: sim.wavesCleared,
       rankLevel: sim.rankLevel,
@@ -421,6 +514,19 @@ function simulateFullRun(
     });
 
     const pending = save.activeRun!.pendingStageRest!;
+    const tableCfg = getExpeditionTable(tbl);
+    const bossStageCoins = tableCfg.stageCoins[pending.clearedStage] ?? 20;
+    const extraFullSquadCoins = Math.max(0, pending.chestBonusCoins - sim.chestBonusCoins);
+    runCoinBySource.combatClear += bossStageCoins + sim.coinBySource.combatClear;
+    runCoinBySource.mechanic += sim.coinBySource.mechanic;
+    runCoinBySource.bonus +=
+      sim.coinBySource.bonus +
+      extraFullSquadCoins +
+      (pending.rankBonusCoins ?? 0) +
+      (pending.relicBonusCoins ?? 0) +
+      (pending.synergyBonusCoins ?? 0);
+    perTableCoins[tbl] += pending.coinsEarned;
+
     if (pending.isTableBoss) {
       perTableCleared[tbl] = true;
     }
@@ -454,10 +560,15 @@ function simulateFullRun(
     }
   }
 
+  const totalCoinsEarned = Math.max(0, save.meta.starCoins - startStarCoins);
+
   return {
     cleared,
     failureReason,
     failureTable,
+    totalCoinsEarned,
+    coinBySource: runCoinBySource,
+    perTableCoins,
     totalCaptures,
     totalDurationSec,
     totalPlayingSec,
@@ -550,6 +661,12 @@ function runBatch(
     durationsSec: [],
     clearDurationsSec: [],
     rankMaxTimesSec: [],
+    allCoins: [],
+    clearCoins: [],
+    failCoins: [],
+    allCoinBySource: makeEmptyCoinStats(),
+    clearCoinBySource: makeEmptyCoinStats(),
+    failCoinBySource: makeEmptyCoinStats(),
     damageBySource: makeEmptyDamageStats(),
     perTable: {
       1: makeTableBucket(),
@@ -567,15 +684,23 @@ function runBatch(
       starterStars,
       initialSquad,
     );
+    stats.allCoins.push(res.totalCoinsEarned);
+    addCoinStats(stats.allCoinBySource, res.coinBySource);
     if (res.cleared) {
       stats.clears += 1;
       stats.clearDurationsSec.push(res.totalDurationSec);
-    } else if (res.failureReason === 'hpDeath') {
-      stats.hpDeaths += 1;
-    } else if (res.failureReason === 'timeout') {
-      stats.timeouts += 1;
-    } else if (res.failureReason === 'noProgress') {
-      stats.noProgresses += 1;
+      stats.clearCoins.push(res.totalCoinsEarned);
+      addCoinStats(stats.clearCoinBySource, res.coinBySource);
+    } else {
+      stats.failCoins.push(res.totalCoinsEarned);
+      addCoinStats(stats.failCoinBySource, res.coinBySource);
+      if (res.failureReason === 'hpDeath') {
+        stats.hpDeaths += 1;
+      } else if (res.failureReason === 'timeout') {
+        stats.timeouts += 1;
+      } else if (res.failureReason === 'noProgress') {
+        stats.noProgresses += 1;
+      }
     }
     stats.totalCaptures += res.totalCaptures;
     stats.totalDamageTaken += res.totalDamageTaken;
@@ -609,6 +734,7 @@ function runBatch(
         b.emptyDeckLowerSec += res.perTableEmptyLowerSec[tbl];
         b.ballistaHoldSec += res.perTableBallistaHoldSec[tbl];
         b.totalUltCasts += res.perTableUltCasts[tbl];
+        b.totalCoinsEarned += res.perTableCoins[tbl];
         addDamageStats(b.damageBySource, res.perTableDamageBySource[tbl]);
         if (res.perTableCleared[tbl]) {
           b.clears += 1;
@@ -669,6 +795,18 @@ function formatRatioPct(part: number, total: number): string {
   return total > 0 ? ((part / total) * 100).toFixed(1) : '0.0';
 }
 
+function formatCoinBucketLine(label: string, values: number[], buckets: CoinBySourceStats): string {
+  if (values.length === 0) return `${label}=--`;
+  const n = values.length;
+  const avg = average(values);
+  const med = median(values);
+  const combatAvg = buckets.combatClear / n;
+  const mechAvg = buckets.mechanic / n;
+  const bonusAvg = buckets.bonus / n;
+  const upg = countCampUpgradesFromZero(avg);
+  return `${label}(n=${n}): avg=${avg.toFixed(1)} med=${med.toFixed(1)} [combat=${combatAvg.toFixed(1)}, mech=${mechAvg.toFixed(1)}, bonus=${bonusAvg.toFixed(1)}] -> campUpgFromLv0: pool=${upg.poolCount}(+${upg.poolNextPct}%), singleAvg=${upg.singleTrackAvg.toFixed(2)}(${upg.singleTrackRange})`;
+}
+
 function printBatch(label: string, s: ProfileStats): string {
   const clearRate = ((s.clears / s.runs) * 100).toFixed(1);
   const stallCount = s.timeouts + s.noProgresses;
@@ -717,16 +855,23 @@ function printBatch(label: string, s: ProfileStats): string {
     return `T${tbl}:${tClear}%(hpD:${b.hpDeaths},to/np:${tStall})/${tMed}m/dmg${tDmg}/u${tUlt}/n${tNudge}`;
   }).join(' | ');
 
+  const coinAllLine = formatCoinBucketLine('ALL', s.allCoins, s.allCoinBySource);
+  const coinClearLine = formatCoinBucketLine('CLEAR', s.clearCoins, s.clearCoinBySource);
+  const coinFailLine = formatCoinBucketLine('FAIL', s.failCoins, s.failCoinBySource);
+
   console.log(
     `[${label.padEnd(15)}] runs=${s.runs} | 4-tbl=${clearRate}% | hpDeath=${s.hpDeaths}(${hpDeathRate}%) | to/np=${stallCount}(${stallRate}%,to=${s.timeouts},np=${s.noProgresses}) | med=${medMin}m(clear=${clearMedMin}m) | ult=${avgUltCastsPerTable}/tbl(${avgUltIntervalSec}s) | ramp=${avgRampsPerTable}/tbl | ballista=${avgBallistaPerTable}/tbl(hold=${ballistaHoldPct}%) | saucer=${avgSaucerPerTable}/tbl | emptyDeck=${emptyDeckTotalPct}%(up=${emptyDeckUpperPct}%,lo=${emptyDeckLowerPct}%) | avgWizardModesPerRun=${avgWizardModesPerRun} | dmg=${avgDmgTaken} | cap=${avgCaptures} | multi=${avgMulti} | bond=${avgBond} | nudge=${avgNudges}(${avgNudgesPerTbl}/tbl) | rank5Avg=${rank5AvgMin}m(${s.rankMaxTimesSec.length}/${totalTableEntries}) | ${perTableSummary} | [${rankDist}]`,
   );
   console.log(`  ${formatDamageShareLine('DMG ALL', s.damageBySource)}`);
+  console.log(`  COINS ${coinAllLine}`);
+  console.log(`        ${coinClearLine} | ${coinFailLine}`);
   for (const tbl of ALL_TABLES) {
     const b = s.perTable[tbl];
     const tClear = b.entries > 0 ? ((b.clears / b.entries) * 100).toFixed(1) : '0.0';
     const tHpD = b.entries > 0 ? ((b.hpDeaths / b.entries) * 100).toFixed(1) : '0.0';
     const tMed = b.durationsSec.length > 0 ? (median(b.durationsSec) / 60).toFixed(2) : '--';
     const tDmg = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '0.0';
+    const tCoins = b.entries > 0 ? (b.totalCoinsEarned / b.entries).toFixed(1) : '0.0';
     const tBal = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
     const tBalHold = formatRatioPct(b.ballistaHoldSec, b.totalPlayingSec);
     const tSau = b.entries > 0 ? (b.totalSaucerTriggers / b.entries).toFixed(2) : '0.00';
@@ -734,7 +879,7 @@ function printBatch(label: string, s: ProfileStats): string {
     const tEmpLo = formatRatioPct(b.emptyDeckLowerSec, b.totalPlayingSec);
     const tEmpTot = formatRatioPct(b.emptyDeckUpperSec + b.emptyDeckLowerSec, b.totalPlayingSec);
     console.log(
-      `  T${tbl} (${b.clears}/${b.entries}=${tClear}%, hpDeath=${b.hpDeaths}/${tHpD}%, to=${b.timeouts}, np=${b.noProgresses}, med=${tMed}m, avgDmg=${tDmg}, bal=${tBal}/tbl[${tBalHold}%], sau=${tSau}/tbl, empty=${tEmpTot}%[up=${tEmpUp}%,lo=${tEmpLo}%]) | ${formatDamageShareLine(`DMG T${tbl}`, b.damageBySource)}`,
+      `  T${tbl} (${b.clears}/${b.entries}=${tClear}%, hpDeath=${b.hpDeaths}/${tHpD}%, to=${b.timeouts}, np=${b.noProgresses}, med=${tMed}m, avgDmg=${tDmg}, avgCoins=${tCoins}, bal=${tBal}/tbl[${tBalHold}%], sau=${tSau}/tbl, empty=${tEmpTot}%[up=${tEmpUp}%,lo=${tEmpLo}%]) | ${formatDamageShareLine(`DMG T${tbl}`, b.damageBySource)}`,
     );
   }
 
@@ -742,6 +887,7 @@ function printBatch(label: string, s: ProfileStats): string {
     `### \`${label}\` (${s.runs} runs)`,
     `- **4-Table Clear**: ${s.clears}/${s.runs} (${clearRate}%) | **hpDeath**: ${s.hpDeaths} (${hpDeathRate}%) | **timeout/noProgress**: ${stallCount} (${stallRate}%, to=${s.timeouts}, np=${s.noProgresses})`,
     `- **Duration**: all median ${medMin}m (clear-only median ${clearMedMin}m) | **Avg Damage Taken**: ${avgDmgTaken} | **Escapes/Table**: ${avgNudgesPerTbl} | **avgWizardModesPerRun**: ${avgWizardModesPerRun}`,
+    `- **Star Coins**: ${coinAllLine} | ${coinClearLine} | ${coinFailLine}`,
     `- **Empty Deck**: total ${emptyDeckTotalPct}% (upper=${emptyDeckUpperPct}%, lower=${emptyDeckLowerPct}%) | **Ballista**: ${avgBallistaPerTable}/tbl (hold=${ballistaHoldPct}%)`,
     `- **Damage Share (All)**: ${formatDamageShareCompact(s.damageBySource)}`,
     '',

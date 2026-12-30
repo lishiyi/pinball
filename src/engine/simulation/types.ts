@@ -49,6 +49,18 @@ export type ControlMode = 'dual' | 'one-hand';
 export type RoomMode = 'sandbox' | 'dungeon';
 export type RoomStatus = 'playing' | 'victory' | 'defeat';
 
+export type CoinSource = 'combatClear' | 'mechanic' | 'bonus';
+
+export interface CoinBySourceStats {
+  combatClear: number;
+  mechanic: number;
+  bonus: number;
+}
+
+export function createCoinBySourceStats(): CoinBySourceStats {
+  return { combatClear: 0, mechanic: 0, bonus: 0 };
+}
+
 /** Last 30% of enemy charge bar is the red danger interrupt zone. */
 export const DANGER_CHARGE_THRESHOLD = 0.7;
 
@@ -70,16 +82,16 @@ export const DMG_TABLE: DamageSource = 'tableMechanic';
 export const SKILL_SHOT_WINDOW_SECONDS = 3.5;
 export const SKILL_SHOT_FLASH_SECONDS = 1.2;
 export const SKILL_SHOT_ENERGY = 10;
-export const SKILL_SHOT_COINS = 6;
-export const SKILL_SHOT_EXTRA_COINS = 6;
+export const SKILL_SHOT_COINS = 3;
+export const SKILL_SHOT_EXTRA_COINS = 3;
 export const SKILL_SHOT_COMBO = 3;
 
 /** Full-HP Camp Prep tuning constants (20s cooldown, 6s +20% ballDirect buff). */
 export const CAMP_PREP_COOLDOWN_SECONDS = 20.0;
 export const CAMP_PREP_BUFF_SECONDS = 6.0;
 export const CAMP_PREP_DIRECT_DAMAGE_BONUS = 0.2;
-export const CAMP_PREP_BUFF_COINS = 5;
-export const CAMP_PREP_COOLDOWN_COINS = 2;
+export const CAMP_PREP_BUFF_COINS = 3;
+export const CAMP_PREP_COOLDOWN_COINS = 1;
 
 export interface SkillShotState {
   active: boolean;
@@ -93,7 +105,7 @@ export interface SkillShotState {
 export const MASTER_BADGE_KEYS = ['ramp', 'vault', 'enchant', 'chest', 'counter'] as const;
 export type MasterBadgeKey = (typeof MASTER_BADGE_KEYS)[number];
 export const MASTER_BADGE_COMBO_REWARD = 2;
-export const MASTER_BADGE_COIN_REWARD = 3;
+export const MASTER_BADGE_COIN_REWARD = 2;
 export const MASTER_BADGE_ENERGY_REWARD = 3;
 export const MASTER_COUNTER_FALLBACK_STEPS = 2;
 export const WIZARD_MODE_DURATION_SECONDS = 18.0;
@@ -102,9 +114,9 @@ export const WIZARD_SAVER_SECONDS = 6.0;
 export const WIZARD_BALL_STAGGER_SECONDS = 0.3;
 export const WIZARD_ENCHANT_MIN_SECONDS = 10.0;
 export const WIZARD_DIRECT_DAMAGE_BONUS = 0.3;
-export const WIZARD_MECHANIC_BONUS_COINS = 2;
-export const WIZARD_FULL_BALL_COMPENSATION_COINS = 8;
-export const WIZARD_MAX_BONUS_COINS = 30;
+export const WIZARD_MECHANIC_BONUS_COINS = 1;
+export const WIZARD_FULL_BALL_COMPENSATION_COINS = 4;
+export const WIZARD_MAX_BONUS_COINS = 15;
 export const WIZARD_MAX_TOTAL_BALLS = 3;
 
 export interface MasterMatrixBadges {
@@ -523,7 +535,7 @@ export const CAPTURE_WINDOW_MAX_PER_TABLE = 2;
 export const CAPTURE_WINDOW_UPPER_POS = { x: 166, y: 210 } as const;
 export const CAPTURE_WINDOW_LOWER_POS = { x: 166, y: 945 } as const;
 export const CAPTURE_WINDOW_COMBO_BONUS = 2;
-export const CAPTURE_WINDOW_COINS_BONUS = 6;
+export const CAPTURE_WINDOW_COINS_BONUS = 3;
 export const CAPTURE_WINDOW_CAPTURED_ANIM_SECONDS = 0.8;
 
 export interface SimCaptureWindow {
@@ -676,6 +688,7 @@ export interface RoomSimulation extends BotTimerState {
   maxHp: number;
   damageTaken: number;
   readonly damageBySource: DamageBySourceStats;
+  readonly coinBySource: CoinBySourceStats;
   chestBonusCoins: number;
   sustainOverflowCoins: number;
   campHoleHealedThisStage: boolean;

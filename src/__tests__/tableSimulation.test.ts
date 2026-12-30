@@ -602,7 +602,7 @@ describe('tableSimulation — multiball camera focus, manual override & same-dec
       if (chargeTarget === 0.75) {
         expect(divertedEvent!.value).toBe(1);
         expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + 2);
-        expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 3);
+        expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 1);
       } else {
         expect(divertedEvent!.value).toBe(0);
       }

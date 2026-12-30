@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { getCampUpgradeCost } from '../src/data/campUpgrades';
 
 const VIEWPORTS = [
   { name: 'iPhone SE', width: 375, height: 667 },
@@ -48,7 +49,19 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await expect(page.getByTestId('home-view')).toBeVisible();
       await expect(page.getByTestId('home-view')).toContainText('50 星币');
 
-      // 2a. CampModal: upgrade 暖心帐篷 (40 Star Coins -> Lv.1, 10 coins remaining)
+      // Seed enough coins for Lv.1 Tent (+10 remaining) so CampModal upgrade flow can be verified
+      const tentLv1Cost = getCampUpgradeCost('tent', 0) ?? 360;
+      await page.evaluate((targetCoins) => {
+        const raw = window.localStorage.getItem('pokopinball:save_v1');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        parsed.meta.starCoins = targetCoins;
+        window.localStorage.setItem('pokopinball:save_v1', JSON.stringify(parsed));
+      }, tentLv1Cost + 10);
+      await page.reload();
+      await expect(page.getByTestId('home-view')).toBeVisible();
+
+      // 2a. CampModal: upgrade 暖心帐篷 (tentLv1Cost Star Coins -> Lv.1, 10 coins remaining)
       await page.getByTestId('home-open-camp-btn').click();
       await expect(page.getByTestId('camp-modal')).toBeVisible();
       await page.getByTestId('camp-upgrade-tent').click();

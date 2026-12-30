@@ -352,7 +352,6 @@ export function triggerCrossShot(
     );
   } else {
     addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
-    sim.chestBonusCoins += 2;
   }
 
   sim.eventBus.push(

@@ -1,5 +1,5 @@
 import { autoPlungeBallFromLaunchLane, spawnExtraBall } from '../physics';
-import { addCombo, addSquadEnergy, deckFromY } from './coreHelpers';
+import { addCombo, addSimCoins, addSquadEnergy, deckFromY } from './coreHelpers';
 import { getTableEnchantKind } from './dungeonObjects';
 import {
   MASTER_BADGE_COIN_REWARD,
@@ -99,7 +99,7 @@ export function grantWizardBonusCoins(sim: RoomSimulation, amount: number): numb
   const granted = Math.min(remaining, amount);
   if (granted > 0) {
     matrix.wizardBonusCoinsEarned += granted;
-    sim.chestBonusCoins += granted;
+    addSimCoins(sim, granted, 'mechanic');
   }
   return granted;
 }
@@ -275,7 +275,7 @@ export function markMasterBadge(
 
   const litCount = countLitMasterBadges(matrix);
   addCombo(sim, MASTER_BADGE_COMBO_REWARD, { deck: deckFromY(y) });
-  sim.chestBonusCoins += MASTER_BADGE_COIN_REWARD;
+  addSimCoins(sim, MASTER_BADGE_COIN_REWARD, 'mechanic');
   addSquadEnergy(sim, MASTER_BADGE_ENERGY_REWARD);
 
   sim.eventBus.push('master-badge-lit', x, y, litCount, Math.max(0, idx), key);

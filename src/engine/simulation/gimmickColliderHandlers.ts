@@ -95,7 +95,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         if (burstEnergy > 0) {
           addSquadEnergy(sim, burstEnergy);
         }
-        sim.chestBonusCoins += 2;
         sim.eventBus.push('echo-bumper-burst', ex, ey, burstEnergy, 0, 'empty');
       }
     }
@@ -120,7 +119,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     }
     if (hitCount === 0) {
       addSquadEnergy(sim, 4);
-      sim.chestBonusCoins += 1;
     }
     sim.eventBus.push(
       'pressure-plate-trigger',
@@ -151,7 +149,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       spawnArcProjectile(sim, cx, cy, target.x, target.y, 'curse-counter', 0.24);
     } else {
       addSquadEnergy(sim, 4);
-      sim.chestBonusCoins += 1;
     }
     addSquadEnergy(sim, 10);
     addCombo(sim, 2, { deck: cDeck });
@@ -208,7 +205,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     const lockBreak = sim.ballEnchantTimer > 0 ? 2 : 1;
     chest.locks = Math.max(0, chest.locks - lockBreak);
     chest.pulse = 1;
-    sim.chestBonusCoins += 2;
     addSquadEnergy(sim, 5);
     addCombo(sim, 1, { deck: hitDeck });
     sim.totalHits += 1;
@@ -302,7 +298,6 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     if (!moteNoUltEnergy) {
       addSquadEnergy(sim, 1);
     }
-    sim.chestBonusCoins += 1;
     sim.eventBus.push('pickup-mote', mx, my, 1, 0, mid);
   } else if (collider.tag === 'capture-ring') {
     if (!sim.captureRing.isReady()) return;

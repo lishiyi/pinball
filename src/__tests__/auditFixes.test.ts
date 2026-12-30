@@ -427,7 +427,8 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
     t2.eventBus.flush();
 
     expect(lowerEnemiesT2.map((e) => e.hp)).toEqual(lowerHpBefore);
-    expect(t2.chestBonusCoins).toBeGreaterThan(coinsBefore);
+    expect(t2.chestBonusCoins).toBe(coinsBefore);
+    expect(t2.squad[0]!.energy).toBeGreaterThan(0);
 
     // 2. Table 3 Dual Rune Gates (upper deck) must NOT damage lower-deck enemies when upper deck is cleared
     const t3 = createTableSimulation(640, 9141, {
@@ -460,7 +461,8 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
       t3.eventBus.flush();
     }
     expect(lowerEnemiesT3.map((e) => e.hp)).toEqual(lowerHpT3Before);
-    expect(t3.chestBonusCoins).toBeGreaterThan(coinsT3Before);
+    expect(t3.chestBonusCoins).toBe(coinsT3Before);
+    expect(t3.squad[0]!.energy).toBeGreaterThan(0);
   });
 
   it('does not skip adjacent dynamic colliders when one removes itself during a physics substep', () => {
@@ -504,13 +506,15 @@ describe('First-batch audit fixes (P0 + core P1 + engine bugfixes)', () => {
     sim.world.ball.vy = 0;
 
     const coinsBefore = sim.chestBonusCoins;
+    const comboBefore = sim.combo;
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
 
     // Both overlapping motes must be collected in the same frame without skipping the adjacent collider
     expect(m0.collected).toBe(true);
     expect(m1.collected).toBe(true);
-    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + 2);
+    expect(sim.chestBonusCoins).toBe(coinsBefore);
+    expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + 2);
     expect(sim.world.dynamicColliders.some((c) => c.id === m0.id || c.id === m1.id)).toBe(false);
   });
 

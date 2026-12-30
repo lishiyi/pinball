@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { getExpeditionTable } from '../src/data/biomes';
+import { getCampUpgradeCost } from '../src/data/campUpgrades';
 
 const VIEWPORTS = [
   { name: 'iPhone SE', width: 375, height: 667 },
@@ -32,9 +34,20 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       );
       expect(milestone).toBe('M4');
 
-      // Pick starter and upgrade Camp Tent Lv.1 (50 -> 10 coins) to create distinct state
+      // Pick starter, seed coins, and upgrade Camp Tent Lv.1 (leaving 10 coins) to create distinct state
       await page.getByTestId('starter-card-ember_fox').click();
       await page.getByTestId('starter-confirm-btn').click();
+      await expect(page.getByTestId('home-view')).toBeVisible();
+
+      const tentLv1Cost = getCampUpgradeCost('tent', 0) ?? 360;
+      await page.evaluate((targetCoins) => {
+        const raw = window.localStorage.getItem('pokopinball:save_v1');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        parsed.meta.starCoins = targetCoins;
+        window.localStorage.setItem('pokopinball:save_v1', JSON.stringify(parsed));
+      }, tentLv1Cost + 10);
+      await page.reload();
       await expect(page.getByTestId('home-view')).toBeVisible();
 
       await page.getByTestId('home-open-camp-btn').click();
@@ -614,7 +627,7 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
           };
         }),
       )
-      .toEqual({ stage: 2, coins: startCoins + 20 });
+      .toEqual({ stage: 2, coins: startCoins + getExpeditionTable(1).stageCoins[1] });
 
     // Simulate iOS background kill / full page reload: must resume at Wave 2 checkpoint
     await page.reload();
@@ -654,6 +667,6 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     });
     expect(finalMeta.activeRun).toBeNull();
     expect(finalMeta.unlocked).toContain('slime_drop');
-    expect(finalMeta.coins).toBe(startCoins + 20);
+    expect(finalMeta.coins).toBe(startCoins + getExpeditionTable(1).stageCoins[1]);
   });
 });

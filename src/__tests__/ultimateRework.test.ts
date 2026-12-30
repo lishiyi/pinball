@@ -158,7 +158,7 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
 
     expect(moteSim.squad[0]!.energy).toBeCloseTo(1, 3);
     expect(moteSim.combo).toBe(comboBefore + 1);
-    expect(moteSim.chestBonusCoins).toBe(coinsBefore + 1);
+    expect(moteSim.chestBonusCoins).toBe(coinsBefore);
 
     // Overdrive spinner still doubles combo/rank while keeping ult energy <= 6
     const odSim = createTableSimulation(640, 5105, {
@@ -277,10 +277,11 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
     sim.eventBus.flush();
     expect(sim.squad[0]!.energy).toBe(0);
 
-    // Even AFTER the 3s charge lock expires, collecting an ult-spawned PickupMote yields 0 energy (still +1 coin)
+    // Even AFTER the 3s charge lock expires, collecting an ult-spawned PickupMote yields 0 energy & 0 coins (still +1 combo)
     sim.ultChargeLockTimer = 0;
     const ultMote = sim.pickupMotes[0]!;
     const coinsBefore = sim.chestBonusCoins;
+    const comboBeforeUltMote = sim.combo;
     sim.world.ball.x = ultMote.x;
     sim.world.ball.y = ultMote.y;
     sim.world.ball.vx = 0;
@@ -288,7 +289,8 @@ describe('Ultimate rhythm & high-impact rework invariants', () => {
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
     expect(sim.squad[0]!.energy).toBe(0);
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 1);
+    expect(sim.chestBonusCoins).toBe(coinsBefore);
+    expect(sim.combo).toBeGreaterThanOrEqual(comboBeforeUltMote + 1);
 
     // 2. Multiball (ballCount > 1) scales all non-zero energy gains by 0.6x
     const singleBallSim = createTableSimulation(640, 5108, {

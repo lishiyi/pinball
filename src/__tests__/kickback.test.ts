@@ -211,11 +211,13 @@ describe('Outlane Kickback (Left / Right) state machine & 480Hz rescue physics',
     const leftKb = sim.kickbacks.find((k) => k.side === 'left')!;
     leftKb.discharge();
 
-    // During grace + 10s cooldown, tryArmKickback must refuse and grant +2 coins fallback
+    // During grace + 10s cooldown, tryArmKickback must refuse and grant +2 energy fallback (0 coins)
     const coinsBefore = sim.chestBonusCoins;
+    const energyBefore = sim.squad[0]!.energy;
     expect(tryArmKickback(sim, 'left')).toBe(false);
     expect(sim.kickbackState.left.armed).toBe(false);
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 2);
+    expect(sim.chestBonusCoins).toBe(coinsBefore);
+    expect(sim.squad[0]!.energy).toBeGreaterThan(energyBefore);
 
     // Expire grace (0.45s) + relight cooldown (10.0s)
     leftKb.update(KICKBACK_GRACE_SECONDS + 0.05);

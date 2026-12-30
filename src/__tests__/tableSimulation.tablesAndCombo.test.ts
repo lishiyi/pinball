@@ -238,7 +238,7 @@ describe('TableSimulation: Tables 2-3 mechanics, Echo Bumper, Spinner, Overdrive
     expect(sim.echoBumpers[0]!.y).toBe(victim.y);
     expect(sim.pickupMotes.length).toBe(2);
 
-    // Collect 1 Pickup Mote -> +1 combo, +3 energy, +1 coin
+    // Collect 1 Pickup Mote -> +1 combo, +1 energy, 0 coins
     const mote = sim.pickupMotes[0]!;
     const coinsBefore = sim.chestBonusCoins;
     const comboBeforeMote = sim.combo;
@@ -249,7 +249,7 @@ describe('TableSimulation: Tables 2-3 mechanics, Echo Bumper, Spinner, Overdrive
     stepRoomFrame(sim, 1 / 60, IDLE);
     sim.eventBus.flush();
     expect(sim.pickupMotes.length).toBe(1);
-    expect(sim.chestBonusCoins).toBe(coinsBefore + 1);
+    expect(sim.chestBonusCoins).toBe(coinsBefore);
     expect(sim.combo).toBeGreaterThanOrEqual(comboBeforeMote + 1);
 
     // Hit Echo Bumper 3 times (spacing > 0.12s cooldown) -> bursts & splashes survivor
