@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HP_PER_HALF_HEART } from '../data/biomes';
+import { getExpeditionTable, HP_PER_HALF_HEART, pickTableWildCapture } from '../data/biomes';
 import {
   COLLECTIBLE_CREATURE_IDS,
   CREATURES,
@@ -196,8 +196,35 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
         }
       }
     }
+    expect(t4WildIds.has('cinder_ferret')).toBe(true);
+    expect(t4WildIds.has('magma_beetle')).toBe(true);
     const t4Kinds = new Set([...t4WildIds].map((id) => getCreature(id).passive.kind));
     expect(t4Kinds.has('combo_bolt')).toBe(true);
     expect(t4Kinds.has('break_power')).toBe(true);
+
+    // Table 4 exclusive wild pets: strict archetype, copy caps, and wildCapturePool registration
+    const ferret = getCreature('cinder_ferret');
+    const beetle = getCreature('magma_beetle');
+    expect(ferret.skill.kind).toBe('single_snipe');
+    expect('healAmount' in ferret.skill).toBe(false);
+    expect(ferret.skill.description.length).toBeLessThanOrEqual(14);
+    expect(ferret.passive.kind).toBe('combo_bolt');
+    expect(ferret.passive.shortLabel).toBe('追击');
+    expect(ferret.passive.shortLabel.length).toBe(2);
+    expect(ferret.passive.description.length).toBeLessThanOrEqual(12);
+
+    expect(beetle.skill.kind).toBe('freeze_control');
+    expect('healAmount' in beetle.skill).toBe(false);
+    expect(beetle.skill.description.length).toBeLessThanOrEqual(14);
+    expect(beetle.passive.kind).toBe('break_power');
+    expect(beetle.passive.shortLabel).toBe('重击');
+    expect(beetle.passive.shortLabel.length).toBe(2);
+    expect(beetle.passive.description.length).toBeLessThanOrEqual(12);
+
+    const t4PoolIds = getExpeditionTable(4).wildCapturePool.map((e) => e.creatureId);
+    expect(t4PoolIds).toContain('cinder_ferret');
+    expect(t4PoolIds).toContain('magma_beetle');
+    const pickedT4 = pickTableWildCapture(4, () => 0.1, new Set(['ember_fox']), ['ember_fox']);
+    expect(['cinder_ferret', 'magma_beetle']).toContain(pickedT4);
   });
 });

@@ -14,6 +14,7 @@ import { evaluateMercyBreak, MERCY_BREAK_DURATION, MERCY_INVULN_DURATION } from 
 import { recordDamageBySource } from '../combatPipeline';
 import { grantBottomShield } from '../physics';
 import { getRankDmgMultiplier, RANK_ENERGY_REWARDS } from '../rankSystem';
+import { tryActivateCaptureWindow } from './captureWindow';
 import {
   addCombo,
   addSquadEnergy,
@@ -148,8 +149,10 @@ export function applyEnemyDamage(
     if (enemy.isChest) {
       addTableRankEnergy(sim, RANK_ENERGY_REWARDS.eliteOrChest);
       triggerChestBreakBonus(sim, enemy, fromUlt);
+      tryActivateCaptureWindow(sim, enemy.deck);
     } else if (enemy.isElite) {
       addTableRankEnergy(sim, RANK_ENERGY_REWARDS.eliteOrChest);
+      tryActivateCaptureWindow(sim, enemy.deck);
     } else if (enemy.creatureId.startsWith('summon_')) {
       addTableRankEnergy(sim, RANK_ENERGY_REWARDS.bossSummon);
     } else if (!enemy.isBoss) {

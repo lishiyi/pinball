@@ -1382,6 +1382,31 @@ export class AudioEngine {
     });
   }
 
+  /** Light sparkling 2-note chime when the timed Capture Window opens on playfield. */
+  playCaptureWindowOpen(): void {
+    if (!this.canPlayThrottled('cwo', 200)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      const f1 = this.getActiveScaleFreq(4, 1);
+      const f2 = this.getActiveScaleFreq(7, 1);
+      this.scheduleSfxTone(ctx, dest, 'sine', f1, f1 * 1.02, 0, 0.15, 0.15);
+      this.scheduleSfxTone(ctx, dest, 'triangle', f2, f2 * 1.03, 0.06, 0.22, 0.17);
+    });
+  }
+
+  /** Crisp celebratory harmonic chime when a main ball captures a pet via the Capture Window. */
+  playCaptureWindowSuccess(): void {
+    if (!this.canPlayThrottled('cws', 160)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.duckBgm(0.55, 0.2, 0.26);
+      const degrees = [2, 4, 7, 9];
+      degrees.forEach((deg, idx) => {
+        const freq = this.getActiveScaleFreq(deg, 1);
+        this.scheduleSfxTone(ctx, dest, 'sine', freq, freq, idx * 0.045, 0.24, 0.18);
+        this.scheduleSfxTone(ctx, dest, 'triangle', freq * 2, freq * 2, idx * 0.045, 0.14, 0.08);
+      });
+    });
+  }
+
   /** Shimmering chord sweep + heavy sub-bass impact drop (120Hz -> 42Hz) for ultimate skills. */
   playSkillPulse(): void {
     if (!this.canPlayThrottled('ult', 120)) return;

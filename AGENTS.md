@@ -16,7 +16,7 @@
 - `public/sw.js`, `scripts/generate-version.mjs`, `e2e/` — 3-tier delta SW (`pokopinball-` prefix), SHA-256 `version.json` + 50 KB entry cap, headless Playwright mobile/PWA E2E (`:4173`).
 - **Project skills (load on demand)**:
   - `.agents/skills/iphone-pinball-qa/SKILL.md` — Multi-viewport iPhone/standalone visual & debug-probe QA.
-  - `.agents/skills/pinball-art-direction/SKILL.md` — 32-creature + 4-chest storybook sticker WebP pipeline (`< 450 KB` + `< 85 KB`).
+  - `.agents/skills/pinball-art-direction/SKILL.md` — 34-creature + 4-chest storybook sticker WebP pipeline (`< 480 KB` + `< 85 KB`).
   - `.agents/skills/pinball-table-and-balance/SKILL.md` — Table/mechanic edits, combat invariants, `npm run sim:balance`.
   - `.agents/skills/pinball-release-and-ci/SKILL.md` — Rebase, verify, push, CI watch, live Pages confirmation.
 

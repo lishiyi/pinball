@@ -15,6 +15,8 @@ export type CombatEventKind =
   | 'capture-throw'
   | 'capture-success'
   | 'capture-fail'
+  | 'capture-zone-open'
+  | 'capture-zone-capture'
   | 'boss-summon'
   | 'wave-cleared'
   | 'stage-cleared'

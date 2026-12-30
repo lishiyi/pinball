@@ -1,5 +1,9 @@
 export type { KickbackSideState } from './mechanics/builtInMechanics';
 export {
+  resetCaptureWindow,
+  tryActivateCaptureWindow,
+} from './simulation/captureWindow';
+export {
   triggerLeaderUltimate,
   triggerSkillPulse,
   triggerSquadSkill,
@@ -46,6 +50,14 @@ export {
   CAMP_PREP_COOLDOWN_COINS,
   CAMP_PREP_COOLDOWN_SECONDS,
   CAMP_PREP_DIRECT_DAMAGE_BONUS,
+  CAPTURE_WINDOW_CAPTURED_ANIM_SECONDS,
+  CAPTURE_WINDOW_COINS_BONUS,
+  CAPTURE_WINDOW_COMBO_BONUS,
+  CAPTURE_WINDOW_DURATION,
+  CAPTURE_WINDOW_LOWER_POS,
+  CAPTURE_WINDOW_MAX_PER_TABLE,
+  CAPTURE_WINDOW_RADIUS,
+  CAPTURE_WINDOW_UPPER_POS,
   type ComboShotTargetKind,
   type ComboShotTargetState,
   type ControlMode,
@@ -71,6 +83,7 @@ export {
   type RoomMode,
   type RoomSimulation,
   type RoomStatus,
+  type SimCaptureWindow,
   type SimCurseTile,
   type SimDungeonChest,
   type SimEchoBumper,

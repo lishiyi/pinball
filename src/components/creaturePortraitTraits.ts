@@ -87,7 +87,7 @@ export const ELEMENT_ENAMEL_PALETTES: Readonly<Record<ElementType, ElementEnamel
  * 4 table bosses, 4 boss summons, and 3 chest mimics) so every portrait stays lightweight & distinct.
  */
 export const CREATURE_PORTRAIT_TRAITS: Readonly<Record<string, CreaturePortraitTrait>> = {
-  // Fire (5 collectible)
+  // Fire (7 collectible)
   ember_fox: { ears: 'fox', headgear: 'flame', body: 'round', acc: 'tail', eyes: 'cute' },
   flame_tail_fox: { ears: 'fox', headgear: 'crown', body: 'round', acc: 'tail', eyes: 'fierce' },
   coal_dragon: { ears: 'horn', headgear: 'goggles', body: 'round', acc: 'wings', eyes: 'cute' },
@@ -99,6 +99,8 @@ export const CREATURE_PORTRAIT_TRAITS: Readonly<Record<string, CreaturePortraitT
     eyes: 'fierce',
   },
   lantern_wisp: { ears: 'none', headgear: 'lantern', body: 'gem', acc: 'none', eyes: 'cute' },
+  cinder_ferret: { ears: 'fox', headgear: 'goggles', body: 'round', acc: 'tail', eyes: 'cute' },
+  magma_beetle: { ears: 'horn', headgear: 'anvil', body: 'armor', acc: 'shell', eyes: 'cute' },
 
   // Water (6 collectible)
   bubble_otter: { ears: 'otter', headgear: 'bubble', body: 'round', acc: 'tail', eyes: 'cute' },

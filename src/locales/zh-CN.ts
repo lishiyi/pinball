@@ -94,6 +94,7 @@ export const zhCN = {
     toastPrismTurret: '💎 晶石棱柱共振！释放范围激光冲击敌怪',
     toastGravityWell: '🌌 星界引力井甩射！借轨道高速冲击敌怪',
     toastForgeAnvil: '⚒️ 淬火铁砧！3 击触发熔金震荡并附带余温锻打',
+    toastCaptureWindowOpen: '🐾 捕获阵开启 9s！瞄准高亮圆阵',
     toastWaveCheckpoint: '✨ 清波回 1❤ 并已自动存档，捕获的萌宠永久保留',
   },
   m4: {

@@ -74,6 +74,8 @@ TABLE4_SPECS: list[tuple[str, str, str, int, int]] = [
     ("m4_boss_magma_smith", "creatures", "boss_magma_smith", 320, 82),
     ("m4_summon_ember_golem", "creatures", "summon_ember_golem", 256, 80),
     ("m4_sealed_chest_t4", "props", "sealed_chest_t4", 256, 80),
+    ("m4_cinder_ferret", "creatures", "cinder_ferret", 256, 80),
+    ("m4_magma_beetle", "creatures", "magma_beetle", 256, 80),
 ]
 
 
@@ -347,7 +349,7 @@ def main() -> None:
     parser.add_argument(
         "--only-table4",
         action="store_true",
-        help="Export only the 3 Table-4 sprites (boss_magma_smith, summon_ember_golem, sealed_chest_t4)",
+        help="Export available Table-4 sprites (boss, summon, sealed chest, wild pets) and stitch contact sheet",
     )
     args = parser.parse_args()
 
@@ -398,15 +400,21 @@ def main() -> None:
 
     if args.only_table4 or not args.only_chests:
         for prefix, category, sprite_id, target_size, quality in TABLE4_SPECS:
-            src_path = find_source_file(args.src, prefix)
+            target_dir = args.props_out if category == "props" else args.out
+            out_file = target_dir / f"{sprite_id}.webp"
+            try:
+                src_path = find_source_file(args.src, prefix)
+            except FileNotFoundError:
+                if args.only_table4 and out_file.is_file():
+                    print(f"Skipping {sprite_id}.webp (already present, no raw source in {args.src})")
+                    continue
+                raise
             raw_img = Image.open(src_path).convert("RGB")
             keyed = remove_small_islands(
                 clean_outer_magenta_glow(chroma_alpha_and_despill(raw_img)),
                 min_ratio=0.008,
             )
             final_img = trim_and_center(keyed, target_size=target_size, pad_ratio=0.04)
-            target_dir = args.props_out if category == "props" else args.out
-            out_file = target_dir / f"{sprite_id}.webp"
             final_img.save(out_file, "WEBP", quality=quality, method=6)
             exported.append((sprite_id, out_file))
 
@@ -421,7 +429,7 @@ def main() -> None:
     print(
         f"Exported {len(exported)} WebP sprites ({len(all_creature_webps)} creatures, {len(all_prop_webps)} props)"
     )
-    print(f"Total creature bundle size: {creature_bytes / 1024:.1f} KB (budget < 450 KB)")
+    print(f"Total creature bundle size: {creature_bytes / 1024:.1f} KB (budget < 480 KB)")
     print(f"Total sealed-chest props size: {prop_bytes / 1024:.1f} KB (budget < 85 KB)")
     for name, path in exported:
         print(f"  - {name}.webp: {path.stat().st_size / 1024:.1f} KB")

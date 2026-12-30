@@ -394,8 +394,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
         ...sim.squad.map((m) => m.creatureId),
         `sealed_chest_t${sim.tableNumber}`,
       ]);
+      const tableCfgForPreload = getExpeditionTable(sim.tableNumber);
+      for (const entry of tableCfgForPreload.wildCapturePool) {
+        preloadIds.add(entry.creatureId);
+      }
       if (sim.continuousWaves) {
-        const tableCfg = getExpeditionTable(sim.tableNumber);
+        const tableCfg = tableCfgForPreload;
         preloadIds.add(tableCfg.bossId);
         preloadIds.add(tableCfg.summonId);
         for (const st of [1, 2, 3] as const) {
@@ -574,6 +578,21 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             break;
           case 'capture-success':
             audioEngine.playCaptureHeart();
+            if (sim.mode === 'dungeon' && event.targetId) {
+              onCreatureCapturedRef.current?.(event.targetId);
+            }
+            break;
+          case 'capture-zone-open':
+            audioEngine.playCaptureWindowOpen();
+            enqueueBannerToast.current(
+              `capture-zone-open-${Math.round(sim.elapsedSeconds * 10)}`,
+              zhCN.m25b.toastCaptureWindowOpen,
+              'high',
+              2600,
+            );
+            break;
+          case 'capture-zone-capture':
+            audioEngine.playCaptureWindowSuccess();
             if (sim.mode === 'dungeon' && event.targetId) {
               onCreatureCapturedRef.current?.(event.targetId);
             }

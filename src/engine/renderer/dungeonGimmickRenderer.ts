@@ -1,6 +1,6 @@
 import type { TableNumber } from '../../data/biomes';
 import type { MechanicVisualState } from '../mechanics/types';
-import type { SimCurseTile, SimDungeonChest } from '../tableSimulation';
+import type { SimCaptureWindow, SimCurseTile, SimDungeonChest } from '../tableSimulation';
 import { computeBumperJellyScale } from './jellyMotion';
 import {
   drawAdditiveGlow,
@@ -1878,5 +1878,123 @@ export function renderForgeAnvil(
     heat >= 2 ? '铁砧 满热!' : heat === 1 ? '铁砧 1/3' : '铁砧',
     heat >= 2 ? 'loot' : heat > 0 ? 'buff' : 'muted',
     heat >= 2 ? '#ffd166' : '#ff8c2e',
+  );
+}
+
+/**
+ * Renders the zero-collider timed Capture Window rune circle (active 9.0s countdown + capture shockwave).
+ * Uses dark charcoal backing + solid rotating rune arcs + shrinking countdown arc + inward corner markers
+ * + pre-baked additive Glow Sprite (`lighter`). Strictly zero shadowBlur, zero ctx.filter, zero setLineDash.
+ */
+export function renderCaptureWindow(
+  ctx: CanvasRenderingContext2D,
+  captureWindow: SimCaptureWindow,
+  elapsedSeconds: number,
+  glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
+): void {
+  // 1. Lightweight concentric capture shockwave ring immediately after a successful zone capture
+  if (captureWindow.justCapturedAnim > 0) {
+    const progress = 1 - Math.max(0, Math.min(1, captureWindow.justCapturedAnim / 0.8));
+    const waveR = captureWindow.radius + progress * 44;
+    const waveAlpha = (1 - progress) * 0.92;
+    const { x: cx, y: cy } = captureWindow.lastCapturedPos;
+    drawAdditiveGlow(ctx, glowCache, cx, cy, '#ffd166', waveR * 1.4, waveAlpha * 0.36);
+    drawPulseShockRing(ctx, cx, cy, waveR, '#ffd166', waveAlpha, 3.0);
+    drawPulseShockRing(ctx, cx, cy, Math.max(6, waveR * 0.72), '#ff7eb6', waveAlpha * 0.8, 1.8);
+  }
+
+  if (!captureWindow.active) return;
+
+  const { x, y } = captureWindow.pos;
+  const r = captureWindow.radius;
+  const ratio =
+    captureWindow.maxDuration > 0
+      ? Math.max(0, Math.min(1, captureWindow.timer / captureWindow.maxDuration))
+      : 0;
+  const urgent = captureWindow.timer <= 2.5;
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (urgent ? 11 : 5.4));
+
+  const glowColor = tableNumber === 4 ? '#5ef2c8' : '#ff7eb6';
+  const outerRuneColor = urgent ? '#ff7b6b' : '#ffd166';
+  const innerRuneColor = tableNumber === 4 ? '#6ef7d2' : '#ff99c8';
+  const countdownColor = urgent ? '#ff6b6b' : tableNumber === 4 ? '#5ef2c8' : '#ffd166';
+
+  ctx.save();
+
+  // 2. Soft pre-baked additive Glow Sprite breathing (`lighter`)
+  drawAdditiveGlow(ctx, glowCache, x, y, glowColor, r * 2.15, 0.22 + pulse * 0.14);
+
+  // 3. Deep charcoal contrast backing ring so the capture rune pops even over Table 4 molten accents
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(16, 12, 20, 0.82)';
+  ctx.lineWidth = 8.5;
+  ctx.stroke();
+
+  // Subtle dark center disc veil for high contrast
+  ctx.beginPath();
+  ctx.arc(x, y, r - 3, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(18, 14, 24, ${(0.22 + pulse * 0.08).toFixed(3)})`;
+  ctx.fill();
+
+  // 4. Dual solid counter-rotating capture rune rings (solid arc segments, zero setLineDash)
+  drawRotatingRuneSegments(
+    ctx,
+    x,
+    y,
+    r + 1.5,
+    6,
+    0.58,
+    -elapsedSeconds * 1.45,
+    hexToRgba(outerRuneColor, 0.94),
+    2.4,
+  );
+  drawRotatingRuneSegments(
+    ctx,
+    x,
+    y,
+    r - 5.5,
+    4,
+    0.66,
+    elapsedSeconds * 2.1,
+    hexToRgba(innerRuneColor, 0.86),
+    1.8,
+  );
+
+  // 5. Solid shrinking countdown progress arc
+  drawSolidProgressArc(ctx, x, y, r + 6.2, ratio, countdownColor, 3.2);
+
+  // 6. 4 inward-pulsing targeting corner chevrons at diagonals (45° / 135° / 225° / 315°)
+  const chevronOffset = r + 11.5 - pulse * 4.5;
+  ctx.strokeStyle = hexToRgba(outerRuneColor, 0.95);
+  ctx.lineWidth = 2.1;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < 4; i += 1) {
+    const a = Math.PI * 0.25 + (i * Math.PI) / 2;
+    const tipX = x + Math.cos(a) * (chevronOffset - 4.2);
+    const tipY = y + Math.sin(a) * (chevronOffset - 4.2);
+    const baseX = x + Math.cos(a) * (chevronOffset + 1.4);
+    const baseY = y + Math.sin(a) * (chevronOffset + 1.4);
+    const perpX = -Math.sin(a) * 4.4;
+    const perpY = Math.cos(a) * 4.4;
+    ctx.beginPath();
+    ctx.moveTo(baseX + perpX, baseY + perpY);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(baseX - perpX, baseY - perpY);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  const secLabel = Math.max(1, Math.ceil(captureWindow.timer));
+  drawGimmickTag(
+    ctx,
+    x,
+    y + r + 14.5,
+    `🐾 捕获阵 ${secLabel}s`,
+    urgent ? 'trap-urgent' : 'loot',
+    countdownColor,
   );
 }

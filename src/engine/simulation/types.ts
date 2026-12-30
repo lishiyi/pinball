@@ -507,6 +507,28 @@ export interface ComboShotTargetState {
   chainCount: number;
 }
 
+export const CAPTURE_WINDOW_DURATION = 9.0;
+export const CAPTURE_WINDOW_RADIUS = 26;
+export const CAPTURE_WINDOW_MAX_PER_TABLE = 2;
+export const CAPTURE_WINDOW_UPPER_POS = { x: 166, y: 210 } as const;
+export const CAPTURE_WINDOW_LOWER_POS = { x: 166, y: 945 } as const;
+export const CAPTURE_WINDOW_COMBO_BONUS = 2;
+export const CAPTURE_WINDOW_COINS_BONUS = 6;
+export const CAPTURE_WINDOW_CAPTURED_ANIM_SECONDS = 0.8;
+
+export interface SimCaptureWindow {
+  active: boolean;
+  timer: number;
+  maxDuration: number;
+  deck: ActiveDeck;
+  pos: { x: number; y: number };
+  radius: number;
+  triggeredCountThisTable: number;
+  justCapturedAnim: number;
+  lastCapturedPos: { x: number; y: number };
+  lastCapturedCreatureId: string | null;
+}
+
 export interface RoomSimulation extends BotTimerState {
   readonly mode: RoomMode;
   readonly tableNumber: TableNumber;
@@ -592,6 +614,7 @@ export interface RoomSimulation extends BotTimerState {
   dungeonChestSpawnedThisStage: boolean;
   dungeonChestSpawnDelay: number;
   dungeonChestCounter: number;
+  captureWindow: SimCaptureWindow;
   readonly arcProjectiles: ActiveArcProjectile[];
   readonly resonanceWaves: ActiveResonanceWave[];
   readonly frostArcs: ActiveFrostArc[];

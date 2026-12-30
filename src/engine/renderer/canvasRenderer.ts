@@ -7,6 +7,7 @@ import {
 } from '../tableSimulation';
 import {
   renderBrazier,
+  renderCaptureWindow,
   renderCurseTile,
   renderDungeonChest,
   renderForgeAnvil,
@@ -726,6 +727,7 @@ export function renderPinballFrame(
     glowCache,
     sim.tableNumber,
   );
+  renderCaptureWindow(ctx, sim.captureWindow, sim.elapsedSeconds, glowCache, sim.tableNumber);
 
   // 3b. Dynamic dungeon Curse Tiles, Sealed Chest, Pickup Motes & Echo Bumpers
   for (let i = 0; i < sim.curseTiles.length; i += 1) {

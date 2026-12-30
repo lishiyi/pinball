@@ -34,6 +34,11 @@ export interface TablePalette {
   readonly ambientRim: string;
 }
 
+export interface WildCapturePoolEntry {
+  readonly creatureId: string;
+  readonly weight: number;
+}
+
 export interface TableExpeditionConfig {
   readonly tableNumber: TableNumber;
   readonly id: string;
@@ -50,6 +55,7 @@ export interface TableExpeditionConfig {
   readonly bossBabyIcon: string;
   readonly summonId: string;
   readonly summonHp: number;
+  readonly wildCapturePool: readonly WildCapturePoolEntry[];
   readonly stageCoins: Readonly<Record<TableStageNumber, number>>;
   readonly accentColor: string;
   readonly palette: TablePalette;
@@ -71,6 +77,13 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyIcon: '🌿',
     summonId: 'summon_sporeling',
     summonHp: 180,
+    wildCapturePool: [
+      { creatureId: 'shroom_calf', weight: 3 },
+      { creatureId: 'clover_cat', weight: 2 },
+      { creatureId: 'leaf_hedgehog', weight: 2 },
+      { creatureId: 'ember_fox', weight: 1 },
+      { creatureId: 'slime_drop', weight: 1 },
+    ],
     stageCoins: { 1: 20, 2: 35, 3: 45 },
     accentColor: '#5bd1a4',
     palette: {
@@ -104,6 +117,13 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyIcon: '💧',
     summonId: 'summon_crystal_mite',
     summonHp: 300,
+    wildCapturePool: [
+      { creatureId: 'snowball_penguin', weight: 3 },
+      { creatureId: 'slime_drop', weight: 2 },
+      { creatureId: 'bubble_otter', weight: 2 },
+      { creatureId: 'coal_dragon', weight: 1 },
+      { creatureId: 'stardust_hamster', weight: 1 },
+    ],
     stageCoins: { 1: 20, 2: 40, 3: 65 },
     accentColor: '#6ec8ff',
     palette: {
@@ -137,6 +157,13 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyIcon: '✨',
     summonId: 'summon_star_wisp',
     summonHp: 400,
+    wildCapturePool: [
+      { creatureId: 'stardust_hamster', weight: 3 },
+      { creatureId: 'cotton_sheep', weight: 3 },
+      { creatureId: 'lantern_wisp', weight: 2 },
+      { creatureId: 'snowball_penguin', weight: 1 },
+      { creatureId: 'clover_cat', weight: 1 },
+    ],
     stageCoins: { 1: 20, 2: 45, 3: 95 },
     accentColor: '#b58cff',
     palette: {
@@ -170,6 +197,13 @@ export const EXPEDITION_TABLES: readonly TableExpeditionConfig[] = [
     bossBabyIcon: '🔥',
     summonId: 'summon_ember_golem',
     summonHp: 450,
+    wildCapturePool: [
+      { creatureId: 'cinder_ferret', weight: 4 },
+      { creatureId: 'magma_beetle', weight: 4 },
+      { creatureId: 'coal_dragon', weight: 2 },
+      { creatureId: 'lantern_wisp', weight: 2 },
+      { creatureId: 'ember_fox', weight: 1 },
+    ],
     stageCoins: { 1: 25, 2: 50, 3: 115 },
     accentColor: '#ff8c2e',
     palette: {
@@ -196,6 +230,51 @@ export const WAVE_TRANSITION_DURATION = 1.8;
 
 export function getExpeditionTable(tableNumber: TableNumber): TableExpeditionConfig {
   return EXPEDITION_TABLES.find((t) => t.tableNumber === tableNumber) ?? EXPEDITION_TABLES[0]!;
+}
+
+/**
+ * Deterministically picks a wild creature from the table's capture pool.
+ * On Table 4, prioritizes unowned or non-squad signature pets (`cinder_ferret` / `magma_beetle`),
+ * and across all tables prefers unowned/non-squad entries before falling back to the full weighted pool.
+ */
+export function pickTableWildCapture(
+  tableNumber: TableNumber,
+  randomUnit: () => number,
+  unlockedIds: ReadonlySet<string>,
+  squadIds: readonly string[],
+): string {
+  const pool = getExpeditionTable(tableNumber).wildCapturePool;
+  const squadSet = new Set(squadIds);
+
+  const pickWeighted = (entries: readonly WildCapturePoolEntry[]): string => {
+    let total = 0;
+    for (let i = 0; i < entries.length; i += 1) {
+      total += Math.max(1, entries[i]!.weight);
+    }
+    let roll = Math.max(0, Math.min(0.999999, randomUnit())) * total;
+    for (let i = 0; i < entries.length; i += 1) {
+      roll -= Math.max(1, entries[i]!.weight);
+      if (roll <= 0) return entries[i]!.creatureId;
+    }
+    return entries[entries.length - 1]!.creatureId;
+  };
+
+  if (tableNumber === 4) {
+    const t4Signature = pool.filter(
+      (e) =>
+        (e.creatureId === 'cinder_ferret' || e.creatureId === 'magma_beetle') &&
+        (!unlockedIds.has(e.creatureId) || !squadSet.has(e.creatureId)),
+    );
+    if (t4Signature.length > 0) return pickWeighted(t4Signature);
+  }
+
+  const unownedOrNewToSquad = pool.filter(
+    (e) => !unlockedIds.has(e.creatureId) || !squadSet.has(e.creatureId),
+  );
+  if (unownedOrNewToSquad.length > 0) {
+    return pickWeighted(unownedOrNewToSquad);
+  }
+  return pickWeighted(pool);
 }
 
 export const HP_PER_HEART = 10;

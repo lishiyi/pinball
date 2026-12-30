@@ -553,14 +553,14 @@ export function buildTable4StageEncounter(
   const v = Math.abs(variantIndex);
   if (stage === 1) {
     const upperPairs: readonly [string, string][] = [
-      ['coal_dragon', 'leaf_hedgehog'],
-      ['lantern_wisp', 'shroom_calf'],
-      ['ember_fox', 'snowball_penguin'],
+      ['cinder_ferret', 'magma_beetle'],
+      ['magma_beetle', 'coal_dragon'],
+      ['cinder_ferret', 'lantern_wisp'],
     ];
     const lowerPairs: readonly [string, string][] = [
-      ['gem_turtle_baby', 'coal_dragon'],
-      ['shroom_calf', 'gem_turtle_baby'],
-      ['coal_dragon', 'shroom_calf'],
+      ['magma_beetle', 'coal_dragon'],
+      ['cinder_ferret', 'magma_beetle'],
+      ['coal_dragon', 'cinder_ferret'],
     ];
     const [uLeft, uRight] = upperPairs[v % upperPairs.length]!;
     const [lLeft, lRight] = lowerPairs[v % lowerPairs.length]!;
@@ -618,11 +618,11 @@ export function buildTable4StageEncounter(
   }
 
   if (stage === 2) {
-    const elitePool = ['shroom_calf', 'snowball_penguin', 'lantern_wisp'] as const;
+    const elitePool = ['cinder_ferret', 'magma_beetle', 'lantern_wisp'] as const;
     const guardPairs: readonly [string, string][] = [
-      ['coal_dragon', 'leaf_hedgehog'],
-      ['ember_fox', 'shroom_calf'],
-      ['lantern_wisp', 'snowball_penguin'],
+      ['magma_beetle', 'coal_dragon'],
+      ['cinder_ferret', 'magma_beetle'],
+      ['lantern_wisp', 'cinder_ferret'],
     ];
     const eliteId = elitePool[v % elitePool.length]!;
     const [guardLeft, guardRight] = guardPairs[v % guardPairs.length]!;

@@ -60,6 +60,7 @@ import {
   RANK_MAX_DMG_LEVEL,
 } from '../rankSystem';
 import { buildTwinDeckTableLayout, type TableLayout } from '../tableBuilder';
+import { createInitialCaptureWindow } from './captureWindow';
 import { buildSupportPassiveState, computeSupportPassiveAggregates } from './coreHelpers';
 import { createMasterMatrixState } from './masterMatrix';
 import {
@@ -560,6 +561,7 @@ export function createRoomSimulation(
     dungeonChestSpawnedThisStage: false,
     dungeonChestSpawnDelay: 3.0,
     dungeonChestCounter: 0,
+    captureWindow: createInitialCaptureWindow(),
     arcProjectiles: [],
     resonanceWaves: [],
     frostArcs: [],

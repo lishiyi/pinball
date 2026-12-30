@@ -12,9 +12,18 @@ import {
   MANUAL_DECK_OVERRIDE_SECONDS,
   UPPER_BALLISTA_POST_FIRE_HOLD,
 } from '../engine/cameraController';
+import { spawnExtraBall } from '../engine/physics';
+import { applyEnemyDamage } from '../engine/simulation/combatSkills';
 import { addSquadEnergy, getEffectiveUltChargeMultiplier } from '../engine/simulation/coreHelpers';
 import { MAX_ULT_CHARGE_RATE_BONUS } from '../engine/simulation/types';
 import {
+  CAPTURE_WINDOW_COINS_BONUS,
+  CAPTURE_WINDOW_COMBO_BONUS,
+  CAPTURE_WINDOW_DURATION,
+  CAPTURE_WINDOW_LOWER_POS,
+  CAPTURE_WINDOW_MAX_PER_TABLE,
+  CAPTURE_WINDOW_RADIUS,
+  CAPTURE_WINDOW_UPPER_POS,
   createRoomSimulation,
   getRoomHudSnapshot,
   requestCameraDeckOverride,
@@ -22,6 +31,8 @@ import {
   triggerLeaderUltimate,
   triggerMultiball,
   triggerSquadSkill,
+  tryActivateCaptureWindow,
+  unsealDungeonChest,
 } from '../engine/tableSimulation';
 
 const IDLE_INPUT = { leftPressed: false, rightPressed: false, plungerHeld: false };
@@ -385,5 +396,152 @@ describe('tableSimulation — multiball camera focus, manual override & same-dec
     expect(resLower.blockedReason).toBe('no-target-lower');
     expect(sim.squad[0]!.energy).toBe(sim.squad[0]!.maxEnergy);
     expect(sim.ultCooldownTimer).toBe(0);
+  });
+
+  it('activates a 9s zero-collider Capture Window on elite defeat / chest unseal, ignores ghost balls, caps at 2 per table, and handles join + full-squad growth + expiry', () => {
+    // 1. Sub-full squad on Table 4 Stage 2: elite defeat activates upper Capture Window and main ball captures a Table 4 signature pet into squad
+    const sim = createRoomSimulation(640, 404, {
+      mode: 'dungeon',
+      tableNumber: 4,
+      stage: 2,
+      squadIds: ['ember_fox'],
+      unlockedCreatureIds: ['ember_fox'],
+    });
+    const elite = sim.enemies.find((e) => e.isElite && e.alive)!;
+    expect(elite).toBeDefined();
+    elite.mercyBreakTriggered = true;
+    elite.hp = 5;
+    applyEnemyDamage(sim, elite, 50, true, 'ballDirect');
+
+    expect(sim.captureWindow.active).toBe(true);
+    expect(sim.captureWindow.timer).toBeCloseTo(CAPTURE_WINDOW_DURATION, 3);
+    expect(sim.captureWindow.deck).toBe('upper');
+    expect(sim.captureWindow.pos).toEqual({
+      x: CAPTURE_WINDOW_UPPER_POS.x,
+      y: CAPTURE_WINDOW_UPPER_POS.y,
+    });
+    expect(sim.captureWindow.radius).toBe(CAPTURE_WINDOW_RADIUS);
+
+    // Ghost ball entering the Capture Window must be ignored
+    const ghost = spawnExtraBall(
+      sim.world,
+      sim.captureWindow.pos.x,
+      sim.captureWindow.pos.y,
+      0,
+      0,
+      0,
+      { isGhost: true, ghostTtl: 6 },
+    );
+    expect(ghost?.isGhost).toBe(true);
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.captureWindow.active).toBe(true);
+    expect(sim.captureWindow.triggeredCountThisTable).toBe(0);
+
+    // Main playfield ball entering Capture Window captures immediately (+2 combo, +6 coins, joins squad)
+    const coinsBefore = sim.chestBonusCoins;
+    const comboBefore = sim.combo;
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.elevation = 'playfield';
+    sim.world.ball.x = sim.captureWindow.pos.x;
+    sim.world.ball.y = sim.captureWindow.pos.y;
+    sim.world.ball.vx = 0;
+    sim.world.ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+
+    expect(sim.captureWindow.active).toBe(false);
+    expect(sim.captureWindow.triggeredCountThisTable).toBe(1);
+    expect(sim.captureWindow.justCapturedAnim).toBeGreaterThan(0);
+    expect(sim.combo).toBeGreaterThanOrEqual(comboBefore + CAPTURE_WINDOW_COMBO_BONUS);
+    expect(sim.chestBonusCoins).toBeGreaterThanOrEqual(coinsBefore + CAPTURE_WINDOW_COINS_BONUS);
+    expect(sim.squad).toHaveLength(2);
+    expect(['cinder_ferret', 'magma_beetle']).toContain(sim.squad[1]!.creatureId);
+    expect(sim.supportPassives).toHaveLength(1);
+
+    // Release Upper Saucer hold before testing lower-deck Capture Window
+    if (sim.upperSaucer) {
+      sim.upperSaucer.capturedBallId = null;
+      sim.upperSaucer.holdTimer = 0;
+    }
+
+    // 2. Unsealing a lower-deck dungeon chest with no upper enemies alive opens lower Capture Window (166, 945)
+    for (const enemy of sim.enemies) {
+      if (enemy.deck === 'upper') {
+        enemy.alive = false;
+        enemy.hp = 0;
+        enemy.collider.active = false;
+      }
+    }
+    unsealDungeonChest(sim, 166, 900, 1);
+    expect(sim.captureWindow.active).toBe(true);
+    expect(sim.captureWindow.deck).toBe('lower');
+    expect(sim.captureWindow.pos).toEqual({
+      x: CAPTURE_WINDOW_LOWER_POS.x,
+      y: CAPTURE_WINDOW_LOWER_POS.y,
+    });
+
+    // Capture 2nd pet -> reaches hard cap of CAPTURE_WINDOW_MAX_PER_TABLE (2)
+    sim.world.ball.x = sim.captureWindow.pos.x;
+    sim.world.ball.y = sim.captureWindow.pos.y;
+    sim.world.ball.vx = 0;
+    sim.world.ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.captureWindow.triggeredCountThisTable).toBe(CAPTURE_WINDOW_MAX_PER_TABLE);
+
+    // 3rd chest unseal on the same table must NOT re-activate Capture Window
+    unsealDungeonChest(sim, 166, 900, 1);
+    expect(sim.captureWindow.active).toBe(false);
+
+    // 3. Full-squad growth: Lv.+1 when non-maxed, +8 star coins fallback when all Lv.4, plus 9s auto-expiry
+    const fullSim = createRoomSimulation(640, 505, {
+      mode: 'dungeon',
+      tableNumber: 4,
+      stage: 1,
+      squadIds: ['ember_fox', 'cinder_ferret', 'magma_beetle'],
+      skillLevels: { ember_fox: 1, cinder_ferret: 2, magma_beetle: 3 },
+    });
+    expect(tryActivateCaptureWindow(fullSim, 'upper')).toBe(true);
+    fullSim.world.ball.inLaunchLane = false;
+    fullSim.world.ball.atPlungerRest = false;
+    fullSim.world.ball.elevation = 'playfield';
+    fullSim.world.ball.x = fullSim.captureWindow.pos.x;
+    fullSim.world.ball.y = fullSim.captureWindow.pos.y;
+    fullSim.world.ball.vx = 0;
+    fullSim.world.ball.vy = 0;
+    stepRoomFrame(fullSim, 1 / 60, IDLE_INPUT);
+    expect(fullSim.squad[0]!.skillLevel).toBe(2);
+
+    // Max all teammates -> next capture awards +6 window coins + FULL_SQUAD_CAPTURE_FALLBACK_COINS (+8)
+    for (const member of fullSim.squad) {
+      member.skillLevel = MAX_SKILL_LEVEL;
+    }
+    if (fullSim.upperSaucer) {
+      fullSim.upperSaucer.capturedBallId = null;
+      fullSim.upperSaucer.holdTimer = 0;
+    }
+    const fullCoinsBefore = fullSim.chestBonusCoins;
+    expect(tryActivateCaptureWindow(fullSim, 'upper')).toBe(true);
+    fullSim.world.ball.x = fullSim.captureWindow.pos.x;
+    fullSim.world.ball.y = fullSim.captureWindow.pos.y;
+    fullSim.world.ball.vx = 0;
+    fullSim.world.ball.vy = 0;
+    stepRoomFrame(fullSim, 1 / 60, IDLE_INPUT);
+    expect(fullSim.chestBonusCoins).toBeGreaterThanOrEqual(
+      fullCoinsBefore + CAPTURE_WINDOW_COINS_BONUS + FULL_SQUAD_CAPTURE_FALLBACK_COINS,
+    );
+
+    // Expiry test: after > 9.0s with no ball hit, active becomes false
+    const expirySim = createRoomSimulation(640, 606, {
+      mode: 'dungeon',
+      tableNumber: 1,
+      stage: 1,
+      squadIds: ['ember_fox'],
+    });
+    expect(tryActivateCaptureWindow(expirySim, 'upper')).toBe(true);
+    for (let f = 0; f < 560; f += 1) {
+      stepRoomFrame(expirySim, 1 / 60, IDLE_INPUT);
+    }
+    expect(expirySim.captureWindow.active).toBe(false);
+    expect(expirySim.captureWindow.timer).toBe(0);
   });
 });

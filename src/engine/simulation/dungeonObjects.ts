@@ -4,6 +4,7 @@ import type { CircleCollider } from '../mechanics/types';
 import { clearBallRampState, spawnExtraBall } from '../physics';
 import { MAX_ACTIVE_BALLS } from '../rankSystem';
 import { clamp } from '../vector';
+import { tryActivateCaptureWindow } from './captureWindow';
 import { applyEnemyDamage } from './combatSkills';
 import {
   addCombo,
@@ -437,6 +438,8 @@ export function unsealDungeonChest(
     branch = 1;
   }
 
+  const chestDeck: ActiveDeck = cy < DECK_SPLIT_Y ? 'upper' : 'lower';
+
   if (branch === 0) {
     const dir = sim.combatRng.next() < 0.5 ? -1 : 1;
     const vx = dir * sim.combatRng.range(150, 240);
@@ -447,6 +450,7 @@ export function unsealDungeonChest(
     });
     sim.eventBus.push('dungeon-chest-unseal', cx, cy, GHOST_BALL_TTL, 1, 'ghost-ball');
     markMasterBadge(sim, 'chest', cx, cy);
+    tryActivateCaptureWindow(sim, chestDeck);
     return 'ghost-ball';
   }
 
@@ -456,6 +460,7 @@ export function unsealDungeonChest(
     addSquadEnergy(sim, 18);
     sim.eventBus.push('dungeon-chest-unseal', cx, cy, 8, 2, 'treasure-burst');
     markMasterBadge(sim, 'chest', cx, cy);
+    tryActivateCaptureWindow(sim, chestDeck);
     return 'treasure-burst';
   }
 
@@ -465,10 +470,10 @@ export function unsealDungeonChest(
     sim.hp = Math.min(sim.maxHp, roundToHalfHeart(sim.hp + healHp, HP_PER_HALF_HEART));
     sim.eventBus.push('dungeon-chest-unseal', cx, cy, healHp, 3, 'holy-spring-heal');
     markMasterBadge(sim, 'chest', cx, cy);
+    tryActivateCaptureWindow(sim, chestDeck);
     return 'holy-spring-heal';
   }
 
-  const chestDeck: ActiveDeck = cy < DECK_SPLIT_Y ? 'upper' : 'lower';
   const shockDmg = Math.max(1, Math.round(sim.baseAtk * 1.0));
   spawnResonanceWave(sim, cx, cy, 130, '#6ec8ff', '#ffd56b', 0.38);
   for (let i = 0; i < sim.enemies.length; i += 1) {
@@ -479,6 +484,7 @@ export function unsealDungeonChest(
   }
   sim.eventBus.push('dungeon-chest-unseal', cx, cy, shockDmg, 4, 'holy-spring-shockwave');
   markMasterBadge(sim, 'chest', cx, cy);
+  tryActivateCaptureWindow(sim, chestDeck);
   return 'holy-spring-shockwave';
 }
 

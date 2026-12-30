@@ -57,11 +57,11 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await page.getByTestId('camp-close-btn').click();
       await expect(page.getByTestId('camp-modal')).toBeHidden();
 
-      // 2b. PokedexModal: verify 21 collectible cards render with zero horizontal overflow
+      // 2b. PokedexModal: verify 23 collectible cards render with zero horizontal overflow
       await page.getByTestId('home-open-pokedex-btn').click();
       await expect(page.getByTestId('pokedex-modal')).toBeVisible();
-      await expect(page.getByTestId('pokedex-modal')).toContainText('1 / 21');
-      await expect(page.locator('[data-testid^="pokedex-card-"]')).toHaveCount(21);
+      await expect(page.getByTestId('pokedex-modal')).toContainText('1 / 23');
+      await expect(page.locator('[data-testid^="pokedex-card-"]')).toHaveCount(23);
       await page.getByTestId('pokedex-close-btn').click();
       await expect(page.getByTestId('pokedex-modal')).toBeHidden();
 

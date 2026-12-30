@@ -306,6 +306,75 @@ export const CREATURES: Record<string, CreatureConfig> = {
       triggerEvery: 12,
     },
   },
+  cinder_ferret: {
+    id: 'cinder_ferret',
+    name: '炭火铁鼬',
+    element: 'fire',
+    rarity: 'rare',
+    baseAtk: 19,
+    maxEnergy: 190,
+    capturable: true,
+    baseCaptureRate: 0.36,
+    color: '#ff8c2e',
+    accentColor: '#ffd166',
+    shape: 'fox',
+    spritePath: 'assets/creatures/cinder_ferret.webp',
+    tagline: '佩戴古铜护目镜的锻炉小鼬，疾刺狙杀兼连击追弹',
+    skill: {
+      id: 'cinder_pierce',
+      name: '炽铁突刺',
+      description: '狙击同层单个强敌',
+      kind: 'single_snipe',
+      damageMult: 2.75,
+      staggerFraction: 0.85,
+      forceBreak: true,
+      bonusCombo: 4,
+    },
+    passive: {
+      id: 'cinder_combo_bolt',
+      name: '余火追弹',
+      shortLabel: '追击',
+      description: '每12连击射1枚追踪弹',
+      kind: 'combo_bolt',
+      baseValue: 0.58,
+      perLevelValue: 0.05,
+      triggerEvery: 12,
+    },
+  },
+  magma_beetle: {
+    id: 'magma_beetle',
+    name: '熔岩甲虫',
+    element: 'fire',
+    rarity: 'rare',
+    baseAtk: 18,
+    maxEnergy: 192,
+    capturable: true,
+    baseCaptureRate: 0.36,
+    color: '#d97736',
+    accentColor: '#ffd166',
+    shape: 'turtle',
+    spritePath: 'assets/creatures/magma_beetle.webp',
+    tagline: '背负熔金锻甲的独角甲虫，震滞控场兼弹珠重击',
+    skill: {
+      id: 'magma_tremor',
+      name: '熔铁震滞',
+      description: '冲击同层，冻结蓄力2秒',
+      kind: 'freeze_control',
+      damageMult: 2.1,
+      staggerFraction: 0.65,
+      forceBreak: true,
+      bonusCombo: 3,
+    },
+    passive: {
+      id: 'magma_break_power',
+      name: '熔甲重击',
+      shortLabel: '重击',
+      description: '弹珠直撞伤害+20%',
+      kind: 'break_power',
+      baseValue: 0.2,
+      perLevelValue: 0.05,
+    },
+  },
 
   // ================= WATER (6 collectible) =================
   bubble_otter: {
@@ -1252,13 +1321,15 @@ export const CREATURES: Record<string, CreatureConfig> = {
   },
 };
 
-/** Ordered 21 collectible Pokedex IDs grouped by element (Fire 5, Water 6, Leaf 6, Star 4). */
+/** Ordered 23 collectible Pokedex IDs grouped by element (Fire 7, Water 6, Leaf 6, Star 4). */
 export const COLLECTIBLE_CREATURE_IDS: readonly string[] = [
   'ember_fox',
   'flame_tail_fox',
   'coal_dragon',
   'lava_mochi_dragon',
   'lantern_wisp',
+  'cinder_ferret',
+  'magma_beetle',
   'bubble_otter',
   'wave_otter',
   'slime_drop',
@@ -1294,6 +1365,8 @@ export const EGG_RARE_POOL = [
   'lantern_wisp',
   'snowball_penguin',
   'cotton_sheep',
+  'cinder_ferret',
+  'magma_beetle',
 ] as const;
 
 export const FLOOR1_EGG_POOL = [...EGG_COMMON_POOL, ...EGG_RARE_POOL] as const;

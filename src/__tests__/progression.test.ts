@@ -368,23 +368,23 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.carryMultiball).toBe(true);
   });
 
-  it('supports M3 21 creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 32 unique WebP sprite budget', () => {
-    expect(COLLECTIBLE_CREATURE_IDS).toHaveLength(21);
+  it('supports 23 collectible creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 34 unique WebP sprite budget', () => {
+    expect(COLLECTIBLE_CREATURE_IDS).toHaveLength(23);
     const uniqueSpritePaths = new Set(
       ALL_SPRITE_CREATURE_IDS.map((id) => getCreature(id).spritePath),
     );
-    expect(uniqueSpritePaths.size).toBe(32);
+    expect(uniqueSpritePaths.size).toBe(34);
     expect(ALL_RELICS).toHaveLength(18);
     expect(CAMP_UPGRADES).toHaveLength(5);
 
-    // Verify all 32 unique WebP sprites exist on disk and stay strictly < 450 KB combined
+    // Verify all 34 unique WebP sprites exist on disk and stay strictly < 480 KB combined
     let totalBytes = 0;
     for (const relPath of uniqueSpritePaths) {
       const spritePath = join(process.cwd(), 'public', relPath);
       expect(existsSync(spritePath), `Missing WebP sprite ${spritePath}`).toBe(true);
       totalBytes += statSync(spritePath).size;
     }
-    expect(totalBytes).toBeLessThan(450 * 1024);
+    expect(totalBytes).toBeLessThan(480 * 1024);
 
     // Evolution (5 candies) + 1★->5★ star-up (5+8+12+16 = 41 candies) using shared line candies
     let save = createInitialSaveWithStarter('ember_fox');
@@ -428,13 +428,13 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.pendingStageRest!.relicChoices).not.toEqual(beforeChoices);
   });
 
-  it('guarantees every one of the 21 collectible creatures and every candy line is reachable from any chosen starter', () => {
+  it('guarantees every one of the 23 collectible creatures and every candy line is reachable from any chosen starter', () => {
     const eggSet = new Set<string>([...EGG_COMMON_POOL, ...EGG_RARE_POOL]);
     const bossBabySet = new Set<string>(EXPEDITION_TABLES.map((t) => t.bossBabyId));
 
-    // Collect every creature that actually spawns as capturable on Tables 1-3 across all variants
+    // Collect every creature that actually spawns as capturable on Tables 1-4 across all variants
     const wildCapturableSet = new Set<string>();
-    for (const tableNumber of [1, 2, 3] as const) {
+    for (const tableNumber of [1, 2, 3, 4] as const) {
       for (const stage of [1, 2, 3] as const) {
         for (let v = 0; v < 6; v += 1) {
           for (const spawn of buildTableStageEncounter(tableNumber, stage, v)) {

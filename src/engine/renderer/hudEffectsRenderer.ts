@@ -490,6 +490,17 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 14, 60, '#ff7eb6', 0.42, 3.4);
         this.spawnText(event.x, event.y - 20, '💖 收服成功!', '#ffbe55', 1.3);
         break;
+      case 'capture-zone-open':
+        this.spawnRing(event.x, event.y, 18, 52, '#ffd166', 0.4, 2.8);
+        this.spawnText(event.x, event.y - 28, '🐾 捕获阵开启!', '#ffd166', 1.12);
+        break;
+      case 'capture-zone-capture': {
+        const petName = event.targetId ? getCreature(event.targetId).name : '萌宠';
+        this.spawnBurst(event.x, event.y, 18, '#ffd166', 225);
+        this.spawnRing(event.x, event.y, 16, 68, '#ffd166', 0.45, 3.4);
+        this.spawnText(event.x, event.y - 24, `🐾 捕获成功！${petName}`, '#ffd166', 1.32);
+        break;
+      }
       case 'capture-fail':
         this.spawnBurst(event.x, event.y, 7, '#f7ebd4', 120);
         this.spawnText(event.x, event.y - 20, '挣脱了!', '#f7ebd4', 1.05);

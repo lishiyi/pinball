@@ -6,15 +6,6 @@ import {
   HP_PER_HALF_HEART,
   roundToHalfHeart,
 } from '../../data/biomes';
-import {
-  FULL_SQUAD_CAPTURE_FALLBACK_COINS,
-  getCreature,
-  getPassiveEffectiveValue,
-  getPassiveTriggerEvery,
-  getScaledSkillEnergyCost,
-  MAX_SKILL_LEVEL,
-  pickFullSquadCaptureUpgradeTarget,
-} from '../../data/creatures';
 import { computeAutoFlipperInput } from '../autoFlipperBot';
 import { type ActiveDeck, DECK_SPLIT_Y, updateCameraState } from '../cameraController';
 import { CAPTURE_FAIL_COOLDOWN, selectCaptureTarget } from '../captureSystem';
@@ -26,13 +17,13 @@ import {
   type FlipperInput,
   SUB_DT,
 } from '../physics';
-import {
-  getTableBondMultiplier,
-  MAX_TABLE_BOND_STACKS,
-  RANK_ENERGY_REWARDS,
-  RANK_MAX_DMG_LEVEL,
-} from '../rankSystem';
+import { RANK_ENERGY_REWARDS, RANK_MAX_DMG_LEVEL } from '../rankSystem';
 import { clamp } from '../vector';
+import {
+  applyInRunCreatureCapture,
+  checkCaptureWindowSensorForBall,
+  stepCaptureWindowTimers,
+} from './captureWindow';
 import { decayEnemyVisualTimers, spawnBossSporeling } from './combatSkills';
 import {
   addCombo,
@@ -40,12 +31,10 @@ import {
   addTableRankEnergy,
   applyTeamDamage,
   buildCameraFocusContext,
-  buildSupportPassiveState,
   deckFromY,
   findNextAliveEnemyIndex,
   findNextEligibleEnemyIndexOnDecks,
   getActiveBallDecks,
-  recomputeSquadStats,
   syncLeaderUltReadyCue,
 } from './coreHelpers';
 import {
@@ -301,6 +290,7 @@ export function stepRoomFrame(
           sim.sporeGeyser?.applyForceToBall(ball, subDt);
           sim.gravityWell?.applyForceToBall(ball, subDt);
           stepOutlaneKickbacksForBall(sim, ball, subDt);
+          checkCaptureWindowSensorForBall(sim, ball);
         },
         onFlipperContact: (_side, isLower) => {
           if (isLower && sim.skillShot.active && sim.skillShot.launched) {
@@ -735,6 +725,7 @@ export function stepRoomFrame(
   for (const mech of sim.mechanics) {
     mech.update(simDt);
   }
+  stepCaptureWindowTimers(sim, simDt);
 
   // Update flying capture ball, curved arc projectiles, resonance waves & frost crackle arcs
   if (sim.captureProjectile) {
@@ -794,119 +785,12 @@ export function stepRoomFrame(
           enemy.captured = true;
           enemy.alive = false;
           enemy.collider.active = false;
-          sim.capturedCreatureIds.push(enemy.creatureId);
-          sim.unlockedSet.add(enemy.creatureId);
           addTableRankEnergy(
             sim,
             enemy.isElite ? RANK_ENERGY_REWARDS.eliteOrChest : RANK_ENERGY_REWARDS.normalEnemy,
           );
           sim.eventBus.push('capture-success', enemy.x, enemy.y, 1, 0, enemy.creatureId);
-
-          // M2.5c orthogonal in-run squad auto-join (< 3 & unique ID) or in-table +8% bond stack (max 3)
-          const alreadyInSquad = sim.squad.some((m) => m.creatureId === enemy.creatureId);
-          if (sim.squad.length < 3 && !alreadyInSquad) {
-            const cfg = getCreature(enemy.creatureId);
-            const newSlotIndex = sim.squad.length;
-            sim.squad.push({
-              slotIndex: newSlotIndex,
-              role: 'support',
-              creatureId: enemy.creatureId,
-              name: cfg.name,
-              element: cfg.element,
-              color: cfg.color,
-              accentColor: cfg.accentColor,
-              shape: cfg.shape,
-              skillName: cfg.skill.name,
-              passiveShortLabel: cfg.passive.shortLabel,
-              skillLevel: 1,
-              maxEnergy: getScaledSkillEnergyCost(cfg.maxEnergy, 1),
-              energy: 0,
-            });
-            if (newSlotIndex === 1 || newSlotIndex === 2) {
-              sim.supportPassives.push(buildSupportPassiveState(newSlotIndex, enemy.creatureId, 1));
-            }
-            recomputeSquadStats(sim);
-            sim.eventBus.push(
-              'squad-joined',
-              enemy.x,
-              enemy.y,
-              sim.squad.length,
-              0,
-              enemy.creatureId,
-            );
-          } else {
-            if (sim.tableBondStacks < MAX_TABLE_BOND_STACKS) {
-              sim.tableBondStacks += 1;
-              recomputeSquadStats(sim);
-            }
-            sim.eventBus.push(
-              'bond-stack-up',
-              enemy.x,
-              enemy.y,
-              sim.tableBondStacks,
-              Math.round((getTableBondMultiplier(sim.tableBondStacks) - 1) * 100),
-              enemy.creatureId,
-            );
-
-            // Immediate in-run positive feedback when capturing with a full 3-member squad
-            if (sim.squad.length >= 3) {
-              const levelMap: Record<string, number> = {};
-              for (let s = 0; s < sim.squad.length; s += 1) {
-                const m = sim.squad[s]!;
-                levelMap[m.creatureId] = m.skillLevel;
-              }
-              const targetId = pickFullSquadCaptureUpgradeTarget(
-                sim.squad.map((m) => m.creatureId),
-                levelMap,
-              );
-              const targetMember = targetId
-                ? sim.squad.find((m) => m.creatureId === targetId)
-                : null;
-              if (targetMember && targetMember.skillLevel < MAX_SKILL_LEVEL) {
-                targetMember.skillLevel = Math.min(MAX_SKILL_LEVEL, targetMember.skillLevel + 1);
-                const targetCfg = getCreature(targetMember.creatureId);
-                targetMember.maxEnergy = getScaledSkillEnergyCost(
-                  targetCfg.maxEnergy,
-                  targetMember.skillLevel,
-                );
-                if (targetMember.slotIndex === 1 || targetMember.slotIndex === 2) {
-                  const passive = sim.supportPassives.find(
-                    (p) => p.slotIndex === targetMember.slotIndex,
-                  );
-                  if (passive) {
-                    passive.level = targetMember.skillLevel;
-                    passive.effectiveValue = getPassiveEffectiveValue(
-                      targetCfg.passive,
-                      targetMember.skillLevel,
-                    );
-                    passive.triggerEvery = getPassiveTriggerEvery(
-                      targetCfg.passive,
-                      targetMember.skillLevel,
-                    );
-                  }
-                  recomputeSquadStats(sim);
-                }
-                sim.eventBus.push(
-                  'full-squad-bonus',
-                  enemy.x,
-                  enemy.y,
-                  targetMember.skillLevel,
-                  0,
-                  targetMember.creatureId,
-                );
-              } else {
-                sim.chestBonusCoins += FULL_SQUAD_CAPTURE_FALLBACK_COINS;
-                sim.eventBus.push(
-                  'full-squad-bonus',
-                  enemy.x,
-                  enemy.y,
-                  FULL_SQUAD_CAPTURE_FALLBACK_COINS,
-                  1,
-                  enemy.creatureId,
-                );
-              }
-            }
-          }
+          applyInRunCreatureCapture(sim, enemy.creatureId, enemy.x, enemy.y);
 
           const nextAlive = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
           if (nextAlive === -1) {
