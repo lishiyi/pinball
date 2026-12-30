@@ -8,7 +8,7 @@
 - **Sandbox & QA hygiene**: Reuse pre-started `http://127.0.0.1:5173/pinball/` (`.agents/environment.json`); skip `npm ci` unless `package.json` changed; delegate multi-viewport screenshot or sprite contact-sheet reviews to a read-only subagent returning text-only notes.
 
 ## 2. Architecture Map & On-Demand Skills
-- `PLAN.md` & `docs/M2.5-spec.md` — Roadmap/invariants and twin-deck numeric targets.
+- `docs/M2.5-spec.md` — Twin-deck numeric targets and balance spec.
 - `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css` — iOS 16.4+ Standalone PWA shell, safe-area layout, `React.lazy` routes/modals (`<= 15 KB` gzip each).
 - `src/engine/` — Pure 480Hz deterministic physics (`MAX_BALL_SPEED = 1300`), modular simulation (`simulation/*`, barrel `tableSimulation.ts`), pluggable mechanics (`mechanics/*`), and offscreen-cached Canvas renderer (`renderer/entities/*`, barrel `entityRenderer.ts`).
 - `src/platform/` & `src/game/` — Web Audio / lazy 4-table synth BGM (`audio.ts`, `bgmManifest.ts`, `bgmSynth.ts`, `bgmTracks.ts`), split PRNG, `PKP1.` save codec/migrations, SW delta manager, `?debug=1` probe (`window.__PINBALL_DEBUG__`).
