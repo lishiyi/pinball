@@ -984,46 +984,53 @@ export function App() {
 
       {/* Solid Opaque Sticky Top Bar */}
       <header className="top-bar-solid shrink-0 border-b border-white/10">
-        <div
-          className={`flex h-[46px] items-center justify-between gap-1 ${
-            phase === 'battle'
-              ? 'mx-auto w-full max-w-[520px] px-1.5'
-              : 'mx-auto w-full max-w-[460px] px-2'
-          }`}
-        >
-          {phase === 'battle' ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1">
-              {/* Zero-collision discrete HeartBar pill + low-HP pulse + damage shake */}
-              <div
-                data-testid="battle-hp-badge"
-                className={`flex shrink-0 items-center rounded-xl border px-1 py-1 ${
-                  hpShaking
-                    ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
-                    : lowHp
-                      ? 'animate-pulse border-[#ff5c77] bg-[#ff5c77]/25'
-                      : 'border-[#ff5c77]/45 bg-[#3b2747]'
-                }`}
+        {phase === 'battle' ? (
+          <div
+            data-testid="battle-top-hud"
+            className="mx-auto grid h-[42px] w-full max-w-[520px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 px-2"
+          >
+            {/* Left Segment: Compact non-wrapping HeartBar */}
+            <div
+              data-testid="battle-hp-badge"
+              className={`flex shrink-0 items-center rounded-xl border px-1.5 py-1 ${
+                hpShaking
+                  ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
+                  : lowHp
+                    ? 'animate-pulse border-[#ff5c77] bg-[#ff5c77]/25'
+                    : 'border-[#ff5c77]/45 bg-[#3b2747]'
+              }`}
+            >
+              <Suspense
+                fallback={
+                  <span className="px-1 text-[10px] font-extrabold text-[#ffd4dc]">
+                    ❤️ {formatHeartsValue(displayHp)}
+                  </span>
+                }
               >
-                <Suspense
-                  fallback={
-                    <span className="px-1 text-[10px] font-extrabold text-[#ffd4dc]">
-                      ❤️ {formatHeartsValue(displayHp)}
-                    </span>
-                  }
-                >
-                  <HeartBar hp={displayHp} maxHp={displayMaxHp} compact shaking={hpShaking} />
-                </Suspense>
-              </div>
+                <HeartBar hp={displayHp} maxHp={displayMaxHp} compact shaking={hpShaking} />
+              </Suspense>
+            </div>
 
-              {/* Stage Objective Pill (🎯 / 👑) — prioritized never to truncate on 375px during Multiball */}
+            {/* Center Segment: Wave / Objective Pill (expanded with freed top-right width) */}
+            <span
+              data-testid="battle-objective-pill"
+              className="min-w-0 truncate whitespace-nowrap rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-2 py-0.5 text-center text-[10.5px] font-extrabold tracking-tight text-[#ffbe55]"
+            >
+              {objectiveLabel}
+            </span>
+
+            {/* Right Segment: Pure-display Star Coins / Combo & Compact Rank/Multiball */}
+            <div className="flex shrink-0 items-center gap-1">
               <span
-                data-testid="battle-objective-pill"
-                className="min-w-0 flex-1 truncate whitespace-nowrap rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-1.5 py-0.5 text-center text-[10px] font-extrabold tracking-tight text-[#ffbe55]"
+                data-testid="battle-coin-combo-pill"
+                className="shrink-0 whitespace-nowrap rounded-full border border-[#ffbe55]/35 bg-[#3b2747] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums tracking-tight text-[#ffe29a]"
               >
-                {objectiveLabel}
+                ⭐
+                {(quickSandboxBattle ? 0 : (save?.meta.starCoins ?? 0)) +
+                  hud.waveCoinsEarned +
+                  hud.chestBonusCoins}
+                {hud.combo > 0 ? ` · ${hud.combo}连` : ''}
               </span>
-
-              {/* Compact Rank ★ & Multiball ×2 pill */}
               <span
                 data-testid="battle-rank-pill"
                 className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold tracking-tight ${
@@ -1036,7 +1043,9 @@ export function App() {
                 {hud.ballCount >= 2 ? ' ×2' : ''}
               </span>
             </div>
-          ) : (
+          </div>
+        ) : (
+          <div className="mx-auto flex h-[46px] w-full max-w-[460px] items-center justify-between gap-1 px-2">
             <div className="flex min-w-0 items-center gap-2">
               <img
                 src={iconUrl}
@@ -1059,68 +1068,46 @@ export function App() {
                 )}
               </div>
             </div>
-          )}
 
-          <div className="flex shrink-0 items-center gap-1">
-            {phase === 'battle' ? (
-              <>
+            <div className="flex shrink-0 items-center gap-1">
+              {phase === 'm0-checklist' ? (
                 <button
                   type="button"
-                  data-testid="battle-guide-btn"
-                  aria-label="战斗规则图例"
+                  onClick={() => setPhase(save?.meta.starterPicked ? 'home' : 'starter')}
+                  className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
+                >
+                  {zhCN.m1.tabPlay}
+                </button>
+              ) : phase !== 'home' ? (
+                <button
+                  type="button"
+                  data-testid="header-settings-btn"
+                  aria-label={zhCN.m4.settingsTitle}
                   onClick={() => {
-                    setGuideFirstVisit(false);
-                    setGuideOpen(true);
+                    void audioEngine.unlock();
+                    audioEngine.playFlipperClick();
+                    setSettingsOpen(true);
                   }}
-                  className="sticker-btn flex h-[34px] w-[30px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#ffbe55]"
+                  className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
                 >
-                  ?
+                  ⚙️ {zhCN.m4.settingsButton}
                 </button>
-                <button
-                  type="button"
-                  data-testid="battle-pause-btn"
-                  aria-label="暂停游戏"
-                  onClick={() => setManualPause(true)}
-                  className="sticker-btn flex h-[34px] w-[30px] items-center justify-center bg-[#3b2747] text-xs font-extrabold text-[#fff8ec]"
-                >
-                  ⏸
-                </button>
-              </>
-            ) : phase === 'm0-checklist' ? (
+              ) : null}
               <button
                 type="button"
-                onClick={() => setPhase(save?.meta.starterPicked ? 'home' : 'starter')}
-                className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
+                onClick={() => audioEngine.toggleMuted()}
+                aria-label={audioStatus.muted ? '取消静音' : '静音'}
+                className={`sticker-btn flex h-[34px] w-[34px] items-center justify-center text-xs font-extrabold ${
+                  audioStatus.muted
+                    ? 'bg-[#2d1f36] text-[#f7ebd4]/60'
+                    : 'bg-[#3b2747] text-[#ffbe55]'
+                }`}
               >
-                {zhCN.m1.tabPlay}
+                {audioStatus.muted ? '🔇' : '🔊'}
               </button>
-            ) : phase !== 'home' ? (
-              <button
-                type="button"
-                data-testid="header-settings-btn"
-                aria-label={zhCN.m4.settingsTitle}
-                onClick={() => {
-                  void audioEngine.unlock();
-                  audioEngine.playFlipperClick();
-                  setSettingsOpen(true);
-                }}
-                className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
-              >
-                ⚙️ {zhCN.m4.settingsButton}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => audioEngine.toggleMuted()}
-              aria-label={audioStatus.muted ? '取消静音' : '静音'}
-              className={`sticker-btn flex h-[34px] w-[34px] items-center justify-center text-xs font-extrabold ${
-                audioStatus.muted ? 'bg-[#2d1f36] text-[#f7ebd4]/60' : 'bg-[#3b2747] text-[#ffbe55]'
-              }`}
-            >
-              {audioStatus.muted ? '🔇' : '🔊'}
-            </button>
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
       {/* Main Content Area */}
@@ -1255,44 +1242,58 @@ export function App() {
               onToggleAutoFlipperBot={setAutoFlipperBot}
               onToggleWireframe={setWireframe}
               onRerollSeed={handleRerollSeed}
+              onPause={() => setManualPause(true)}
             />
           </Suspense>
         )}
 
-        {/* Top-center split-multiball deck-switch capsule (strictly below top HUD bar, never in bottom flipper zone) */}
-        {phase === 'battle' && !isPaused && hud.upperBallCount > 0 && hud.lowerBallCount > 0 && (
-          <div
-            data-no-flipper="true"
-            className="pointer-events-auto absolute top-1.5 left-1/2 z-20 -translate-x-1/2"
-          >
-            <button
-              type="button"
-              data-testid="deck-switch-pill"
+        {/* Top-center floating capsule slot (strictly below top HUD bar, mutually exclusive: split-multiball deck-switch vs. single-ball no-enemy guide) */}
+        {phase === 'battle' &&
+          !isPaused &&
+          (hud.upperBallCount > 0 && hud.lowerBallCount > 0 ? (
+            <div
               data-no-flipper="true"
-              onClick={() => {
-                const targetDeck = hud.activeDeck === 'lower' ? 'upper' : 'lower';
-                canvasHandleRef.current?.requestCameraDeckOverride(targetDeck);
-              }}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-tight shadow-md backdrop-blur-[2px] active:scale-95 ${
-                hud.activeDeck === 'lower'
-                  ? 'border-[#5bd1a4]/80 bg-[#16342a]/85 text-[#d8fff0]'
-                  : 'border-[#ffbe55]/80 bg-[#352316]/85 text-[#fff2d2]'
-              }`}
+              className="pointer-events-auto absolute top-1.5 left-1/2 z-20 -translate-x-1/2"
             >
-              <span>
-                {hud.activeDeck === 'lower'
-                  ? `▲ 切上层 · ${hud.upperBallCount}球`
-                  : `▼ 切下层 · ${hud.lowerBallCount}球`}
+              <button
+                type="button"
+                data-testid="deck-switch-pill"
+                data-no-flipper="true"
+                onClick={() => {
+                  const targetDeck = hud.activeDeck === 'lower' ? 'upper' : 'lower';
+                  canvasHandleRef.current?.requestCameraDeckOverride(targetDeck);
+                }}
+                className={`flex h-[30px] min-w-[104px] items-center justify-center gap-1 rounded-full border px-3 text-[11px] font-extrabold tracking-tight shadow-md backdrop-blur-[2px] active:scale-95 ${
+                  hud.activeDeck === 'lower'
+                    ? 'border-[#5bd1a4]/80 bg-[#16342a]/88 text-[#d8fff0]'
+                    : 'border-[#ffbe55]/80 bg-[#352316]/88 text-[#fff2d2]'
+                }`}
+              >
+                <span>
+                  {hud.activeDeck === 'lower'
+                    ? `▲ 切上层 · ${hud.upperBallCount}球`
+                    : `▼ 切下层 · ${hud.lowerBallCount}球`}
+                </span>
+                {hud.activeDeck === 'lower' && hud.upperBallistaCaptured && (
+                  <span aria-hidden="true">🏹</span>
+                )}
+                {hud.activeDeck === 'lower' && hud.upperEnemyChargingDanger && (
+                  <span aria-hidden="true">⚠️</span>
+                )}
+              </button>
+            </div>
+          ) : !hud.atPlungerRest && !hud.inLaunchLane && hud.offscreenObjectiveDeck !== null ? (
+            <div
+              data-testid="offscreen-objective-guide-pill"
+              className="pointer-events-none absolute top-1.5 left-1/2 z-20 -translate-x-1/2"
+            >
+              <span className="flex h-[28px] items-center justify-center whitespace-nowrap rounded-full border border-[#ffbe55]/65 bg-[#23152a]/88 px-3 text-[10.5px] font-extrabold tracking-tight text-[#ffe29a] shadow-sm">
+                {hud.offscreenObjectiveDeck === 'upper'
+                  ? '⬆️ 本层无怪 · 冲上层清怪'
+                  : '⬇️ 本层无怪 · 落回下层清怪'}
               </span>
-              {hud.activeDeck === 'lower' && hud.upperBallistaCaptured && (
-                <span aria-hidden="true">🏹</span>
-              )}
-              {hud.activeDeck === 'lower' && hud.upperEnemyChargingDanger && (
-                <span aria-hidden="true">⚠️</span>
-              )}
-            </button>
-          </div>
-        )}
+            </div>
+          ) : null)}
 
         {phase === 'm0-checklist' && (
           <Suspense fallback={null}>
@@ -1416,6 +1417,10 @@ export function App() {
             onToggleControlMode={handleToggleControlMode}
             onSelectCameraMode={handleSelectCameraMode}
             onTogglePerfOverlay={handleTogglePerfOverlay}
+            onOpenGuide={() => {
+              setGuideFirstVisit(false);
+              setGuideOpen(true);
+            }}
             onAbandonRun={handleAbandonRun}
           />
         </Suspense>

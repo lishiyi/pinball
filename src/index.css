@@ -106,7 +106,7 @@ textarea,
   position: relative;
   z-index: 30;
   background-color: var(--poko-bg-bar);
-  padding-bottom: max(6px, var(--safe-bottom));
+  padding-bottom: max(8px, var(--safe-bottom));
 }
 
 /* Unified safe-area-aware modal backdrop (avoids notch & Home Indicator clipping) */
@@ -312,9 +312,7 @@ textarea,
 }
 
 .support-medallion {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 252, 240, 0.24),
-    0 2px 0 rgba(12, 7, 20, 0.65);
+  box-shadow: none;
 }
 
 @keyframes poko-support-proc-pop {

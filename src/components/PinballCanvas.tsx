@@ -35,6 +35,7 @@ import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
 import { getTableBackdropArtImage, preloadTableBackdropArt } from '../platform/tableArtCache';
+import { shouldIgnorePauseDuringPlunger } from './uiUtils';
 
 export interface WaveCheckpointEvent {
   readonly nextStage: TableStageNumber;
@@ -78,6 +79,7 @@ export function isInteractiveControlTarget(target: EventTarget | null): boolean 
 export interface PinballCanvasHandle {
   getPhysicsDebugSnapshot: () => PinballPhysicsDebugSnapshot;
   getPressedState: () => { leftPressed: boolean; rightPressed: boolean };
+  isPlungerPauseGuarded: (nowMs?: number) => boolean;
   handleSurfacePointerDown: (e: React.PointerEvent<HTMLElement>) => void;
   handleSurfacePointerMove: (e: React.PointerEvent<HTMLElement>) => void;
   handleSurfacePointerUpOrCancel: (e: React.PointerEvent<HTMLElement>) => void;
@@ -205,6 +207,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
     const rightPointersRef = useRef<Set<number>>(new Set());
     const oneHandPointersRef = useRef<Map<number, { startY: number; swiped: boolean }>>(new Map());
     const plungerPointerRef = useRef<{ id: number; downAt: number } | null>(null);
+    const lastPlungerReleaseAtRef = useRef<number | null>(null);
     const keyboardRef = useRef({ left: false, right: false, plunger: false });
     const quickLaunchRef = useRef(false);
 
@@ -1032,8 +1035,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
 
       const plungerPtr = plungerPointerRef.current;
       if (plungerPtr && plungerPtr.id === e.pointerId) {
-        const heldMs = performance.now() - plungerPtr.downAt;
+        const now = performance.now();
+        const heldMs = now - plungerPtr.downAt;
         plungerPointerRef.current = null;
+        lastPlungerReleaseAtRef.current = now;
         if (heldMs < 180) {
           quickLaunchRef.current = true;
         }
@@ -1161,6 +1166,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             rightPressed: sim?.world.flippers.right.pressed ?? false,
           };
         },
+        isPlungerPauseGuarded: (nowMs = performance.now()) =>
+          shouldIgnorePauseDuringPlunger(
+            plungerPointerRef.current !== null,
+            lastPlungerReleaseAtRef.current,
+            nowMs,
+          ),
         handleSurfacePointerDown: (e) => surfaceHandlersRef.current.down(e),
         handleSurfacePointerMove: (e) => surfaceHandlersRef.current.move(e),
         handleSurfacePointerUpOrCancel: (e) => surfaceHandlersRef.current.up(e),
@@ -1509,7 +1520,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                 className={`pointer-events-none absolute right-2 z-10 flex justify-center ${(() => {
                   const hasTopPrimaryCue =
                     (localHud.captureRingActive && !localHud.inLaunchLane) ||
-                    (!localHud.inLaunchLane && localHud.offscreenObjectiveDeck === 'upper');
+                    (localHud.upperBallCount > 0 && localHud.lowerBallCount > 0) ||
+                    (!localHud.inLaunchLane && localHud.offscreenObjectiveDeck !== null);
                   const hasEnchantPill =
                     localHud.ballEnchantTimer > 0 && Boolean(localHud.ballEnchantKind);
                   if (hasTopPrimaryCue && hasEnchantPill) return 'top-[60px] left-2';

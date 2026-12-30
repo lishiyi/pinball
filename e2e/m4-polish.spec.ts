@@ -368,10 +368,28 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     await expect(page.getByTestId('home-squad-slot-0')).toContainText('泡泡獭');
     await expect(page.getByTestId('home-squad-slot-1')).toContainText('小火狐');
 
-    // 2. Enter battle and verify centered leader-ult-btn + left/right support badges
+    // 2. Enter battle and verify plunger-drag pause guard + centered leader-ult-btn + left/right support badges
     await page.getByTestId('home-new-run-btn').click();
     await page.getByTestId('enter-table-1-btn').click();
     await expect(page.getByTestId('pinball-canvas')).toBeVisible();
+
+    // While actively dragging right-side plunger at plunger rest, clicking bottom-right pause must be ignored
+    const canvasBox = await page.getByTestId('pinball-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (canvasBox) {
+      await page.mouse.move(
+        canvasBox.x + canvasBox.width * 0.85,
+        canvasBox.y + canvasBox.height * 0.75,
+      );
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      await page
+        .getByTestId('battle-pause-btn')
+        .evaluate((el) => (el as HTMLButtonElement).click());
+      await expect(page.getByTestId('pause-modal')).toBeHidden();
+      await page.mouse.up();
+    }
+
     await page.evaluate(() => {
       window.__PINBALL_DEBUG__?.actions?.launchBall?.();
     });
@@ -385,15 +403,73 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     const support1 = page.getByTestId('support-badge-1');
     const support2 = page.getByTestId('support-badge-2');
     const nudgeBtn = page.getByTestId('nudge-table-btn');
+    const pauseBtn = page.getByTestId('battle-pause-btn');
+    const bottomBar = page.getByTestId('battle-bottom-bar');
     await expect(leaderUlt).toBeVisible();
     await expect(support1).toBeVisible();
     await expect(support2).toBeVisible();
     await expect(nudgeBtn).toBeVisible();
+    await expect(pauseBtn).toBeVisible();
 
-    // Bottom bar keeps Nudge on the far left and removes the far-right hand-mode toggle button
-    await expect(
-      page.getByTestId('battle-bottom-bar').getByRole('button', { name: /切换为(单手|双手)模式/ }),
-    ).toHaveCount(0);
+    // Bottom bar removes the old hand-mode toggle button
+    await expect(bottomBar.getByRole('button', { name: /切换为(单手|双手)模式/ })).toHaveCount(0);
+
+    // Top HUD is pure-display with zero buttons during active battle
+    await expect(page.locator('header button')).toHaveCount(0);
+    await expect(page.getByTestId('battle-coin-combo-pill')).toBeVisible();
+
+    // 375x667 geometry audit: 38-40px mirror-symmetric corner nudge & pause, tier sizing, zero overlap
+    const [barBox, nudgeBox, pauseBox, ultBox, s1Box, s2Box] = await Promise.all([
+      bottomBar.boundingBox(),
+      nudgeBtn.boundingBox(),
+      pauseBtn.boundingBox(),
+      leaderUlt.boundingBox(),
+      support1.boundingBox(),
+      support2.boundingBox(),
+    ]);
+    expect(barBox).not.toBeNull();
+    expect(nudgeBox).not.toBeNull();
+    expect(pauseBox).not.toBeNull();
+    expect(ultBox).not.toBeNull();
+    expect(s1Box).not.toBeNull();
+    expect(s2Box).not.toBeNull();
+
+    if (barBox && nudgeBox && pauseBox && ultBox && s1Box && s2Box) {
+      // Corner Nudge & Pause: 38-40px square, flush to outer left/right 8px corners, top/bottom mirror-aligned
+      for (const corner of [nudgeBox, pauseBox]) {
+        expect(corner.width).toBeGreaterThanOrEqual(38);
+        expect(corner.width).toBeLessThanOrEqual(40);
+        expect(corner.height).toBeGreaterThanOrEqual(38);
+        expect(corner.height).toBeLessThanOrEqual(40);
+      }
+      expect(nudgeBox.x).toBeGreaterThanOrEqual(7);
+      expect(nudgeBox.x).toBeLessThanOrEqual(9);
+      expect(375 - (pauseBox.x + pauseBox.width)).toBeGreaterThanOrEqual(7);
+      expect(375 - (pauseBox.x + pauseBox.width)).toBeLessThanOrEqual(9);
+      expect(Math.abs(nudgeBox.y - pauseBox.y)).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(nudgeBox.y + nudgeBox.height - (pauseBox.y + pauseBox.height)),
+      ).toBeLessThanOrEqual(1);
+      // Both stay strictly inside bottom bar (never jutting into canvas)
+      expect(nudgeBox.y).toBeGreaterThanOrEqual(barBox.y);
+      expect(pauseBox.y).toBeGreaterThanOrEqual(barBox.y);
+
+      // Tier-1 Leader Ult & Tier-2 Support Medallions sizing + strict left-to-right non-overlap
+      expect(ultBox.width).toBeGreaterThanOrEqual(108);
+      expect(ultBox.width).toBeLessThanOrEqual(120);
+      expect(ultBox.height).toBeGreaterThanOrEqual(52);
+      expect(ultBox.height).toBeLessThanOrEqual(56);
+      for (const sup of [s1Box, s2Box]) {
+        expect(sup.width).toBeGreaterThanOrEqual(52);
+        expect(sup.width).toBeLessThanOrEqual(56);
+        expect(sup.height).toBeGreaterThanOrEqual(44);
+        expect(sup.height).toBeLessThanOrEqual(48);
+      }
+      expect(nudgeBox.x + nudgeBox.width).toBeLessThan(s1Box.x);
+      expect(s1Box.x + s1Box.width).toBeLessThan(ultBox.x);
+      expect(ultBox.x + ultBox.width).toBeLessThan(s2Box.x);
+      expect(s2Box.x + s2Box.width).toBeLessThan(pauseBox.x);
+    }
 
     // Support passive short labels must never be truncated on 375x667
     for (const badge of [support1, support2]) {
@@ -404,7 +480,7 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
       expect(noTrunc).toBe(true);
     }
 
-    // Verify no horizontal overflow on iPhone SE 375x667
+    // Verify no horizontal overflow on iPhone SE 375x667 and all top HUD pills fit inside 375px
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
     );
@@ -421,12 +497,21 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
     });
     expect(objNoTrunc).toBe(true);
 
-    // 3. Touching directly over support-badge-1 (pointer-events: none) drives LEFT flipper
-    const s1Box = await support1.boundingBox();
-    const s2Box = await support2.boundingBox();
-    expect(s1Box).not.toBeNull();
-    expect(s2Box).not.toBeNull();
+    for (const testId of [
+      'battle-hp-badge',
+      'battle-objective-pill',
+      'battle-coin-combo-pill',
+      'battle-rank-pill',
+    ]) {
+      const box = await page.getByTestId(testId).boundingBox();
+      expect(box).not.toBeNull();
+      if (box) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(375.5);
+      }
+    }
 
+    // 3. Touching directly over support-badge-1 (pointer-events: none) drives LEFT flipper
     if (s1Box && s2Box) {
       await page.mouse.move(s1Box.x + s1Box.width * 0.5, s1Box.y + s1Box.height * 0.5);
       await page.mouse.down();
@@ -450,8 +535,21 @@ test.describe('M4 Visual Polish, 3 Dungeon BGMs, Lazy SettingsModal & PKP1. Save
         .toBe(false);
     }
 
-    // 5. Control mode toggle lives cleanly in PauseModal with clear ON/OFF toggle states
-    await page.getByTestId('battle-pause-btn').click();
+    // 5. Clicking bottom-right Pause opens PauseModal cleanly WITHOUT firing the right flipper
+    if (pauseBox) {
+      await page.mouse.move(pauseBox.x + pauseBox.width * 0.5, pauseBox.y + pauseBox.height * 0.5);
+      await page.mouse.down();
+      const rightPressedOnPause = await page.evaluate(
+        () => window.__PINBALL_DEBUG__?.getSnapshot().stage.rightPressed ?? false,
+      );
+      await page.mouse.up();
+      expect(rightPressedOnPause).toBe(false);
+      await expect(page.getByTestId('pause-modal')).toBeVisible();
+    } else {
+      await pauseBtn.click();
+    }
+
+    // 6. Control mode toggle lives cleanly in PauseModal with clear ON/OFF toggle states
     const modeToggle = page.getByTestId('pause-control-mode-toggle');
     await expect(modeToggle).toBeVisible();
     await expect(modeToggle).toHaveAttribute('aria-pressed', 'false');

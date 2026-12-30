@@ -31,6 +31,7 @@ interface PauseModalProps {
   onToggleControlMode: () => void;
   onSelectCameraMode: (mode: CameraMode) => void;
   onTogglePerfOverlay: () => void;
+  onOpenGuide?: () => void;
   onAbandonRun: () => void;
 }
 
@@ -49,6 +50,7 @@ export function PauseModal({
   onToggleControlMode,
   onSelectCameraMode,
   onTogglePerfOverlay,
+  onOpenGuide,
   onAbandonRun,
 }: PauseModalProps) {
   const versionTapCountRef = useRef(0);
@@ -102,14 +104,27 @@ export function PauseModal({
       <div className="sticker-card touch-scroll max-h-[88dvh] w-full max-w-[360px] overflow-y-auto p-4 text-center">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-extrabold text-[#462c49]">⏸ {zhCN.m2.pauseTitle}</h2>
-          <button
-            type="button"
-            aria-label="继续游戏"
-            onClick={handleResume}
-            className="sticker-btn min-h-[34px] shrink-0 whitespace-nowrap bg-[#f7ebd4] px-2.5 py-1 text-xs font-extrabold text-[#462c49]"
-          >
-            关闭
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onOpenGuide && (
+              <button
+                type="button"
+                data-testid="pause-guide-btn"
+                aria-label="战斗规则图例"
+                onClick={onOpenGuide}
+                className="sticker-btn min-h-[34px] shrink-0 whitespace-nowrap bg-[#fff4d6] px-2 py-1 text-xs font-extrabold text-[#462c49]"
+              >
+                📖 图例
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="继续游戏"
+              onClick={handleResume}
+              className="sticker-btn min-h-[34px] shrink-0 whitespace-nowrap bg-[#f7ebd4] px-2.5 py-1 text-xs font-extrabold text-[#462c49]"
+            >
+              关闭
+            </button>
+          </div>
         </div>
 
         <div className="mt-3 flex flex-col gap-2">

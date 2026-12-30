@@ -97,3 +97,25 @@ export function isIosTouchDevice(): boolean {
     navigator.maxTouchPoints > 1;
   return isIosUa || isIpadOsDesktopUa;
 }
+
+/**
+ * Post-release protection window (ms) to prevent accidental bottom-right pause taps
+ * right after releasing the right-side plunger spring.
+ */
+export const PLUNGER_PAUSE_GUARD_MS = 140;
+
+/**
+ * Returns true when a bottom-right pause tap should be ignored because the player
+ * is actively holding/dragging the plunger or just released it within the guard window.
+ */
+export function shouldIgnorePauseDuringPlunger(
+  isPlungerDragging: boolean,
+  lastPlungerReleaseAtMs: number | null,
+  nowMs: number,
+  guardWindowMs = PLUNGER_PAUSE_GUARD_MS,
+): boolean {
+  if (isPlungerDragging) return true;
+  if (lastPlungerReleaseAtMs === null) return false;
+  const elapsed = nowMs - lastPlungerReleaseAtMs;
+  return elapsed >= 0 && elapsed < guardWindowMs;
+}
