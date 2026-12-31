@@ -656,10 +656,11 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
     expect(() => engine.playVaultJackpot()).not.toThrow();
   });
 
-  it('loads 4-table MP3 on HTTP 200 with loopStart/loopEnd and negative-caches HTTP 404 fallback', async () => {
+  it('loads 5-table MP3 on HTTP 200 with loopStart/loopEnd, playbackRate scaling, and negative-caches HTTP 404 fallback', async () => {
     const { BGM_TRACK_MANIFEST } = await import('../platform/bgmManifest');
-    for (const key of ['table1', 'table2', 'table3', 'table4'] as const) {
+    for (const key of ['table1', 'table2', 'table3', 'table4', 'table5'] as const) {
       expect(BGM_TRACK_MANIFEST[key].url).toContain(`audio/${key}.mp3`);
+      expect(BGM_TRACK_MANIFEST[key].loopStart).toBeGreaterThan(0);
       expect(BGM_TRACK_MANIFEST[key].loopEnd).toBeGreaterThan(50);
       expect(BGM_TRACK_MANIFEST[key].fallbackLabel.length).toBeGreaterThan(0);
     }
@@ -673,13 +674,16 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
         this.value = v;
       },
       linearRampToValueAtTime() {},
-      setTargetAtTime() {},
+      setTargetAtTime(v: number) {
+        this.value = v;
+      },
     });
 
     const startedFileSources: Array<{
       loop: boolean;
       loopStart: number;
       loopEnd: number;
+      playbackRate: ReturnType<typeof createParam>;
       started: boolean;
     }> = [];
 
@@ -691,10 +695,17 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
         return { gain: createParam(1), connect() {}, disconnect() {} };
       },
       createBufferSource() {
-        const rec = { loop: false, loopStart: 0, loopEnd: 0, started: false };
+        const rec = {
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          playbackRate: createParam(1),
+          started: false,
+        };
         startedFileSources.push(rec);
         return {
           buffer: null,
+          playbackRate: rec.playbackRate,
           get loop() {
             return rec.loop;
           },
@@ -732,7 +743,7 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       bgmPulseDuckGain: unknown;
       status: ReturnType<AudioEngine['getStatus']>;
       tryLoadAndSwitchToFileTrack: (
-        theme: 'table1' | 'table2' | 'table3' | 'table4',
+        theme: 'table1' | 'table2' | 'table3' | 'table4' | 'table5',
         isPreview: boolean,
         previewReqId: number,
       ) => Promise<boolean>;
@@ -746,7 +757,7 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       bgmEnabled: true,
       muted: false,
       bgmPlaying: true,
-      bgmTheme: 'table1',
+      bgmTheme: 'table5',
       activeBgmSource: 'procedural',
     };
 
@@ -755,7 +766,7 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       fetchCalls += 1;
       const urlStr = String(input);
-      if (urlStr.includes('table1.mp3')) {
+      if (urlStr.includes('table5.mp3')) {
         return {
           ok: true,
           status: 200,
@@ -771,13 +782,22 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
 
     try {
       // HTTP 200 decodes and switches activeBgmSource to 'file' with exact loop boundaries
-      const loadedT1 = await internal.tryLoadAndSwitchToFileTrack('table1', false, 0);
-      expect(loadedT1).toBe(true);
+      const loadedT5 = await internal.tryLoadAndSwitchToFileTrack('table5', false, 0);
+      expect(loadedT5).toBe(true);
       expect(engine.getStatus().activeBgmSource).toBe('file');
       expect(startedFileSources).toHaveLength(1);
       expect(startedFileSources[0]!.loop).toBe(true);
-      expect(startedFileSources[0]!.loopStart).toBe(BGM_TRACK_MANIFEST.table1.loopStart);
-      expect(startedFileSources[0]!.loopEnd).toBe(BGM_TRACK_MANIFEST.table1.loopEnd);
+      expect(startedFileSources[0]!.loopStart).toBe(BGM_TRACK_MANIFEST.table5.loopStart);
+      expect(startedFileSources[0]!.loopEnd).toBe(BGM_TRACK_MANIFEST.table5.loopEnd);
+      expect(startedFileSources[0]!.playbackRate.value).toBe(1);
+
+      // Boss / multiball intensity dynamically adjusts MP3 playbackRate
+      engine.setBgmContext({ tableNumber: 5, intensity: 'boss' });
+      expect(startedFileSources[0]!.playbackRate.value).toBeGreaterThan(1);
+      engine.setBgmContext({ tableNumber: 5, intensity: 'boss_multiball' });
+      expect(startedFileSources[0]!.playbackRate.value).toBeGreaterThan(1.04);
+      engine.setBgmContext({ tableNumber: 5, intensity: 'normal' });
+      expect(startedFileSources[0]!.playbackRate.value).toBe(1);
 
       // HTTP 404 falls back silently and negative-caches table2 for the session
       internal.status = {

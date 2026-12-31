@@ -20,7 +20,7 @@ const BASE_URL =
     : '/pinball/';
 
 /**
- * External MP3 BGM manifest covering all 4 dungeon tables (plus camp) with
+ * External MP3 BGM manifest covering all 5 dungeon tables (plus camp) with
  * calibrated gain, exact 32-bar loop boundaries, and automatic procedural fallback.
  */
 export const BGM_TRACK_MANIFEST: Readonly<Record<BgmTheme, BgmManifestEntry>> = {
