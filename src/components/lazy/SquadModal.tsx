@@ -179,12 +179,12 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
                       {isLeader ? c.skill.name : c.passive.shortLabel}
                     </span>
                   </span>
-                  <span className="text-[10px] font-bold text-[#ffd56b]/85 tabular-nums">
+                  <span className="whitespace-nowrap text-[10px] font-bold text-[#ffd56b]/85 tabular-nums">
                     攻 {atk}
                     {isFinalFormCreature(id) ? ` · ${stars}★` : ''}
                   </span>
                 </button>
-                <div className="mt-1.5 flex w-full gap-1">
+                <div className="mt-auto flex w-full gap-1 pt-1.5">
                   {!isLeader && (
                     <button
                       type="button"
@@ -239,7 +239,7 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
           <span className="text-[10px] font-bold text-[#e8d8be]/70">点击切换上阵</span>
         </div>
 
-        <div className="touch-scroll grid min-h-0 flex-1 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 pb-1">
+        <div className="touch-scroll grid min-h-0 flex-1 content-start grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 pb-1">
           {meta.unlockedCreatures.map((id) => {
             const c = getCreature(id);
             const inSquad = squad.includes(id);
@@ -264,7 +264,7 @@ export default function SquadModal({ save, onUpdateSquad, onClose }: SquadModalP
                   <span className="truncate">{c.passive.shortLabel}</span>
                 </span>
                 <span
-                  className={`text-[10px] font-extrabold ${
+                  className={`whitespace-nowrap text-[10px] font-extrabold ${
                     inSquad ? 'text-[#7fe6bf]' : 'text-[#e8d8be]/65'
                   }`}
                 >

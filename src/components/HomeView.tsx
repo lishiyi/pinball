@@ -143,12 +143,15 @@ export function HomeView({
                   <button
                     key={slotIdx}
                     type="button"
+                    data-testid={`home-squad-slot-${slotIdx}`}
                     onClick={() => {
                       void audioEngine.unlock();
                       audioEngine.playFlipperClick();
                       onOpenSquad();
                     }}
-                    className={`${orderClass} flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#d4a85c]/35 bg-[#150d1e]/65 px-1.5 py-3.5 text-center transition-colors hover:border-[#ffbe55]/70`}
+                    className={`${orderClass} flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#d4a85c]/35 bg-[#150d1e]/65 px-1.5 py-3 text-center transition-colors hover:border-[#ffbe55]/70 ${
+                      isLeader ? 'min-h-[140px]' : 'min-h-[126px]'
+                    }`}
                   >
                     <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[#e8d8be]/70">
                       <GameIcon name={isLeader ? 'crown' : 'sparkle'} size={10} />
@@ -164,6 +167,7 @@ export function HomeView({
 
               const c = getCreature(id);
               const elem = ELEMENT_META[c.element];
+              const isFinalForm = isFinalFormCreature(id);
               const stars = getCreatureStarLevel(meta.creatureStars, id);
               const isInspected = inspectedId === id;
 
@@ -173,12 +177,12 @@ export function HomeView({
                   type="button"
                   data-testid={`home-squad-slot-${slotIdx}`}
                   onClick={() => swapWithLeader(id)}
-                  className={`${orderClass} relative flex flex-col items-center rounded-2xl border px-1.5 text-center transition-transform active:scale-[0.97] ${
+                  className={`${orderClass} relative flex flex-col items-center justify-center rounded-2xl border px-1.5 text-center transition-transform active:scale-[0.97] ${
                     isLeader
-                      ? 'border-[#f5d07a] bg-gradient-to-b from-[#49305e] via-[#311f42] to-[#1e122b] pt-2 pb-2.5 shadow-[0_0_16px_rgba(255,196,88,0.22),inset_0_1px_0_rgba(255,245,204,0.38)]'
+                      ? 'min-h-[140px] border-[#f5d07a] bg-gradient-to-b from-[#49305e] via-[#311f42] to-[#1e122b] py-2.5 shadow-[0_0_16px_rgba(255,196,88,0.22),inset_0_1px_0_rgba(255,245,204,0.38)]'
                       : isInspected
-                        ? 'border-[#d4a85c]/75 bg-gradient-to-b from-[#362348] to-[#1d1229] py-2'
-                        : 'border-[#c89a52]/30 bg-gradient-to-b from-[#2b1b3a] to-[#180f23] py-2'
+                        ? 'min-h-[126px] border-[#d4a85c]/75 bg-gradient-to-b from-[#362348] to-[#1d1229] py-2'
+                        : 'min-h-[126px] border-[#c89a52]/30 bg-gradient-to-b from-[#2b1b3a] to-[#180f23] py-2'
                   }`}
                 >
                   <span
@@ -192,21 +196,22 @@ export function HomeView({
                     <span>{isLeader ? '队长' : `${slotIdx + 1}号助战`}</span>
                   </span>
                   <CreatureBadge creatureId={id} size={isLeader ? 52 : 40} />
-                  <span className="mt-1 inline-flex max-w-full items-center justify-center gap-0.5 text-[11px] font-extrabold text-[#fff5e4]">
+                  <span className="mt-1 inline-flex max-w-full items-center justify-center gap-0.5 text-[11px] font-extrabold leading-tight text-[#fff5e4]">
                     <GameIcon name={resolveGameIconName(elem.icon)} size={11} />
                     <span className="truncate">{c.name}</span>
                   </span>
-                  <span className="mt-0.5 inline-flex max-w-full items-center justify-center gap-0.5 text-[10px] font-bold text-[#e8d8be]/80">
+                  <span className="mt-0.5 inline-flex max-w-full items-center justify-center gap-0.5 text-[10px] font-bold leading-tight text-[#e8d8be]/80">
                     <GameIcon name={isLeader ? 'bolt' : 'sparkle'} size={10} />
                     <span className="truncate">
                       {isLeader ? c.skill.name : c.passive.shortLabel}
                     </span>
                   </span>
-                  {isFinalFormCreature(id) && (
-                    <span className="mt-0.5 text-[9.5px] font-extrabold tracking-tight text-[#ffd56b]">
-                      {'★'.repeat(stars)}
-                    </span>
-                  )}
+                  <span
+                    aria-hidden={!isFinalForm}
+                    className="mt-0.5 flex h-3.5 items-center justify-center text-[9.5px] font-extrabold leading-none tracking-tight text-[#ffd56b]"
+                  >
+                    {isFinalForm ? '★'.repeat(stars) : '\u00A0'}
+                  </span>
                 </button>
               );
             })}

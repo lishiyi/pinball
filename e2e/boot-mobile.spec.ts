@@ -126,4 +126,69 @@ test.describe('Mobile Viewport, Debug Probe & Landscape Guard Invariants', () =>
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId('landscape-guard')).toBeHidden();
   });
+
+  test('keeps HomeView squad podium and SquadModal pet picker card heights aligned with mixed star levels', async ({
+    page,
+  }) => {
+    const seededSave = {
+      saveVersion: 2,
+      updatedAt: Date.now(),
+      meta: {
+        starterPicked: true,
+        starCoins: 500,
+        unlockedCreatures: ['slime_drop', 'bubble_otter', 'wave_otter'],
+        candies: {},
+        squad: ['slime_drop', 'bubble_otter', 'wave_otter'],
+        firstClearFloors: [],
+        bestFloor: 4,
+        totalRuns: 3,
+        tutorialSeen: true,
+        campLevels: { tent: 1, wax: 1, cookie: 1, pocket: 1, nest: 1 },
+        creatureStars: { wave_otter: 2 },
+        settings: { controlMode: 'dual' },
+      },
+      activeRun: null,
+    };
+
+    await page.addInitScript((raw) => {
+      window.localStorage.setItem('pokopinball:save_v1', raw);
+    }, JSON.stringify(seededSave));
+
+    for (const vp of PORTRAIT_VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('./');
+      await expect(page.getByTestId('home-view')).toBeVisible();
+
+      const leaderBox = await page.getByTestId('home-squad-slot-0').boundingBox();
+      const leftSupportBox = await page.getByTestId('home-squad-slot-1').boundingBox();
+      const rightSupportBox = await page.getByTestId('home-squad-slot-2').boundingBox();
+
+      expect(leaderBox).not.toBeNull();
+      expect(leftSupportBox).not.toBeNull();
+      expect(rightSupportBox).not.toBeNull();
+
+      if (leaderBox && leftSupportBox && rightSupportBox) {
+        // Left & right support cards must match height even when only one has stars
+        expect(Math.abs(leftSupportBox.height - rightSupportBox.height)).toBeLessThanOrEqual(1);
+        // Center leader card must always stand taller than both support cards
+        expect(leaderBox.height).toBeGreaterThan(leftSupportBox.height);
+        expect(leaderBox.height).toBeGreaterThan(rightSupportBox.height);
+      }
+
+      // SquadModal unlocked picker cards in the same row must also align cleanly
+      await page.getByTestId('home-open-squad-btn').click();
+      await expect(page.getByTestId('squad-modal')).toBeVisible();
+
+      const pickBaseBox = await page.getByTestId('squad-pick-bubble_otter').boundingBox();
+      const pickFinalBox = await page.getByTestId('squad-pick-wave_otter').boundingBox();
+      expect(pickBaseBox).not.toBeNull();
+      expect(pickFinalBox).not.toBeNull();
+      if (pickBaseBox && pickFinalBox) {
+        expect(Math.abs(pickBaseBox.height - pickFinalBox.height)).toBeLessThanOrEqual(1);
+      }
+
+      await page.getByTestId('squad-close-btn').click();
+      await expect(page.getByTestId('squad-modal')).toBeHidden();
+    }
+  });
 });
