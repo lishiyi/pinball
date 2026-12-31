@@ -109,12 +109,19 @@ export function renderRollover(
   }
 }
 
+export interface BelfryBumperResonanceVisual {
+  readonly hits: number;
+  readonly maxHits: number;
+  readonly phase: 1 | 2 | 3;
+}
+
 export function renderMushroomBumper(
   ctx: CanvasRenderingContext2D,
   visual: MechanicVisualState,
   glowCache: OffscreenGlowCache,
   tableNumber: TableNumber = 1,
   smoothedPulse?: number,
+  belfryResonance?: BelfryBumperResonanceVisual,
 ): void {
   const r = visual.radius;
   const jelly = computeBumperJellyScale(visual.pulse, 0.28);
@@ -125,6 +132,8 @@ export function renderMushroomBumper(
     visual.label === '💎' || (!isGolden && tableNumber === 2 && visual.label !== '✦');
   const isStar = visual.label === '✦' || (!isGolden && tableNumber === 3 && visual.label !== '💎');
   const isForge = !isGolden && !isCrystal && !isStar && tableNumber === 4;
+  const isBelfry = !isGolden && !isCrystal && !isStar && !isForge && tableNumber === 5;
+  const belfryPhase = belfryResonance?.phase ?? 1;
   const theme = getTableArtTheme(tableNumber);
 
   const baseGlow = isGolden
@@ -137,9 +146,15 @@ export function renderMushroomBumper(
           ? lampPulse > 0.2
             ? '#ffd166'
             : '#ff8c2e'
-          : lampPulse > 0.2
-            ? '#ffbe55'
-            : '#ff7b6b';
+          : isBelfry
+            ? belfryPhase === 3
+              ? '#ff4d63'
+              : belfryPhase === 2
+                ? '#a879e6'
+                : '#7cc7ff'
+            : lampPulse > 0.2
+              ? '#ffbe55'
+              : '#ff7b6b';
 
   drawAdditiveGlow(
     ctx,
@@ -147,7 +162,7 @@ export function renderMushroomBumper(
     visual.x,
     visual.y,
     baseGlow,
-    r * (isGolden ? 2.5 : 2.2),
+    r * (isGolden ? 2.5 : isBelfry ? 2.3 : 2.2),
     Math.min(0.68, (isGolden ? 0.36 : isForge ? 0.24 : 0.26) + lampPulse * 0.42),
   );
   if (lampPulse > 0.08 || isGolden) {
@@ -203,9 +218,15 @@ export function renderMushroomBumper(
 
   // 3. Brushed silver/bronze/brass/forged-steel metallic clamping ring
   const ringGrad = ctx.createLinearGradient(-r, -r, r, r);
-  ringGrad.addColorStop(0, isGolden ? '#fff4c4' : isForge ? '#8b92a0' : theme.metalHighlight);
-  ringGrad.addColorStop(0.45, isGolden ? '#e8b648' : isForge ? '#4a4e57' : theme.metalLight);
-  ringGrad.addColorStop(1, isGolden ? '#7d520b' : theme.metalDark);
+  ringGrad.addColorStop(
+    0,
+    isGolden ? '#fff4c4' : isForge ? '#8b92a0' : isBelfry ? '#cfd6e6' : theme.metalHighlight,
+  );
+  ringGrad.addColorStop(
+    0.45,
+    isGolden ? '#e8b648' : isForge ? '#4a4e57' : isBelfry ? '#626c84' : theme.metalLight,
+  );
+  ringGrad.addColorStop(1, isGolden ? '#7d520b' : isBelfry ? '#1d202e' : theme.metalDark);
   ctx.beginPath();
   ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2);
   ctx.fillStyle = ringGrad;
@@ -238,6 +259,12 @@ export function renderMushroomBumper(
     capGrad.addColorStop(0.38, lampPulse > 0.25 ? '#6d4b3a' : '#4a4e57');
     capGrad.addColorStop(0.8, '#282b33');
     capGrad.addColorStop(1, '#14161b');
+  } else if (isBelfry) {
+    // Table 5 Clockwork Bell cap: moonlit dark-silver + antique purple-gold core
+    capGrad.addColorStop(0, lampPulse > 0.2 ? '#fff4d8' : '#b8c4de');
+    capGrad.addColorStop(0.4, belfryPhase === 3 ? '#5a2234' : '#3a3454');
+    capGrad.addColorStop(0.82, '#1d1e2e');
+    capGrad.addColorStop(1, '#0e1019');
   } else {
     capGrad.addColorStop(0, '#ffd8c2');
     capGrad.addColorStop(0.35, visual.pulse > 0.2 ? '#ffbe55' : '#f06757');
@@ -365,6 +392,41 @@ export function renderMushroomBumper(
     ctx.fillStyle = coreGrad;
     ctx.fill();
     ctx.strokeStyle = 'rgba(18, 12, 10, 0.75)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  } else if (isBelfry) {
+    // Table 5 Clockwork Bell crown: antique purple-gold inner bezel + 5 (or P3 4) resonance LED pips
+    const pipTotal = belfryResonance?.maxHits ?? 5;
+    const pipLit = belfryResonance?.hits ?? 0;
+    const pipColor = belfryPhase === 3 ? '#ff5c72' : belfryPhase === 2 ? '#c69df0' : '#7cc7ff';
+    ctx.beginPath();
+    ctx.arc(0, 0, capR * 0.72, 0, Math.PI * 2);
+    ctx.strokeStyle = belfryPhase === 3 ? 'rgba(255, 92, 114, 0.7)' : 'rgba(214, 178, 110, 0.68)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    const pipOrbit = capR * 0.64;
+    for (let i = 0; i < pipTotal; i += 1) {
+      const a = -Math.PI * 0.5 + (i * Math.PI * 2) / pipTotal;
+      const px = Math.cos(a) * pipOrbit;
+      const py = Math.sin(a) * pipOrbit;
+      const litPip = i < pipLit;
+      ctx.beginPath();
+      ctx.arc(px, py, litPip ? 1.7 : 1.25, 0, Math.PI * 2);
+      ctx.fillStyle = litPip ? pipColor : 'rgba(14, 16, 26, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = litPip ? '#fff6dc' : 'rgba(160, 172, 200, 0.35)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+
+    // Center clockwork axle jewel
+    const coreR = Math.max(2.3, capR * 0.28);
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fillStyle = lampPulse > 0.2 ? '#fff4d8' : '#d6b26e';
+    ctx.fill();
+    ctx.strokeStyle = '#141624';
     ctx.lineWidth = 0.85;
     ctx.stroke();
   } else {

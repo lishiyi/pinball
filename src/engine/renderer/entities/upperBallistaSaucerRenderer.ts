@@ -77,6 +77,21 @@ function getUpperGimmickPalette(tableNumber: TableNumber): UpperGimmickPalette {
       wellFloor: '#161213',
     };
   }
+  if (tableNumber === 5) {
+    // Table 5 (Shadow Belfry): Dark-moon obsidian silver + antique purple-gold
+    return {
+      dark: '#1d202e',
+      mid: '#626c84',
+      light: '#cfd6e6',
+      rim: '#0e1018',
+      accent: '#a879e6',
+      accentBright: '#d6b26e',
+      bowWood: '#34294a',
+      bowHighlight: '#d6b26e',
+      stringColor: '#e8eeff',
+      wellFloor: '#10121e',
+    };
+  }
   // Table 1: Antique bronze + forest vine wood
   return {
     dark: '#4a3119',

@@ -125,13 +125,13 @@ export function buildUpperBallista(tableNumber: TableNumber): UpperBallistaDef {
   if (tableNumber === 5) {
     return {
       id: 'upper-ballista',
-      pos: { x: 294, y: 822 },
-      captureRadius: 16.5,
-      sweepMinAngle: 2.55,
-      sweepMaxAngle: 3.68,
+      pos: { x: 32, y: 796 },
+      captureRadius: 15,
+      sweepMinAngle: -0.42,
+      sweepMaxAngle: 0.78,
       sweepSpeed: 1.95,
       launchSpeed: 930,
-      side: 'right',
+      side: 'left',
     };
   }
   return {

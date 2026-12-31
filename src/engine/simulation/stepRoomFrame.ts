@@ -219,8 +219,10 @@ export function stepRoomFrame(
     if (e.deck === 'upper') hasUpperAlivePre = true;
     else hasLowerAlivePre = true;
   }
-  const upperFastDrop = sim.waveTransitionTimer <= 0 && !hasUpperAlivePre && hasLowerAlivePre;
-  const lowerEmptyBoost = sim.waveTransitionTimer <= 0 && !hasLowerAlivePre && hasUpperAlivePre;
+  const upperFastDrop =
+    !sim.singleScreen && sim.waveTransitionTimer <= 0 && !hasUpperAlivePre && hasLowerAlivePre;
+  const lowerEmptyBoost =
+    !sim.singleScreen && sim.waveTransitionTimer <= 0 && !hasLowerAlivePre && hasUpperAlivePre;
   sim.world.upperFastDropActive = upperFastDrop;
   sim.world.lowerEmptyBoostActive = lowerEmptyBoost;
   sim.lowerLaunchDiverter.active = upperFastDrop;
@@ -241,9 +243,7 @@ export function stepRoomFrame(
     );
   }
   if (sim.upperBallista) {
-    sim.upperBallista.sleeping = sim.singleScreen
-      ? Boolean(sim.belfryBoss && sim.belfryBoss.phase < 2)
-      : !hasUpperAlivePre;
+    sim.upperBallista.sleeping = sim.singleScreen ? false : !hasUpperAlivePre;
   }
   if (sim.upperSaucer) {
     sim.upperSaucer.fastDropMode = upperFastDrop;
@@ -297,17 +297,35 @@ export function stepRoomFrame(
     steps = advancePhysicsFrame(
       sim.world,
       rawFrameDt,
-      () =>
-        sim.autoFlipperBot
-          ? computeAutoFlipperInput(
-              sim.world,
-              sim.botProfile,
-              sim.combatRng,
-              sim,
-              SUB_DT,
-              sim.enemies,
-            )
-          : manualInput,
+      () => {
+        if (!sim.autoFlipperBot) return manualInput;
+        let bonusTargets:
+          | { readonly x: number; readonly y: number; readonly priority: number }[]
+          | undefined;
+        if (sim.singleScreen && (sim.curseTiles.length > 0 || sim.dungeonChest)) {
+          bonusTargets = [];
+          for (let ci = 0; ci < sim.curseTiles.length; ci += 1) {
+            const c = sim.curseTiles[ci]!;
+            if (!c.dispelled) bonusTargets.push({ x: c.x, y: c.y, priority: 0.72 });
+          }
+          if (sim.dungeonChest && sim.dungeonChest.locks > 0) {
+            bonusTargets.push({
+              x: sim.dungeonChest.x,
+              y: sim.dungeonChest.y,
+              priority: 0.35,
+            });
+          }
+        }
+        return computeAutoFlipperInput(
+          sim.world,
+          sim.botProfile,
+          sim.combatRng,
+          sim,
+          SUB_DT,
+          sim.enemies,
+          bonusTargets,
+        );
+      },
       sim.eventBus,
       {
         onSubstepForce: (ball, subDt) => {
@@ -626,8 +644,15 @@ export function stepRoomFrame(
   if (sim.ballEnchantTimer > 0) {
     sim.ballEnchantTimer = Math.max(0, sim.ballEnchantTimer - simDt);
     if (sim.ballEnchantTimer === 0) {
+      const prevKind = sim.ballEnchantKind;
       sim.ballEnchantKind = null;
       sim.world.enemyExtraHitRadius = 0;
+      if (sim.tableNumber === 5 && prevKind === 'chrono-stasis') {
+        for (let i = 0; i < sim.dropTargets.length; i += 1) {
+          const t = sim.dropTargets[i]!;
+          if (t.bank === 'right') t.resetLit();
+        }
+      }
     }
   }
 

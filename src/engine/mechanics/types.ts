@@ -113,6 +113,7 @@ export interface MechanicVisualState {
   readonly outerRadius?: number;
   readonly phase?: 'charging' | 'erupting';
   readonly phaseProgress?: number;
+  readonly dropped?: boolean;
 }
 
 export type MechanicFactory<TConfig = unknown> = (config: TConfig) => TableMechanic;

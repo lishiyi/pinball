@@ -13,9 +13,18 @@ import {
 } from '../data/encounters';
 import { spawnExtraBall } from '../engine/physics';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from '../engine/simulation/combatSkills';
+import { handleTableColliderHit } from '../engine/simulation/tableColliderHandlers';
 import {
+  BELFRY_BUMPER_RESONANCE_ATK_MULT,
+  BELFRY_BUMPER_RESONANCE_BOSS_STAGGER,
+  BELFRY_BUMPER_RESONANCE_HITS_NORMAL,
+  BELFRY_BUMPER_RESONANCE_HITS_P3,
+  BELFRY_CHEST_COINS,
+  BELFRY_CHEST_DIRECT_BUFF_SECONDS,
   BELFRY_CHRONO_STASIS_CHARGE_MULT,
   BELFRY_CHRONO_STASIS_DURATION,
+  BELFRY_DROP_OVERFLOW_COINS,
+  BELFRY_MAX_TOTAL_BALLS,
   BELFRY_P1_ONE_ANCHOR_DR,
   BELFRY_P1_RESONANCE_SECONDS,
   BELFRY_P1_TWO_ANCHOR_DR,
@@ -25,14 +34,20 @@ import {
   BELFRY_P3_WEAKPOINT_CRIT_MULT,
   BELFRY_P3_WEAKPOINT_SECONDS,
   BELFRY_PHASE_INVULN_SECONDS,
+  BELFRY_ROLLOVER_ALL_LIT_COINS,
+  BELFRY_ROLLOVER_ALL_LIT_STAGGER,
   BELFRY_WEAKPOINT_POS,
+  countGhostBalls,
   countRealPrimaryBalls,
   createTableSimulation,
   getRoomHudSnapshot,
   getTableEnchantKind,
+  handleBelfryBumperHit,
   handleBelfryWeakpointSensorHit,
+  spawnSealedDungeonChest,
   stepRoomFrame,
   tryTriggerBelfryP3DualBall,
+  unsealDungeonChest,
 } from '../engine/tableSimulation';
 import {
   BALLISTA_GLOBAL_COOLDOWN_SECONDS,
@@ -64,8 +79,8 @@ function makeTable5Sim(seed = 5050) {
   });
 }
 
-describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P3 Permanent Dual-Ball', () => {
-  it('enables singleScreen mode, locks camera at y=640, and strips all twin-deck clutter', () => {
+describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfield & P3 Permanent Dual-Ball', () => {
+  it('enables singleScreen mode, locks camera at y=640, and equips all 10 high-density midfield mechanisms', () => {
     expect(STANDARD_TABLE_COUNT).toBe(4);
     expect(TOTAL_TABLE_COUNT).toBe(5);
 
@@ -77,12 +92,20 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     expect(sim.layout.elevatedRamps?.length ?? 0).toBe(0);
     expect(sim.layout.lockVault).toBeUndefined();
     expect(sim.layout.diverter).toBeUndefined();
-    expect(sim.layout.upperSaucer).toBeUndefined();
     expect(sim.layout.campHole).toBeUndefined();
     expect(sim.layout.myceliumRing).toBeUndefined();
-    expect(sim.layout.bumpers.length).toBe(0);
     expect(sim.layout.flippers.upperLeft).toBeUndefined();
     expect(sim.layout.flippers.upperRight).toBeUndefined();
+
+    // High-density single-screen hardware present
+    expect(sim.rollovers.length).toBe(3);
+    expect(sim.spinners.length).toBe(2);
+    expect(sim.layout.bumpers.length).toBe(3);
+    expect(sim.pressurePlates.length).toBe(1);
+    expect(sim.layout.upperBallista?.side).toBe('left');
+    expect(sim.upperBallista?.sleeping).toBe(false);
+    expect(sim.layout.upperSaucer).toBeDefined();
+    expect(sim.layout.chestSafeSlots?.length).toBe(3);
 
     // Even if ball flies near top arch (y=685), camera stays locked at y=640
     sim.world.ball.inLaunchLane = false;
@@ -116,8 +139,8 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     expect(boss.radius).toBe(TABLE5_BOSS_RADIUS);
     expect(boss.maxHp).toBe(TABLE5_PHASE_MAX_HP[0]);
     expect(boss.attackDamage).toBe(10);
-    // Execution Ballista sleeps during Phase 1
-    expect(sim.upperBallista?.sleeping).toBe(true);
+    // Left-wall Execution Ballista is active immediately from Phase 1
+    expect(sim.upperBallista?.sleeping).toBe(false);
 
     // Massive hit in P1 shatters bar 1 with ZERO overflow carry into bar 2
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
@@ -130,7 +153,6 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     expect(sim.belfryBoss!.phaseInvulnTimer).toBeCloseTo(BELFRY_PHASE_INVULN_SECONDS, 2);
     expect(sim.belfryBoss!.phaseRefillProgress).toBe(0);
     expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_anchor')).toBe(false);
-    // Execution Ballista awakens on entering Phase 2
     expect(sim.upperBallista?.sleeping).toBe(false);
 
     // Damage during 1.2s phase invuln is ignored
@@ -162,19 +184,19 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     expect(sim.status).toBe('victory');
   });
 
-  it('applies P1 dual shield tower DR ladder (40% -> 20% -> 0%) and triggers 10s Armor-Break Resonance', () => {
+  it('applies P1 dual shield tower DR ladder (35% -> 18% -> 0%), triggers 10s Armor-Break Resonance & drops Echo Bumper', () => {
     const sim = makeTable5Sim(5102);
     const boss = sim.enemies.find((e) => e.isBoss)!;
     const anchors = sim.enemies.filter((e) => e.creatureId === 'summon_belfry_anchor');
     expect(anchors).toHaveLength(2);
     expect(anchors[0]!.maxHp).toBe(TABLE5_P1_ANCHOR_HP);
 
-    // 2 shield towers alive -> 40% DR
+    // 2 shield towers alive -> 35% DR
     const hp0 = boss.hp;
     applyEnemyDamage(sim, boss, 200, false, 'ballDirect');
     expect(hp0 - boss.hp).toBe(Math.round(200 * (1 - BELFRY_P1_TWO_ANCHOR_DR)));
 
-    // Shatter 1st shield tower -> 20% DR
+    // Shatter 1st shield tower -> 18% DR + Echo Bumper dropped
     applyEnemyDamage(sim, anchors[0]!, anchors[0]!.maxHp + 100, false, 'ballDirect');
     expect(anchors[0]!.alive).toBe(false);
     expect(sim.belfryBoss!.armorBreakResonanceTimer).toBe(0);
@@ -183,40 +205,27 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     applyEnemyDamage(sim, boss, 200, false, 'ballDirect');
     expect(hp1 - boss.hp).toBe(Math.round(200 * (1 - BELFRY_P1_ONE_ANCHOR_DR)));
 
-    // Shatter 2nd shield tower -> 10.0s Armor-Break Resonance (0% DR)
+    // Shatter 2nd shield tower -> 10.0s Armor-Break Resonance (0% DR) & Echo Bumper present (<= 2 cap)
     applyEnemyDamage(sim, anchors[1]!, anchors[1]!.maxHp + 100, false, 'ballDirect');
     expect(anchors[1]!.alive).toBe(false);
     expect(sim.belfryBoss!.armorBreakResonanceTimer).toBeCloseTo(BELFRY_P1_RESONANCE_SECONDS, 2);
+    expect(sim.echoBumpers.length).toBeGreaterThanOrEqual(1);
+    expect(sim.echoBumpers.length).toBeLessThanOrEqual(2);
 
     const hp2 = boss.hp;
     applyEnemyDamage(sim, boss, 200, false, 'ballDirect');
     expect(hp2 - boss.hp).toBe(200);
   });
 
-  it('activates P2 dual shadow gear tangential vortex fields and Execution Ballista (1.8s timeout & 10s cooldown)', () => {
+  it('activates left Sweeping Ballista from P1 (1.8s timeout & 10s cooldown), right Clockwork Saucer, and P2 Dual Shadow Gears', () => {
     const sim = makeTable5Sim(5103);
     const boss = sim.enemies.find((e) => e.isBoss)!;
 
-    // Advance cleanly to Phase 2
-    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
-    sim.belfryBoss!.phaseInvulnTimer = 0;
-    expect(sim.belfryBoss!.phase).toBe(2);
+    // P1: Left Sweeping Ballista is active immediately at (32, 796), auto-fires at 1.8s, enters 10s CD
     expect(sim.upperBallista?.sleeping).toBe(false);
-    expect(BELFRY_P2_CURSE_DISPEL_STAGGER).toBe(0.25);
-
-    // Ball placed inside left gear vortex field (122, 955, dir=-1) receives tangential deflection
     const ball = sim.world.ball;
     ball.inLaunchLane = false;
     ball.atPlungerRest = false;
-    ball.x = 122 + 20;
-    ball.y = 955;
-    ball.vx = 0;
-    ball.vy = 0;
-    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
-    // Counter-clockwise at (+20, 0) pushes vy negative (with small gravity offset, vy < gravity*dt)
-    expect(Math.abs(ball.vx) + Math.abs(ball.vy)).toBeGreaterThan(0);
-
-    // Execution Ballista captures playfield ball at (300, 812), auto-fires at 1.8s timeout, then enters 10s CD
     const bDef = sim.layout.upperBallista!;
     ball.x = bDef.pos.x;
     ball.y = bDef.pos.y;
@@ -226,7 +235,6 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
     expect(sim.upperBallista!.capturedBallId).toBe(ball.id);
 
-    // Step past 1.8s timeout with idle input -> auto-fires & enters 10s global cooldown
     const frames = Math.ceil((BALLISTA_MAX_AIM_SECONDS + 0.15) * 60);
     for (let f = 0; f < frames; f += 1) {
       stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
@@ -237,6 +245,39 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     expect(sim.upperBallista!.globalCooldown).toBeGreaterThan(
       BALLISTA_GLOBAL_COOLDOWN_SECONDS - 0.5,
     );
+
+    // P1: Right Clockwork Saucer captures ball for 0.38s, fires 2 tableMechanic arcs & spawns 2 PickupMotes
+    const sDef = sim.layout.upperSaucer!;
+    const mechBefore = sim.damageBySource.tableMechanic;
+    const motesBefore = sim.pickupMotes.length;
+    ball.x = sDef.pos.x;
+    ball.y = sDef.pos.y;
+    ball.vx = 0;
+    ball.vy = 0;
+    ball.saucerCooldown = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.upperSaucer!.capturedBallId).toBe(ball.id);
+    for (let f = 0; f < 35; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      if (sim.upperSaucer!.triggerCount > 0) break;
+    }
+    expect(sim.upperSaucer!.triggerCount).toBe(1);
+    expect(sim.damageBySource.tableMechanic).toBeGreaterThan(mechBefore);
+    expect(sim.pickupMotes.length).toBeGreaterThanOrEqual(motesBefore + 2);
+
+    // Advance cleanly to Phase 2 -> Dual Shadow Gears tangential vortex active
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    expect(sim.belfryBoss!.phase).toBe(2);
+    expect(BELFRY_P2_CURSE_DISPEL_STAGGER).toBe(0.25);
+
+    const gear = sim.layout.belfryGears![0]!;
+    ball.x = gear.x + 20;
+    ball.y = gear.y;
+    ball.vx = 0;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(Math.abs(ball.vx) + Math.abs(ball.vy)).toBeGreaterThan(0);
   });
 
   it('releases permanent coexisting real 2nd ball on P3 interrupt/breach (cap 2), with 0-HP drain on 1st drop & -10 HP on last drop', () => {
@@ -448,5 +489,250 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P
     });
     expect(finalized.runCompleted).toBe(true);
     expect(finalized.save.activeRun).toBeNull();
+  });
+
+  it('triggers 3-bumper Clockwork Resonance every 5 hits in P1/P2 and every 4 hits + Red Moon bolt in P3', () => {
+    const sim = makeTable5Sim(5107);
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+    const bLeft = sim.layout.bumpers[0]!;
+    boss.chargeProgress = 0.5;
+    const mechBefore = sim.damageBySource.tableMechanic;
+
+    for (let i = 0; i < BELFRY_BUMPER_RESONANCE_HITS_NORMAL - 1; i += 1) {
+      expect(handleBelfryBumperHit(sim, bLeft.x, bLeft.y)).toBe(false);
+    }
+    expect(sim.belfryBoss!.bumperResonanceHits).toBe(BELFRY_BUMPER_RESONANCE_HITS_NORMAL - 1);
+
+    // 5th hit triggers 120u wave (0.85x baseAtk tableMechanic) & shaves Boss charge by 0.12
+    expect(handleBelfryBumperHit(sim, bLeft.x, bLeft.y)).toBe(true);
+    expect(sim.belfryBoss!.bumperResonanceHits).toBe(0);
+    expect(sim.belfryBoss!.bumperResonanceTriggers).toBe(1);
+    expect(boss.chargeProgress).toBeCloseTo(0.5 - BELFRY_BUMPER_RESONANCE_BOSS_STAGGER, 2);
+    expect(sim.damageBySource.tableMechanic - mechBefore).toBeGreaterThanOrEqual(
+      Math.round(sim.baseAtk * BELFRY_BUMPER_RESONANCE_ATK_MULT * 0.5),
+    );
+
+    // Phase 3 drops resonance threshold to 4 hits and launches extra curved Red Moon bolt to Boss
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    expect(sim.belfryBoss!.phase).toBe(3);
+
+    const p3MechBefore = sim.damageBySource.tableMechanic;
+    const p3ArcsBefore = sim.arcProjectiles.length;
+    for (let i = 0; i < BELFRY_BUMPER_RESONANCE_HITS_P3 - 1; i += 1) {
+      expect(handleBelfryBumperHit(sim, bLeft.x, bLeft.y)).toBe(false);
+    }
+    expect(handleBelfryBumperHit(sim, bLeft.x, bLeft.y)).toBe(true);
+    expect(sim.arcProjectiles.length).toBeGreaterThan(p3ArcsBefore);
+    expect(sim.damageBySource.tableMechanic).toBeGreaterThan(p3MechBefore);
+  });
+
+  it('triggers Clockwork Rescue on left 3 physical drop targets and 8s Chrono-Stasis on right 3 standup targets (auto-extinguishing after 8s)', () => {
+    const sim = makeTable5Sim(5108);
+    const leftTargets = sim.dropTargets.filter((t) => t.bank === 'left');
+    const rightTargets = sim.dropTargets.filter((t) => t.bank === 'right');
+    expect(leftTargets).toHaveLength(3);
+    expect(rightTargets).toHaveLength(3);
+
+    // Put main ball on playfield & unarm left kickback to verify relight
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = 166;
+    sim.world.ball.y = 950;
+    sim.kickbacks[0]!.state.armed = false;
+    sim.kickbacks[0]!.state.relightCooldown = 0;
+    sim.guardPost!.update(99);
+    expect(sim.guardPost!.isActive()).toBe(false);
+
+    // Hit all 3 left physical drop targets
+    for (let i = 0; i < leftTargets.length; i += 1) {
+      const t = leftTargets[i]!;
+      const col = t.getColliders()[0]!;
+      const triggered = t.onBallInteract({
+        colliderId: col.id,
+        ballId: sim.world.ball.id,
+        ballX: sim.world.ball.x,
+        ballY: sim.world.ball.y,
+        impactSpeed: 400,
+        normalX: 1,
+        normalY: 0,
+      });
+      expect(triggered).toBe(true);
+      if (i < 2) {
+        expect(col.active).toBe(false); // physically dropped
+      }
+      handleTableColliderHit({
+        sim,
+        collider: col,
+        impactSpeed: 400,
+        nx: 1,
+        ny: 0,
+        hitBall: sim.world.ball,
+        hitDeck: 'lower',
+        mech: t,
+        triggered,
+        wasRolloverLit: false,
+        wasTargetLit: false,
+        preTargetMech: t,
+      });
+    }
+
+    // All 3 dropped -> 9s guard post raised, kickback relit, 10s ghost ball spawned, targets re-raised
+    expect(sim.guardPost!.isActive()).toBe(true);
+    expect(sim.kickbacks[0]!.state.armed).toBe(true);
+    expect(countGhostBalls(sim)).toBe(1);
+    expect(sim.world.balls.length).toBe(2);
+    expect(leftTargets.every((t) => !t.isLit() && t.getColliders()[0]!.active)).toBe(true);
+
+    // Trigger left drop bank again while ghost ball is active -> overflow fallback (+8 coins + 3s buff, ghost stays <= 1)
+    const coinsBefore = sim.coinBySource.mechanic;
+    for (const t of leftTargets) {
+      t.update(0.3);
+      const col = t.getColliders()[0]!;
+      const triggered = t.onBallInteract({
+        colliderId: col.id,
+        ballId: sim.world.ball.id,
+        ballX: sim.world.ball.x,
+        ballY: sim.world.ball.y,
+        impactSpeed: 400,
+        normalX: 1,
+        normalY: 0,
+      });
+      expect(triggered).toBe(true);
+      handleTableColliderHit({
+        sim,
+        collider: col,
+        impactSpeed: 400,
+        nx: 1,
+        ny: 0,
+        hitBall: sim.world.ball,
+        hitDeck: 'lower',
+        mech: t,
+        triggered,
+        wasRolloverLit: false,
+        wasTargetLit: false,
+        preTargetMech: t,
+      });
+    }
+    expect(countGhostBalls(sim)).toBe(1);
+    expect(sim.coinBySource.mechanic - coinsBefore).toBe(BELFRY_DROP_OVERFLOW_COINS);
+    expect(sim.belfryBoss!.clockworkDirectBuffTimer).toBeGreaterThan(0);
+
+    // Right 3 Chrono Standup Targets -> all 3 lit activates 8s Chrono-Stasis and auto-extinguishes when timer ends
+    for (const t of rightTargets) {
+      const col = t.getColliders()[0]!;
+      const triggered = t.onBallInteract({
+        colliderId: col.id,
+        ballId: sim.world.ball.id,
+        ballX: sim.world.ball.x,
+        ballY: sim.world.ball.y,
+        impactSpeed: 400,
+        normalX: -1,
+        normalY: 0,
+      });
+      handleTableColliderHit({
+        sim,
+        collider: col,
+        impactSpeed: 400,
+        nx: -1,
+        ny: 0,
+        hitBall: sim.world.ball,
+        hitDeck: 'lower',
+        mech: t,
+        triggered,
+        wasRolloverLit: false,
+        wasTargetLit: false,
+        preTargetMech: t,
+      });
+    }
+    expect(sim.ballEnchantKind).toBe('chrono-stasis');
+    expect(sim.ballEnchantTimer).toBeCloseTo(BELFRY_CHRONO_STASIS_DURATION, 2);
+    expect(rightTargets.every((t) => t.isLit())).toBe(true);
+
+    // Expire Chrono-Stasis -> right standups automatically extinguish for next cycle
+    sim.ballEnchantTimer = 0.01;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.ballEnchantTimer).toBe(0);
+    expect(rightTargets.every((t) => !t.isLit())).toBe(true);
+  });
+
+  it('enforces Clockwork Chest anti-ball-overlap spawning, unseal rewards, <=3 global ball cap with P3 dual-ball, and top 3 rollover Boss stagger', () => {
+    const sim = makeTable5Sim(5109);
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+
+    // Anti-ball-overlap check: placing a ball on slot 0 forces chest onto an open slot
+    const slots = sim.layout.chestSafeSlots!;
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = slots[0]!.x;
+    sim.world.ball.y = slots[0]!.y;
+    const chest = spawnSealedDungeonChest(sim);
+    expect(chest).not.toBeNull();
+    expect(Math.hypot(chest!.x - sim.world.ball.x, chest!.y - sim.world.ball.y)).toBeGreaterThan(
+      sim.world.ball.radius + chest!.radius + 8,
+    );
+
+    // Advance to Phase 3 and spawn 2 permanent real balls
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    expect(tryTriggerBelfryP3DualBall(sim, 'interrupt')).toBe(true);
+    expect(countRealPrimaryBalls(sim)).toBe(2);
+
+    // Unseal Clockwork Chest -> +12 coins, 2 motes, 6s +20% direct buff, 10s ghost ball (total = 3 <= cap!)
+    const coinsBefore = sim.coinBySource.mechanic;
+    const motesBefore = sim.pickupMotes.length;
+    unsealDungeonChest(sim, chest!.x, chest!.y);
+    expect(sim.coinBySource.mechanic - coinsBefore).toBe(BELFRY_CHEST_COINS);
+    expect(sim.pickupMotes.length).toBeGreaterThanOrEqual(motesBefore + 2);
+    expect(sim.belfryBoss!.clockworkDirectBuffTimer).toBeCloseTo(
+      BELFRY_CHEST_DIRECT_BUFF_SECONDS,
+      2,
+    );
+    expect(sim.world.balls.length).toBe(BELFRY_MAX_TOTAL_BALLS);
+    expect(countRealPrimaryBalls(sim)).toBe(2);
+    expect(countGhostBalls(sim)).toBe(1);
+
+    // Another unseal while at 3 balls NEVER exceeds 3 balls
+    unsealDungeonChest(sim, slots[1]!.x, slots[1]!.y);
+    expect(sim.world.balls.length).toBeLessThanOrEqual(BELFRY_MAX_TOTAL_BALLS);
+
+    // Top 3 clock rollovers all-lit -> shaves Boss 0.15 charge, +3 combo, +4 coins, resets lamps
+    boss.chargeProgress = 0.6;
+    const comboBefore = sim.combo;
+    const rollCoinsBefore = sim.coinBySource.mechanic;
+    for (const r of sim.rollovers) {
+      const col = r.getColliders()[0]!;
+      const triggered = r.onBallInteract({
+        colliderId: col.id,
+        ballId: sim.world.ball.id,
+        ballX: sim.world.ball.x,
+        ballY: sim.world.ball.y,
+        impactSpeed: 300,
+        normalX: 0,
+        normalY: 1,
+      });
+      handleTableColliderHit({
+        sim,
+        collider: col,
+        impactSpeed: 300,
+        nx: 0,
+        ny: 1,
+        hitBall: sim.world.ball,
+        hitDeck: 'lower',
+        mech: r,
+        triggered,
+        wasRolloverLit: false,
+        wasTargetLit: false,
+        preTargetMech: undefined,
+      });
+    }
+    expect(boss.chargeProgress).toBeCloseTo(0.6 - BELFRY_ROLLOVER_ALL_LIT_STAGGER, 2);
+    expect(sim.combo - comboBefore).toBeGreaterThanOrEqual(3);
+    expect(sim.coinBySource.mechanic - rollCoinsBefore).toBe(BELFRY_ROLLOVER_ALL_LIT_COINS);
+    expect(sim.rollovers.every((r) => !r.isLit())).toBe(true);
   });
 });

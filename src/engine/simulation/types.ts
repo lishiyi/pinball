@@ -464,6 +464,16 @@ export interface BelfryBossState {
   p3DualBallTriggered: boolean;
   p3DualBallTriggerCount: number;
   p3RedMoonBuffTimer: number;
+  bumperResonanceHits: number;
+  bumperResonanceTriggers: number;
+  clockworkDirectBuffTimer: number;
+  chestRespawnTimer: number;
+  p2GuardSpawnTimer: number;
+  p2GuardSideToggle: 0 | 1;
+  dropBankClears: number;
+  standupBankClears: number;
+  chestUnseals: number;
+  rolloverClears: number;
   spawnCounter: number;
 }
 

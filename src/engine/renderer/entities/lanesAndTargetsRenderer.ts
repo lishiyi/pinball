@@ -240,49 +240,73 @@ export function renderDropTarget(
 
   ctx.save();
 
-  // 1. Contact shadow behind standup target block
-  ctx.strokeStyle = SHADOW_COLOR;
-  ctx.lineWidth = 7.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(p0.x + SHADOW_OFFSET_X * 0.8, p0.y + SHADOW_OFFSET_Y * 0.8);
-  ctx.lineTo(p1.x + SHADOW_OFFSET_X * 0.8, p1.y + SHADOW_OFFSET_Y * 0.8);
-  ctx.stroke();
+  // 1. Contact shadow behind standup target block (sunken targets cast minimal recess shadow)
+  if (!visual.dropped) {
+    ctx.strokeStyle = SHADOW_COLOR;
+    ctx.lineWidth = 7.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p0.x + SHADOW_OFFSET_X * 0.8, p0.y + SHADOW_OFFSET_Y * 0.8);
+    ctx.lineTo(p1.x + SHADOW_OFFSET_X * 0.8, p1.y + SHADOW_OFFSET_Y * 0.8);
+    ctx.stroke();
 
-  // 2. Rear metallic mounting bracket seated behind target
-  ctx.strokeStyle = theme.metalDark;
-  ctx.lineWidth = 4.6;
-  ctx.beginPath();
-  ctx.moveTo(p0.x - nx * 2.8, p0.y - ny * 2.8);
-  ctx.lineTo(p1.x - nx * 2.8, p1.y - ny * 2.8);
-  ctx.stroke();
+    // 2. Rear metallic mounting bracket seated behind target
+    ctx.strokeStyle = theme.metalDark;
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.moveTo(p0.x - nx * 2.8, p0.y - ny * 2.8);
+    ctx.lineTo(p1.x - nx * 2.8, p1.y - ny * 2.8);
+    ctx.stroke();
+  }
 
-  // 3. 3D Dual-Tone Standup Target Block (dark bevel frame + bright top face + front strike face)
+  // 3. 3D Dual-Tone Target Block (or sunken floor slot when physically dropped)
   ctx.save();
   ctx.translate(mx, my);
   ctx.rotate(angle);
   const halfLen = len * 0.5;
   const frontSign = -Math.sin(angle) * nx + Math.cos(angle) * ny >= 0 ? 1 : -1;
 
-  // Outer housing casing
-  ctx.fillStyle = tableNumber === 4 ? '#14161b' : '#181122';
-  ctx.beginPath();
-  ctx.roundRect(-halfLen - 1, -4.0, len + 2, 8.0, 2.2);
-  ctx.fill();
+  if (visual.dropped) {
+    // Sunken recessed drop-target floor slot with illuminated metallic trim
+    ctx.fillStyle = '#0c0d14';
+    ctx.beginPath();
+    ctx.roundRect(-halfLen - 1, -2.8, len + 2, 5.6, 1.8);
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(litColor, 0.72);
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    ctx.fillStyle = hexToRgba(theme.accentBright, 0.65);
+    ctx.fillRect(-halfLen + 2, -0.8, len - 4, 1.6);
+  } else {
+    // Outer housing casing
+    ctx.fillStyle = tableNumber === 4 ? '#14161b' : tableNumber === 5 ? '#121420' : '#181122';
+    ctx.beginPath();
+    ctx.roundRect(-halfLen - 1, -4.0, len + 2, 8.0, 2.2);
+    ctx.fill();
 
-  // Top bevel face (brighter lit face)
-  const faceColor = visual.lit ? litColor : guidePulse > 0.5 ? '#fff2c2' : '#ffbe55';
-  const topColor = visual.lit ? theme.accentBright : '#fff4d1';
-  ctx.fillStyle = topColor;
-  ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -2.8 : 0.2, len - 1, 2.6);
+    // Top bevel face (brighter lit face)
+    const isT5 = tableNumber === 5;
+    const faceColor = visual.lit
+      ? litColor
+      : guidePulse > 0.5
+        ? '#fff2c2'
+        : isT5
+          ? visual.bank === 'left'
+            ? '#9aa8c7'
+            : '#c69df0'
+          : '#ffbe55';
+    const topColor = visual.lit ? theme.accentBright : isT5 ? '#e4eaf8' : '#fff4d1';
+    ctx.fillStyle = topColor;
+    ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -2.8 : 0.2, len - 1, 2.6);
 
-  // Front strike face (saturated primary color)
-  ctx.fillStyle = faceColor;
-  ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -0.2 : -2.8, len - 1, 3.0);
+    // Front strike face (saturated primary color)
+    ctx.fillStyle = faceColor;
+    ctx.fillRect(-halfLen + 0.5, frontSign > 0 ? -0.2 : -2.8, len - 1, 3.0);
 
-  // Crisp metallic center clip rivet on top of target (antique bronze on Table 4)
-  ctx.fillStyle = tableNumber === 4 ? rivet.light : 'rgba(255, 255, 255, 0.72)';
-  ctx.fillRect(-2, -1.0, 4, 2.0);
+    // Crisp metallic center clip rivet on top of target
+    ctx.fillStyle = tableNumber === 4 || isT5 ? rivet.light : 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(-2, -1.0, 4, 2.0);
+  }
   ctx.restore();
 
   // 4. Flush embedded LED indicator jewel on the playfield directly in front of the target
@@ -292,7 +316,7 @@ export function renderDropTarget(
     x: ledX,
     y: ledY,
     radius: 3.4,
-    color: visual.lit || ledIntensity > 0.35 ? litColor : '#ffbe55',
+    color: visual.lit || ledIntensity > 0.35 ? litColor : tableNumber === 5 ? '#d6b26e' : '#ffbe55',
     lit: visual.lit || guidePulse > 0.45,
     intensity: ledIntensity,
     shape: 'diamond',

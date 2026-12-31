@@ -766,21 +766,28 @@ export class HudEffectsRenderer {
       }
       case 'mycelium-burst': {
         const isRuneResonance = event.targetId === 'rune-resonance';
+        const isBelfryBumperResonance = event.targetId === 'belfry-bumper-resonance';
         const isUpwardBoost = event.targetId === 'upward-boost' || event.secondaryValue === 2;
-        const color = isRuneResonance
-          ? '#d9a7ff'
-          : tableNumber === 2
-            ? '#6ec8ff'
-            : tableNumber === 3
-              ? '#c490ff'
-              : tableNumber === 4
-                ? '#ff8c2e'
-                : '#5bd1a4';
+        const color = isBelfryBumperResonance
+          ? '#d6b26e'
+          : isRuneResonance
+            ? '#d9a7ff'
+            : tableNumber === 2
+              ? '#6ec8ff'
+              : tableNumber === 3
+                ? '#c490ff'
+                : tableNumber === 4
+                  ? '#ff8c2e'
+                  : tableNumber === 5
+                    ? '#a879e6'
+                    : '#5bd1a4';
         this.spawnBurst(event.x, event.y, 16, color, 210);
         this.spawnRing(event.x, event.y, 14, 56, color, 0.36, 3.2);
         const dmgVal = Math.round(event.value);
         let text: string;
-        if (isUpwardBoost) {
+        if (isBelfryBumperResonance) {
+          text = event.secondaryValue > 0 ? `🕰️ 钟铃共振 -${dmgVal}` : '🕰️ 钟铃共振！';
+        } else if (isUpwardBoost) {
           text = tableNumber === 4 ? '🔥 风箱鼓风！' : `⬆️ 上攻充能助推 +${dmgVal}能！`;
         } else if (isRuneResonance) {
           text =

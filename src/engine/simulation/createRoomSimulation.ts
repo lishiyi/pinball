@@ -452,8 +452,8 @@ export function createRoomSimulation(
 
   const singleScreen = Boolean(layout.singleScreen);
   if (isSecretFinal && world.upperBallistaState) {
-    // Phase I sleeps the Execution Ballista; it awakens on entering Phase II
-    world.upperBallistaState.sleeping = true;
+    // Table 5 Execution Ballista stays active across all 3 phases (1.8s timeout & 10s cooldown)
+    world.upperBallistaState.sleeping = false;
   }
 
   const cameraMode: CameraMode = options?.cameraMode ?? 'discrete-640';
@@ -595,7 +595,7 @@ export function createRoomSimulation(
     divertedStrikeBoost: 0,
     masterMatrix: createMasterMatrixState(),
     dungeonChest: null,
-    dungeonChestSpawnedThisStage: false,
+    dungeonChestSpawnedThisStage: isSecretFinal,
     dungeonChestSpawnDelay: 3.0,
     dungeonChestCounter: 0,
     captureWindow: createInitialCaptureWindow(),

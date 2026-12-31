@@ -2,7 +2,10 @@ import { HP_PER_HALF_HEART, roundToHalfHeart } from '../../data/biomes';
 import {
   TABLE5_P1_ANCHOR_HP,
   TABLE5_P1_ANCHOR_LEFT_POS,
+  TABLE5_P1_ANCHOR_RADIUS,
   TABLE5_P1_ANCHOR_RIGHT_POS,
+  TABLE5_P2_GUARD_HP,
+  TABLE5_P2_GUARD_RADIUS,
   TABLE5_PHASE_MAX_HP,
 } from '../../data/encounters';
 import type { CircleCollider } from '../mechanics/types';
@@ -13,10 +16,12 @@ import {
   addSimCoins,
   addTableRankEnergy,
   recomputeSquadStats,
+  spawnArcProjectile,
   spawnResonanceWave,
 } from './coreHelpers';
 import { buildEnemyFromStageSpawn } from './createRoomSimulation';
-import { clearCurseTiles, removeDynamicCollider } from './dungeonObjects';
+import { clearCurseTiles, removeDynamicCollider, spawnSealedDungeonChest } from './dungeonObjects';
+import { spawnEchoBumperWithMotes } from './echoAndShots';
 import type { BelfryBossState, RoomSimulation, SimEnemy } from './types';
 import { pushBallsOutOfSpawnedEnemies } from './waveLifecycle';
 
@@ -24,16 +29,18 @@ export const BELFRY_PHASE_MAX_HP: readonly [number, number, number] = TABLE5_PHA
 export const BELFRY_PHASE_INVULN_SECONDS = 1.2;
 export const BELFRY_GHOST_HP_CATCHUP_SECONDS = 0.35;
 
-export const BELFRY_P1_CHARGE_SECONDS = 9.8;
-export const BELFRY_P1_TWO_ANCHOR_DR = 0.4;
-export const BELFRY_P1_ONE_ANCHOR_DR = 0.2;
+export const BELFRY_P1_CHARGE_SECONDS = 10.5;
+export const BELFRY_P1_TWO_ANCHOR_DR = 0.35;
+export const BELFRY_P1_ONE_ANCHOR_DR = 0.18;
 export const BELFRY_P1_RESONANCE_SECONDS = 10.0;
 export const BELFRY_P1_RESONANCE_DIRECT_BONUS = 0.25;
 
-export const BELFRY_P2_CHARGE_SECONDS = 8.8;
+export const BELFRY_P2_CHARGE_SECONDS = 9.6;
 export const BELFRY_P2_CURSE_DISPEL_STAGGER = 0.25;
+export const BELFRY_P2_GUARD_INITIAL_DELAY = 6.0;
+export const BELFRY_P2_GUARD_RESPAWN_SECONDS = 18.0;
 
-export const BELFRY_P3_CHARGE_SECONDS = 8.0;
+export const BELFRY_P3_CHARGE_SECONDS = 8.8;
 export const BELFRY_P3_ATTACK_DAMAGE = 15;
 export const BELFRY_P3_WEAKPOINT_SECONDS = 5.0;
 export const BELFRY_P3_WEAKPOINT_CRIT_MULT = 3.2;
@@ -48,8 +55,29 @@ export const BELFRY_CHRONO_STASIS_WAVE_HITS = 3;
 export const BELFRY_CHRONO_STASIS_WAVE_RADIUS = 115;
 export const BELFRY_CHRONO_STASIS_WAVE_ATK_MULT = 1.4;
 
-export const BELFRY_WEAKPOINT_POS = { x: 166, y: 722 } as const;
-export const BELFRY_WEAKPOINT_RADIUS = 20;
+export const BELFRY_BUMPER_RESONANCE_HITS_NORMAL = 5;
+export const BELFRY_BUMPER_RESONANCE_HITS_P3 = 4;
+export const BELFRY_BUMPER_RESONANCE_RADIUS = 120;
+export const BELFRY_BUMPER_RESONANCE_ATK_MULT = 0.85;
+export const BELFRY_BUMPER_RESONANCE_BOSS_STAGGER = 0.12;
+export const BELFRY_P3_BUMPER_MOON_BOLT_MULT = 0.45;
+
+export const BELFRY_CHEST_INITIAL_DELAY = 10.0;
+export const BELFRY_CHEST_RESPAWN_SECONDS = 26.0;
+export const BELFRY_CHEST_COINS = 12;
+export const BELFRY_CHEST_DIRECT_BUFF_SECONDS = 6.0;
+export const BELFRY_CLOCKWORK_DIRECT_BONUS = 0.2;
+export const BELFRY_GHOST_BALL_TTL = 10.0;
+export const BELFRY_MAX_TOTAL_BALLS = 3;
+export const BELFRY_MAX_GHOST_BALLS = 1;
+export const BELFRY_DROP_OVERFLOW_COINS = 8;
+export const BELFRY_DROP_OVERFLOW_BUFF_SECONDS = 3.0;
+export const BELFRY_ROLLOVER_ALL_LIT_STAGGER = 0.15;
+export const BELFRY_ROLLOVER_ALL_LIT_COINS = 4;
+export const BELFRY_PRESSURE_PLATE_ATK_MULT = 0.75;
+
+export const BELFRY_WEAKPOINT_POS = { x: 166, y: 748 } as const;
+export const BELFRY_WEAKPOINT_RADIUS = 16;
 export const BELFRY_WEAKPOINT_COLLIDER_ID = 'belfry-weakpoint-sensor';
 
 export function getBelfryPhaseMaxHp(phase: 1 | 2 | 3): number {
@@ -80,6 +108,16 @@ export function createInitialBelfryBossState(): BelfryBossState {
     p3DualBallTriggered: false,
     p3DualBallTriggerCount: 0,
     p3RedMoonBuffTimer: 0,
+    bumperResonanceHits: 0,
+    bumperResonanceTriggers: 0,
+    clockworkDirectBuffTimer: 0,
+    chestRespawnTimer: BELFRY_CHEST_INITIAL_DELAY,
+    p2GuardSpawnTimer: BELFRY_P2_GUARD_INITIAL_DELAY,
+    p2GuardSideToggle: 0,
+    dropBankClears: 0,
+    standupBankClears: 0,
+    chestUnseals: 0,
+    rolloverClears: 0,
     spawnCounter: 0,
   };
 }
@@ -108,6 +146,17 @@ export function countRealPrimaryBalls(sim: RoomSimulation): number {
   for (let i = 0; i < sim.world.balls.length; i += 1) {
     const b = sim.world.balls[i]!;
     if (!b.isGhost && !b.isWizardBall && b.respawnTimer <= 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function countGhostBalls(sim: RoomSimulation): number {
+  let count = 0;
+  for (let i = 0; i < sim.world.balls.length; i += 1) {
+    const b = sim.world.balls[i]!;
+    if (b.isGhost || b.isWizardBall) {
       count += 1;
     }
   }
@@ -203,8 +252,152 @@ function setExecutionBallistaAwake(sim: RoomSimulation, awake: boolean): void {
   }
 }
 
+export function trySpawnBelfryEchoBumper(
+  sim: RoomSimulation,
+  preferredX: number,
+  preferredY: number,
+): boolean {
+  if (sim.tableNumber !== 5 || sim.status !== 'playing') return false;
+  if (spawnEchoBumperWithMotes(sim, preferredX, preferredY, false)) {
+    return true;
+  }
+  const fallbacks: readonly { readonly x: number; readonly y: number }[] = [
+    { x: sim.layout.playfieldCenterX, y: 892 },
+    { x: 96, y: 1028 },
+    { x: 236, y: 1028 },
+  ];
+  for (let i = 0; i < fallbacks.length; i += 1) {
+    const pt = fallbacks[i]!;
+    if (spawnEchoBumperWithMotes(sim, pt.x, pt.y, false)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Enforces Table 5's 3 independent full-width Boss HP bars (2,200 / 2,200 / 2,000):
+ * Spawns a 10s temporary Clockwork Ghost Ball while strictly enforcing Table 5's
+ * <= 3 total balls and <= 1 ghost ball caps.
+ * When full and `grantFallbackOnFull` is true, awards +8 coins + 3s +20% ballDirect buff instead.
+ */
+export function spawnBelfryGhostBallOrFallback(
+  sim: RoomSimulation,
+  originX: number,
+  originY: number,
+  grantFallbackOnFull = true,
+): boolean {
+  const state = sim.belfryBoss;
+  if (!state || sim.status !== 'playing') return false;
+
+  const canSpawnGhost =
+    sim.world.balls.length < BELFRY_MAX_TOTAL_BALLS &&
+    countGhostBalls(sim) < BELFRY_MAX_GHOST_BALLS;
+
+  if (canSpawnGhost) {
+    const dir = originX < sim.layout.playfieldCenterX ? 1 : -1;
+    const spawnX = Math.max(
+      sim.layout.bounds.left + 26,
+      Math.min(sim.layout.launchLane.dividerX - 26, originX + dir * 16),
+    );
+    const spawnY = Math.max(sim.layout.bounds.top + 36, Math.min(1060, originY));
+    const vx = dir * (220 + sim.combatRng.next() * 90);
+    const vy = -(460 + sim.combatRng.next() * 110);
+    const spawned = spawnExtraBall(sim.world, spawnX, spawnY, vx, vy, 0, {
+      isGhost: true,
+      ghostTtl: BELFRY_GHOST_BALL_TTL,
+      maxBalls: BELFRY_MAX_TOTAL_BALLS,
+    });
+    if (spawned) {
+      spawnResonanceWave(sim, spawnX, spawnY, 64, '#a879e6', '#d6b26e', 0.34);
+      return true;
+    }
+  }
+
+  if (grantFallbackOnFull) {
+    addSimCoins(sim, BELFRY_DROP_OVERFLOW_COINS, 'mechanic');
+    state.clockworkDirectBuffTimer = Math.max(
+      state.clockworkDirectBuffTimer,
+      BELFRY_DROP_OVERFLOW_BUFF_SECONDS,
+    );
+  }
+  return false;
+}
+
+/**
+ * Table 5 Midfield 3-Bumper Clockwork Resonance:
+ * - Every 5 hits (4 hits in Phase 3 Crimson Frenzy), emits a 120u silver-purple (P3 crimson) wave
+ *   dealing Math.round(baseAtk * 0.85) (`tableMechanic`) to enemies in range & shaving Boss charge by 0.12.
+ * - In Phase 3, additionally launches 1 curved Red Moon bolt (`0.45x baseAtk`, `tableMechanic`) at Boss.
+ */
+export function handleBelfryBumperHit(sim: RoomSimulation, bx: number, by: number): boolean {
+  const state = sim.belfryBoss;
+  if (!state || sim.status !== 'playing') return false;
+
+  state.bumperResonanceHits += 1;
+  const threshold =
+    state.phase === 3 ? BELFRY_BUMPER_RESONANCE_HITS_P3 : BELFRY_BUMPER_RESONANCE_HITS_NORMAL;
+  if (state.bumperResonanceHits < threshold) {
+    return false;
+  }
+
+  state.bumperResonanceHits = 0;
+  state.bumperResonanceTriggers += 1;
+  const isP3 = state.phase === 3;
+  spawnResonanceWave(
+    sim,
+    bx,
+    by,
+    BELFRY_BUMPER_RESONANCE_RADIUS,
+    isP3 ? '#ff4d63' : '#a879e6',
+    isP3 ? '#ffd87a' : '#d6b26e',
+    0.4,
+  );
+
+  const waveDmg = Math.max(1, Math.round(sim.baseAtk * BELFRY_BUMPER_RESONANCE_ATK_MULT));
+  let hitCount = 0;
+  for (let i = 0; i < sim.enemies.length; i += 1) {
+    const e = sim.enemies[i]!;
+    if (!e.alive) continue;
+    const edgeDist = Math.hypot(e.x - bx, e.y - by) - e.radius;
+    if (edgeDist <= BELFRY_BUMPER_RESONANCE_RADIUS) {
+      hitCount += 1;
+      applyEnemyDamage(sim, e, waveDmg, false, 'tableMechanic');
+    }
+  }
+
+  const boss = findBelfryBoss(sim);
+  if (boss?.alive) {
+    boss.chargeProgress = Math.max(0, boss.chargeProgress - BELFRY_BUMPER_RESONANCE_BOSS_STAGGER);
+    if (hitCount === 0) {
+      hitCount = 1;
+      spawnArcProjectile(sim, bx, by, boss.x, boss.y, 'belfry-chime', 0.24);
+      applyEnemyDamage(sim, boss, waveDmg, false, 'tableMechanic');
+    }
+    if (isP3) {
+      const boltDmg = Math.max(1, Math.round(sim.baseAtk * BELFRY_P3_BUMPER_MOON_BOLT_MULT));
+      spawnArcProjectile(sim, bx, by, boss.x, boss.y, 'belfry-chime', 0.24);
+      applyEnemyDamage(sim, boss, boltDmg, false, 'tableMechanic');
+    }
+  }
+
+  // Reward active midfield bumper combos with center-lane Guard Post cover (9.0s)
+  if (sim.guardPost) {
+    sim.guardPost.activate(9.0);
+  }
+
+  sim.eventBus.push(
+    'mycelium-burst',
+    bx,
+    by,
+    waveDmg,
+    hitCount > 0 ? 1 : 0,
+    'belfry-bumper-resonance',
+  );
+  return true;
+}
+
+/**
+ * Enforces Table 5's 3 independent full-width Boss HP bars (2,600 / 2,800 / 2,600):
  * - Single-hit overflow damage NEVER penetrates into the next phase bar.
  * - When phase < 3 and current phaseHp reaches 0, runs the 1.2s bar-shatter + refill ritual,
  *   shockwave-clears previous phase entities/curses, morphs the single-screen arena, and advances phase.
@@ -253,9 +446,9 @@ export function applyBelfryBossPhaseTransitions(sim: RoomSimulation, boss: SimEn
       recomputeSquadStats(sim);
     }
 
-    // Bar-break safety ceremony: 1❤ (+10 HP, 5-HP atomic, matching T1-T4 wave-clear sustain),
+    // Bar-break safety ceremony: 1.5❤ (+15 HP, 5-HP atomic),
     // raise Guard Post, relight spent Kickbacks, and grant 6.5s transition ball-saver
-    const barBreakHeal = roundToHalfHeart(10, 0);
+    const barBreakHeal = roundToHalfHeart(15, 0);
     if (barBreakHeal > 0 && sim.hp < sim.maxHp) {
       sim.hp = Math.min(sim.maxHp, roundToHalfHeart(sim.hp + barBreakHeal, HP_PER_HALF_HEART));
     }
@@ -275,6 +468,7 @@ export function applyBelfryBossPhaseTransitions(sim: RoomSimulation, boss: SimEn
     if (nextPhase === 2) {
       boss.chargeDuration = BELFRY_P2_CHARGE_SECONDS;
       boss.attackDamage = 10;
+      state.p2GuardSpawnTimer = BELFRY_P2_GUARD_INITIAL_DELAY;
       setExecutionBallistaAwake(sim, true);
       addTableRankEnergy(sim, 35);
       spawnResonanceWave(sim, boss.x, boss.y, 138, '#a879e6', '#d6b26e', 0.58);
@@ -298,8 +492,8 @@ export function applyBelfryBossPhaseTransitions(sim: RoomSimulation, boss: SimEn
 
 /**
  * Called when a non-boss enemy dies on Table 5.
- * In P1, shattering each Clock Anchor Shield Tower sends chain backlash into the Boss,
- * and shattering the 2nd triggers 10.0s Armor-Break Resonance (+25% ballDirect) + major seal shock.
+ * In P1, shattering each Clock Anchor Shield Tower sends chain backlash into the Boss and drops
+ * an Echo Bumper in a safe midfield spot; shattering the 2nd triggers 10.0s Armor-Break Resonance.
  */
 export function handleBelfryEnemyDefeated(sim: RoomSimulation, defeated: SimEnemy): void {
   const state = sim.belfryBoss;
@@ -315,6 +509,7 @@ export function handleBelfryEnemyDefeated(sim: RoomSimulation, defeated: SimEnem
         applyEnemyDamage(sim, boss, chainDmg, true, 'tableMechanic');
         spawnResonanceWave(sim, boss.x, boss.y, 92, '#7cc7ff', '#d6b26e', 0.36);
       }
+      trySpawnBelfryEchoBumper(sim, defeated.x, defeated.y + 24);
       return;
     }
 
@@ -337,6 +532,7 @@ export function handleBelfryEnemyDefeated(sim: RoomSimulation, defeated: SimEnem
       applyEnemyDamage(sim, boss, backlashDmg, true, 'tableMechanic');
       spawnResonanceWave(sim, boss.x, boss.y, 120, '#d6b26e', '#7cc7ff', 0.46);
     }
+    trySpawnBelfryEchoBumper(sim, sim.layout.playfieldCenterX, 892);
     sim.eventBus.push(
       'belfry-armor-break',
       defeated.x,
@@ -351,7 +547,7 @@ export function handleBelfryEnemyDefeated(sim: RoomSimulation, defeated: SimEnem
 /**
  * Phase 3 Climax: Permanent Coexisting Real Dual-Ball rule.
  * - If real primary balls < 2: spawns 1 permanent real ball (`isGhost: false`, no timer, coexists until drained)
- *   from the safer top-arch flank, keeping total balls <= 2.
+ *   from the safer top-arch flank, keeping total balls <= 3 (2 real + up to 1 temporary ghost).
  * - If already at 2 real balls: grants 3.5s Red Moon Direct Buff (+25% ballDirect) + 6 Star Coins.
  */
 export function tryTriggerBelfryP3DualBall(
@@ -363,14 +559,13 @@ export function tryTriggerBelfryP3DualBall(
 
   const realCount = countRealPrimaryBalls(sim);
   if (realCount < 2) {
-    // Keep single-screen arena crisp (<= 2 total balls): replace any temporary ghost ball first
-    if (sim.world.balls.length >= 2) {
+    // Enforce hard total ball cap <= 3 (replace excess ghost ball only if already at 3)
+    while (sim.world.balls.length >= BELFRY_MAX_TOTAL_BALLS) {
       const ghostIdx = sim.world.balls.findIndex((b) => b.isGhost || b.isWizardBall);
-      if (ghostIdx >= 0) {
-        sim.world.balls.splice(ghostIdx, 1);
-        if (sim.world.balls.length > 0) {
-          sim.world.ball = sim.world.balls[0]!;
-        }
+      if (ghostIdx < 0) break;
+      sim.world.balls.splice(ghostIdx, 1);
+      if (sim.world.balls.length > 0) {
+        sim.world.ball = sim.world.balls[0]!;
       }
     }
 
@@ -385,7 +580,7 @@ export function tryTriggerBelfryP3DualBall(
     const spawned = spawnExtraBall(sim.world, spot.x, spot.y, spot.vx, spot.vy, 0, {
       isGhost: false,
       isWizardBall: false,
-      maxBalls: 2,
+      maxBalls: BELFRY_MAX_TOTAL_BALLS,
     });
     if (spawned) {
       state.p3DualBallTriggered = true;
@@ -402,7 +597,7 @@ export function tryTriggerBelfryP3DualBall(
   addSimCoins(sim, BELFRY_P3_RED_MOON_COINS, 'mechanic');
   const boss = findBelfryBoss(sim);
   const fxX = boss ? boss.x : sim.layout.playfieldCenterX;
-  const fxY = boss ? boss.y : 804;
+  const fxY = boss ? boss.y : 796;
   spawnResonanceWave(sim, fxX, fxY, 96, '#ff4d63', '#ffd87a', 0.36);
   sim.eventBus.push('belfry-dual-ball', fxX, fxY, 2, BELFRY_P3_RED_MOON_COINS, 'belfry-red-moon');
   return true;
@@ -410,7 +605,7 @@ export function tryTriggerBelfryP3DualBall(
 
 /**
  * Called when Table 5 Boss charge bar is interrupted / broken in Phase 3:
- * stuns Boss for 5.0s, opens the 5.0s rear Weakpoint Breach sensor at (166, 722),
+ * stuns Boss for 5.0s, opens the 5.0s rear Weakpoint Breach sensor behind Boss,
  * and triggers the P3 permanent real dual-ball (or Red Moon buff if already at 2 real balls).
  */
 export function openBelfryP3WeakpointIfEligible(sim: RoomSimulation, boss: SimEnemy): boolean {
@@ -464,7 +659,7 @@ export function openBelfryP3WeakpointIfEligible(sim: RoomSimulation, boss: SimEn
 }
 
 /**
- * Handles a ball entering the active Phase 3 Weakpoint Breach sensor behind Boss (166, 722).
+ * Handles a ball entering the active Phase 3 Weakpoint Breach sensor behind Boss.
  * - Strictly ignores ghost balls (`ball.isGhost`).
  * - Deals piercing crit (`Math.round(sim.baseAtk * 3.2)`) strictly attributed to `ballDirect`.
  * - Launches ball smoothly out along the top midnight arch & triggers P3 permanent dual-ball (or buff).
@@ -513,7 +708,7 @@ function respawnP1Anchors(sim: RoomSimulation): void {
       creatureId: 'summon_belfry_anchor',
       x: TABLE5_P1_ANCHOR_LEFT_POS.x,
       y: TABLE5_P1_ANCHOR_LEFT_POS.y,
-      radius: 18,
+      radius: TABLE5_P1_ANCHOR_RADIUS,
       maxHp: TABLE5_P1_ANCHOR_HP,
       attackDamage: 5,
       chargeDuration: 11.5,
@@ -523,7 +718,7 @@ function respawnP1Anchors(sim: RoomSimulation): void {
       creatureId: 'summon_belfry_anchor',
       x: TABLE5_P1_ANCHOR_RIGHT_POS.x,
       y: TABLE5_P1_ANCHOR_RIGHT_POS.y,
-      radius: 18,
+      radius: TABLE5_P1_ANCHOR_RADIUS,
       maxHp: TABLE5_P1_ANCHOR_HP,
       attackDamage: 5,
       chargeDuration: 11.5,
@@ -533,9 +728,55 @@ function respawnP1Anchors(sim: RoomSimulation): void {
   pushBallsOutOfSpawnedEnemies(sim, spawned);
 }
 
+function trySpawnP2ShadowGuard(sim: RoomSimulation): boolean {
+  const state = sim.belfryBoss;
+  if (state?.phase !== 2 || sim.status !== 'playing') return false;
+  if (sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')) {
+    return false;
+  }
+
+  const candidates =
+    state.p2GuardSideToggle === 0
+      ? [TABLE5_P1_ANCHOR_LEFT_POS, TABLE5_P1_ANCHOR_RIGHT_POS]
+      : [TABLE5_P1_ANCHOR_RIGHT_POS, TABLE5_P1_ANCHOR_LEFT_POS];
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const pt = candidates[i]!;
+    const overlappingBall = sim.world.balls.some(
+      (b) =>
+        b.respawnTimer <= 0 &&
+        !b.inLaunchLane &&
+        Math.hypot(b.x - pt.x, b.y - pt.y) < b.radius + TABLE5_P2_GUARD_RADIUS + 10,
+    );
+    if (overlappingBall) continue;
+    const overlappingChest =
+      sim.dungeonChest !== null &&
+      Math.hypot(sim.dungeonChest.x - pt.x, sim.dungeonChest.y - pt.y) <
+        sim.dungeonChest.radius + TABLE5_P2_GUARD_RADIUS + 28;
+    if (overlappingChest) continue;
+
+    state.p2GuardSideToggle = state.p2GuardSideToggle === 0 ? 1 : 0;
+    const guard = spawnBelfryAdd(sim, {
+      creatureId: 'summon_belfry_guard',
+      x: pt.x,
+      y: pt.y,
+      radius: TABLE5_P2_GUARD_RADIUS,
+      maxHp: TABLE5_P2_GUARD_HP,
+      attackDamage: 5,
+      chargeDuration: 12.5,
+      customName: '发条暗影卫',
+    });
+    pushBallsOutOfSpawnedEnemies(sim, [guard]);
+    spawnResonanceWave(sim, guard.x, guard.y, 62, '#a879e6', '#d6b26e', 0.34);
+    return true;
+  }
+  return false;
+}
+
 /**
  * Advances Table 5 Shadow Belfry per-frame timers, 3-bar ghost HP / refill animations,
- * P1 anchor respawns, P2 Dual Shadow Gear tangential vortices, and P3 Phantom Pendulum deflection.
+ * periodic Clockwork Chest & P2 Shadow Guard spawns, P1 anchor respawns,
+ * P2 Dual Shadow Gear tangential vortices, and P3 Phantom Pendulum deflection.
  */
 export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
   const state = sim.belfryBoss;
@@ -546,6 +787,9 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
   }
   if (state.p3RedMoonBuffTimer > 0) {
     state.p3RedMoonBuffTimer = Math.max(0, state.p3RedMoonBuffTimer - dt);
+  }
+  if (state.clockworkDirectBuffTimer > 0) {
+    state.clockworkDirectBuffTimer = Math.max(0, state.clockworkDirectBuffTimer - dt);
   }
 
   if (state.phaseInvulnTimer > 0) {
@@ -567,6 +811,19 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
     }
   } else {
     state.phaseGhostHp = state.phaseHp;
+  }
+
+  // Periodic Clockwork Sealed Chest spawn (~26s cycle, max 1 on board, strictly anti-ball-overlap)
+  if (sim.mode === 'dungeon' && sim.dungeonChest === null) {
+    if (state.chestRespawnTimer > 0) {
+      state.chestRespawnTimer = Math.max(0, state.chestRespawnTimer - dt);
+    }
+    if (state.chestRespawnTimer === 0) {
+      const spawned = spawnSealedDungeonChest(sim);
+      if (spawned) {
+        state.chestRespawnTimer = BELFRY_CHEST_RESPAWN_SECONDS;
+      }
+    }
   }
 
   const boss = findBelfryBoss(sim);
@@ -593,7 +850,8 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
           b.respawnTimer > 0 ||
           b.inLaunchLane ||
           b.elevation !== 'playfield' ||
-          b.ballistaCaptured
+          b.ballistaCaptured ||
+          b.saucerCaptured
         ) {
           continue;
         }
@@ -619,7 +877,8 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
           b.respawnTimer > 0 ||
           b.inLaunchLane ||
           b.elevation !== 'playfield' ||
-          b.ballistaCaptured
+          b.ballistaCaptured ||
+          b.saucerCaptured
         ) {
           continue;
         }
@@ -646,6 +905,20 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
         }
       }
     }
+
+    // P2: periodic Clockwork Shadow Guard flank summon (480 HP, max 1 alive)
+    if (
+      sim.mode === 'dungeon' &&
+      state.phaseInvulnTimer <= 0 &&
+      !sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')
+    ) {
+      if (state.p2GuardSpawnTimer > 0) {
+        state.p2GuardSpawnTimer = Math.max(0, state.p2GuardSpawnTimer - dt);
+      }
+      if (state.p2GuardSpawnTimer === 0 && trySpawnP2ShadowGuard(sim)) {
+        state.p2GuardSpawnTimer = BELFRY_P2_GUARD_RESPAWN_SECONDS;
+      }
+    }
   } else if (state.phase === 3 && state.pendulumDeflectActive) {
     // P3: Red-Moon Phantom Pendulum lateral deflection thrust while Boss charge >= 50%
     const pendulum = sim.layout.phantomPendulum;
@@ -659,7 +932,8 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
           b.respawnTimer > 0 ||
           b.inLaunchLane ||
           b.elevation !== 'playfield' ||
-          b.ballistaCaptured
+          b.ballistaCaptured ||
+          b.saucerCaptured
         ) {
           continue;
         }
@@ -725,6 +999,8 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
     state.armorBreakResonanceTimer = 0;
     state.chronoStasisHitCount = 0;
     state.p3RedMoonBuffTimer = 0;
+    state.bumperResonanceHits = 0;
+    state.clockworkDirectBuffTimer = 0;
 
     boss.maxHp = p1Max;
     boss.hp = p1Max;
@@ -734,7 +1010,7 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
     boss.broken = false;
     boss.breakTimer = 0;
 
-    setExecutionBallistaAwake(sim, false);
+    setExecutionBallistaAwake(sim, true);
     respawnP1Anchors(sim);
     spawnResonanceWave(sim, boss.x, boss.y, 115, '#7cc7ff', '#d6b26e', 0.45);
     return true;

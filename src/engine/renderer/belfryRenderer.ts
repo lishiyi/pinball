@@ -234,18 +234,58 @@ export function drawTable5Surface(
   drawClockworkGearShape(ctx, 74, 832, 34, 10, 0.2, 'rgba(140, 150, 178, 0.08)');
   drawClockworkGearShape(ctx, 258, 832, 34, 10, -0.2, 'rgba(168, 121, 230, 0.08)');
 
-  // Centered giant Roman Clock Dial at (166, 955, r=56)
-  drawGothicRomanClockDial(ctx, cx, 955, 56);
+  // Centered giant Roman Clock Dial at (166, 952, r=58)
+  drawGothicRomanClockDial(ctx, cx, 952, 58);
 
-  // Subtle decorative wing-lane guide curves flanking Boss (166, 804)
+  // 4 low-saturation (alpha 0.10-0.14) embedded obsidian/silver/purple-gold shot-guide ribbons
+  // fanning cleanly from the lower flipper arcs toward Left Ballista/Drops, Left Spinner, Right Spinner/Saucer, and Right Standups
   ctx.save();
-  ctx.strokeStyle = 'rgba(140, 150, 178, 0.12)';
+  ctx.lineCap = 'round';
+  const guideRibbons: readonly {
+    readonly from: readonly [number, number];
+    readonly ctrl: readonly [number, number];
+    readonly to: readonly [number, number];
+    readonly stroke: string;
+  }[] = [
+    // 1. Flippers -> Left Sweeping Ballista & Left Drop Target Bank
+    { from: [122, 1184], ctrl: [64, 1068], to: [38, 840], stroke: 'rgba(190, 206, 232, 0.13)' },
+    // 2. Flippers -> Left Wing Spinner & Back Arch
+    { from: [142, 1178], ctrl: [44, 980], to: [42, 756], stroke: 'rgba(168, 121, 230, 0.12)' },
+    // 3. Flippers -> Right Wing Spinner & Right Clockwork Saucer
+    { from: [190, 1178], ctrl: [288, 980], to: [286, 756], stroke: 'rgba(214, 178, 110, 0.13)' },
+    // 4. Flippers -> Right Chrono Standup Target Bank
+    { from: [210, 1184], ctrl: [270, 1094], to: [298, 992], stroke: 'rgba(168, 121, 230, 0.12)' },
+  ];
+  for (let i = 0; i < guideRibbons.length; i += 1) {
+    const r = guideRibbons[i]!;
+    ctx.beginPath();
+    ctx.moveTo(r.from[0], r.from[1]);
+    ctx.quadraticCurveTo(r.ctrl[0], r.ctrl[1], r.to[0], r.to[1]);
+    ctx.strokeStyle = r.stroke;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(232, 224, 248, 0.10)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  // Subtle decorative wing-lane arch return curves flanking Boss (166, 796)
+  ctx.strokeStyle = 'rgba(140, 150, 178, 0.11)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(46, 895);
-  ctx.quadraticCurveTo(38, 792, 92, 728);
-  ctx.moveTo(286, 895);
-  ctx.quadraticCurveTo(294, 792, 240, 728);
+  ctx.moveTo(42, 875);
+  ctx.quadraticCurveTo(36, 784, 92, 726);
+  ctx.moveTo(290, 875);
+  ctx.quadraticCurveTo(296, 784, 240, 726);
+  ctx.stroke();
+
+  // Baked recessed octagonal mounting bezel for lower-mid Clockwork Pressure Plate at (166, 1048)
+  ctx.beginPath();
+  ctx.arc(cx, 1048, 15.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8, 9, 14, 0.55)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(214, 178, 110, 0.22)';
+  ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.restore();
 

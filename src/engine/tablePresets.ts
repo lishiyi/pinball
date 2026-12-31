@@ -1481,19 +1481,18 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
 }
 
 /**
-/**
  * Builds Table 5 (幽影钟楼 / Shadow Belfry) dedicated single-screen 360x640 arena
  * mapped cleanly into virtual coordinates y = 640..1280 (`singleScreen: true`):
  * - Dedicated top Boss 3-bar HUD header reserve: y = 640..676 (zero arch overlap)
- * - Top midnight back-arch corridor (y = 676..758) wrapping smoothly behind giant Boss (166, 804, r=32)
- *   with central rear Clock Core Weakpoint Breach sensor at (166, 722)
- * - Short single-screen launch lane (dividerX=318..348, gate y=711..758, ~0.58s launch into back arch)
- * - Mid-lower Dynamic Clock Dial (166, 955) hosting P2 Dual Interlocked Shadow Gears (pure tangential
- *   vortex fields) & P3 Phantom Pendulum deflection field (zero hard colliders)
- * - 3 Chrono-Stasis Rune sensors along the lower dial arc + symmetrical slanted sidewall Guard-Post
- *   Standup Target banks + P2/P3 Execution Sweeping Ballista at (300, 812)
- * - Verified safe bottom flipper/slingshot/kickback/guard-post geometry (y = 1094..1266)
- * - Zero twin-deck clutter (no diverter, ramps, vault, saucer, master matrix, camp hole, chests, bumpers)
+ * - Zone 1 (y = 676..748): Top 3 Clock-Inscription Rollovers (`🕰️`, 2 short dividers at x=148/184)
+ *   with full Skill Shot & flipper lane-cycling, Dual Wing High-Speed Spinners, and rear Weakpoint Breach
+ * - Zone 2 (y = 750..865): Giant True Boss (166, 796 r=28), Left-Wall Execution Sweeping Ballista (32, 796)
+ *   active across all 3 phases, and Right Upper-Mid Clockwork Kickout Saucer (270, 790)
+ * - Zone 3 (y = 875..1075): Midfield 3-Clockwork Pop-Bumper Cluster (5-hit / P3 4-hit Resonance Wave),
+ *   Left 3 Physical Drop Targets (9s Guard Post + Kickback + 10s Ghost Ball),
+ *   Right 3 Chrono Standup Targets (8s Chrono-Stasis Enchant), Lower-Mid Clockwork Pressure Plate (166, 1048),
+ *   plus dynamic Clockwork Chest & Echo Bumper safe slots
+ * - Zone 4 (y = 1094..1266): Verified safe bottom flippers, slingshots, dual kickbacks & 9s Guard Post
  */
 export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
   const left = 14;
@@ -1536,6 +1535,31 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       restitution: 0.42,
       active: true,
     });
+  }
+
+  // Zone 1: 2 short top rollover dividers (x = 148, 184; y = 710..732; cap r = 2.5 -> 31u center lane, >= 29.6u to arch, >= 35.9u to Boss)
+  const topDividerXs = [148, 184] as const;
+  const topLaneTopY = 710;
+  const topLaneBottomY = 732;
+  const topPostCapR = 2.5;
+  const postCaps: StaticPostCap[] = [];
+  for (let i = 0; i < topDividerXs.length; i += 1) {
+    const dx = topDividerXs[i]!;
+    walls.push({
+      kind: 'segment',
+      id: `top-lane-divider-${i}`,
+      tag: 'wall',
+      ax: dx,
+      ay: topLaneTopY,
+      bx: dx,
+      by: topLaneBottomY,
+      restitution: 0.55,
+      active: true,
+    });
+    postCaps.push(
+      { id: `top-lane-cap-top-${i}`, x: dx, y: topLaneTopY, radius: topPostCapR, kickSpeed: 0 },
+      { id: `top-lane-cap-bot-${i}`, x: dx, y: topLaneBottomY, radius: topPostCapR, kickSpeed: 0 },
+    );
   }
 
   const gateTopY = 711;
@@ -1592,26 +1616,15 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       active: true,
     },
 
-    // Left Guard-Post Charge Standup Bank bevels & spacer (flush x=18 clears x=30 kickback lane, staggered vs right)
+    // Left 3-Target Clockwork Drop Target Bank smooth lead-in bevels (x=17.5..18.5 clears x=30 kickback lane, no proud spacers)
     {
       kind: 'segment',
       id: 'wall-target-bevel-top',
       tag: 'wall',
       ax: left,
-      ay: 894,
-      bx: 18,
-      by: 904,
-      restitution: 0.52,
-      active: true,
-    },
-    {
-      kind: 'segment',
-      id: 'wall-target-spacer-1',
-      tag: 'wall',
-      ax: 18,
-      ay: 938,
-      bx: 18,
-      by: 944,
+      ay: 926,
+      bx: 17.5,
+      by: 936,
       restitution: 0.52,
       active: true,
     },
@@ -1619,23 +1632,23 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-bevel-bot',
       tag: 'wall',
-      ax: 18,
-      ay: 978,
+      ax: 17.5,
+      ay: 1022,
       bx: left,
-      by: 988,
+      by: 1032,
       restitution: 0.52,
       active: true,
     },
 
-    // Right Guard-Post Charge Standup Bank bevels & spacer (flush x=314 clears x=302 kickback lane, staggered vs left)
+    // Right 3-Target Chrono Standup Bank bevels & spacers (staggered vertically +12u vs left, x=314.5..313.5 clears x=302 kickback lane)
     {
       kind: 'segment',
       id: 'wall-target-right-bevel-top',
       tag: 'wall',
       ax: dividerX,
-      ay: 934,
-      bx: 314,
-      by: 944,
+      ay: 938,
+      bx: 314.5,
+      by: 948,
       restitution: 0.52,
       active: true,
     },
@@ -1643,10 +1656,21 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-right-spacer-1',
       tag: 'wall',
-      ax: 314,
-      ay: 978,
-      bx: 314,
-      by: 984,
+      ax: 313.5,
+      ay: 974,
+      bx: 313.5,
+      by: 978,
+      restitution: 0.52,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-right-spacer-2',
+      tag: 'wall',
+      ax: 313.5,
+      ay: 1004,
+      bx: 313.5,
+      by: 1008,
       restitution: 0.52,
       active: true,
     },
@@ -1654,10 +1678,10 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       kind: 'segment',
       id: 'wall-target-right-bevel-bot',
       tag: 'wall',
-      ax: 314,
-      ay: 1018,
+      ax: 314.5,
+      ay: 1034,
       bx: dividerX,
-      by: 1028,
+      by: 1044,
       restitution: 0.52,
       active: true,
     },
@@ -1755,10 +1779,10 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
     },
   );
 
-  const postCaps: StaticPostCap[] = [
+  postCaps.push(
     { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
     { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
-  ];
+  );
 
   const oneWayGate: SegmentCollider = {
     kind: 'segment',
@@ -1786,6 +1810,61 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       requireVyBelow: -50,
       gravityScale: 0.36,
       onlyInLaunchLane: true,
+    },
+  ];
+
+  // Zone 3: Midfield 3-Clockwork Pop-Bumper Cluster (>= 38u to P1 anchors, >= 60u pairwise, anti-loop whitelisted)
+  const bumpers: BumperMechanicConfig[] = [
+    { id: 'bumper-belfry-left', x: 108, y: 920, radius: 14, kickSpeed: 490, label: '🕰️' },
+    { id: 'bumper-belfry-right', x: 224, y: 920, radius: 14, kickSpeed: 490, label: '🕰️' },
+    {
+      id: 'bumper-belfry-center',
+      x: playfieldCenterX,
+      y: 986,
+      radius: 13,
+      kickSpeed: 435,
+      label: '🕰️',
+    },
+  ];
+
+  // Zone 1: Top 3 Clock-Inscription Rollovers (Skill Shot + Flipper Lane Change)
+  const rollovers: RolloverMechanicConfig[] = [
+    { id: 'rollover-1', x: 130, y: 721, radius: 10, label: '🕰️' },
+    { id: 'rollover-2', x: playfieldCenterX, y: 721, radius: 10, label: '🕰️' },
+    { id: 'rollover-3', x: 202, y: 721, radius: 10, label: '🕰️' },
+  ];
+
+  // Zone 1: Dual Wing High-Speed Clockwork Spinners across left/right back-arch entrances (zero-blocking)
+  const spinners: SpinnerMechanicConfig[] = [
+    {
+      id: 'spinner-left',
+      side: 'left',
+      ax: 18,
+      ay: 748,
+      bx: 58,
+      by: 748,
+      cooldownSeconds: 0.25,
+    },
+    {
+      id: 'spinner-right',
+      side: 'right',
+      ax: 274,
+      ay: 748,
+      bx: 314,
+      by: 748,
+      cooldownSeconds: 0.25,
+    },
+  ];
+
+  // Zone 3: Lower-Mid Clockwork Pressure Plate (zero-blocking floor sensor, 8s cooldown)
+  const pressurePlates: PressurePlateMechanicConfig[] = [
+    {
+      id: 'pressure-plate-belfry',
+      deck: 'lower',
+      x: playfieldCenterX,
+      y: 1048,
+      radius: 13,
+      cooldownSeconds: 8,
     },
   ];
 
@@ -1831,19 +1910,64 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
     },
   ];
 
-  // Symmetrical Guard-Post Charge Standup Target banks (flush x=18 / x=314 clears kickback lanes, staggered vertically)
+  // Zone 3: Left 3 Physical Clockwork Drop Targets (dropOnHit: true) & Right 3 Chrono Standup Targets (staggered vertically, slight slant)
   const dropTargets: DropTargetMechanicConfig[] = [
-    { id: 'target-left-1', bank: 'left', ax: 18, ay: 904, bx: 18, by: 938, kickSpeed: 215 },
-    { id: 'target-left-2', bank: 'left', ax: 18, ay: 944, bx: 18, by: 978, kickSpeed: 215 },
-    { id: 'target-right-1', bank: 'right', ax: 314, ay: 944, bx: 314, by: 978, kickSpeed: 215 },
-    { id: 'target-right-2', bank: 'right', ax: 314, ay: 984, bx: 314, by: 1018, kickSpeed: 215 },
+    {
+      id: 'target-left-1',
+      bank: 'left',
+      ax: 17.5,
+      ay: 936,
+      bx: 18.5,
+      by: 962,
+      kickSpeed: 310,
+      dropOnHit: true,
+    },
+    {
+      id: 'target-left-2',
+      bank: 'left',
+      ax: 18.5,
+      ay: 966,
+      bx: 18.5,
+      by: 992,
+      kickSpeed: 310,
+      dropOnHit: true,
+    },
+    {
+      id: 'target-left-3',
+      bank: 'left',
+      ax: 18.5,
+      ay: 996,
+      bx: 17.5,
+      by: 1022,
+      kickSpeed: 310,
+      dropOnHit: true,
+    },
+    { id: 'target-right-1', bank: 'right', ax: 314.5, ay: 948, bx: 313.5, by: 974, kickSpeed: 310 },
+    {
+      id: 'target-right-2',
+      bank: 'right',
+      ax: 313.5,
+      ay: 978,
+      bx: 313.5,
+      by: 1004,
+      kickSpeed: 310,
+    },
+    {
+      id: 'target-right-3',
+      bank: 'right',
+      ax: 313.5,
+      ay: 1008,
+      bx: 314.5,
+      by: 1034,
+      kickSpeed: 310,
+    },
   ];
 
-  // 3 Chrono-Stasis Rune sensors embedded along the lower arc of the central Roman Clock Dial
-  const braziers: BrazierMechanicConfig[] = [
-    { id: 'brazier-1', x: 114, y: 1024, radius: 13 },
-    { id: 'brazier-2', x: playfieldCenterX, y: 1042, radius: 13 },
-    { id: 'brazier-3', x: 218, y: 1024, radius: 13 },
+  // Verified >= 35u clearance midfield safe slots for dynamic Clockwork Chest (r=15) & Curse Tiles (r=22)
+  const chestSafeSlots: Vec2[] = [
+    { x: playfieldCenterX, y: 892 },
+    { x: 96, y: 1028 },
+    { x: 236, y: 1028 },
   ];
 
   return {
@@ -1874,33 +1998,33 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
       length: 56,
       radius: 6.5,
     },
-    bumpers: [],
+    bumpers,
     slingshots,
-    rollovers: [],
+    rollovers,
     kickbacks,
     dropTargets,
-    spinners: [],
-    pressurePlates: [],
-    braziers,
+    spinners,
+    pressurePlates,
+    braziers: [],
     phantomPendulum: {
       id: 'phantom-pendulum',
       x: playfieldCenterX,
-      y: 955,
-      radius: 56,
+      y: 952,
+      radius: 58,
       dampFactor: 0.94,
       deflectAccel: 430,
     },
     belfryGears: [
-      { id: 'belfry-gear-left', x: 122, y: 955, radius: 44, dir: -1, accel: 360 },
-      { id: 'belfry-gear-right', x: 210, y: 955, radius: 44, dir: 1, accel: 360 },
+      { id: 'belfry-gear-left', x: 116, y: 952, radius: 44, dir: -1, accel: 360 },
+      { id: 'belfry-gear-right', x: 216, y: 952, radius: 44, dir: 1, accel: 360 },
     ],
-    chestSafeSlots: [],
+    chestSafeSlots,
     curseSafeSlots: {
       upper: [],
       lower: [
-        { x: playfieldCenterX, y: 955 },
-        { x: 112, y: 960 },
-        { x: 220, y: 960 },
+        { x: playfieldCenterX, y: 892 },
+        { x: 96, y: 1028 },
+        { x: 236, y: 1028 },
       ],
     },
     guardPost: {
@@ -1915,9 +2039,10 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
     runeGates: [],
     elevatedRamps: [],
     upperBallista: buildUpperBallista(5),
+    upperSaucer: buildUpperSaucer(5),
     metrics: {
       launchLaneWidth: right - dividerX, // 30u
-      topChannelWidths: [30, 30, 30],
+      topChannelWidths: [31, 31, 31],
       leftReturnRailWidth: 32,
       rightReturnRailWidth: 32,
       leftOutlaneWidth: leftLaneDivX - left, // 32u

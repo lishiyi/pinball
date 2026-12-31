@@ -19,6 +19,7 @@ import {
   getBelfryBossDamageMultiplier,
   handleBelfryEnemyDefeated,
   openBelfryP3WeakpointIfEligible,
+  trySpawnBelfryEchoBumper,
 } from './belfryBoss';
 import { tryActivateCaptureWindow } from './captureWindow';
 import {
@@ -220,8 +221,11 @@ export function interruptOrStaggerEnemy(
     enemy.breakStunTimer = Math.max(enemy.breakStunTimer, 0.45);
     enemy.chargeProgress = 0;
     sim.eventBus.push('enemy-break', enemy.x, enemy.y, 1, 1, enemy.id);
-    if (enemy.isBoss && sim.belfryBoss?.phase === 3) {
-      openBelfryP3WeakpointIfEligible(sim, enemy);
+    if (enemy.isBoss && sim.belfryBoss) {
+      if (sim.belfryBoss.phase === 3) {
+        openBelfryP3WeakpointIfEligible(sim, enemy);
+      }
+      trySpawnBelfryEchoBumper(sim, enemy.x, enemy.y + 92);
     }
     return true;
   }
@@ -234,6 +238,7 @@ export function interruptOrStaggerEnemy(
       enemy.chargeProgress <= 0
     ) {
       openBelfryP3WeakpointIfEligible(sim, enemy);
+      trySpawnBelfryEchoBumper(sim, enemy.x, enemy.y + 92);
       sim.eventBus.push('enemy-break', enemy.x, enemy.y, 1, 1, enemy.id);
       return true;
     }

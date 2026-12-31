@@ -68,6 +68,7 @@ export interface DamageContext {
   readonly synergyBallDirectBonus?: number;
   readonly belfryResonanceBonus?: number;
   readonly belfryRedMoonBonus?: number;
+  readonly belfryClockworkBonus?: number;
   readonly chronoStasisBonus?: number;
   readonly source?: DamageSource;
 }
@@ -267,6 +268,9 @@ export class CombatPipeline {
     }
     if (!ctx.isSkill && ctx.belfryRedMoonBonus && ctx.belfryRedMoonBonus > 0) {
       modifierMult *= 1 + ctx.belfryRedMoonBonus;
+    }
+    if (!ctx.isSkill && ctx.belfryClockworkBonus && ctx.belfryClockworkBonus > 0) {
+      modifierMult *= 1 + ctx.belfryClockworkBonus;
     }
     if (!ctx.isSkill && ctx.chronoStasisBonus && ctx.chronoStasisBonus > 0) {
       modifierMult *= 1 + ctx.chronoStasisBonus;

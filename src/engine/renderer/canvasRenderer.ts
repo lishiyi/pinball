@@ -510,6 +510,7 @@ export function renderPinballFrame(
     const vis = mech.getVisualState();
     if (vis.type === 'bumper') {
       const smoothedPulse = realism.sampleIncandescent(vis.id, vis.pulse);
+      const belfryPhase = sim.belfryBoss?.phase ?? 1;
       if (smoothedPulse > 0.06 || vis.golden) {
         const bleedColor = vis.golden
           ? '#ffbe55'
@@ -519,7 +520,13 @@ export function renderPinballFrame(
               ? '#c490ff'
               : sim.tableNumber === 4
                 ? '#ff8c2e'
-                : '#ffbe55';
+                : sim.tableNumber === 5
+                  ? belfryPhase === 3
+                    ? '#ff4d63'
+                    : belfryPhase === 2
+                      ? '#a879e6'
+                      : '#7cc7ff'
+                  : '#ffbe55';
         realism.emitGiLightBleed(
           ctx,
           glowCache,
@@ -530,7 +537,20 @@ export function renderPinballFrame(
           (vis.golden ? 0.14 : 0.12) + smoothedPulse * 0.14,
         );
       }
-      renderMushroomBumper(ctx, vis, glowCache, sim.tableNumber, smoothedPulse);
+      renderMushroomBumper(
+        ctx,
+        vis,
+        glowCache,
+        sim.tableNumber,
+        smoothedPulse,
+        sim.belfryBoss
+          ? {
+              hits: sim.belfryBoss.bumperResonanceHits,
+              maxHits: sim.belfryBoss.phase === 3 ? 4 : 5,
+              phase: sim.belfryBoss.phase,
+            }
+          : undefined,
+      );
     } else if (vis.type === 'slingshot') {
       const smoothedPulse = realism.sampleIncandescent(vis.id, vis.pulse);
       if (smoothedPulse > 0.06 && vis.points && vis.points.length >= 3) {

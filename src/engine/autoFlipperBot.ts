@@ -131,6 +131,12 @@ function normalizeAngleNear(angle: number, reference: number): number {
  * Deterministic twin-deck auto-flipper bot used for headless balance runs,
  * E2E verification, and ?debug=1 observation.
  */
+export interface BotBonusTarget {
+  readonly x: number;
+  readonly y: number;
+  readonly priority: number;
+}
+
 export function computeAutoFlipperInput(
   world: PhysicsWorld,
   profile: BotSkillProfile,
@@ -138,6 +144,7 @@ export function computeAutoFlipperInput(
   timers: BotTimerState,
   dt: number,
   enemies?: readonly BotAimEnemy[],
+  bonusTargets?: readonly BotBonusTarget[],
 ): FlipperInput {
   const { ball, balls, layout, plunger } = world;
   const lowerLeft = layout.flippers.left;
@@ -158,11 +165,12 @@ export function computeAutoFlipperInput(
   if (timers.botLeftRepeatWindow <= 0) timers.botLeftRepeatCount = 0;
   if (timers.botRightRepeatWindow <= 0) timers.botRightRepeatCount = 0;
 
+  const targetPlungerCharge = layout.singleScreen ? 0.72 : 0.78;
   if (balls.length === 1 && ball.atPlungerRest) {
     return {
       leftPressed: false,
       rightPressed: false,
-      plungerHeld: plunger.charge < 0.78,
+      plungerHeld: plunger.charge < targetPlungerCharge,
     };
   }
   if (balls.length === 1 && ball.inLaunchLane) {
@@ -355,21 +363,36 @@ export function computeAutoFlipperInput(
     ballistaState.inputGraceTimer <= 0
   ) {
     const midAngle = (ballista.sweepMinAngle + ballista.sweepMaxAngle) * 0.5;
-    let best: BotAimEnemy | null = null;
+    let bestPos: { readonly x: number; readonly y: number } | null = null;
+    let bestPriority = -1;
+    let bestDistSq = Number.POSITIVE_INFINITY;
     if (enemies && enemies.length > 0) {
-      let bestCharge = -1;
-      let bestDistSq = Number.POSITIVE_INFINITY;
       for (let i = 0; i < enemies.length; i += 1) {
         const e = enemies[i]!;
         if (!e.alive || (!isSingleScreen && e.deck !== 'upper')) continue;
         const dSq = (e.x - ballista.pos.x) ** 2 + (e.y - ballista.pos.y) ** 2;
         if (
-          best === null ||
-          e.chargeProgress > bestCharge + 0.04 ||
-          (Math.abs(e.chargeProgress - bestCharge) <= 0.04 && dSq < bestDistSq)
+          bestPos === null ||
+          e.chargeProgress > bestPriority + 0.04 ||
+          (Math.abs(e.chargeProgress - bestPriority) <= 0.04 && dSq < bestDistSq)
         ) {
-          best = e;
-          bestCharge = e.chargeProgress;
+          bestPos = e;
+          bestPriority = e.chargeProgress;
+          bestDistSq = dSq;
+        }
+      }
+    }
+    if (isSingleScreen && bonusTargets && bonusTargets.length > 0) {
+      for (let i = 0; i < bonusTargets.length; i += 1) {
+        const t = bonusTargets[i]!;
+        const dSq = (t.x - ballista.pos.x) ** 2 + (t.y - ballista.pos.y) ** 2;
+        if (
+          bestPos === null ||
+          t.priority > bestPriority + 0.04 ||
+          (Math.abs(t.priority - bestPriority) <= 0.04 && dSq < bestDistSq)
+        ) {
+          bestPos = t;
+          bestPriority = t.priority;
           bestDistSq = dSq;
         }
       }
@@ -377,20 +400,20 @@ export function computeAutoFlipperInput(
 
     let desiredAngle: number;
     let aimTolerance: number;
-    if (best) {
-      const dist = Math.hypot(best.x - ballista.pos.x, best.y - ballista.pos.y);
+    if (bestPos) {
+      const dist = Math.hypot(bestPos.x - ballista.pos.x, bestPos.y - ballista.pos.y);
       const flightT = dist / Math.max(400, ballista.launchSpeed);
       const gravityDrop = 0.5 * 740 * flightT * flightT;
-      const aimY = best.y - gravityDrop;
+      const aimY = bestPos.y - gravityDrop;
       const rawDesired = normalizeAngleNear(
-        Math.atan2(aimY - ballista.pos.y, best.x - ballista.pos.x),
+        Math.atan2(aimY - ballista.pos.y, bestPos.x - ballista.pos.x),
         midAngle,
       );
       desiredAngle = Math.max(ballista.sweepMinAngle, Math.min(ballista.sweepMaxAngle, rawDesired));
       aimTolerance = isNormal ? 0.18 : 0.12;
     } else {
-      // Upper deck empty: fire down-left toward opposite standup bank / upper-to-lower drop lane
-      desiredAngle = ballista.sweepMinAngle + 0.08;
+      // No alive enemy in target deck: aim toward center-midfield (or upper-to-lower lane on T1-T4)
+      desiredAngle = ballista.side === 'left' ? midAngle : ballista.sweepMinAngle + 0.08;
       aimTolerance = 0.28;
     }
     if (ballistaState.aimTimer >= BALLISTA_MAX_AIM_SECONDS - 0.35) {
@@ -409,6 +432,6 @@ export function computeAutoFlipperInput(
   return {
     leftPressed: timers.botLeftHoldTimer > 0,
     rightPressed: timers.botRightHoldTimer > 0,
-    plungerHeld: ball.atPlungerRest && plunger.charge < 0.78,
+    plungerHeld: ball.atPlungerRest && plunger.charge < targetPlungerCharge,
   };
 }

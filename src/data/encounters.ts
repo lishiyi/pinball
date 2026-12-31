@@ -708,22 +708,24 @@ export function buildTable4StageEncounter(
   ];
 }
 
-export const TABLE5_PHASE_MAX_HP: readonly [number, number, number] = [2200, 2200, 2000];
+export const TABLE5_PHASE_MAX_HP: readonly [number, number, number] = [2700, 2900, 2700];
 export const TABLE5_BOSS_MAX_HP =
   TABLE5_PHASE_MAX_HP[0] + TABLE5_PHASE_MAX_HP[1] + TABLE5_PHASE_MAX_HP[2];
-export const TABLE5_BOSS_POS = { x: 166, y: 804 } as const;
-export const TABLE5_BOSS_RADIUS = 32;
+export const TABLE5_BOSS_POS = { x: 166, y: 796 } as const;
+export const TABLE5_BOSS_RADIUS = 28;
 export const TABLE5_P1_ANCHOR_HP = 550;
-export const TABLE5_P1_ANCHOR_LEFT_POS = { x: 90, y: 858 } as const;
-export const TABLE5_P1_ANCHOR_RIGHT_POS = { x: 242, y: 858 } as const;
-export const TABLE5_P2_GUARD_HP = 850;
+export const TABLE5_P1_ANCHOR_RADIUS = 17;
+export const TABLE5_P1_ANCHOR_LEFT_POS = { x: 94, y: 852 } as const;
+export const TABLE5_P1_ANCHOR_RIGHT_POS = { x: 238, y: 852 } as const;
+export const TABLE5_P2_GUARD_HP = 480;
+export const TABLE5_P2_GUARD_RADIUS = 16;
 export const TABLE5_P2_DOLL_HP = 520;
 export const TABLE5_P3_SHARD_HP = 420;
 
 /**
  * Deterministic Table 5 (幽影钟楼 / Shadow Belfry) single-screen 3-bar secret true boss encounter.
- * Starts directly in Phase I (铜钟封印) with giant Boss 「时骸钟楼领主」 (r=32 at 166, 804)
- * flanked by two solid Clock Anchor Shield Towers at (98, 868) and (234, 868).
+ * Starts directly in Phase I (铜钟封印) with giant Boss 「时骸钟楼领主」 (r=28 at 166, 796)
+ * flanked by two solid Clock Anchor Shield Towers at (94, 852) and (238, 852) (r=17).
  */
 export function buildTable5StageEncounter(): StageEnemySpawn[] {
   return [
@@ -735,7 +737,7 @@ export function buildTable5StageEncounter(): StageEnemySpawn[] {
       radius: TABLE5_BOSS_RADIUS,
       maxHp: TABLE5_PHASE_MAX_HP[0],
       attackDamage: 10,
-      chargeDuration: 9.8,
+      chargeDuration: 10.5,
       capturable: false,
       isBoss: true,
     },
@@ -744,7 +746,7 @@ export function buildTable5StageEncounter(): StageEnemySpawn[] {
       x: TABLE5_P1_ANCHOR_LEFT_POS.x,
       y: TABLE5_P1_ANCHOR_LEFT_POS.y,
       deck: 'lower',
-      radius: 18,
+      radius: TABLE5_P1_ANCHOR_RADIUS,
       maxHp: TABLE5_P1_ANCHOR_HP,
       attackDamage: 5,
       chargeDuration: 11.5,
@@ -756,7 +758,7 @@ export function buildTable5StageEncounter(): StageEnemySpawn[] {
       x: TABLE5_P1_ANCHOR_RIGHT_POS.x,
       y: TABLE5_P1_ANCHOR_RIGHT_POS.y,
       deck: 'lower',
-      radius: 18,
+      radius: TABLE5_P1_ANCHOR_RADIUS,
       maxHp: TABLE5_P1_ANCHOR_HP,
       attackDamage: 5,
       chargeDuration: 11.5,

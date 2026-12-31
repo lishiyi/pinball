@@ -4,6 +4,14 @@ import type { CircleCollider } from '../mechanics/types';
 import { clearBallRampState, spawnExtraBall } from '../physics';
 import { MAX_ACTIVE_BALLS } from '../rankSystem';
 import { clamp } from '../vector';
+import {
+  BELFRY_CHEST_COINS,
+  BELFRY_CHEST_DIRECT_BUFF_SECONDS,
+  BELFRY_CHEST_RESPAWN_SECONDS,
+  BELFRY_GHOST_BALL_TTL,
+  spawnBelfryGhostBallOrFallback,
+  trySpawnBelfryEchoBumper,
+} from './belfryBoss';
 import { tryActivateCaptureWindow } from './captureWindow';
 import { applyEnemyDamage } from './combatSkills';
 import {
@@ -443,6 +451,32 @@ export function unsealDungeonChest(
   cy: number,
   forcedRoll?: 0 | 1 | 2,
 ): ChestUnsealRewardKind {
+  if (sim.tableNumber === 5 && sim.belfryBoss) {
+    addSimCoins(sim, BELFRY_CHEST_COINS, 'mechanic');
+    spawnTreasureMotes(sim, cx, cy, 2, 26);
+    sim.belfryBoss.clockworkDirectBuffTimer = Math.max(
+      sim.belfryBoss.clockworkDirectBuffTimer,
+      BELFRY_CHEST_DIRECT_BUFF_SECONDS,
+    );
+    sim.belfryBoss.chestRespawnTimer = BELFRY_CHEST_RESPAWN_SECONDS;
+    sim.belfryBoss.chestUnseals += 1;
+    if (sim.guardPost) {
+      sim.guardPost.activate(sim.guardPost.getDefaultDuration());
+    }
+    const spawnedGhost = spawnBelfryGhostBallOrFallback(sim, cx, cy, false);
+    trySpawnBelfryEchoBumper(sim, cx, cy);
+    spawnResonanceWave(sim, cx, cy, 92, '#d6b26e', '#a879e6', 0.36);
+    sim.eventBus.push(
+      'dungeon-chest-unseal',
+      cx,
+      cy,
+      spawnedGhost ? BELFRY_GHOST_BALL_TTL : BELFRY_CHEST_COINS,
+      spawnedGhost ? 1 : 2,
+      spawnedGhost ? 'ghost-ball' : 'treasure-burst',
+    );
+    return spawnedGhost ? 'ghost-ball' : 'treasure-burst';
+  }
+
   const rawRoll = forcedRoll ?? Math.floor(sim.combatRng.next() * 3);
   let branch = rawRoll;
   if (branch === 0 && sim.world.balls.length >= MAX_ACTIVE_BALLS) {

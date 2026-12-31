@@ -100,6 +100,17 @@ export function buildUpperSaucer(tableNumber: TableNumber): UpperSaucerDef {
       ejectAngles: [0.25, 2.88],
     };
   }
+  if (tableNumber === 5) {
+    return {
+      id: 'upper-saucer',
+      pos: { x: 270, y: 790 },
+      outerRadius: 20,
+      scoopRadius: 14,
+      holdSeconds: 0.38,
+      ejectSpeed: 615,
+      ejectAngles: [2.16, 2.74],
+    };
+  }
   return {
     id: 'upper-saucer',
     pos: { x: 166, y: 210 },

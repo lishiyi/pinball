@@ -17,6 +17,14 @@ import {
   UPPER_BUMPER_BASE_ENERGY,
   UPPER_BUMPER_GOLDEN_ENERGY,
 } from '../rankSystem';
+import {
+  BELFRY_CHRONO_STASIS_DURATION,
+  BELFRY_ROLLOVER_ALL_LIT_COINS,
+  BELFRY_ROLLOVER_ALL_LIT_STAGGER,
+  findBelfryBoss,
+  handleBelfryBumperHit,
+  spawnBelfryGhostBallOrFallback,
+} from './belfryBoss';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
@@ -149,6 +157,27 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     addSquadEnergy(sim, bumperEnergy);
     addTableRankEnergy(sim, RANK_ENERGY_REWARDS.bumper);
     sim.eventBus.push('bumper-hit', collider.x, collider.y, impactSpeed, sim.combo, collider.id);
+    if (sim.tableNumber === 5 && sim.belfryBoss) {
+      // Prevent unfair SDTM center-drain bullets from the midfield pop-bumper cluster:
+      // redirect nearly vertical downward kicks cleanly onto the left/right flipper lanes.
+      if (
+        hitBall.vy > 140 &&
+        Math.abs(hitBall.vx) < 165 &&
+        Math.abs(hitBall.x - sim.layout.playfieldCenterX) < 52
+      ) {
+        const dir =
+          Math.abs(hitBall.x - sim.layout.playfieldCenterX) > 2
+            ? hitBall.x >= sim.layout.playfieldCenterX
+              ? 1
+              : -1
+            : sim.combatRng.next() < 0.5
+              ? -1
+              : 1;
+        hitBall.vx = dir * Math.max(195, Math.abs(hitBall.vx) + 125);
+        hitBall.vy = Math.min(hitBall.vy, 280);
+      }
+      handleBelfryBumperHit(sim, collider.x, collider.y);
+    }
   } else if (collider.tag === 'guard-post' && collider.kind === 'circle') {
     if (!triggered) return true;
     addCombo(sim, 1, { deck: hitDeck });
@@ -196,6 +225,94 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     const bank = hitTarget?.bank ?? 'left';
     const isUpperTarget = bank === 'upper-left' || bank === 'upper-right';
     const wizardComboMult = sim.masterMatrix.wizardActive ? 2 : 1;
+
+    if (sim.tableNumber === 5 && sim.belfryBoss) {
+      const bankTargets = sim.dropTargets.filter((t) => t.bank === bank);
+      if (bank === 'left') {
+        // Left 3 Physical Clockwork Drop Targets: +2 combo, +2 leader energy per drop
+        addCombo(sim, 2, { deck: hitDeck });
+        sim.totalHits += 1;
+        addSquadEnergy(sim, 2);
+        sim.eventBus.push('target-hit', hitBall.x, hitBall.y, impactSpeed, sim.combo, collider.id);
+
+        if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+          // All 3 dropped -> Clockwork Rescue: 9s Guard Post + relight 1 unlit Kickback + 10s Ghost Ball (<=3 cap)
+          activateGuardPost(sim);
+          const armed = tryArmKickback(sim, 'auto');
+          if (!armed) {
+            const unlit = sim.kickbacks.find((k) => !k.state.armed);
+            if (unlit?.arm(true)) {
+              sim.eventBus.push(
+                'kickback-armed',
+                unlit.x,
+                unlit.y,
+                1,
+                unlit.side === 'left' ? 0 : 1,
+                unlit.id,
+              );
+            }
+          }
+          spawnBelfryGhostBallOrFallback(sim, hitBall.x, hitBall.y, true);
+          grantBottomShield(sim.world, 2.5);
+          addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
+          sim.belfryBoss.dropBankClears += 1;
+          sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank-left');
+
+          // Re-raise all 3 drop targets cleanly and keep any nearby ball clear of the wall bank
+          for (const t of bankTargets) t.resetLit();
+          for (let bi = 0; bi < sim.world.balls.length; bi += 1) {
+            const b = sim.world.balls[bi]!;
+            if (b.respawnTimer <= 0 && !b.inLaunchLane && b.y >= 926 && b.y <= 1034 && b.x < 31) {
+              b.x = 31;
+              if (b.vx < 80) b.vx = 140;
+            }
+          }
+        }
+        return true;
+      }
+
+      // Right 3 Chrono Standup Targets: lighting all 3 activates 8.0s Chrono-Stasis Ball Enchant
+      if (!wasTargetLit) {
+        addCombo(sim, 1, { deck: hitDeck });
+        sim.totalHits += 1;
+        addSquadEnergy(sim, 4);
+      }
+      sim.eventBus.push('target-hit', hitBall.x, hitBall.y, impactSpeed, sim.combo, collider.id);
+
+      if (!wasTargetLit && bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
+        sim.ballEnchantTimer = BELFRY_CHRONO_STASIS_DURATION;
+        sim.ballEnchantMaxDuration = BELFRY_CHRONO_STASIS_DURATION;
+        sim.ballEnchantKind = 'chrono-stasis';
+        sim.belfryBoss.chronoStasisHitCount = 0;
+        sim.belfryBoss.standupBankClears += 1;
+        addTableRankEnergy(sim, 18);
+        activateGuardPost(sim);
+        const unlitKb =
+          sim.kickbacks.find((k) => k.side === 'left' && !k.state.armed) ??
+          sim.kickbacks.find((k) => k.side === 'right' && !k.state.armed);
+        if (unlitKb?.arm(true)) {
+          sim.eventBus.push(
+            'kickback-armed',
+            unlitKb.x,
+            unlitKb.y,
+            1,
+            unlitKb.side === 'left' ? 0 : 1,
+            unlitKb.id,
+          );
+        }
+        grantBottomShield(sim.world, 4.0);
+        spawnResonanceWave(sim, hitBall.x, hitBall.y, 96, '#a879e6', '#d6b26e', 0.36);
+        sim.eventBus.push(
+          'ball-enchant-start',
+          hitBall.x,
+          hitBall.y,
+          BELFRY_CHRONO_STASIS_DURATION,
+          sim.tableNumber,
+          'chrono-stasis',
+        );
+      }
+      return true;
+    }
 
     if (!isUpperTarget || !wasTargetLit) {
       addCombo(sim, 1 * wizardComboMult, { deck: hitDeck });
@@ -249,28 +366,19 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
         armComboShot(sim, 'center-pad', 6);
       }
       if (bank === 'left') {
-        const armed = tryArmKickback(sim, 'left');
-        if (!armed && sim.tableNumber === 5) {
-          tryArmKickback(sim, 'auto');
-        }
+        tryArmKickback(sim, 'left');
         addCombo(sim, 2 * wizardComboMult, { deck: hitDeck });
         addSquadEnergy(sim, 12);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank-left');
       } else {
-        const armed = tryArmKickback(sim, 'right');
-        if (!armed && sim.tableNumber === 5) {
-          tryArmKickback(sim, 'auto');
-        }
+        tryArmKickback(sim, 'right');
         addCombo(sim, 2 * wizardComboMult, { deck: hitDeck });
         addSquadEnergy(sim, 10);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 1, 'target-bank-right');
       }
       activateGuardPost(sim);
-      if (sim.tableNumber === 5) {
-        grantBottomShield(sim.world, 2.5);
-      }
     }
   } else if (collider.tag === 'prism-reflector') {
     if (!triggered) return true;
@@ -381,7 +489,7 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
 
       addSquadEnergy(sim, SKILL_SHOT_ENERGY);
       addSimCoins(sim, SKILL_SHOT_COINS, 'bonus');
-      addCombo(sim, SKILL_SHOT_COMBO, { deck: 'upper' });
+      addCombo(sim, SKILL_SHOT_COMBO, { deck: sim.singleScreen ? 'lower' : 'upper' });
 
       const armedKickback = armUnlitKickback(sim);
       if (!armedKickback) {
@@ -398,19 +506,50 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     }
 
     if (sim.rollovers.length > 0 && sim.rollovers.every((r) => r.isLit())) {
-      addCombo(sim, 3, { deck: 'upper' });
-      addSquadEnergy(sim, 20);
-      addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
-      const target = findPriorityAliveEnemy(sim, 'upper');
-      if (target) {
-        interruptOrStaggerEnemy(sim, target, 0.35, true, true);
+      if (sim.tableNumber === 5 && sim.belfryBoss) {
+        addCombo(sim, 3, { deck: 'lower' });
+        addSimCoins(sim, BELFRY_ROLLOVER_ALL_LIT_COINS, 'mechanic');
+        addSquadEnergy(sim, 14);
+        addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
+        const boss = findBelfryBoss(sim);
+        if (boss) {
+          interruptOrStaggerEnemy(sim, boss, BELFRY_ROLLOVER_ALL_LIT_STAGGER, true, false);
+        }
+        sim.belfryBoss.rolloverClears += 1;
+        spawnResonanceWave(
+          sim,
+          sim.layout.playfieldCenterX,
+          collider.y,
+          82,
+          '#a879e6',
+          '#d6b26e',
+          0.34,
+        );
+        sim.eventBus.push(
+          'rollover-all-lit',
+          sim.layout.playfieldCenterX,
+          collider.y,
+          BELFRY_ROLLOVER_ALL_LIT_COINS,
+          0,
+          'rollovers',
+        );
+        tryArmKickback(sim, 'auto');
+        for (const r of sim.rollovers) r.resetLit();
       } else {
-        addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
+        addCombo(sim, 3, { deck: 'upper' });
+        addSquadEnergy(sim, 20);
+        addTableRankEnergy(sim, RANK_ENERGY_REWARDS.rolloverAllLit);
+        const target = findPriorityAliveEnemy(sim, 'upper');
+        if (target) {
+          interruptOrStaggerEnemy(sim, target, 0.35, true, true);
+        } else {
+          addSquadEnergy(sim, EMPTY_DECK_FALLBACK_ENERGY);
+        }
+        sim.eventBus.push('rollover-all-lit', sim.layout.playfieldCenterX, 108, 20, 0, 'rollovers');
+        requestDiverterOpen(sim, 1);
+        tryArmKickback(sim, 'auto');
+        for (const r of sim.rollovers) r.resetLit();
       }
-      sim.eventBus.push('rollover-all-lit', sim.layout.playfieldCenterX, 108, 20, 0, 'rollovers');
-      requestDiverterOpen(sim, 1);
-      tryArmKickback(sim, 'auto');
-      for (const r of sim.rollovers) r.resetLit();
     }
   } else if (collider.tag === 'mycelium-ring' && collider.kind === 'circle') {
     if (!triggered || !sim.myceliumRing) return true;
@@ -504,7 +643,9 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
     if (sp) {
       sim.totalHits += 1;
       sim.lastSpinnerTriggerTime[sp.side] = sim.elapsedSeconds;
-      handleOrbitCrossShot(sim, sp.side, hitBall.x, hitBall.y);
+      if (!sim.singleScreen) {
+        handleOrbitCrossShot(sim, sp.side, hitBall.x, hitBall.y);
+      }
     }
   } else {
     return false;

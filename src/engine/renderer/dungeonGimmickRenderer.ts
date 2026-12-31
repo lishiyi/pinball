@@ -210,7 +210,9 @@ export function renderPressurePlate(
         ? '#645480'
         : tableNumber === 4
           ? '#525660'
-          : '#5a6b5e';
+          : tableNumber === 5
+            ? '#4c526b'
+            : '#5a6b5e';
   const stoneMid =
     tableNumber === 2
       ? '#3e536b'
@@ -218,7 +220,9 @@ export function renderPressurePlate(
         ? '#3c2e54'
         : tableNumber === 4
           ? '#32363f'
-          : '#38463c';
+          : tableNumber === 5
+            ? '#2c3044'
+            : '#38463c';
   const stoneBot =
     tableNumber === 2
       ? '#213042'
@@ -226,7 +230,9 @@ export function renderPressurePlate(
         ? '#201630'
         : tableNumber === 4
           ? '#1a1c22'
-          : '#1e2721';
+          : tableNumber === 5
+            ? '#161826'
+            : '#1e2721';
 
   ctx.save();
   ctx.translate(0, depressY);
@@ -794,7 +800,9 @@ export function renderDungeonChest(
         ? '#e2c06b'
         : tableNumber === 4
           ? '#ff8c2e'
-          : '#ffbe55';
+          : tableNumber === 5
+            ? '#a879e6'
+            : '#ffbe55';
 
   // Progressive golden seam aura intensifies as locks break 3 -> 2 -> 1
   drawAdditiveGlow(
@@ -802,7 +810,7 @@ export function renderDungeonChest(
     glowCache,
     x,
     y + bob,
-    '#ffd166',
+    tableNumber === 5 ? '#d6b26e' : '#ffd166',
     r * (1.85 + brokenRatio * 0.7),
     0.2 + brokenRatio * 0.34 + pulse * 0.35,
   );
@@ -832,7 +840,9 @@ export function renderDungeonChest(
           ? '#7c6ea8'
           : tableNumber === 4
             ? '#686d7a'
-            : '#d28945';
+            : tableNumber === 5
+              ? '#7b789a'
+              : '#d28945';
     const bodyMid =
       tableNumber === 2
         ? '#4888b0'
@@ -840,7 +850,9 @@ export function renderDungeonChest(
           ? '#4c3e75'
           : tableNumber === 4
             ? '#3e424c'
-            : '#8a4c21';
+            : tableNumber === 5
+              ? '#3f3b5c'
+              : '#8a4c21';
     const bodyBot =
       tableNumber === 2
         ? '#204464'
@@ -848,7 +860,9 @@ export function renderDungeonChest(
           ? '#231a3d'
           : tableNumber === 4
             ? '#1d2026'
-            : '#44210d';
+            : tableNumber === 5
+              ? '#191728'
+              : '#44210d';
 
     const bodyGrad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
     bodyGrad.addColorStop(0, bodyTop);

@@ -54,6 +54,11 @@ interface TableMetricBucket {
   totalCoinsEarned: number;
   p3DualBallRuns: number;
   p3DualBallTriggers: number;
+  t5BumperResonances: number;
+  t5DropBankClears: number;
+  t5StandupBankClears: number;
+  t5ChestUnseals: number;
+  t5RolloverClears: number;
   damageBySource: DamageBySourceStats;
 }
 
@@ -217,6 +222,11 @@ function makeTableBucket(): TableMetricBucket {
     totalCoinsEarned: 0,
     p3DualBallRuns: 0,
     p3DualBallTriggers: 0,
+    t5BumperResonances: 0,
+    t5DropBankClears: 0,
+    t5StandupBankClears: 0,
+    t5ChestUnseals: 0,
+    t5RolloverClears: 0,
     damageBySource: makeEmptyDamageStats(),
   };
 }
@@ -276,6 +286,11 @@ function simulateFullRun(
   let failureTable: TableNumber | null = null;
   let t5P3DualBallTriggered = false;
   let t5P3DualBallTriggers = 0;
+  let t5BumperResonances = 0;
+  let t5DropBankClears = 0;
+  let t5StandupBankClears = 0;
+  let t5ChestUnseals = 0;
+  let t5RolloverClears = 0;
 
   const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const perTablePlayingSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -512,6 +527,11 @@ function simulateFullRun(
     if (tbl === 5 && sim.belfryBoss) {
       if (sim.belfryBoss.p3DualBallTriggered) t5P3DualBallTriggered = true;
       t5P3DualBallTriggers += sim.belfryBoss.p3DualBallTriggerCount;
+      t5BumperResonances += sim.belfryBoss.bumperResonanceTriggers;
+      t5DropBankClears += sim.belfryBoss.dropBankClears;
+      t5StandupBankClears += sim.belfryBoss.standupBankClears;
+      t5ChestUnseals += sim.belfryBoss.chestUnseals;
+      t5RolloverClears += sim.belfryBoss.rolloverClears;
     }
     addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
 
@@ -658,6 +678,11 @@ function simulateFullRun(
     perTableFailure,
     t5P3DualBallTriggered,
     t5P3DualBallTriggers,
+    t5BumperResonances,
+    t5DropBankClears,
+    t5StandupBankClears,
+    t5ChestUnseals,
+    t5RolloverClears,
   };
 }
 
@@ -818,6 +843,11 @@ function runBatch(
         if (tbl === 5) {
           if (res.t5P3DualBallTriggered) b.p3DualBallRuns += 1;
           b.p3DualBallTriggers += res.t5P3DualBallTriggers;
+          b.t5BumperResonances += res.t5BumperResonances;
+          b.t5DropBankClears += res.t5DropBankClears;
+          b.t5StandupBankClears += res.t5StandupBankClears;
+          b.t5ChestUnseals += res.t5ChestUnseals;
+          b.t5RolloverClears += res.t5RolloverClears;
         }
       }
     }
@@ -986,6 +1016,12 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
   const avgDmgTaken = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '--';
   const avgUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
   const avgBallista = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
+  const avgSaucer = b.entries > 0 ? (b.totalSaucerTriggers / b.entries).toFixed(2) : '0.00';
+  const avgBumperRes = b.entries > 0 ? (b.t5BumperResonances / b.entries).toFixed(2) : '0.00';
+  const avgDropBank = b.entries > 0 ? (b.t5DropBankClears / b.entries).toFixed(2) : '0.00';
+  const avgStandupBank = b.entries > 0 ? (b.t5StandupBankClears / b.entries).toFixed(2) : '0.00';
+  const avgChest = b.entries > 0 ? (b.t5ChestUnseals / b.entries).toFixed(2) : '0.00';
+  const avgRollover = b.entries > 0 ? (b.t5RolloverClears / b.entries).toFixed(2) : '0.00';
   const empUp = formatRatioPct(b.emptyDeckUpperSec, b.totalPlayingSec);
   const empLo = formatRatioPct(b.emptyDeckLowerSec, b.totalPlayingSec);
   const empTot = formatRatioPct(b.emptyDeckUpperSec + b.emptyDeckLowerSec, b.totalPlayingSec);
@@ -1008,7 +1044,10 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
     `    Duration: clearMed=${medClearMin}m (avgAll=${avgAllMin}m) | dmgTaken=${avgDmgTaken} | escapes=${avgNudges}/tbl`,
   );
   console.log(
-    `    EmptyDeck: up=${empUp}% lo=${empLo}% tot=${empTot}% | ult=${avgUlt}/tbl | ballista=${avgBallista}/tbl | p3DualBall=${b.p3DualBallRuns}/${b.entries} (${dualBallRatePct}%, avg=${avgDualBallTriggers}/tbl)`,
+    `    EmptyDeck: up=${empUp}% lo=${empLo}% tot=${empTot}% | ult=${avgUlt}/tbl | ballista=${avgBallista}/tbl | saucer=${avgSaucer}/tbl | p3DualBall=${b.p3DualBallRuns}/${b.entries} (${dualBallRatePct}%, avg=${avgDualBallTriggers}/tbl)`,
+  );
+  console.log(
+    `    MidfieldGimmicks: bumperRes=${avgBumperRes}/tbl | dropBank=${avgDropBank}/tbl | standupBank=${avgStandupBank}/tbl | chest=${avgChest}/tbl | rollover=${avgRollover}/tbl`,
   );
   console.log(
     `    DamageShare: ballDirect=${ballDirectPct}% | petTotal=${petTotalPct}% (ult=${formatRatioPct(b.damageBySource.leaderUltimate, totalDmg)}%, assist=${formatRatioPct(b.damageBySource.assistPassive, totalDmg)}%) | tableMechanic=${mechPct}%`,
@@ -1018,7 +1057,8 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
     `### T5 Shadow Belfry (${label})`,
     `- **Clear**: ${b.clears}/${b.entries} (${clearPct}%) | **hpDeath**: ${b.hpDeaths} | **timeout/noProg**: ${b.timeouts}/${b.noProgresses}`,
     `- **Duration**: clear median ${medClearMin}m (avg all ${avgAllMin}m) | **Avg Dmg Taken**: ${avgDmgTaken} | **Escapes/Tbl**: ${avgNudges}`,
-    `- **Empty Deck**: up=${empUp}% / lo=${empLo}% / tot=${empTot}% | **Ult/Ballista**: ${avgUlt} / ${avgBallista} | **P3 Dual-Ball**: ${b.p3DualBallRuns}/${b.entries} (${dualBallRatePct}%, avg ${avgDualBallTriggers}/tbl)`,
+    `- **Empty Deck**: up=${empUp}% / lo=${empLo}% / tot=${empTot}% | **Ult/Ballista/Saucer**: ${avgUlt} / ${avgBallista} / ${avgSaucer} | **P3 Dual-Ball**: ${b.p3DualBallRuns}/${b.entries} (${dualBallRatePct}%, avg ${avgDualBallTriggers}/tbl)`,
+    `- **Midfield Gimmicks**: bumperRes=${avgBumperRes} / dropBank=${avgDropBank} / standupBank=${avgStandupBank} / chest=${avgChest} / rollover=${avgRollover}`,
     `- **Damage Share**: ballDirect=${ballDirectPct}% | petTotal=${petTotalPct}% | tableMechanic=${mechPct}%`,
     '',
   ].join('\n');

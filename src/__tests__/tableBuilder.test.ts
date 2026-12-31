@@ -121,7 +121,7 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
       }
 
       if (tableNumber === 5) {
-        // Dedicated single-screen gothic clocktower arena (y = 640..1280)
+        // Dedicated single-screen high-density gothic clocktower arena (y = 640..1280)
         expect(layout.singleScreen).toBe(true);
         expect(layout.bounds.top).toBe(676);
         expect(layout.captureRing).toBeUndefined();
@@ -130,57 +130,102 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         expect(layout.elevatedRamps?.length ?? 0).toBe(0);
         expect(layout.lockVault).toBeUndefined();
         expect(layout.diverter).toBeUndefined();
-        expect(layout.upperSaucer).toBeUndefined();
         expect(layout.campHole).toBeUndefined();
         expect(layout.myceliumRing).toBeUndefined();
-        expect(layout.bumpers.length).toBe(0);
+        expect(layout.braziers?.length ?? 0).toBe(0);
+
+        // 10 high-density mechanism groups
+        const topDividers5 = layout.walls.filter((w) => w.id.startsWith('top-lane-divider-'));
+        expect(topDividers5.length).toBe(2);
+        expect(layout.rollovers.length).toBe(3);
+        expect(layout.spinners?.length).toBe(2);
+        expect(layout.upperBallista).toBeDefined();
+        expect(layout.upperBallista!.side).toBe('left');
+        expect(layout.upperSaucer).toBeDefined();
+        expect(layout.bumpers.length).toBe(3);
+        expect(layout.pressurePlates?.length).toBe(1);
+        expect(layout.chestSafeSlots?.length).toBe(3);
         expect(layout.guardPost?.durationSeconds).toBe(9);
-        expect(layout.braziers?.length).toBe(3);
         expect(layout.belfryGears?.length).toBe(2);
         expect(layout.phantomPendulum).toBeDefined();
         expect(layout.phantomPendulum!.x).toBe(166);
-        expect(layout.phantomPendulum!.y).toBe(955);
+        expect(layout.phantomPendulum!.y).toBe(952);
 
-        // Sidewall Guard-Post Standup Target banks (2 slanted targets per flank)
+        // Left 3 Physical Drop Targets (dropOnHit: true) & Right 3 Chrono Standup Targets
         const t5Left = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
         const t5Right = layout.dropTargets.filter((t) => t.bank === 'right');
-        expect(t5Left.length).toBe(2);
-        expect(t5Right.length).toBe(2);
+        expect(t5Left.length).toBe(3);
+        expect(t5Left.every((t) => t.dropOnHit === true)).toBe(true);
+        expect(t5Right.length).toBe(3);
+        expect(t5Right.every((t) => !t.dropOnHit)).toBe(true);
 
-        // Verify giant Boss (166, 804 r=32) & P1 shield towers (98, 868 / 234, 868 r=18) clearances >= 28u
+        // Verify giant Boss (166, 796 r=28) & P1 shield towers (94, 852 / 238, 852 r=17) clearances >= 28u
         const sim5 = createRoomSimulation(640, 2026, { mode: 'dungeon', tableNumber: 5, stage: 3 });
         const boss5 = sim5.enemies.find((e) => e.isBoss)!;
         const anchors5 = sim5.enemies.filter((e) => !e.isBoss);
-        expect(boss5.radius).toBe(32);
+        expect(boss5.radius).toBe(28);
         expect(anchors5.length).toBe(2);
 
-        // Boss overhead clearance to top arch >= 36u
+        // Top 2 dividers: center lane width >= 28u, clearance to top arch >= 28u, clearance to Boss >= 28u
         const archWalls5 = layout.walls.filter((w) => w.id.startsWith('arch-'));
-        let minBossArchGap = Number.POSITIVE_INFINITY;
-        for (const seg of archWalls5) {
-          const d = pointToSegmentDist(boss5.x, boss5.y, seg.ax, seg.ay, seg.bx, seg.by);
-          if (d - boss5.radius < minBossArchGap) minBossArchGap = d - boss5.radius;
+        const distToArch5 = (px: number, py: number): number => {
+          let m = Number.POSITIVE_INFINITY;
+          for (const seg of archWalls5) {
+            const d = pointToSegmentDist(px, py, seg.ax, seg.ay, seg.bx, seg.by);
+            if (d < m) m = d;
+          }
+          return m;
+        };
+        expect(distToArch5(boss5.x, boss5.y) - boss5.radius).toBeGreaterThanOrEqual(36);
+        const topCaps5 = layout.postCaps.filter((p) => p.id.startsWith('top-lane-cap-'));
+        expect(topCaps5.length).toBe(4);
+        for (const cap of topCaps5) {
+          expect(distToArch5(cap.x, cap.y) - cap.radius).toBeGreaterThanOrEqual(28);
+          expect(
+            Math.hypot(cap.x - boss5.x, cap.y - boss5.y) - cap.radius - boss5.radius,
+          ).toBeGreaterThanOrEqual(28);
         }
-        expect(minBossArchGap).toBeGreaterThanOrEqual(36);
+        expect(
+          Math.abs(topDividers5[1]!.ax - topDividers5[0]!.ax) - 2 * topCaps5[0]!.radius,
+        ).toBeGreaterThanOrEqual(28);
 
-        // Pairwise enemy clearances >= 28u and enemy-to-wall / enemy-to-ballista >= 28u
-        for (let i = 0; i < sim5.enemies.length; i += 1) {
-          const a = sim5.enemies[i]!;
-          expect(a.x - a.radius - layout.bounds.left).toBeGreaterThanOrEqual(28);
-          expect(layout.launchLane.dividerX - (a.x + a.radius)).toBeGreaterThanOrEqual(28);
-          for (let j = i + 1; j < sim5.enemies.length; j += 1) {
-            const b = sim5.enemies[j]!;
-            expect(Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius).toBeGreaterThanOrEqual(
-              28,
-            );
+        // Pairwise clearances >= 28u across ALL enemies, 3 midfield bumpers, left ballista, right saucer, and chest safe slots
+        const solidCircles = [
+          ...sim5.enemies.map((e) => ({ x: e.x, y: e.y, r: e.radius, kind: 'enemy' as const })),
+          ...layout.bumpers.map((b) => ({ x: b.x, y: b.y, r: b.radius, kind: 'bumper' as const })),
+        ];
+        for (let i = 0; i < solidCircles.length; i += 1) {
+          const a = solidCircles[i]!;
+          expect(a.x - a.r - layout.bounds.left).toBeGreaterThanOrEqual(28);
+          expect(layout.launchLane.dividerX - (a.x + a.r)).toBeGreaterThanOrEqual(28);
+          for (let j = i + 1; j < solidCircles.length; j += 1) {
+            const b = solidCircles[j]!;
+            expect(Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r).toBeGreaterThanOrEqual(28);
           }
           if (layout.upperBallista) {
             const bd =
               Math.hypot(a.x - layout.upperBallista.pos.x, a.y - layout.upperBallista.pos.y) -
-              a.radius -
+              a.r -
               layout.upperBallista.captureRadius;
             expect(bd).toBeGreaterThanOrEqual(28);
           }
+          if (layout.upperSaucer) {
+            const sd =
+              Math.hypot(a.x - layout.upperSaucer.pos.x, a.y - layout.upperSaucer.pos.y) -
+              a.r -
+              layout.upperSaucer.outerRadius;
+            expect(sd).toBeGreaterThanOrEqual(28);
+          }
+          for (const slot of layout.chestSafeSlots ?? []) {
+            expect(Math.hypot(a.x - slot.x, a.y - slot.y) - a.r - 15).toBeGreaterThanOrEqual(28);
+          }
+        }
+        // Pressure plate clearance to all solid circles >= 28u
+        const plate5 = layout.pressurePlates![0]!;
+        for (const a of solidCircles) {
+          expect(
+            Math.hypot(a.x - plate5.x, a.y - plate5.y) - a.r - plate5.radius,
+          ).toBeGreaterThanOrEqual(28);
         }
         continue;
       }

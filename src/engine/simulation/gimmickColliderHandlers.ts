@@ -20,9 +20,11 @@ import {
   BELFRY_CHRONO_STASIS_WAVE_ATK_MULT,
   BELFRY_CHRONO_STASIS_WAVE_HITS,
   BELFRY_CHRONO_STASIS_WAVE_RADIUS,
+  BELFRY_CLOCKWORK_DIRECT_BONUS,
   BELFRY_P1_RESONANCE_DIRECT_BONUS,
   BELFRY_P2_CURSE_DISPEL_STAGGER,
   BELFRY_P3_RED_MOON_DIRECT_BONUS,
+  BELFRY_PRESSURE_PLATE_ATK_MULT,
   handleBelfryWeakpointSensorHit,
   openBelfryP3WeakpointIfEligible,
 } from './belfryBoss';
@@ -126,6 +128,42 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     sim.totalHits += 1;
     const ripple = getTableThemeRippleColors(sim.tableNumber);
     spawnResonanceWave(sim, collider.x, collider.y, 112, ripple.color, ripple.accent, 0.32);
+
+    if (sim.tableNumber === 5) {
+      const target = findPriorityAliveEnemy(sim, 'lower');
+      const plateDmg = Math.max(1, Math.round(sim.baseAtk * BELFRY_PRESSURE_PLATE_ATK_MULT));
+      let hitCount = 0;
+      if (target) {
+        hitCount = 1;
+        target.chargeProgress = Math.max(0, target.chargeProgress - 0.15);
+        spawnArcProjectile(sim, collider.x, collider.y, target.x, target.y, 'belfry-chime', 0.24);
+        applyEnemyDamage(sim, target, plateDmg, false, DMG_TABLE);
+      } else {
+        addSquadEnergy(sim, 4);
+      }
+      // Diagonal anti-SDTM nudge steering center-falling balls cleanly onto left/right flipper blades
+      if (Math.abs(hitBall.vx) < 175) {
+        const dir =
+          Math.abs(hitBall.x - sim.layout.playfieldCenterX) > 2
+            ? hitBall.x >= sim.layout.playfieldCenterX
+              ? 1
+              : -1
+            : sim.combatRng.next() < 0.5
+              ? -1
+              : 1;
+        hitBall.vx = dir * Math.max(185, Math.abs(hitBall.vx) + 125);
+      }
+      sim.eventBus.push(
+        'pressure-plate-trigger',
+        collider.x,
+        collider.y,
+        plateDmg,
+        hitCount,
+        plate.id,
+      );
+      return;
+    }
+
     const plateDmg = Math.max(1, Math.round(sim.baseAtk * 0.6));
     let hitCount = 0;
     for (let i = 0; i < sim.enemies.length; i += 1) {
@@ -485,6 +523,9 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       enemy.isBoss && sim.belfryBoss?.phase === 1 && sim.belfryBoss.armorBreakResonanceTimer > 0,
     );
     const hasBelfryRedMoon = Boolean(sim.belfryBoss && sim.belfryBoss.p3RedMoonBuffTimer > 0);
+    const hasBelfryClockwork = Boolean(
+      sim.belfryBoss && sim.belfryBoss.clockworkDirectBuffTimer > 0,
+    );
     const hasChronoStasis = activeEnchant === 'chrono-stasis';
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
@@ -509,6 +550,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       synergyBallDirectBonus: sim.synergyBallDirectBonus,
       belfryResonanceBonus: hasBelfryResonance ? BELFRY_P1_RESONANCE_DIRECT_BONUS : 0,
       belfryRedMoonBonus: hasBelfryRedMoon ? BELFRY_P3_RED_MOON_DIRECT_BONUS : 0,
+      belfryClockworkBonus: hasBelfryClockwork ? BELFRY_CLOCKWORK_DIRECT_BONUS : 0,
       chronoStasisBonus: hasChronoStasis ? BELFRY_CHRONO_STASIS_DIRECT_BONUS : 0,
     });
 
@@ -530,6 +572,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hasWizardDirectBuff ||
         hasBelfryResonance ||
         hasBelfryRedMoon ||
+        hasBelfryClockwork ||
         hasChronoStasis,
       'ballDirect',
       {

@@ -642,12 +642,15 @@ export interface DropTargetMechanicConfig {
   bx: number;
   by: number;
   kickSpeed?: number;
+  /** When true, hitting this target physically drops its collider flush until resetLit() re-raises it. */
+  dropOnHit?: boolean;
 }
 
 export class DropTargetMechanic implements TableMechanic {
   readonly id: string;
   readonly type = 'target';
   readonly bank: DropTargetBank;
+  readonly dropOnHit: boolean;
   private readonly collider: SegmentCollider;
   private readonly centerX: number;
   private readonly centerY: number;
@@ -659,6 +662,7 @@ export class DropTargetMechanic implements TableMechanic {
   constructor(config: DropTargetMechanicConfig) {
     this.id = config.id;
     this.bank = config.bank ?? 'left';
+    this.dropOnHit = Boolean(config.dropOnHit);
     this.centerX = (config.ax + config.bx) / 2;
     this.centerY = (config.ay + config.by) / 2;
     this.points = [
@@ -691,6 +695,9 @@ export class DropTargetMechanic implements TableMechanic {
     if (this.lit) return false;
     this.lit = true;
     this.pulse = 1;
+    if (this.dropOnHit) {
+      this.collider.active = false;
+    }
     return true;
   }
 
@@ -710,6 +717,9 @@ export class DropTargetMechanic implements TableMechanic {
 
   resetLit(): void {
     this.lit = false;
+    if (this.dropOnHit) {
+      this.collider.active = true;
+    }
   }
 
   update(dt: number): void {
@@ -719,9 +729,13 @@ export class DropTargetMechanic implements TableMechanic {
 
   onBallInteract(_ctx: BallInteractionContext): boolean {
     if (this.cooldown > 0) return false;
+    if (this.dropOnHit && this.lit) return false;
     this.lit = true;
     this.pulse = 1;
     this.cooldown = 0.2;
+    if (this.dropOnHit) {
+      this.collider.active = false;
+    }
     return true;
   }
 
@@ -736,6 +750,7 @@ export class DropTargetMechanic implements TableMechanic {
       lit: this.lit,
       bank: this.bank,
       points: this.points,
+      ...(this.dropOnHit ? { dropped: this.lit } : {}),
     };
   }
 }

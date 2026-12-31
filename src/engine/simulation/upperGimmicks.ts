@@ -23,13 +23,18 @@ import { markMasterBadge, recordMasterCounterStep } from './masterMatrix';
 import { DMG_TABLE, type RoomSimulation, type SimEnemy } from './types';
 import { clearSingleBallTrail, pushSingleBallOutOfAliveEnemies } from './waveLifecycle';
 
-function findUpperPriorityTarget(sim: RoomSimulation, ox: number, oy: number): SimEnemy | null {
+function findSaucerPriorityTarget(
+  sim: RoomSimulation,
+  ox: number,
+  oy: number,
+  targetDeck: 'upper' | 'lower',
+): SimEnemy | null {
   let best: SimEnemy | null = null;
   let bestCharge = -1;
   let bestDistSq = Number.POSITIVE_INFINITY;
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const e = sim.enemies[i]!;
-    if (!e.alive || e.deck !== 'upper') continue;
+    if (!e.alive || e.deck !== targetDeck) continue;
     const dx = e.x - ox;
     const dy = e.y - oy;
     const dSq = dx * dx + dy * dy;
@@ -162,13 +167,12 @@ export function handleUpperSaucerCapture(
 }
 
 /**
- * Pure upper-deck Kickout Saucer settlement on 0.40s eject:
- * - Common rewards: +2 combo, +3 coins, +4 leader energy (unified pipeline), 2 PickupMotes,
- *   and lights 1 unlit brazier if available (preserving 3-brazier Ball Enchant trigger).
- * - Strict same-deck combat: if an alive upper-deck enemy exists, fires 2 themed arcProjectiles
- *   (each 0.55x baseAtk, tableMechanic) and shaves 0.18 off its charge bar.
- * - Empty upper deck: NEVER damages lower-deck enemies; grants +3 bonus coins and 3.0s
- *   Saucer Charge (+15% next ballDirect hit).
+ * Pure Kickout Saucer settlement on eject (upper deck on T1-T4; single-screen arena on T5):
+ * - Common rewards: +2 combo, +2 coins, +4 leader energy, 2 PickupMotes,
+ *   and (T1-T4) lights 1 unlit brazier if available.
+ * - Strict same-deck combat: fires 2 themed arcProjectiles (each 0.55x baseAtk, tableMechanic)
+ *   and shaves 0.18 off the priority target's charge bar.
+ * - Empty target deck: grants +1 bonus coin and 3.0s Saucer Charge (+15% next ballDirect hit).
  * - Safe anti-overlap angle nudge if a newly spawned enemy lies right in front of the eject ray.
  */
 export function handleUpperSaucerEject(
@@ -179,17 +183,20 @@ export function handleUpperSaucerEject(
 ): void {
   if (sim.status !== 'playing') return;
 
-  addCombo(sim, 2, { deck: 'upper' });
+  const saucerDeck: 'upper' | 'lower' = sim.singleScreen ? 'lower' : 'upper';
+  addCombo(sim, 2, { deck: saucerDeck });
   sim.totalHits += 1;
   addSimCoins(sim, 2, 'mechanic');
   addSquadEnergy(sim, 4);
   spawnTreasureMotes(sim, def.pos.x, def.pos.y, 2, 26);
-  lightOneUnlitBrazier(sim);
+  if (!sim.singleScreen) {
+    lightOneUnlitBrazier(sim);
+  }
 
   const waveColors = getTableThemeRippleColors(sim.tableNumber);
   spawnResonanceWave(sim, def.pos.x, def.pos.y, 68, waveColors.color, waveColors.accent, 0.28);
 
-  const target = findUpperPriorityTarget(sim, def.pos.x, def.pos.y);
+  const target = findSaucerPriorityTarget(sim, def.pos.x, def.pos.y, saucerDeck);
   let finalAngle = ejectAngle;
 
   // Anti-overlap check: if an alive enemy sits directly in front of the eject ray, nudge safely
@@ -197,7 +204,7 @@ export function handleUpperSaucerEject(
   const sinE = Math.sin(finalAngle);
   for (let i = 0; i < sim.enemies.length; i += 1) {
     const e = sim.enemies[i]!;
-    if (!e.alive || e.deck !== 'upper') continue;
+    if (!e.alive || e.deck !== saucerDeck) continue;
     const rx = e.x - def.pos.x;
     const ry = e.y - def.pos.y;
     const proj = rx * cosE + ry * sinE;
@@ -242,11 +249,13 @@ export function handleUpperSaucerEject(
       target.id,
     );
   } else {
-    // Strictly forbidden to attack lower deck: grant +1 extra coin & 3.0s Saucer Charge (+15% ballDirect)
+    // Strictly forbidden to attack other deck: grant +1 extra coin & 3.0s Saucer Charge (+15% ballDirect)
     addSimCoins(sim, 1, 'mechanic');
     ball.saucerChargeTimer = SAUCER_CHARGE_BUFF_SECONDS;
     sim.eventBus.push('saucer-eject', def.pos.x, def.pos.y, 15, 0, def.id);
   }
 
-  recordMasterCounterStep(sim, def.pos.x, def.pos.y);
+  if (!sim.singleScreen) {
+    recordMasterCounterStep(sim, def.pos.x, def.pos.y);
+  }
 }

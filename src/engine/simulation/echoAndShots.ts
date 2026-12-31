@@ -87,7 +87,8 @@ export function isEchoBumperPositionSafe(
   if (deck === 'upper') {
     if (py < sim.layout.bounds.top + wallMargin || py > DECK_SPLIT_Y - 110) return false;
   } else {
-    if (py < DECK_SPLIT_Y + 48 || py > 1054) return false;
+    const minLowerY = sim.singleScreen ? sim.layout.bounds.top + 60 : DECK_SPLIT_Y + 48;
+    if (py < minLowerY || py > 1044) return false;
   }
 
   for (let i = 0; i < sim.world.balls.length; i += 1) {
@@ -138,6 +139,22 @@ export function isEchoBumperPositionSafe(
   }
 
   if (
+    sim.layout.upperBallista &&
+    Math.hypot(sim.layout.upperBallista.pos.x - px, sim.layout.upperBallista.pos.y - py) <
+      sim.layout.upperBallista.captureRadius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+  ) {
+    return false;
+  }
+
+  if (
+    sim.layout.upperSaucer &&
+    Math.hypot(sim.layout.upperSaucer.pos.x - px, sim.layout.upperSaucer.pos.y - py) <
+      sim.layout.upperSaucer.outerRadius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
+  ) {
+    return false;
+  }
+
+  if (
     sim.layout.starWheel &&
     Math.hypot(sim.layout.starWheel.x - px, sim.layout.starWheel.y - py) <
       sim.layout.starWheel.radius + ECHO_BUMPER_RADIUS + ECHO_BUMPER_MIN_CLEARANCE
@@ -165,7 +182,7 @@ export function findSafeEchoBumperPosition(
   if (isEchoBumperPositionSafe(sim, preferredX, preferredY, deck)) {
     return { x: preferredX, y: preferredY };
   }
-  const radii = [34, 46];
+  const radii = [34, 46, 60];
   for (let rIdx = 0; rIdx < radii.length; rIdx += 1) {
     const dist = radii[rIdx]!;
     for (let k = 0; k < 8; k += 1) {
@@ -191,9 +208,11 @@ export function spawnEchoBumperWithMotes(
   const sx = safePos.x;
   const sy = safePos.y;
 
-  if (sim.echoBumpers.length >= MAX_ECHO_BUMPERS) {
+  const maxEchos = sim.tableNumber === 5 ? 2 : MAX_ECHO_BUMPERS;
+  while (sim.echoBumpers.length >= maxEchos) {
     const oldest = sim.echoBumpers[0];
-    if (oldest) removeEchoBumper(sim, oldest.id);
+    if (!oldest) break;
+    removeEchoBumper(sim, oldest.id);
   }
 
   sim.echoSpawnCounter += 1;
