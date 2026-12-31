@@ -38,6 +38,7 @@ export interface CameraBallSample {
 }
 
 export interface CameraFocusContext {
+  readonly singleScreen?: boolean;
   readonly upperAliveEnemies?: number;
   readonly lowerAliveEnemies?: number;
   readonly upperBallistaCaptured?: boolean;
@@ -204,6 +205,17 @@ export function updateCameraState(
   camera.switchCooldown = Math.max(0, camera.switchCooldown - safeDt);
 
   const maxCameraY = Math.max(0, camera.worldHeight - camera.viewportHeight);
+  if (context?.singleScreen) {
+    const lockedY = Math.max(DECK_SPLIT_Y, maxCameraY);
+    const clampedY = Math.min(lockedY, maxCameraY);
+    camera.cameraY = clampedY;
+    camera.targetY = clampedY;
+    camera.cameraVy = 0;
+    camera.upperDwellTime = 0;
+    camera.switchCooldown = 0;
+    camera.activeDeck = 'lower';
+    return;
+  }
   if (maxCameraY <= 0) {
     camera.cameraY = 0;
     camera.targetY = 0;

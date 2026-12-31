@@ -5,7 +5,11 @@ import {
   getActiveBallDecks,
   type RoomSimulation,
 } from '../tableSimulation';
-import { renderBelfryWeakpointBreach, renderPhantomPendulum } from './belfryRenderer';
+import {
+  renderBelfryArenaMorph,
+  renderBelfryTopBossBar,
+  renderBelfryWeakpointBreach,
+} from './belfryRenderer';
 import {
   renderBrazier,
   renderCaptureWindow,
@@ -374,11 +378,11 @@ export function renderPinballFrame(
   // Lower-deck embedded Shot-Lane Dynamic Highlights, Center Dungeon Progress Ring,
   // Rank Star Medallion, Pet Ball-Save Insert & Cross-Shot Combo Chevron Inserts
   if (layout.isTwinDeck) {
-    renderDynamicShotLaneHighlights(ctx, sim, glowCache, sampleLamp);
-
-    renderCenterDungeonProgressRing(ctx, sim, glowCache, sampleLamp, emitGi);
-
-    renderMasterMatrixDynamic(ctx, sim, glowCache, sampleLamp, emitGi);
+    if (!layout.singleScreen) {
+      renderDynamicShotLaneHighlights(ctx, sim, glowCache, sampleLamp);
+      renderCenterDungeonProgressRing(ctx, sim, glowCache, sampleLamp, emitGi);
+      renderMasterMatrixDynamic(ctx, sim, glowCache, sampleLamp, emitGi);
+    }
 
     renderRankFloorEmblem(
       ctx,
@@ -394,22 +398,25 @@ export function renderPinballFrame(
 
     renderPetBallSaveInsert(ctx, sim, glowCache, sampleLamp, emitGi);
 
-    renderComboShotInserts(
-      ctx,
-      sim.comboShotTarget,
-      sim.elapsedSeconds,
-      sim.tableNumber,
-      sampleLamp,
-      emitGi,
-    );
+    if (!layout.singleScreen) {
+      renderComboShotInserts(
+        ctx,
+        sim.comboShotTarget,
+        sim.elapsedSeconds,
+        sim.tableNumber,
+        sampleLamp,
+        emitGi,
+      );
 
-    renderRampEntranceInserts(ctx, layout, sim, glowCache, sampleLamp);
+      renderRampEntranceInserts(ctx, layout, sim, glowCache, sampleLamp);
+    }
   }
 
   // Animated launch-lane chevron inserts when ball is staged for launch
   if (world.ball.inLaunchLane && world.ball.respawnTimer <= 0) {
-    const startCy =
-      sim.lowerLaunchDiverter.active && layout.lowerLaunchExit
+    const startCy = layout.singleScreen
+      ? layout.launchLane.gateBottomY + 46
+      : sim.lowerLaunchDiverter.active && layout.lowerLaunchExit
         ? layout.lowerLaunchExit.triggerY + 56
         : 260;
     let idx = 0;
@@ -644,7 +651,9 @@ export function renderPinballFrame(
               ? '#c490ff'
               : sim.tableNumber === 4
                 ? '#ff8c2e'
-                : '#4ee28a';
+                : sim.tableNumber === 5
+                  ? '#b68cff'
+                  : '#4ee28a';
         realism.emitGiLightBleed(
           ctx,
           glowCache,
@@ -689,13 +698,7 @@ export function renderPinballFrame(
     }
   }
   if (layout.phantomPendulum) {
-    renderPhantomPendulum(
-      ctx,
-      layout.phantomPendulum,
-      sim.belfryBoss,
-      sim.elapsedSeconds,
-      glowCache,
-    );
+    renderBelfryArenaMorph(ctx, layout, sim.belfryBoss, sim.enemies, sim.elapsedSeconds, glowCache);
   }
   if (sim.belfryBoss && sim.belfryBoss.weakpointTimer > 0) {
     renderBelfryWeakpointBreach(ctx, sim.belfryBoss, sim.elapsedSeconds, glowCache);
@@ -737,14 +740,16 @@ export function renderPinballFrame(
       glowCache,
     );
   }
-  renderCaptureRing(
-    ctx,
-    sim.captureRing,
-    sim.lockedCaptureTargetId !== null,
-    sim.elapsedSeconds,
-    glowCache,
-    sim.tableNumber,
-  );
+  if (sim.captureRing) {
+    renderCaptureRing(
+      ctx,
+      sim.captureRing,
+      sim.lockedCaptureTargetId !== null,
+      sim.elapsedSeconds,
+      glowCache,
+      sim.tableNumber,
+    );
+  }
   renderCaptureWindow(ctx, sim.captureWindow, sim.elapsedSeconds, glowCache, sim.tableNumber);
 
   // 3b. Dynamic dungeon Curse Tiles, Sealed Chest, Pickup Motes & Echo Bumpers
@@ -798,7 +803,10 @@ export function renderPinballFrame(
     const onCameraDeck = enemy.deck === sim.camera.activeDeck;
     const isActiveQueue = isQueued && onCameraDeck && activeBallDecks.has(enemy.deck);
     const isQueuedOffDeck =
-      !isActiveQueue && !onCameraDeck && (isQueued || enemy.chargeProgress > 0.01);
+      !sim.singleScreen &&
+      !isActiveQueue &&
+      !onCameraDeck &&
+      (isQueued || enemy.chargeProgress > 0.01);
     renderEnemy(
       ctx,
       enemy,
@@ -809,6 +817,7 @@ export function renderPinballFrame(
       spriteLookup?.(enemy.creatureId),
       sim.tableNumber,
       isQueuedOffDeck,
+      sim.belfryBoss?.phase,
     );
   }
 
@@ -1019,10 +1028,13 @@ export function renderPinballFrame(
   ctx.restore();
 
   // --- SCREEN-SPACE OVERLAY PASS ---
-  if (layout.isTwinDeck) {
+  if (layout.isTwinDeck && !layout.singleScreen) {
     renderMiniDeckBar(ctx, sim);
     renderCrossDeckWarnings(ctx, sim, suppressTopCue);
     renderVaultBallSaverBadge(ctx, sim.vaultState, layout.width, sim.elapsedSeconds);
+  }
+  if (sim.belfryBoss && sim.tableNumber === 5) {
+    renderBelfryTopBossBar(ctx, sim, glowCache);
   }
   effects.renderScreenOverlay(ctx, sim);
 

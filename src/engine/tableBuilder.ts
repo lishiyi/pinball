@@ -24,6 +24,7 @@ import type {
 } from './mechanics/builtInMechanics';
 import type { CircleCollider, SegmentCollider } from './mechanics/types';
 import {
+  type BelfryGearFieldDef,
   type BoostZone,
   buildTwinDeckPresetForTable,
   type CampHoleConfig,
@@ -82,6 +83,7 @@ export interface TableLayout {
   readonly height: number;
   readonly worldHeight: number;
   readonly isTwinDeck: boolean;
+  readonly singleScreen?: boolean;
   readonly tableNumber: TableNumber;
   readonly playfieldCenterX: number;
   readonly bounds: {
@@ -105,7 +107,7 @@ export interface TableLayout {
   readonly bumpers: readonly BumperMechanicConfig[];
   readonly slingshots: readonly SlingshotMechanicConfig[];
   readonly rollovers: readonly RolloverMechanicConfig[];
-  readonly captureRing: CaptureRingMechanicConfig;
+  readonly captureRing?: CaptureRingMechanicConfig;
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
   readonly spinners?: readonly SpinnerMechanicConfig[];
@@ -116,6 +118,7 @@ export interface TableLayout {
   readonly gravityWell?: GravityWellMechanicConfig;
   readonly forgeAnvil?: ForgeAnvilMechanicConfig;
   readonly phantomPendulum?: PhantomPendulumDef;
+  readonly belfryGears?: readonly BelfryGearFieldDef[];
   readonly chestSafeSlots?: readonly Vec2[];
   readonly curseSafeSlots?: {
     readonly upper: readonly Vec2[];
@@ -153,12 +156,13 @@ function makePostCapColliders(caps: readonly StaticPostCap[]): CircleCollider[] 
 }
 
 /**
- * Builds the 360x1280 continuous twin-deck pinball layout for Table 1, 2, or 3.
+ * Builds the 360x1280 continuous twin-deck pinball layout for Tables 1-4,
+ * or the dedicated single-screen arena (y=640..1280) for Table 5.
  */
 export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLayout {
   const preset = buildTwinDeckPresetForTable(tableNumber);
 
-  const flippers = {
+  const flippers: TableLayout['flippers'] = {
     left: {
       side: 'left' as const,
       deck: 'lower' as const,
@@ -181,72 +185,113 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
       upAngularSpeed: 16,
       downAngularSpeed: 14.5,
     },
-    upperLeft: {
-      side: 'left' as const,
-      deck: 'upper' as const,
-      pivot: preset.upperFlippers.leftPivot,
-      length: preset.upperFlippers.length,
-      radius: preset.upperFlippers.radius,
-      restAngle: 0.46,
-      activeAngle: -0.5,
-      upAngularSpeed: 16,
-      downAngularSpeed: 14.5,
-    },
-    upperRight: {
-      side: 'right' as const,
-      deck: 'upper' as const,
-      pivot: preset.upperFlippers.rightPivot,
-      length: preset.upperFlippers.length,
-      radius: preset.upperFlippers.radius,
-      restAngle: Math.PI - 0.46,
-      activeAngle: Math.PI + 0.5,
-      upAngularSpeed: 16,
-      downAngularSpeed: 14.5,
-    },
+    ...(preset.upperFlippers
+      ? {
+          upperLeft: {
+            side: 'left' as const,
+            deck: 'upper' as const,
+            pivot: preset.upperFlippers.leftPivot,
+            length: preset.upperFlippers.length,
+            radius: preset.upperFlippers.radius,
+            restAngle: 0.46,
+            activeAngle: -0.5,
+            upAngularSpeed: 16,
+            downAngularSpeed: 14.5,
+          },
+          upperRight: {
+            side: 'right' as const,
+            deck: 'upper' as const,
+            pivot: preset.upperFlippers.rightPivot,
+            length: preset.upperFlippers.length,
+            radius: preset.upperFlippers.radius,
+            restAngle: Math.PI - 0.46,
+            activeAngle: Math.PI + 0.5,
+            upAngularSpeed: 16,
+            downAngularSpeed: 14.5,
+          },
+        }
+      : {}),
   };
 
-  // Safe non-overlapping enemy anchor slots across both decks
-  const enemyAnchors: EnemyAnchorConfig[] = [
-    {
-      id: 'enemy-top',
-      name: '小火团',
-      x: preset.playfieldCenterX,
-      y: 150,
-      radius: 21,
-      maxHp: 120,
-      color: '#ff7b6b',
-      accentColor: '#ffbe55',
-      shape: 'ember',
-    },
-    {
-      id: 'enemy-left',
-      name: '泡泡团',
-      x: 78,
-      y: 396,
-      radius: 19,
-      maxHp: 90,
-      color: '#6ec8ff',
-      accentColor: '#d9f4ff',
-      shape: 'slime',
-    },
-    {
-      id: 'enemy-lower',
-      name: '苔藓菇',
-      x: preset.playfieldCenterX,
-      y: 866,
-      radius: 19,
-      maxHp: 90,
-      color: '#5bd1a4',
-      accentColor: '#e2ffcf',
-      shape: 'shroom',
-    },
-  ];
+  // Safe non-overlapping enemy anchor slots
+  const enemyAnchors: EnemyAnchorConfig[] = preset.singleScreen
+    ? [
+        {
+          id: 'enemy-top',
+          name: '小火团',
+          x: preset.playfieldCenterX,
+          y: 804,
+          radius: 22,
+          maxHp: 120,
+          color: '#ff7b6b',
+          accentColor: '#ffbe55',
+          shape: 'ember',
+        },
+        {
+          id: 'enemy-left',
+          name: '泡泡团',
+          x: 98,
+          y: 868,
+          radius: 18,
+          maxHp: 90,
+          color: '#6ec8ff',
+          accentColor: '#d9f4ff',
+          shape: 'slime',
+        },
+        {
+          id: 'enemy-lower',
+          name: '苔藓菇',
+          x: 234,
+          y: 868,
+          radius: 18,
+          maxHp: 90,
+          color: '#5bd1a4',
+          accentColor: '#e2ffcf',
+          shape: 'shroom',
+        },
+      ]
+    : [
+        {
+          id: 'enemy-top',
+          name: '小火团',
+          x: preset.playfieldCenterX,
+          y: 150,
+          radius: 21,
+          maxHp: 120,
+          color: '#ff7b6b',
+          accentColor: '#ffbe55',
+          shape: 'ember',
+        },
+        {
+          id: 'enemy-left',
+          name: '泡泡团',
+          x: 78,
+          y: 396,
+          radius: 19,
+          maxHp: 90,
+          color: '#6ec8ff',
+          accentColor: '#d9f4ff',
+          shape: 'slime',
+        },
+        {
+          id: 'enemy-lower',
+          name: '苔藓菇',
+          x: preset.playfieldCenterX,
+          y: 866,
+          radius: 19,
+          maxHp: 90,
+          color: '#5bd1a4',
+          accentColor: '#e2ffcf',
+          shape: 'shroom',
+        },
+      ];
 
   return {
     width: TABLE_WIDTH,
     height: TWIN_DECK_WORLD_HEIGHT,
     worldHeight: TWIN_DECK_WORLD_HEIGHT,
     isTwinDeck: true,
+    ...(preset.singleScreen ? { singleScreen: true } : {}),
     tableNumber,
     playfieldCenterX: preset.playfieldCenterX,
     bounds: {
@@ -284,6 +329,7 @@ export function buildTwinDeckTableLayout(tableNumber: TableNumber = 1): TableLay
     gravityWell: preset.gravityWell,
     forgeAnvil: preset.forgeAnvil,
     phantomPendulum: preset.phantomPendulum,
+    belfryGears: preset.belfryGears,
     chestSafeSlots: preset.chestSafeSlots,
     curseSafeSlots: preset.curseSafeSlots,
     campHole: preset.campHole,

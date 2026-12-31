@@ -159,7 +159,7 @@ export interface SimEnemy {
   readonly y: number;
   readonly deck: ActiveDeck;
   readonly radius: number;
-  readonly maxHp: number;
+  maxHp: number;
   attackDamage: number;
   readonly capturable: boolean;
   readonly baseCaptureRate: number;
@@ -422,7 +422,12 @@ export interface RoomHudSnapshot {
   wizardSaverTimer: number;
   wizardCompletions: number;
   lowerLaunchDiverterActive: boolean;
+  singleScreen?: boolean;
   belfryPhase?: 1 | 2 | 3;
+  belfryPhaseHp?: number;
+  belfryPhaseMaxHp?: number;
+  belfryPhaseGhostHp?: number;
+  belfryPhaseRefillProgress?: number;
 }
 
 export interface LowerLaunchDiverterState {
@@ -439,18 +444,26 @@ export type BallEnchantKind =
 
 export interface BelfryBossState {
   phase: 1 | 2 | 3;
+  phaseHp: number;
+  phaseMaxHp: number;
+  phaseGhostHp: number;
+  phaseGhostDelayTimer: number;
+  phaseRefillProgress: number;
+  phaseBreakFlashTimer: number;
   phaseInvulnTimer: number;
   armorBreakResonanceTimer: number;
-  interferenceTimer: number;
-  lowerRefillTimer: number;
   weakpointTimer: number;
   readonly weakpointMaxDuration: number;
   readonly weakpointPos: { readonly x: number; readonly y: number };
   readonly weakpointRadius: number;
   weakpointCollider: CircleCollider | null;
+  gearAngle: number;
   pendulumPhase: number;
   pendulumDeflectActive: boolean;
   chronoStasisHitCount: number;
+  p3DualBallTriggered: boolean;
+  p3DualBallTriggerCount: number;
+  p3RedMoonBuffTimer: number;
   spawnCounter: number;
 }
 
@@ -573,6 +586,7 @@ export interface SimCaptureWindow {
 export interface RoomSimulation extends BotTimerState {
   readonly mode: RoomMode;
   readonly tableNumber: TableNumber;
+  readonly singleScreen: boolean;
   stage: TableStageNumber;
   stageTargetTotal: number;
   readonly continuousWaves: boolean;
@@ -607,7 +621,7 @@ export interface RoomSimulation extends BotTimerState {
   readonly prismTurret: PrismTurretMechanic | null;
   readonly gravityWell: GravityWellMechanic | null;
   readonly forgeAnvil: ForgeAnvilMechanic | null;
-  readonly captureRing: CaptureRingMechanic;
+  readonly captureRing: CaptureRingMechanic | null;
   readonly myceliumRing: MyceliumRingMechanic | null;
   readonly guardPost: GuardPostMechanic | null;
   readonly prismReflectors: readonly PrismReflectorMechanic[];

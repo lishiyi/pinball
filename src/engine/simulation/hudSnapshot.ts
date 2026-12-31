@@ -48,12 +48,13 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     activeEnemy?.alive && !activeEnemy.broken && activeBallDecks.has(activeEnemy.deck),
   );
   const chargingOffscreen =
-    isCharging && activeEnemy
+    !sim.singleScreen && isCharging && activeEnemy
       ? activeEnemy.y + activeEnemy.radius < sim.camera.cameraY + 6 ||
         activeEnemy.y - activeEnemy.radius > sim.camera.cameraY + sim.camera.viewportHeight - 6
       : false;
-  const offscreenObjectiveDeck: ActiveDeck | null =
-    sim.camera.activeDeck === 'lower' && !hasLowerAlive && hasUpperAlive
+  const offscreenObjectiveDeck: ActiveDeck | null = sim.singleScreen
+    ? null
+    : sim.camera.activeDeck === 'lower' && !hasLowerAlive && hasUpperAlive
       ? 'upper'
       : sim.camera.activeDeck === 'upper' && !hasUpperAlive && hasLowerAlive
         ? 'lower'
@@ -212,6 +213,15 @@ export function getRoomHudSnapshot(sim: RoomSimulation): RoomHudSnapshot {
     wizardSaverTimer: Number(sim.masterMatrix.wizardSaverTimer.toFixed(2)),
     wizardCompletions: sim.masterMatrix.wizardCompletions,
     lowerLaunchDiverterActive: sim.lowerLaunchDiverter.active,
-    ...(sim.belfryBoss ? { belfryPhase: sim.belfryBoss.phase } : {}),
+    ...(sim.singleScreen ? { singleScreen: true } : {}),
+    ...(sim.belfryBoss
+      ? {
+          belfryPhase: sim.belfryBoss.phase,
+          belfryPhaseHp: Math.round(sim.belfryBoss.phaseHp),
+          belfryPhaseMaxHp: sim.belfryBoss.phaseMaxHp,
+          belfryPhaseGhostHp: Math.round(sim.belfryBoss.phaseGhostHp),
+          belfryPhaseRefillProgress: Number(sim.belfryBoss.phaseRefillProgress.toFixed(3)),
+        }
+      : {}),
   };
 }

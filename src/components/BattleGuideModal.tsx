@@ -70,9 +70,9 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
           : tableNumber === 5
             ? {
                 bossName: tableCfg.bossName,
-                railDesc: '幽银上行轨',
+                railDesc: '单屏哥特钟楼',
                 mechanics:
-                  '上层中轴「幽影钟摆」一阶段稳球、二/三阶段蓄力期施加切向偏折；三阶段打断 Boss 红条洞开 5s「钟芯贯穿口」，实体主球冲入打出高额暴击并沿跨层回落长丝轨平滑落回下层；3 火盆激活 10s「刹那凝滞」（同层敌怪蓄力 0.65×、直撞 +20%、每 3 击迸发银紫钟波）。',
+                  '中下 3 格「时停铭文」全亮触发 8s 刹那凝滞（Boss 蓄力降速 40%、直撞 +25%、每 3 撞迸发银紫钟波）；击亮两侧「护柱立靶」立即升起 9s 幽银中柱并重装一侧外道救球弹射。',
               }
             : {
                 bossName: tableCfg.bossName,
@@ -81,21 +81,44 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
                   '孢子喷口托举上轨、顶部 3 ★ 破防、3 火盆触发 10s「毒火附魔」溅射同层敌怪。',
               };
 
+  if (tableNumber === 5) {
+    return [
+      {
+        icon: '🕰️',
+        accent: 'bg-[#a879e6]/25 border-[#a879e6]/70',
+        title: '单屏钟楼 · 三段独立长血条',
+        body: `单屏全景直面「${tableSpec.bossName}」三段满格长血条（打爆一条再灌满下一条，溢出不跨条）：I·铜钟封印（先碎双盾塔破甲 10s）→ II·齿轮暴走（双暗影齿轮偏折 + 处刑弩炮 + 诅咒阵）→ III·午夜破晓（绯红钟摆 + 1.5❤ 重击 + 钟芯贯穿口）。`,
+      },
+      {
+        icon: '🔴',
+        accent: 'bg-[#ff5c72]/22 border-[#ff5c72]/65',
+        title: '三阶段高潮 · 永久共存实体双球',
+        body: '三阶段打断 Boss 蓄力红条或绕背贯穿「钟芯贯穿口」（高额直撞暴击）时，若场上不足 2 颗实体主球将释放第 2 颗永久共存实体主球（无倒计时、漏掉 1 颗不扣心）；已有双球时改为 3.5s 红月直撞 +25% 与 +6 星币。',
+      },
+      {
+        icon: '✨',
+        accent: 'bg-[#d6b26e]/24 border-[#a879e6]/65',
+        title: '单屏专属机关 · 时停铭文与处刑弩炮',
+        body: `${tableSpec.mechanics} 二/三阶段侧壁处刑旋转弩炮激活，拍任意挡板直瞄 Boss 心脏发射穿甲弹（1.8s 自动兜底发射、10s 冷却）。`,
+      },
+      {
+        icon: '👑',
+        accent: 'bg-[#ffbe55]/25 border-[#ffbe55]/60',
+        title: '手动必杀与战败保底',
+        body: '队长必杀单屏全员生效（对 Boss 红条最多削韧 55%，需配合弩炮或弹珠补刀破招）；台 5 战败保留常规 4 台通关成果，击败真首领解锁真结局与 +50% 赏金！',
+      },
+    ];
+  }
+
   return [
     {
-      icon: tableNumber === 5 ? '🕰️' : '🎯',
+      icon: '🎯',
       accent:
-        tableNumber === 5
-          ? 'bg-[#a879e6]/25 border-[#a879e6]/70'
-          : tableNumber === 4
-            ? 'bg-[#ff8c2e]/25 border-[#ff8c2e]/65'
-            : 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
-      title:
-        tableNumber === 5 ? '隐藏终局 · 三阶段真首领战' : `第 ${tableNumber} 台 · 3 波连续作战`,
-      body:
-        tableNumber === 5
-          ? `直面「${tableSpec.bossName}」三阶段无缝决战：一阶段先击碎下层双钟锚晶柱触发 12s 破甲共振；二阶段（66% 血）反制诅咒阵与幽影干扰；三阶段（33% 血）用必杀削韧配合弩炮/直撞破招洞开钟芯贯穿口终结！`
-          : `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接；每清一波回 1❤ 并自动存档，整台通关后进跨台营地整备。发球前可按挡板切换顶部高亮星灯，开球直入触发精准发球奖励。`,
+        tableNumber === 4
+          ? 'bg-[#ff8c2e]/25 border-[#ff8c2e]/65'
+          : 'bg-[#5bd1a4]/25 border-[#5bd1a4]/60',
+      title: `第 ${tableNumber} 台 · 3 波连续作战`,
+      body: `第 1 波小怪 → 第 2 波精英 → 第 3 波「${tableSpec.bossName}」无缝衔接；每清一波回 1❤ 并自动存档，整台通关后进跨台营地整备。发球前可按挡板切换顶部高亮星灯，开球直入触发精准发球奖励。`,
     },
     {
       icon: '⬆️',
@@ -112,11 +135,9 @@ function getReferenceCards(tableNumber: TableNumber): readonly GuideCard[] {
     {
       icon: '✨',
       accent:
-        tableNumber === 5
-          ? 'bg-[#d6b26e]/24 border-[#a879e6]/65'
-          : tableNumber === 4
-            ? 'bg-[#ffd166]/24 border-[#ff8c2e]/60'
-            : 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
+        tableNumber === 4
+          ? 'bg-[#ffd166]/24 border-[#ff8c2e]/60'
+          : 'bg-[#6ec8ff]/22 border-[#6ec8ff]/55',
       title: '本台机关 · 增益标签与陷阱反制',
       body: `${tableSpec.mechanics} 绿色/金色标签为增益机关，红色「⚠ 踩灭」紫色诅咒阵为敌方陷阱，滚过踩灭可反噬同层敌怪。`,
     },

@@ -480,8 +480,10 @@ export function addTableRankEnergy(sim: RoomSimulation, amount: number): void {
 
     if (lv >= RANK_MAX_DMG_LEVEL && !sim.rank5MultiballTriggered) {
       sim.rank5MultiballTriggered = true;
-      // Upper-deck core spout (166, 278): verified zero-overlap clear point
-      triggerMultiball(sim, sim.layout.playfieldCenterX, 278, 'rank5');
+      // Verified zero-overlap clear point (upper core spout for T1-T4; top arch flank for single-screen T5)
+      const spawnX = sim.singleScreen ? 104 : sim.layout.playfieldCenterX;
+      const spawnY = sim.singleScreen ? 718 : 278;
+      triggerMultiball(sim, spawnX, spawnY, 'rank5');
     }
   }
 }
@@ -526,6 +528,11 @@ export function requestDiverterOpen(sim: RoomSimulation, reasonCode: 0 | 1 | 2):
  * Builds the live twin-deck camera focus context from the current room simulation state.
  */
 export function buildCameraFocusContext(sim: RoomSimulation): CameraFocusContext {
+  if (sim.singleScreen) {
+    return {
+      singleScreen: true,
+    };
+  }
   let upperAliveEnemies = 0;
   let lowerAliveEnemies = 0;
   for (let i = 0; i < sim.enemies.length; i += 1) {
@@ -552,7 +559,7 @@ export function buildCameraFocusContext(sim: RoomSimulation): CameraFocusContext
  * glide `cameraY` at <= MAX_CAMERA_SPEED.
  */
 export function requestCameraDeckOverride(sim: RoomSimulation, deck: ActiveDeck): boolean {
-  if (sim.status !== 'playing') return false;
+  if (sim.status !== 'playing' || sim.singleScreen) return false;
   const hasBallOnDeck = sim.world.balls.some(
     (b) => b.respawnTimer <= 0 && (deck === 'upper' ? b.y < DECK_SPLIT_Y : b.y >= DECK_SPLIT_Y),
   );

@@ -615,14 +615,16 @@ function drawCabinetOuterFrame(
   const h = layout.worldHeight;
   const left = layout.bounds.left;
   const right = layout.bounds.right;
+  const frameTopY = layout.singleScreen ? DECK_SPLIT_Y : 0;
+  const sideStartY = layout.archPoints.length >= 2 ? layout.archPoints[0]!.y - 2 : frameTopY + 108;
 
   ctx.save();
 
   // Fill cabinet corner spandrels outside the top elliptical arch
   if (layout.archPoints.length >= 2) {
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(w, 0);
+    ctx.moveTo(0, frameTopY);
+    ctx.lineTo(w, frameTopY);
     ctx.lineTo(w, layout.archPoints[layout.archPoints.length - 1]!.y);
     for (let i = layout.archPoints.length - 1; i >= 0; i -= 1) {
       const pt = layout.archPoints[i]!;
@@ -631,7 +633,7 @@ function drawCabinetOuterFrame(
     ctx.lineTo(0, layout.archPoints[0]!.y);
     ctx.closePath();
 
-    const frameGrad = ctx.createLinearGradient(0, 0, w, 110);
+    const frameGrad = ctx.createLinearGradient(0, frameTopY, w, sideStartY);
     frameGrad.addColorStop(0, theme.metalDark);
     frameGrad.addColorStop(0.25, '#191420');
     frameGrad.addColorStop(0.75, '#120e18');
@@ -647,13 +649,13 @@ function drawCabinetOuterFrame(
   leftRailGrad.addColorStop(0.68, theme.metalLight);
   leftRailGrad.addColorStop(1, theme.metalShadow);
   ctx.fillStyle = leftRailGrad;
-  ctx.fillRect(0, 108, left, h - 108);
+  ctx.fillRect(0, sideStartY, left, h - sideStartY);
 
   // Subtle brushed highlight line on left outer rail
   ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.45);
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(left - 4.5, 112);
+  ctx.moveTo(left - 4.5, sideStartY + 4);
   ctx.lineTo(left - 4.5, h - 12);
   ctx.stroke();
 
@@ -664,18 +666,19 @@ function drawCabinetOuterFrame(
   rightRailGrad.addColorStop(0.72, theme.metalDark);
   rightRailGrad.addColorStop(1, '#0e0a12');
   ctx.fillStyle = rightRailGrad;
-  ctx.fillRect(right, 108, w - right, h - 108);
+  ctx.fillRect(right, sideStartY, w - right, h - sideStartY);
 
   ctx.strokeStyle = hexToRgba(theme.metalHighlight, 0.36);
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(right + 3.5, 112);
+  ctx.moveTo(right + 3.5, sideStartY + 4);
   ctx.lineTo(right + 3.5, h - 12);
   ctx.stroke();
 
   // Evenly spaced dome-head rivets along left & right outer cabinet rails (antique bronze on Table 4)
   const rivet = getTableRivetColors(theme);
-  for (let y = 148; y < h - 40; y += 92) {
+  const rivetStartY = layout.singleScreen ? sideStartY + 36 : 148;
+  for (let y = rivetStartY; y < h - 40; y += 92) {
     drawMetalRivet(ctx, left * 0.5, y, 2.3, rivet.light, rivet.dark, rivet.highlight);
     drawMetalRivet(
       ctx,
@@ -689,12 +692,17 @@ function drawCabinetOuterFrame(
   }
 
   // Top arch decorative rivets inset in the upper cabinet corners
-  const archRivets = [
-    { x: 26, y: 30 },
-    { x: 64, y: 16 },
-    { x: 298, y: 16 },
-    { x: 334, y: 30 },
-  ];
+  const archRivets = layout.singleScreen
+    ? [
+        { x: 24, y: frameTopY + 58 },
+        { x: 336, y: frameTopY + 58 },
+      ]
+    : [
+        { x: 26, y: 30 },
+        { x: 64, y: 16 },
+        { x: 298, y: 16 },
+        { x: 334, y: 30 },
+      ];
   for (const rv of archRivets) {
     drawMetalRivet(ctx, rv.x, rv.y, 2.6, rivet.light, rivet.dark, rivet.highlight, true);
   }
@@ -1016,7 +1024,8 @@ function drawApronAndLaunchLane(
   ctx.stroke();
 
   // Solid graduated metallic power-gauge tick ladder along plunger zone & shooter lane
-  for (let y = 160; y < ll.floorY - 12; y += 22) {
+  const tickStartY = layout.singleScreen ? ll.gateBottomY + 22 : 160;
+  for (let y = tickStartY; y < ll.floorY - 12; y += 22) {
     const isMajor = y >= ll.restY - 90 || y % 66 === 0;
     const tickW = isMajor ? 7.5 : 4.2;
     ctx.strokeStyle =
@@ -1402,15 +1411,17 @@ export function renderStaticTableBackdrop(
   // 1a/1b. Route B hand-painted playfield under-art with readability scrim, or procedural micro-texture fallback
   if (backdropArtImage) {
     const artCfg = getTableArtConfig(layout.tableNumber);
+    const artY = layout.singleScreen ? DECK_SPLIT_Y : 0;
+    const artH = layout.worldHeight - artY;
     ctx.save();
     ctx.globalAlpha = artCfg.artOpacity;
-    ctx.drawImage(backdropArtImage, 0, 0, layout.width, layout.worldHeight);
+    ctx.drawImage(backdropArtImage, 0, artY, layout.width, artH);
     ctx.globalAlpha = 1;
     if (artCfg.readabilityScrim > 0) {
       ctx.fillStyle = hexToRgba(artCfg.scrimColor, artCfg.readabilityScrim);
-      ctx.fillRect(0, 0, layout.width, layout.worldHeight);
+      ctx.fillRect(0, artY, layout.width, artH);
     }
-    if (layout.isTwinDeck && artCfg.lowerDeckExtraScrim > 0) {
+    if (layout.isTwinDeck && !layout.singleScreen && artCfg.lowerDeckExtraScrim > 0) {
       // Extra neutral-dark wash over lower deck art to mute floor saturation/contrast without ctx.filter
       const splitStartY = 600;
       const splitEndY = 668;
@@ -1434,21 +1445,21 @@ export function renderStaticTableBackdrop(
   // 2. Under-glass perimeter vignette & center focus depth
   drawUnderGlassVignette(ctx, layout);
 
-  // 2b. Embedded low-saturation floor shot-guide ribbons (above base/wear/scrim, below walls & entities)
-  drawPlayfieldShotGuideRibbons(ctx, layout, theme);
+  // 2b. Embedded low-saturation floor shot-guide ribbons (twin-deck T1-T4 only)
+  if (!layout.singleScreen) {
+    drawPlayfieldShotGuideRibbons(ctx, layout, theme);
+  }
 
   // 3. Solid cabinet outer frame, arch surround, rivets & 2.5D inner cabinet side blades
   drawCabinetOuterFrame(ctx, layout, theme);
   drawInnerCabinetSideBlades(ctx, layout, theme);
 
-  // 4. Sculpted bevel housings behind side shoulder deflectors & target banks
-  drawSculptedBevelHousings(ctx, layout, theme);
-
-  // 5. Left/Right translucent acrylic + dual metallic wireform return rails
-  drawReturnWireformRails(ctx, layout, theme);
-
-  // 6. Upper/lower deck divider eaves & recessed bridge threshold (y = 640)
-  drawTwinDeckBridgeAndEaves(ctx, layout, theme);
+  // 4-6. Twin-deck bevel housings, wireform return rails & deck divider eaves (T1-T4 only)
+  if (!layout.singleScreen) {
+    drawSculptedBevelHousings(ctx, layout, theme);
+    drawReturnWireformRails(ctx, layout, theme);
+    drawTwinDeckBridgeAndEaves(ctx, layout, theme);
+  }
 
   // 7. Bottom beveled cabinet apron & grooved launch lane ruler
   drawApronAndLaunchLane(ctx, layout, theme);
@@ -1478,17 +1489,21 @@ export function renderStaticTableBackdrop(
   }
 
   // 7d. Miniature 2.5D Camp Landmark outside campHole safe outer flank (zero collision)
-  drawCampLandmarkStatic(ctx, layout, theme);
+  if (layout.campHole) {
+    drawCampLandmarkStatic(ctx, layout, theme);
+  }
 
-  // 7e. Embedded 5-slot central Master Matrix hexagonal sockets & recessed inlay tracks
-  renderMasterMatrixStatic(ctx, layout);
+  // 7e. Embedded 5-slot central Master Matrix hexagonal sockets & recessed inlay tracks (T1-T4 only)
+  if (!layout.singleScreen) {
+    renderMasterMatrixStatic(ctx, layout);
+  }
 
   // 8. Four-layer 3D static walls & dome-head metallic post caps
   drawFourLayerStaticWalls(ctx, layout, theme);
 }
 
 /**
- * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck, hasArt).
+ * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck, singleScreen, hasArt).
  * Accepts an injected CanvasFactory (browser: HTML canvas factory; engine default:
  * OffscreenCanvas if available, otherwise gracefully degrades to direct rendering).
  */
@@ -1525,7 +1540,7 @@ export class TableBackdropCache {
 
   static buildKey(layout: TableLayout, dpr: number, hasArt = false): string {
     const qDpr = clampBackdropDpr(dpr);
-    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|art${hasArt ? 1 : 0}`;
+    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|ss${layout.singleScreen ? 1 : 0}|art${hasArt ? 1 : 0}`;
   }
 
   static buildRampKey(layout: TableLayout, dpr: number): string {

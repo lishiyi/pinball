@@ -681,6 +681,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'multiball-overflow':
           case 'belfry-armor-break':
           case 'belfry-breach-open':
+          case 'belfry-dual-ball':
             audioEngine.playRankUp();
             break;
           case 'belfry-phase-change':
@@ -1745,7 +1746,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                 <div
                   data-testid="capture-ring-hint"
                   className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
-                    showPerfOverlay ? 'top-12 left-2' : 'top-2 left-12'
+                    showPerfOverlay
+                      ? 'top-12 left-2'
+                      : localHud.singleScreen
+                        ? 'top-10 left-2'
+                        : 'top-2 left-12'
                   }`}
                 >
                   <span className="max-w-full truncate rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8] shadow">
@@ -1756,7 +1761,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                 <div
                   data-testid="battle-tip-toast"
                   className={`pointer-events-none absolute right-2 z-10 flex justify-center ${
-                    showPerfOverlay ? 'top-12 left-2' : 'top-2 left-12'
+                    showPerfOverlay
+                      ? 'top-12 left-2'
+                      : localHud.singleScreen
+                        ? 'top-10 left-2'
+                        : 'top-2 left-12'
                   }`}
                 >
                   <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">
@@ -1776,28 +1785,32 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                   className="pointer-events-none absolute right-10 bottom-[16%] left-3 z-10 flex justify-center transition-opacity duration-150"
                 >
                   <span className="max-w-full truncate rounded-full border border-[#ffbe55]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffbe55] shadow">
-                    {localHud.lowerLaunchDiverterActive
-                      ? '发球 · 直入下层'
-                      : controlMode === 'one-hand'
-                        ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
-                        : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
+                    {localHud.singleScreen
+                      ? '按住右侧蓄力/轻点发球 · 绕背强攻'
+                      : localHud.lowerLaunchDiverterActive
+                        ? '发球 · 直入下层'
+                        : controlMode === 'one-hand'
+                          ? `按住蓄力/轻点发球 · 上滑放技 · 目标${skillShotLabel}`
+                          : `按住右侧蓄力/轻点发球 · 目标${skillShotLabel}`}
                   </span>
                 </div>
               )}
 
-            {/* Minimal active-deck badge inside top-left of playfield (stage & bond already shown elsewhere) */}
-            <div className="pointer-events-none absolute top-2 left-3 flex items-center gap-1 text-[10px] font-extrabold text-[#fff8ec]/90">
-              <span
-                className={`rounded-md px-1.5 py-0.5 ${
-                  localHud.activeDeck === 'upper'
-                    ? 'bg-[#1a3a2f]/85 text-[#5bd1a4]'
-                    : 'bg-[#3a2818]/85 text-[#ffbe55]'
-                }`}
-              >
-                {localHud.activeDeck === 'upper' ? '上层' : '下层'}
-              </span>
-              {!roomLabel && <span className="opacity-75">W{localHud.wave}</span>}
-            </div>
+            {/* Minimal active-deck badge inside top-left of playfield (hidden on Table 5 single-screen arena) */}
+            {!localHud.singleScreen && (
+              <div className="pointer-events-none absolute top-2 left-3 flex items-center gap-1 text-[10px] font-extrabold text-[#fff8ec]/90">
+                <span
+                  className={`rounded-md px-1.5 py-0.5 ${
+                    localHud.activeDeck === 'upper'
+                      ? 'bg-[#1a3a2f]/85 text-[#5bd1a4]'
+                      : 'bg-[#3a2818]/85 text-[#ffbe55]'
+                  }`}
+                >
+                  {localHud.activeDeck === 'upper' ? '上层' : '下层'}
+                </span>
+                {!roomLabel && <span className="opacity-75">W{localHud.wave}</span>}
+              </div>
+            )}
           </div>
         </div>
       </div>

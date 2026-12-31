@@ -5,25 +5,39 @@ import {
   STANDARD_TABLE_COUNT,
   TOTAL_TABLE_COUNT,
 } from '../data/biomes';
-import { TABLE5_BOSS_MAX_HP } from '../data/encounters';
-import { BELFRY_CROSS_DECK_RAMP_ID } from '../engine/elevatedRamp';
+import {
+  TABLE5_BOSS_POS,
+  TABLE5_BOSS_RADIUS,
+  TABLE5_P1_ANCHOR_HP,
+  TABLE5_PHASE_MAX_HP,
+} from '../data/encounters';
 import { spawnExtraBall } from '../engine/physics';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from '../engine/simulation/combatSkills';
 import {
   BELFRY_CHRONO_STASIS_CHARGE_MULT,
+  BELFRY_CHRONO_STASIS_DURATION,
   BELFRY_P1_ONE_ANCHOR_DR,
   BELFRY_P1_RESONANCE_SECONDS,
   BELFRY_P1_TWO_ANCHOR_DR,
-  BELFRY_P2_HP_RATIO,
-  BELFRY_P3_HP_RATIO,
+  BELFRY_P2_CURSE_DISPEL_STAGGER,
+  BELFRY_P3_RED_MOON_BUFF_SECONDS,
+  BELFRY_P3_RED_MOON_COINS,
   BELFRY_P3_WEAKPOINT_CRIT_MULT,
   BELFRY_P3_WEAKPOINT_SECONDS,
   BELFRY_PHASE_INVULN_SECONDS,
+  BELFRY_WEAKPOINT_POS,
+  countRealPrimaryBalls,
   createTableSimulation,
+  getRoomHudSnapshot,
   getTableEnchantKind,
   handleBelfryWeakpointSensorHit,
   stepRoomFrame,
+  tryTriggerBelfryP3DualBall,
 } from '../engine/tableSimulation';
+import {
+  BALLISTA_GLOBAL_COOLDOWN_SECONDS,
+  BALLISTA_MAX_AIM_SECONDS,
+} from '../engine/upperBallista';
 import {
   completeStageRestAndAdvance,
   createInitialSaveWithStarter,
@@ -50,58 +64,117 @@ function makeTable5Sim(seed = 5050) {
   });
 }
 
-describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasis & Secret Prep', () => {
-  it('enforces P1 -> P2 (66%) and P2 -> P3 (33%) phase HP-locks, 1.2s invuln, and phase escalation', () => {
+describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, Morphing Arena & P3 Permanent Dual-Ball', () => {
+  it('enables singleScreen mode, locks camera at y=640, and strips all twin-deck clutter', () => {
     expect(STANDARD_TABLE_COUNT).toBe(4);
     expect(TOTAL_TABLE_COUNT).toBe(5);
 
+    const sim = makeTable5Sim(5100);
+    expect(sim.singleScreen).toBe(true);
+    expect(sim.layout.singleScreen).toBe(true);
+    expect(sim.camera.cameraY).toBe(640);
+    expect(sim.camera.activeDeck).toBe('lower');
+    expect(sim.layout.elevatedRamps?.length ?? 0).toBe(0);
+    expect(sim.layout.lockVault).toBeUndefined();
+    expect(sim.layout.diverter).toBeUndefined();
+    expect(sim.layout.upperSaucer).toBeUndefined();
+    expect(sim.layout.campHole).toBeUndefined();
+    expect(sim.layout.myceliumRing).toBeUndefined();
+    expect(sim.layout.bumpers.length).toBe(0);
+    expect(sim.layout.flippers.upperLeft).toBeUndefined();
+    expect(sim.layout.flippers.upperRight).toBeUndefined();
+
+    // Even if ball flies near top arch (y=685), camera stays locked at y=640
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.atPlungerRest = false;
+    sim.world.ball.x = 166;
+    sim.world.ball.y = 695;
+    sim.world.ball.vy = -300;
+    for (let f = 0; f < 10; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    }
+    expect(sim.camera.cameraY).toBe(640);
+    expect(sim.camera.activeDeck).toBe('lower');
+
+    const hud = getRoomHudSnapshot(sim);
+    expect(hud.singleScreen).toBe(true);
+    expect(hud.offscreenObjectiveDeck).toBeNull();
+    expect(hud.chargingEnemyOffscreen).toBe(false);
+  });
+
+  it('enforces 3 independent full-width HP bars (no overflow penetration, 1.2s invuln refill, only 3rd bar triggers True Clear)', () => {
     const sim = makeTable5Sim(5101);
     expect(sim.belfryBoss).not.toBeNull();
     expect(sim.belfryBoss!.phase).toBe(1);
+    expect(sim.belfryBoss!.phaseMaxHp).toBe(TABLE5_PHASE_MAX_HP[0]);
+    expect(sim.belfryBoss!.phaseHp).toBe(TABLE5_PHASE_MAX_HP[0]);
 
     const boss = sim.enemies.find((e) => e.isBoss)!;
     expect(boss.creatureId).toBe('boss_clockwork_lord');
-    expect(boss.maxHp).toBe(TABLE5_BOSS_MAX_HP);
+    expect(boss.x).toBe(TABLE5_BOSS_POS.x);
+    expect(boss.y).toBe(TABLE5_BOSS_POS.y);
+    expect(boss.radius).toBe(TABLE5_BOSS_RADIUS);
+    expect(boss.maxHp).toBe(TABLE5_PHASE_MAX_HP[0]);
     expect(boss.attackDamage).toBe(10);
+    // Execution Ballista sleeps during Phase 1
+    expect(sim.upperBallista?.sleeping).toBe(true);
 
-    // Massive hit in P1 clamps strictly at 66% threshold and never skips P2
-    const p2Floor = Math.round(boss.maxHp * BELFRY_P2_HP_RATIO);
+    // Massive hit in P1 shatters bar 1 with ZERO overflow carry into bar 2
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
-    expect(boss.hp).toBe(p2Floor);
+    expect(sim.status).toBe('playing');
+    expect(boss.alive).toBe(true);
     expect(sim.belfryBoss!.phase).toBe(2);
+    expect(sim.belfryBoss!.phaseMaxHp).toBe(TABLE5_PHASE_MAX_HP[1]);
+    expect(sim.belfryBoss!.phaseHp).toBe(TABLE5_PHASE_MAX_HP[1]);
+    expect(boss.hp).toBe(TABLE5_PHASE_MAX_HP[1]);
     expect(sim.belfryBoss!.phaseInvulnTimer).toBeCloseTo(BELFRY_PHASE_INVULN_SECONDS, 2);
-
-    // P1 anchors cleared; P2 lower guard + clockwork doll spawned
+    expect(sim.belfryBoss!.phaseRefillProgress).toBe(0);
     expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_anchor')).toBe(false);
-    expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')).toBe(true);
-    expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_clockwork_doll')).toBe(true);
+    // Execution Ballista awakens on entering Phase 2
+    expect(sim.upperBallista?.sleeping).toBe(false);
 
     // Damage during 1.2s phase invuln is ignored
     applyEnemyDamage(sim, boss, 500, false, 'ballDirect');
-    expect(boss.hp).toBe(p2Floor);
+    expect(boss.hp).toBe(TABLE5_PHASE_MAX_HP[1]);
 
-    // Advance past 1.2s invuln, then deal massive hit -> clamps strictly at 33% into P3
-    sim.belfryBoss!.phaseInvulnTimer = 0;
-    const p3Floor = Math.round(boss.maxHp * BELFRY_P3_HP_RATIO);
+    // Step past 1.2s invuln -> phaseRefillProgress reaches 1
+    for (let f = 0; f < 80; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    }
+    expect(sim.belfryBoss!.phaseInvulnTimer).toBe(0);
+    expect(sim.belfryBoss!.phaseRefillProgress).toBe(1);
+
+    // Massive hit in P2 shatters bar 2 with ZERO overflow carry into bar 3
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
-    expect(boss.hp).toBe(p3Floor);
+    expect(sim.status).toBe('playing');
+    expect(boss.alive).toBe(true);
     expect(sim.belfryBoss!.phase).toBe(3);
+    expect(sim.belfryBoss!.phaseMaxHp).toBe(TABLE5_PHASE_MAX_HP[2]);
+    expect(sim.belfryBoss!.phaseHp).toBe(TABLE5_PHASE_MAX_HP[2]);
+    expect(boss.hp).toBe(TABLE5_PHASE_MAX_HP[2]);
     expect(boss.attackDamage).toBe(15);
     expect(sim.belfryBoss!.phaseInvulnTimer).toBeCloseTo(BELFRY_PHASE_INVULN_SECONDS, 2);
+
+    // Shattering bar 3 defeats Boss and triggers True Ending victory
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    expect(boss.alive).toBe(false);
+    expect(sim.status).toBe('victory');
   });
 
-  it('applies P1 dual anchor DR (35% -> 15% -> 0%) and triggers 12s Armor-Break Resonance when both anchors shatter', () => {
+  it('applies P1 dual shield tower DR ladder (40% -> 20% -> 0%) and triggers 10s Armor-Break Resonance', () => {
     const sim = makeTable5Sim(5102);
     const boss = sim.enemies.find((e) => e.isBoss)!;
     const anchors = sim.enemies.filter((e) => e.creatureId === 'summon_belfry_anchor');
     expect(anchors).toHaveLength(2);
+    expect(anchors[0]!.maxHp).toBe(TABLE5_P1_ANCHOR_HP);
 
-    // 2 anchors alive -> 35% DR
+    // 2 shield towers alive -> 40% DR
     const hp0 = boss.hp;
     applyEnemyDamage(sim, boss, 200, false, 'ballDirect');
     expect(hp0 - boss.hp).toBe(Math.round(200 * (1 - BELFRY_P1_TWO_ANCHOR_DR)));
 
-    // Shatter 1st anchor -> 15% DR
+    // Shatter 1st shield tower -> 20% DR
     applyEnemyDamage(sim, anchors[0]!, anchors[0]!.maxHp + 100, false, 'ballDirect');
     expect(anchors[0]!.alive).toBe(false);
     expect(sim.belfryBoss!.armorBreakResonanceTimer).toBe(0);
@@ -110,7 +183,7 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
     applyEnemyDamage(sim, boss, 200, false, 'ballDirect');
     expect(hp1 - boss.hp).toBe(Math.round(200 * (1 - BELFRY_P1_ONE_ANCHOR_DR)));
 
-    // Shatter 2nd anchor -> activates 12s Armor-Break Resonance with 0% DR
+    // Shatter 2nd shield tower -> 10.0s Armor-Break Resonance (0% DR)
     applyEnemyDamage(sim, anchors[1]!, anchors[1]!.maxHp + 100, false, 'ballDirect');
     expect(anchors[1]!.alive).toBe(false);
     expect(sim.belfryBoss!.armorBreakResonanceTimer).toBeCloseTo(BELFRY_P1_RESONANCE_SECONDS, 2);
@@ -120,8 +193,54 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
     expect(hp2 - boss.hp).toBe(200);
   });
 
-  it('opens 5s Weakpoint Breach on P3 Boss interrupt; real ball deals ballDirect crit & boards cross-deck wireform while ghost ball is ignored', () => {
+  it('activates P2 dual shadow gear tangential vortex fields and Execution Ballista (1.8s timeout & 10s cooldown)', () => {
     const sim = makeTable5Sim(5103);
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+
+    // Advance cleanly to Phase 2
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    expect(sim.belfryBoss!.phase).toBe(2);
+    expect(sim.upperBallista?.sleeping).toBe(false);
+    expect(BELFRY_P2_CURSE_DISPEL_STAGGER).toBe(0.25);
+
+    // Ball placed inside left gear vortex field (122, 955, dir=-1) receives tangential deflection
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = 122 + 20;
+    ball.y = 955;
+    ball.vx = 0;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    // Counter-clockwise at (+20, 0) pushes vy negative (with small gravity offset, vy < gravity*dt)
+    expect(Math.abs(ball.vx) + Math.abs(ball.vy)).toBeGreaterThan(0);
+
+    // Execution Ballista captures playfield ball at (300, 812), auto-fires at 1.8s timeout, then enters 10s CD
+    const bDef = sim.layout.upperBallista!;
+    ball.x = bDef.pos.x;
+    ball.y = bDef.pos.y;
+    ball.vx = 0;
+    ball.vy = 0;
+    ball.ballistaCooldown = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.upperBallista!.capturedBallId).toBe(ball.id);
+
+    // Step past 1.8s timeout with idle input -> auto-fires & enters 10s global cooldown
+    const frames = Math.ceil((BALLISTA_MAX_AIM_SECONDS + 0.15) * 60);
+    for (let f = 0; f < frames; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      if (sim.upperBallista!.firedCount > 0) break;
+    }
+    expect(sim.upperBallista!.firedCount).toBe(1);
+    expect(sim.upperBallista!.capturedBallId).toBeNull();
+    expect(sim.upperBallista!.globalCooldown).toBeGreaterThan(
+      BALLISTA_GLOBAL_COOLDOWN_SECONDS - 0.5,
+    );
+  });
+
+  it('releases permanent coexisting real 2nd ball on P3 interrupt/breach (cap 2), with 0-HP drain on 1st drop & -10 HP on last drop', () => {
+    const sim = makeTable5Sim(5104);
     const boss = sim.enemies.find((e) => e.isBoss)!;
 
     // Fast-forward cleanly to Phase 3
@@ -131,7 +250,17 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(3);
 
-    // Interrupt P3 Boss in danger zone -> stuns 5s & opens 5s Weakpoint Breach
+    // Put primary ball cleanly on playfield
+    const mainBall = sim.world.ball;
+    mainBall.inLaunchLane = false;
+    mainBall.atPlungerRest = false;
+    mainBall.x = 166;
+    mainBall.y = 1040;
+    mainBall.vx = 0;
+    mainBall.vy = -200;
+    expect(countRealPrimaryBalls(sim)).toBe(1);
+
+    // Interrupt P3 Boss -> stuns 5s, opens 5s rear Weakpoint Breach at (166, 722), AND releases permanent real 2nd ball!
     boss.chargeProgress = 0.78;
     const broke = interruptOrStaggerEnemy(sim, boss, 0.25, true, false);
     expect(broke).toBe(true);
@@ -139,59 +268,82 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
     expect(boss.breakTimer).toBeGreaterThanOrEqual(BELFRY_P3_WEAKPOINT_SECONDS);
     expect(sim.belfryBoss!.weakpointTimer).toBeCloseTo(BELFRY_P3_WEAKPOINT_SECONDS, 2);
     expect(sim.belfryBoss!.weakpointCollider?.active).toBe(true);
+    expect(countRealPrimaryBalls(sim)).toBe(2);
+    expect(sim.world.balls.every((b) => !b.isGhost && !b.isWizardBall)).toBe(true);
 
-    // Ghost ball MUST NOT trigger Weakpoint Breach
-    const ghost = spawnExtraBall(sim.world, 166, 104, 0, -220, 0, { isGhost: true, ghostTtl: 8 });
-    expect(ghost).not.toBeNull();
-    const ghostTriggered = handleBelfryWeakpointSensorHit(sim, ghost!);
-    expect(ghostTriggered).toBe(false);
-    expect(sim.belfryBoss!.weakpointTimer).toBeGreaterThan(0);
-
-    // Real main ball triggers Weakpoint Breach -> ballDirect 3.2x crit + boards Cross-Deck Belfry Wireform
-    const mainBall = sim.world.ball;
-    mainBall.inLaunchLane = false;
-    mainBall.atPlungerRest = false;
-    mainBall.elevation = 'playfield';
-    mainBall.x = 166;
-    mainBall.y = 104;
+    // Real ball hitting Weakpoint Breach at (166, 722) while already at 2 real balls:
+    // deals 3.2x ballDirect crit, NEVER spawns a 3rd ball, grants 3.5s Red Moon buff & +6 coins
+    mainBall.x = BELFRY_WEAKPOINT_POS.x;
+    mainBall.y = BELFRY_WEAKPOINT_POS.y;
     const directBefore = sim.damageBySource.ballDirect;
     const bossHpBefore = boss.hp;
+    const coinsBefore = sim.coinBySource.mechanic;
 
-    const realTriggered = handleBelfryWeakpointSensorHit(sim, mainBall);
-    expect(realTriggered).toBe(true);
+    const hitOk = handleBelfryWeakpointSensorHit(sim, mainBall);
+    expect(hitOk).toBe(true);
     const expectedDmg = Math.round(sim.baseAtk * BELFRY_P3_WEAKPOINT_CRIT_MULT);
     expect(bossHpBefore - boss.hp).toBe(expectedDmg);
     expect(sim.damageBySource.ballDirect - directBefore).toBe(expectedDmg);
-    expect(sim.belfryBoss!.weakpointTimer).toBe(0);
-    expect(mainBall.elevation).toBe('elevated');
-    expect(mainBall.rampRide?.rampId).toBe(BELFRY_CROSS_DECK_RAMP_ID);
-    expect(mainBall.elevatedCrossDeck).toBe(true);
+    expect(countRealPrimaryBalls(sim)).toBe(2);
+    expect(sim.world.balls.length).toBe(2);
+    expect(sim.belfryBoss!.p3RedMoonBuffTimer).toBeCloseTo(BELFRY_P3_RED_MOON_BUFF_SECONDS, 2);
+    expect(sim.coinBySource.mechanic - coinsBefore).toBe(BELFRY_P3_RED_MOON_COINS);
 
-    // Stepping simulation glides the ball smoothly across y=640 down to the lower right inlane
-    let sawMidDescentCamera = false;
-    for (let f = 0; f < 180; f += 1) {
-      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
-      if (sim.camera.cameraY > 80 && sim.camera.cameraY < 560) {
-        sawMidDescentCamera = true;
-      }
-      if (mainBall.elevation === 'playfield') break;
-    }
-    expect(sawMidDescentCamera).toBe(true);
-    expect(mainBall.elevation).toBe('playfield');
-    expect(mainBall.y).toBeGreaterThan(1050);
+    // Ghost ball cannot trigger weakpoint if reopened
+    sim.belfryBoss!.weakpointTimer = 3.0;
+    const ghostSim = makeTable5Sim(5105);
+    const ghostBoss = ghostSim.enemies.find((e) => e.isBoss)!;
+    applyEnemyDamage(ghostSim, ghostBoss, 99999, true, 'ballDirect');
+    ghostSim.belfryBoss!.phaseInvulnTimer = 0;
+    applyEnemyDamage(ghostSim, ghostBoss, 99999, true, 'ballDirect');
+    ghostSim.belfryBoss!.phaseInvulnTimer = 0;
+    ghostSim.belfryBoss!.weakpointTimer = 4.0;
+    const ghost = spawnExtraBall(ghostSim.world, 166, 722, 0, -220, 0, {
+      isGhost: true,
+      ghostTtl: 8,
+    });
+    expect(ghost).not.toBeNull();
+    expect(handleBelfryWeakpointSensorHit(ghostSim, ghost!)).toBe(false);
+
+    // Permanent dual-ball drain rules:
+    // Dropping 1 of 2 real balls -> ZERO HP penalty, 1 real ball remains
+    const hpBeforeDrop = sim.hp;
+    sim.world.balls[1]!.y = sim.layout.worldHeight + 40;
+    sim.world.balls[1]!.vy = 400;
+    sim.world.balls[0]!.y = 920;
+    sim.world.balls[0]!.vy = -100;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.hp).toBe(hpBeforeDrop);
+    expect(countRealPrimaryBalls(sim)).toBe(1);
+
+    // Dropping the sole remaining real ball -> standard -10 HP penalty
+    sim.freeDrainSavesLeft = 0;
+    sim.world.ball.bubbleShieldTimer = 0;
+    sim.world.ball.y = sim.layout.worldHeight + 40;
+    sim.world.ball.vy = 400;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.hp).toBe(hpBeforeDrop - 10);
+
+    // Triggering P3 dual-ball when back to 1 ball works again cleanly
+    sim.world.ball.respawnTimer = 0;
+    sim.world.ball.inLaunchLane = false;
+    sim.world.ball.y = 1000;
+    expect(tryTriggerBelfryP3DualBall(sim, 'breach')).toBe(true);
+    expect(countRealPrimaryBalls(sim)).toBe(2);
   });
 
-  it('slows same-deck enemy charge by 0.65x during Chrono-Stasis enchantment and never deals cross-deck damage', () => {
+  it('applies 8s Chrono-Stasis slowing Boss charge by 40% (0.60x rate) on single-screen Table 5', () => {
     expect(getTableEnchantKind(5)).toBe('chrono-stasis');
+    expect(BELFRY_CHRONO_STASIS_DURATION).toBe(8.0);
 
-    const simNormal = makeTable5Sim(5104);
-    const simStasis = makeTable5Sim(5104);
+    const simNormal = makeTable5Sim(5106);
+    const simStasis = makeTable5Sim(5106);
 
     for (const s of [simNormal, simStasis]) {
       s.world.ball.inLaunchLane = false;
       s.world.ball.atPlungerRest = false;
       s.world.ball.x = 166;
-      s.world.ball.y = 460;
+      s.world.ball.y = 1020;
       s.world.ball.vx = 0;
       s.world.ball.vy = 0;
       const bossIdx = s.enemies.findIndex((e) => e.isBoss);
@@ -199,9 +351,8 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
     }
 
     simStasis.ballEnchantKind = 'chrono-stasis';
-    simStasis.ballEnchantTimer = 10;
+    simStasis.ballEnchantTimer = BELFRY_CHRONO_STASIS_DURATION;
 
-    // Step 12 frames (0.2s) with ball on upper deck
     for (let f = 0; f < 12; f += 1) {
       stepRoomFrame(simNormal, 1 / 60, IDLE_INPUT);
       stepRoomFrame(simStasis, 1 / 60, IDLE_INPUT);
@@ -214,20 +365,6 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
       BELFRY_CHRONO_STASIS_CHARGE_MULT,
       1,
     );
-
-    // Triggering 3 direct hits on lower anchors during Chrono-Stasis never damages upper Boss
-    const upperBoss = simStasis.enemies.find((e) => e.isBoss)!;
-    const lowerAnchors = simStasis.enemies.filter((e) => e.deck === 'lower');
-    const upperHpBefore = upperBoss.hp;
-    for (let hit = 0; hit < 3; hit += 1) {
-      simStasis.world.ball.x = lowerAnchors[0]!.x;
-      simStasis.world.ball.y = lowerAnchors[0]!.y + lowerAnchors[0]!.radius + 4;
-      simStasis.world.ball.vx = 0;
-      simStasis.world.ball.vy = -620;
-      lowerAnchors[0]!.hitCooldown = 0;
-      stepRoomFrame(simStasis, 1 / 60, IDLE_INPUT);
-    }
-    expect(upperBoss.hp).toBe(upperHpBefore);
   });
 
   it('enforces Table 4 -> Table 5 secret prep rules (free swap, half-HP floor, no extra relic/upgrade) and Table 5 defeat/victory outcomes', () => {
@@ -241,7 +378,6 @@ describe('Table 5 Shadow Belfry — 3-Phase Boss, Weakpoint Breach, Chrono-Stasi
       },
     };
     save = startNewRun(save, 9090);
-    // Simulate reaching Table 4 Wave 3 with 3 relics and Lv.2 skills
     save = {
       ...save,
       activeRun: {

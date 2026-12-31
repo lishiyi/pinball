@@ -531,7 +531,9 @@ export function renderBrazier(
         ? '#c490ff'
         : tableNumber === 4
           ? '#ff8c2e'
-          : '#4ee28a';
+          : tableNumber === 5
+            ? '#b68cff'
+            : '#4ee28a';
   const flameMid =
     tableNumber === 2
       ? '#b8f2ff'
@@ -539,7 +541,9 @@ export function renderBrazier(
         ? '#ffbe6b'
         : tableNumber === 4
           ? '#ffd166'
-          : '#b8ff7a';
+          : tableNumber === 5
+            ? '#e8d4ff'
+            : '#b8ff7a';
   const flameInner = '#fffdf0';
   const glowLvl = smoothedGlow !== undefined ? Math.max(smoothedGlow, pulse) : lit ? 0.85 : pulse;
 
@@ -715,7 +719,14 @@ export function renderBrazier(
 
   ctx.restore();
 
-  drawGimmickTag(ctx, x, y + r + 8.5, '附魔', lit ? 'buff' : 'loot', lit ? flameOuter : '#ffbe55');
+  drawGimmickTag(
+    ctx,
+    x,
+    y + r + 8.5,
+    tableNumber === 5 ? '时停' : '附魔',
+    lit ? 'buff' : 'loot',
+    lit ? flameOuter : tableNumber === 5 ? '#c6a2ff' : '#ffbe55',
+  );
 }
 
 function drawChainSegment(

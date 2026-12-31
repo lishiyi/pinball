@@ -173,9 +173,10 @@ export function computeAutoFlipperInput(
     };
   }
 
+  const isSingleScreen = Boolean(layout.singleScreen);
   let hasUpperAlive = false;
   let hasLowerAlive = false;
-  if (enemies && enemies.length > 0) {
+  if (!isSingleScreen && enemies && enemies.length > 0) {
     for (let i = 0; i < enemies.length; i += 1) {
       const e = enemies[i]!;
       if (!e.alive) continue;
@@ -184,18 +185,30 @@ export function computeAutoFlipperInput(
     }
   }
   const upperEmptyLowerAlive =
-    world.upperFastDropActive ||
-    (Boolean(enemies && enemies.length > 0) && !hasUpperAlive && hasLowerAlive);
+    !isSingleScreen &&
+    (world.upperFastDropActive ||
+      (Boolean(enemies && enemies.length > 0) && !hasUpperAlive && hasLowerAlive));
   const lowerEmptyUpperAlive =
-    world.lowerEmptyBoostActive ||
-    (Boolean(enemies && enemies.length > 0) && !hasLowerAlive && hasUpperAlive);
+    !isSingleScreen &&
+    (world.lowerEmptyBoostActive ||
+      (Boolean(enemies && enemies.length > 0) && !hasLowerAlive && hasUpperAlive));
 
   const isNormal = profile === 'normal';
-  const upperOffset = isNormal ? 38 : 62;
-  const lowerOffset = isNormal ? 16 : 30;
+  const upperOffset = isSingleScreen && !isNormal ? 50 : isNormal ? 38 : 62;
+  const lowerOffset = isSingleScreen && !isNormal ? 20 : isNormal ? 16 : 30;
   // When lower deck is empty and upper has targets, tighten shot readiness to drive back up the return rails promptly
-  const cooldownSec = lowerEmptyUpperAlive ? (isNormal ? 0.25 : 0.14) : isNormal ? 0.34 : 0.18;
-  const holdSec = isNormal ? 0.095 : 0.115;
+  const cooldownSec = isSingleScreen
+    ? isNormal
+      ? 0.28
+      : 0.08
+    : lowerEmptyUpperAlive
+      ? isNormal
+        ? 0.25
+        : 0.14
+      : isNormal
+        ? 0.34
+        : 0.18;
+  const holdSec = isSingleScreen && !isNormal ? 0.092 : isNormal ? 0.095 : 0.115;
   const normalMissSkipProb = lowerEmptyUpperAlive ? 0.22 : 0.36;
   const lowerMinInwardFrac = BOT_ROOT_QUIET_INWARD_FRAC;
 
@@ -203,16 +216,23 @@ export function computeAutoFlipperInput(
   let wantRight = false;
   let leftTriggerX = 0;
   let leftTriggerY = 0;
+  let leftTriggerVy = 0;
   let rightTriggerX = 0;
   let rightTriggerY = 0;
+  let rightTriggerVy = 0;
+
+  // In single-screen multiball (P3 permanent dual-ball), prioritize the lowest / fastest-falling ball first
+  let leftUrgency = Number.NEGATIVE_INFINITY;
+  let rightUrgency = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < balls.length; i += 1) {
     const b = balls[i]!;
     if (b.respawnTimer > 0 || b.inLaunchLane || b.ballistaCaptured || b.saucerCaptured) continue;
 
+    const urgency = b.y + Math.max(0, b.vy) * 0.22;
+
     if (
-      !wantLeft &&
-      (isBallInFlipperStrikeZone(
+      isBallInFlipperStrikeZone(
         b,
         lowerLeft,
         upperOffset,
@@ -220,24 +240,22 @@ export function computeAutoFlipperInput(
         layout.playfieldCenterX,
         lowerMinInwardFrac,
       ) ||
-        (!upperEmptyLowerAlive &&
-          upperLeft !== undefined &&
-          isBallInFlipperStrikeZone(
-            b,
-            upperLeft,
-            upperOffset,
-            lowerOffset,
-            layout.playfieldCenterX,
-          )))
+      (!isSingleScreen &&
+        !upperEmptyLowerAlive &&
+        upperLeft !== undefined &&
+        isBallInFlipperStrikeZone(b, upperLeft, upperOffset, lowerOffset, layout.playfieldCenterX))
     ) {
-      wantLeft = true;
-      leftTriggerX = b.x;
-      leftTriggerY = b.y;
+      if (!wantLeft || (isSingleScreen && urgency > leftUrgency)) {
+        wantLeft = true;
+        leftUrgency = urgency;
+        leftTriggerX = b.x;
+        leftTriggerY = b.y;
+        leftTriggerVy = b.vy;
+      }
     }
 
     if (
-      !wantRight &&
-      (isBallInFlipperStrikeZone(
+      isBallInFlipperStrikeZone(
         b,
         lowerRight,
         upperOffset,
@@ -245,19 +263,18 @@ export function computeAutoFlipperInput(
         layout.playfieldCenterX,
         lowerMinInwardFrac,
       ) ||
-        (!upperEmptyLowerAlive &&
-          upperRight !== undefined &&
-          isBallInFlipperStrikeZone(
-            b,
-            upperRight,
-            upperOffset,
-            lowerOffset,
-            layout.playfieldCenterX,
-          )))
+      (!isSingleScreen &&
+        !upperEmptyLowerAlive &&
+        upperRight !== undefined &&
+        isBallInFlipperStrikeZone(b, upperRight, upperOffset, lowerOffset, layout.playfieldCenterX))
     ) {
-      wantRight = true;
-      rightTriggerX = b.x;
-      rightTriggerY = b.y;
+      if (!wantRight || (isSingleScreen && urgency > rightUrgency)) {
+        wantRight = true;
+        rightUrgency = urgency;
+        rightTriggerX = b.x;
+        rightTriggerY = b.y;
+        rightTriggerVy = b.vy;
+      }
     }
   }
 
@@ -282,7 +299,8 @@ export function computeAutoFlipperInput(
       timers.botLeftLastFlipY = leftTriggerY;
       timers.botLeftRepeatWindow = BOT_REPEAT_WINDOW_SEC;
 
-      if (timers.botLeftRepeatCount >= BOT_REPEAT_MAX_CONSECUTIVE) {
+      const skipBackoff = isSingleScreen && !isNormal && leftTriggerVy > 180;
+      if (!skipBackoff && timers.botLeftRepeatCount >= BOT_REPEAT_MAX_CONSECUTIVE) {
         timers.botLeftBackoffTimer = BOT_REPEAT_BACKOFF_SEC;
         timers.botLeftRepeatCount = 0;
       } else {
@@ -313,7 +331,8 @@ export function computeAutoFlipperInput(
       timers.botRightLastFlipY = rightTriggerY;
       timers.botRightRepeatWindow = BOT_REPEAT_WINDOW_SEC;
 
-      if (timers.botRightRepeatCount >= BOT_REPEAT_MAX_CONSECUTIVE) {
+      const skipBackoff = isSingleScreen && !isNormal && rightTriggerVy > 180;
+      if (!skipBackoff && timers.botRightRepeatCount >= BOT_REPEAT_MAX_CONSECUTIVE) {
         timers.botRightBackoffTimer = BOT_REPEAT_BACKOFF_SEC;
         timers.botRightRepeatCount = 0;
       } else {
@@ -323,8 +342,8 @@ export function computeAutoFlipperInput(
     }
   }
 
-  // Upper Sweeping Ballista aiming (adapted to 1.8s max aim timeout):
-  // - When upper-deck enemies exist, apply gravity-drop compensation and fire within tight tolerance
+  // Sweeping Ballista aiming (adapted to 1.8s max aim timeout):
+  // - Single-screen Table 5 targets any alive enemy (Boss heart priority); twin-deck targets upper deck
   // - Near timeout (>= BALLISTA_MAX_AIM_SECONDS - 0.35), widen tolerance so bot releases cleanly without stalling
   const ballista = layout.upperBallista;
   const ballistaState = world.upperBallistaState;
@@ -342,7 +361,7 @@ export function computeAutoFlipperInput(
       let bestDistSq = Number.POSITIVE_INFINITY;
       for (let i = 0; i < enemies.length; i += 1) {
         const e = enemies[i]!;
-        if (!e.alive || e.deck !== 'upper') continue;
+        if (!e.alive || (!isSingleScreen && e.deck !== 'upper')) continue;
         const dSq = (e.x - ballista.pos.x) ** 2 + (e.y - ballista.pos.y) ** 2;
         if (
           best === null ||

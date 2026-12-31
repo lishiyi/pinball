@@ -122,6 +122,18 @@ export function buildUpperBallista(tableNumber: TableNumber): UpperBallistaDef {
       side: 'right',
     };
   }
+  if (tableNumber === 5) {
+    return {
+      id: 'upper-ballista',
+      pos: { x: 294, y: 822 },
+      captureRadius: 16.5,
+      sweepMinAngle: 2.55,
+      sweepMaxAngle: 3.68,
+      sweepSpeed: 1.95,
+      launchSpeed: 930,
+      side: 'right',
+    };
+  }
   return {
     id: 'upper-ballista',
     pos: { x: 300, y: 270 },

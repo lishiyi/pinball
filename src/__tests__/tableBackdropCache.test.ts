@@ -1235,37 +1235,50 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     const glowCache = new OffscreenGlowCache(factory);
     const effects = new HudEffectsRenderer();
     const layout = buildTwinDeckTableLayout(5);
-    expect(layout.elevatedRamps?.length).toBe(2);
-    expect(layout.elevatedRamps?.some((r) => r.crossDeck)).toBe(true);
+    expect(layout.singleScreen).toBe(true);
+    expect(layout.elevatedRamps?.length ?? 0).toBe(0);
+    expect(layout.lockVault).toBeUndefined();
+    expect(layout.campHole).toBeUndefined();
     expect(layout.phantomPendulum).toBeDefined();
+    expect(layout.belfryGears?.length).toBe(2);
 
     const mainRec = createMock2dContext();
     // Missing table5.webp -> automatic Route A procedural fallback
     cache.drawBackdrop(mainRec.ctx, layout, 2, null);
     expect(cache.getActiveBackdropArtStatus()).toBe('procedural');
     expect(cache.getLastKey()).toContain('|t5|');
+    expect(cache.getLastKey()).toContain('|ss1|');
     expect(cache.getLastKey()).toContain('|art0');
 
-    const rampLayers = cache.getRampLayers(layout, 2);
-    expect(rampLayers).not.toBeNull();
-    expect(cache.getRampLayers(layout, 2)).toBe(rampLayers);
+    // Route B art provided -> maps onto single-screen region y = 640..1280
+    const mockArt = { width: 360, height: 640 } as unknown as CanvasImageSource;
+    cache.drawBackdrop(mainRec.ctx, layout, 2, mockArt);
+    expect(cache.getActiveBackdropArtStatus()).toBe('art');
+    expect(cache.getLastKey()).toContain('|art1');
 
-    // Full-frame render of Table 5 simulation across P1->P3 breach & pendulum states
+    // Full-frame render of Table 5 simulation across all 3 phases (P1 shield tethers, P2 dual gears, P3 crimson pendulum & breach)
     const sim = createRoomSimulation(640, 505, {
       mode: 'dungeon',
       tableNumber: 5,
       stage: 3,
       squadIds: ['ember_fox', 'bubble_otter', 'shroom_calf'],
     });
-    if (sim.belfryBoss) {
-      sim.belfryBoss.phase = 3;
-      sim.belfryBoss.weakpointTimer = 4.5;
-    }
+    expect(sim.singleScreen).toBe(true);
+    expect(sim.camera.cameraY).toBe(640);
     sim.ballEnchantKind = 'chrono-stasis';
     sim.ballEnchantTimer = 8;
-    expect(() =>
-      renderPinballFrame(mainRec.ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache),
-    ).not.toThrow();
+
+    for (const phase of [1, 2, 3] as const) {
+      if (sim.belfryBoss) {
+        sim.belfryBoss.phase = phase;
+        sim.belfryBoss.phaseRefillProgress = phase === 2 ? 0.65 : 1;
+        sim.belfryBoss.weakpointTimer = phase === 3 ? 4.5 : 0;
+        sim.belfryBoss.pendulumDeflectActive = phase === 3;
+      }
+      expect(() =>
+        renderPinballFrame(mainRec.ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache),
+      ).not.toThrow();
+    }
 
     // Evict and verify VRAM zeroing on cached offscreen canvases
     cache.clear();

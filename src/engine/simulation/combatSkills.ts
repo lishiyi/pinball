@@ -105,10 +105,10 @@ export function applyEnemyDamage(
   const mercy = evaluateMercyBreak(enemy, scaledRawDamage, sim.unlockedSet);
   const hpBefore = enemy.hp;
   enemy.hp = Math.max(0, enemy.hp - mercy.finalDamage);
+  const effectiveDamage = Math.max(0, hpBefore - enemy.hp);
   if (enemy.isBoss && sim.belfryBoss) {
     applyBelfryBossPhaseTransitions(sim, enemy);
   }
-  const effectiveDamage = Math.max(0, hpBefore - enemy.hp);
   if (effectiveDamage > 0) {
     recordDamageBySource(sim.damageBySource, source, effectiveDamage);
   }
@@ -143,7 +143,7 @@ export function applyEnemyDamage(
   }
 
   // Boss HP milestones (~33% HP lost each: crossing 66% and 33% HP spawns an Echo Bumper nearby)
-  if (enemy.isBoss && enemy.hp > 0 && enemy.maxHp > 0) {
+  if (enemy.isBoss && !sim.belfryBoss && enemy.hp > 0 && enemy.maxHp > 0) {
     const ratio = enemy.hp / enemy.maxHp;
     if (sim.bossEchoMilestones < 1 && ratio <= 2 / 3) {
       sim.bossEchoMilestones = 1;
@@ -192,7 +192,9 @@ export function applyEnemyDamage(
 
     // Spawn an Echo Bumper + 2 Pickup Motes at the defeated non-Boss enemy's coordinates
     // (tagged noUltEnergy when defeated by Leader Ultimate to prevent self-refill loops)
-    spawnEchoBumperWithMotes(sim, enemy.x, enemy.y, fromUlt);
+    if (!sim.singleScreen) {
+      spawnEchoBumperWithMotes(sim, enemy.x, enemy.y, fromUlt);
+    }
 
     const nextAlive = findNextAliveEnemyIndex(sim.enemies, sim.activeEnemyIndex);
     if (nextAlive === -1) {

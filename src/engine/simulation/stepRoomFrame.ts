@@ -241,22 +241,28 @@ export function stepRoomFrame(
     );
   }
   if (sim.upperBallista) {
-    sim.upperBallista.sleeping = !hasUpperAlivePre;
+    sim.upperBallista.sleeping = sim.singleScreen
+      ? Boolean(sim.belfryBoss && sim.belfryBoss.phase < 2)
+      : !hasUpperAlivePre;
   }
   if (sim.upperSaucer) {
     sim.upperSaucer.fastDropMode = upperFastDrop;
   }
 
   sim.world.wizardSaverActive =
-    sim.masterMatrix.wizardActive && sim.masterMatrix.wizardSaverTimer > 0;
-  const preTarget = selectCaptureTarget(
-    sim.enemies,
-    sim.layout.captureRing.x,
-    sim.layout.captureRing.y,
-    sim.unlockedSet,
-  );
-  sim.lockedCaptureTargetId = preTarget?.id ?? null;
-  sim.captureRing.setAvailable(preTarget !== null);
+    !sim.singleScreen && sim.masterMatrix.wizardActive && sim.masterMatrix.wizardSaverTimer > 0;
+  if (sim.captureRing && sim.layout.captureRing) {
+    const preTarget = selectCaptureTarget(
+      sim.enemies,
+      sim.layout.captureRing.x,
+      sim.layout.captureRing.y,
+      sim.unlockedSet,
+    );
+    sim.lockedCaptureTargetId = preTarget?.id ?? null;
+    sim.captureRing.setAvailable(preTarget !== null);
+  } else {
+    sim.lockedCaptureTargetId = null;
+  }
   const preOverdriveMult = sim.overdriveTimer > 0 ? 2 : 1;
   sim.myceliumRing?.setChargeStep(preOverdriveMult);
   for (const r of sim.rollovers) r.syncBallPresence(sim.world.balls);
@@ -718,9 +724,9 @@ export function stepRoomFrame(
     }
   }
 
-  // Detect first safe upper->lower drop for Tier 2 newbie toast
+  // Detect first safe upper->lower drop for Tier 2 newbie toast (twin-deck only)
   const mainBall = sim.world.ball;
-  if (!mainBall.inLaunchLane && mainBall.respawnTimer <= 0) {
+  if (!sim.singleScreen && !mainBall.inLaunchLane && mainBall.respawnTimer <= 0) {
     const curDeck: ActiveDeck = mainBall.y < DECK_SPLIT_Y ? 'upper' : 'lower';
     if (
       !sim.safeDropEmitted &&
@@ -848,7 +854,9 @@ export function stepRoomFrame(
         spawnNextContinuousWave(sim);
       }
     }
-    stepMasterMatrixFrame(sim, simDt);
+    if (!sim.singleScreen) {
+      stepMasterMatrixFrame(sim, simDt);
+    }
     if (sim.belfryBoss) {
       stepBelfryBossFrame(sim, simDt);
     }
@@ -884,7 +892,8 @@ export function stepRoomFrame(
         !sim.vaultState?.capturingBall
       ) {
         const prevCharge = active.chargeProgress;
-        let chargeRateMult = active.deck === 'upper' && hasUpperCaptureSlowdown(sim) ? 0.25 : 1;
+        let chargeRateMult =
+          (active.deck === 'upper' || sim.singleScreen) && hasUpperCaptureSlowdown(sim) ? 0.25 : 1;
         if (sim.ballEnchantTimer > 0 && sim.ballEnchantKind === 'chrono-stasis') {
           chargeRateMult *= BELFRY_CHRONO_STASIS_CHARGE_MULT;
         }
@@ -903,8 +912,9 @@ export function stepRoomFrame(
           applyTeamDamage(sim, active.attackDamage);
 
           // Flag whether attacking enemy was offscreen above (1), below (2), or onscreen (0)
-          const offscreenDir =
-            active.y + active.radius < sim.camera.cameraY + 6
+          const offscreenDir = sim.singleScreen
+            ? 0
+            : active.y + active.radius < sim.camera.cameraY + 6
               ? 1
               : active.y - active.radius > sim.camera.cameraY + sim.camera.viewportHeight - 6
                 ? 2
@@ -935,14 +945,18 @@ export function stepRoomFrame(
   }
 
   // Refresh capture target lock after step
-  const postTarget = selectCaptureTarget(
-    sim.enemies,
-    sim.layout.captureRing.x,
-    sim.layout.captureRing.y,
-    sim.unlockedSet,
-  );
-  sim.lockedCaptureTargetId = postTarget?.id ?? null;
-  sim.captureRing.setAvailable(postTarget !== null);
+  if (sim.captureRing && sim.layout.captureRing) {
+    const postTarget = selectCaptureTarget(
+      sim.enemies,
+      sim.layout.captureRing.x,
+      sim.layout.captureRing.y,
+      sim.unlockedSet,
+    );
+    sim.lockedCaptureTargetId = postTarget?.id ?? null;
+    sim.captureRing.setAvailable(postTarget !== null);
+  } else {
+    sim.lockedCaptureTargetId = null;
+  }
 
   // Mirror Skill Shot state for legacy HUD/debug fields and track manual plunger rest edge
   sim.skillShotLaneIndex = sim.skillShot.targetLaneIndex;

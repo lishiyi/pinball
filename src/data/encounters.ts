@@ -708,53 +708,60 @@ export function buildTable4StageEncounter(
   ];
 }
 
-export const TABLE5_BOSS_MAX_HP = 6400;
-export const TABLE5_P1_ANCHOR_HP = 600;
+export const TABLE5_PHASE_MAX_HP: readonly [number, number, number] = [2200, 2200, 2000];
+export const TABLE5_BOSS_MAX_HP =
+  TABLE5_PHASE_MAX_HP[0] + TABLE5_PHASE_MAX_HP[1] + TABLE5_PHASE_MAX_HP[2];
+export const TABLE5_BOSS_POS = { x: 166, y: 804 } as const;
+export const TABLE5_BOSS_RADIUS = 32;
+export const TABLE5_P1_ANCHOR_HP = 550;
+export const TABLE5_P1_ANCHOR_LEFT_POS = { x: 90, y: 858 } as const;
+export const TABLE5_P1_ANCHOR_RIGHT_POS = { x: 242, y: 858 } as const;
 export const TABLE5_P2_GUARD_HP = 850;
 export const TABLE5_P2_DOLL_HP = 520;
 export const TABLE5_P3_SHARD_HP = 420;
 
 /**
- * Deterministic Table 5 (幽影钟楼 / Shadow Belfry) seamless 3-phase secret true boss encounter.
- * Starts directly with upper-deck Boss 「时骸钟楼领主」 + two lower-deck Clock Anchor Crystals (P1).
+ * Deterministic Table 5 (幽影钟楼 / Shadow Belfry) single-screen 3-bar secret true boss encounter.
+ * Starts directly in Phase I (铜钟封印) with giant Boss 「时骸钟楼领主」 (r=32 at 166, 804)
+ * flanked by two solid Clock Anchor Shield Towers at (98, 868) and (234, 868).
  */
 export function buildTable5StageEncounter(): StageEnemySpawn[] {
   return [
     {
       creatureId: 'boss_clockwork_lord',
-      x: 166,
-      y: 144,
-      deck: 'upper',
-      radius: 26,
-      maxHp: TABLE5_BOSS_MAX_HP,
+      x: TABLE5_BOSS_POS.x,
+      y: TABLE5_BOSS_POS.y,
+      deck: 'lower',
+      radius: TABLE5_BOSS_RADIUS,
+      maxHp: TABLE5_PHASE_MAX_HP[0],
       attackDamage: 10,
-      chargeDuration: 10.0,
+      chargeDuration: 9.8,
       capturable: false,
       isBoss: true,
     },
     {
       creatureId: 'summon_belfry_anchor',
-      x: 92,
-      y: 910,
+      x: TABLE5_P1_ANCHOR_LEFT_POS.x,
+      y: TABLE5_P1_ANCHOR_LEFT_POS.y,
       deck: 'lower',
       radius: 18,
       maxHp: TABLE5_P1_ANCHOR_HP,
       attackDamage: 5,
       chargeDuration: 11.5,
       capturable: false,
-      customName: '钟锚晶柱·左',
+      customName: '钟锚盾塔·左',
     },
     {
       creatureId: 'summon_belfry_anchor',
-      x: 212,
-      y: 902,
+      x: TABLE5_P1_ANCHOR_RIGHT_POS.x,
+      y: TABLE5_P1_ANCHOR_RIGHT_POS.y,
       deck: 'lower',
       radius: 18,
       maxHp: TABLE5_P1_ANCHOR_HP,
       attackDamage: 5,
       chargeDuration: 11.5,
       capturable: false,
-      customName: '钟锚晶柱·右',
+      customName: '钟锚盾塔·右',
     },
   ];
 }

@@ -294,8 +294,10 @@ export function createRoomSimulation(
     mechanics.push(target);
     dropTargets.push(target);
   }
-  const captureRing = registry.create('capture-ring', layout.captureRing) as CaptureRingMechanic;
-  mechanics.push(captureRing);
+  const captureRing = layout.captureRing
+    ? (registry.create('capture-ring', layout.captureRing) as CaptureRingMechanic)
+    : null;
+  if (captureRing) mechanics.push(captureRing);
   const myceliumRing = layout.myceliumRing
     ? (registry.create('mycelium-ring', layout.myceliumRing) as MyceliumRingMechanic)
     : null;
@@ -303,7 +305,12 @@ export function createRoomSimulation(
   const guardPost = layout.guardPost
     ? (registry.create('guard-post', layout.guardPost) as GuardPostMechanic)
     : null;
-  if (guardPost) mechanics.push(guardPost);
+  if (guardPost) {
+    if (isSecretFinal) {
+      guardPost.activate(guardPost.getDefaultDuration());
+    }
+    mechanics.push(guardPost);
+  }
   const prismReflectors: PrismReflectorMechanic[] = [];
   for (const cfg of layout.prismReflectors ?? []) {
     const prism = registry.create('prism-reflector', cfg) as PrismReflectorMechanic;
@@ -443,19 +450,35 @@ export function createRoomSimulation(
     grantBottomShield(world, startShield);
   }
 
+  const singleScreen = Boolean(layout.singleScreen);
+  if (isSecretFinal && world.upperBallistaState) {
+    // Phase I sleeps the Execution Ballista; it awakens on entering Phase II
+    world.upperBallistaState.sleeping = true;
+  }
+
   const cameraMode: CameraMode = options?.cameraMode ?? 'discrete-640';
   const camera = createCameraState(layout.worldHeight, viewportHeight, cameraMode);
+  if (singleScreen) {
+    updateCameraState(camera, world.balls, 0, { singleScreen: true });
+  }
 
   // Carryover active 2-ball Multiball from the previous stage of the same table
   if (options?.carryMultiball) {
-    world.ball.x = 128;
-    world.ball.y = 286;
+    world.ball.x = singleScreen ? 116 : 128;
+    world.ball.y = singleScreen ? 726 : 286;
     world.ball.vx = -150;
-    world.ball.vy = -220;
+    world.ball.vy = singleScreen ? 120 : -220;
     world.ball.inLaunchLane = false;
     world.ball.atPlungerRest = false;
-    spawnExtraBall(world, 204, 286, 150, -220, Math.max(startShield, MULTIBALL_SHIELD_SECONDS));
-    updateCameraState(camera, world.balls, 0);
+    spawnExtraBall(
+      world,
+      singleScreen ? 216 : 204,
+      singleScreen ? 726 : 286,
+      150,
+      singleScreen ? 120 : -220,
+      Math.max(startShield, MULTIBALL_SHIELD_SECONDS),
+    );
+    updateCameraState(camera, world.balls, 0, singleScreen ? { singleScreen: true } : undefined);
   }
 
   const eventBus = new CombatEventBus(128);
@@ -487,6 +510,7 @@ export function createRoomSimulation(
   return {
     mode,
     tableNumber,
+    singleScreen,
     stage,
     stageTargetTotal,
     continuousWaves,
@@ -657,7 +681,8 @@ export function createRoomSimulation(
     bossSummonCounter: 0,
     waveRespawnTimer: 0,
     ...(() => {
-      const initialManualReady = world.balls.length === 1 && world.ball.atPlungerRest;
+      const initialManualReady =
+        rollovers.length > 0 && world.balls.length === 1 && world.ball.atPlungerRest;
       const targetLaneIndex = (Math.floor(combatRng.next() * 3) % 3) as 0 | 1 | 2;
       return {
         skillShot: {

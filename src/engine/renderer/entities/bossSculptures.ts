@@ -70,6 +70,7 @@ export function renderBossFigurine(
   isCharging: boolean,
   elapsedSeconds: number,
   phaseOffset: number,
+  belfryPhase?: 1 | 2 | 3,
 ): void {
   const r = enemy.radius;
   const hpRatio = enemy.maxHp > 0 ? Math.max(0, Math.min(1, enemy.hp / enemy.maxHp)) : 1;
@@ -77,7 +78,15 @@ export function renderBossFigurine(
   const sway = Math.sin(elapsedSeconds * 2.4 + phaseOffset) * 0.06;
 
   if (enemy.creatureId === 'boss_clockwork_lord' || tableNumber === 5) {
-    renderBelfryBossSculpture(ctx, enemy, theme, elapsedSeconds, phaseOffset, eyeState);
+    renderBelfryBossSculpture(
+      ctx,
+      enemy,
+      theme,
+      elapsedSeconds,
+      phaseOffset,
+      eyeState,
+      belfryPhase,
+    );
     return;
   }
 

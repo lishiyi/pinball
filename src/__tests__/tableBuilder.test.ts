@@ -106,8 +106,6 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
   it('keeps all colliders in legal bounds and zero overlap across Tables 1-5 x Stages 1-3 x 3 variants', () => {
     for (const tableNumber of [1, 2, 3, 4, 5] as const) {
       const layout = buildTwinDeckTableLayout(tableNumber);
-      expect(layout.captureRing.x).toBe(166);
-      expect(layout.captureRing.y).toBe(210);
 
       for (const w of layout.walls) {
         expect(w.ax).toBeGreaterThanOrEqual(0);
@@ -122,15 +120,84 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         }
       }
 
+      if (tableNumber === 5) {
+        // Dedicated single-screen gothic clocktower arena (y = 640..1280)
+        expect(layout.singleScreen).toBe(true);
+        expect(layout.bounds.top).toBe(676);
+        expect(layout.captureRing).toBeUndefined();
+        expect(layout.flippers.upperLeft).toBeUndefined();
+        expect(layout.flippers.upperRight).toBeUndefined();
+        expect(layout.elevatedRamps?.length ?? 0).toBe(0);
+        expect(layout.lockVault).toBeUndefined();
+        expect(layout.diverter).toBeUndefined();
+        expect(layout.upperSaucer).toBeUndefined();
+        expect(layout.campHole).toBeUndefined();
+        expect(layout.myceliumRing).toBeUndefined();
+        expect(layout.bumpers.length).toBe(0);
+        expect(layout.guardPost?.durationSeconds).toBe(9);
+        expect(layout.braziers?.length).toBe(3);
+        expect(layout.belfryGears?.length).toBe(2);
+        expect(layout.phantomPendulum).toBeDefined();
+        expect(layout.phantomPendulum!.x).toBe(166);
+        expect(layout.phantomPendulum!.y).toBe(955);
+
+        // Sidewall Guard-Post Standup Target banks (2 slanted targets per flank)
+        const t5Left = layout.dropTargets.filter((t) => (t.bank ?? 'left') === 'left');
+        const t5Right = layout.dropTargets.filter((t) => t.bank === 'right');
+        expect(t5Left.length).toBe(2);
+        expect(t5Right.length).toBe(2);
+
+        // Verify giant Boss (166, 804 r=32) & P1 shield towers (98, 868 / 234, 868 r=18) clearances >= 28u
+        const sim5 = createRoomSimulation(640, 2026, { mode: 'dungeon', tableNumber: 5, stage: 3 });
+        const boss5 = sim5.enemies.find((e) => e.isBoss)!;
+        const anchors5 = sim5.enemies.filter((e) => !e.isBoss);
+        expect(boss5.radius).toBe(32);
+        expect(anchors5.length).toBe(2);
+
+        // Boss overhead clearance to top arch >= 36u
+        const archWalls5 = layout.walls.filter((w) => w.id.startsWith('arch-'));
+        let minBossArchGap = Number.POSITIVE_INFINITY;
+        for (const seg of archWalls5) {
+          const d = pointToSegmentDist(boss5.x, boss5.y, seg.ax, seg.ay, seg.bx, seg.by);
+          if (d - boss5.radius < minBossArchGap) minBossArchGap = d - boss5.radius;
+        }
+        expect(minBossArchGap).toBeGreaterThanOrEqual(36);
+
+        // Pairwise enemy clearances >= 28u and enemy-to-wall / enemy-to-ballista >= 28u
+        for (let i = 0; i < sim5.enemies.length; i += 1) {
+          const a = sim5.enemies[i]!;
+          expect(a.x - a.radius - layout.bounds.left).toBeGreaterThanOrEqual(28);
+          expect(layout.launchLane.dividerX - (a.x + a.radius)).toBeGreaterThanOrEqual(28);
+          for (let j = i + 1; j < sim5.enemies.length; j += 1) {
+            const b = sim5.enemies[j]!;
+            expect(Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius).toBeGreaterThanOrEqual(
+              28,
+            );
+          }
+          if (layout.upperBallista) {
+            const bd =
+              Math.hypot(a.x - layout.upperBallista.pos.x, a.y - layout.upperBallista.pos.y) -
+              a.radius -
+              layout.upperBallista.captureRadius;
+            expect(bd).toBeGreaterThanOrEqual(28);
+          }
+        }
+        continue;
+      }
+
+      const capRing = layout.captureRing!;
+      expect(capRing.x).toBe(166);
+      expect(capRing.y).toBe(210);
+
       // Check capture ring vs bumpers and Table 3 star-wheel
       for (const bumper of layout.bumpers) {
-        const dist = Math.hypot(bumper.x - layout.captureRing.x, bumper.y - layout.captureRing.y);
-        expect(dist).toBeGreaterThan(bumper.radius + layout.captureRing.radius + 8);
+        const dist = Math.hypot(bumper.x - capRing.x, bumper.y - capRing.y);
+        expect(dist).toBeGreaterThan(bumper.radius + capRing.radius + 8);
       }
       if (layout.starWheel) {
         const sw = layout.starWheel;
-        const dist = Math.hypot(sw.x - layout.captureRing.x, sw.y - layout.captureRing.y);
-        expect(dist).toBeGreaterThan(sw.radius + layout.captureRing.radius + 8);
+        const dist = Math.hypot(sw.x - capRing.x, sw.y - capRing.y);
+        expect(dist).toBeGreaterThan(sw.radius + capRing.radius + 8);
         for (const bumper of layout.bumpers) {
           const bDist = Math.hypot(sw.x - bumper.x, sw.y - bumper.y);
           expect(bDist).toBeGreaterThan(sw.radius + bumper.radius + BALL_RADIUS * 2);
@@ -148,32 +215,6 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         expect(layout.forgeAnvil).toBeDefined();
         expect(layout.myceliumRing?.theme).toBe('bellows');
         expect(layout.guardPost?.durationSeconds).toBe(9);
-      }
-      if (tableNumber === 5) {
-        expect(layout.phantomPendulum).toBeDefined();
-        expect(layout.phantomPendulum!.x).toBe(166);
-        expect(layout.phantomPendulum!.y).toBe(392);
-        expect(layout.phantomPendulum!.radius).toBeGreaterThanOrEqual(44);
-        expect(layout.phantomPendulum!.radius).toBeLessThanOrEqual(50);
-        // Symmetrical 3-bumper lower clockwork dial triad with >= 28u mutual gaps
-        const lowerBumpers = layout.bumpers.filter((b) => b.y > 640);
-        expect(lowerBumpers).toHaveLength(3);
-        for (let i = 0; i < lowerBumpers.length; i += 1) {
-          for (let j = i + 1; j < lowerBumpers.length; j += 1) {
-            const a = lowerBumpers[i]!;
-            const b = lowerBumpers[j]!;
-            expect(Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius).toBeGreaterThanOrEqual(
-              28,
-            );
-          }
-        }
-        // Signature Cross-Deck Belfry Wireform ramp present with safe 300-360 u/s exit speed
-        const crossRamp = layout.elevatedRamps?.find((r) => r.crossDeck);
-        expect(crossRamp).toBeDefined();
-        expect(crossRamp!.entryY).toBeLessThan(640);
-        expect(crossRamp!.exitY).toBeGreaterThan(1050);
-        expect(crossRamp!.exitSpeed).toBeGreaterThanOrEqual(300);
-        expect(crossRamp!.exitSpeed).toBeLessThanOrEqual(360);
       }
 
       // Check top 3 channel divider top caps maintain >= 28u clear gap to the elliptical arch
@@ -221,15 +262,8 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
             const d = pointToSegmentDist(gate.x, gate.y, t.ax, t.ay, t.bx, t.by);
             expect(d - gate.radius).toBeGreaterThanOrEqual(28);
           }
-          const capDist = pointToSegmentDist(
-            layout.captureRing.x,
-            layout.captureRing.y,
-            t.ax,
-            t.ay,
-            t.bx,
-            t.by,
-          );
-          expect(capDist).toBeGreaterThan(layout.captureRing.radius + 28);
+          const capDist = pointToSegmentDist(capRing.x, capRing.y, t.ax, t.ay, t.bx, t.by);
+          expect(capDist).toBeGreaterThan(capRing.radius + 28);
         } else {
           expect(t.ay).toBeGreaterThan(640);
           expect(t.by).toBeLessThan(WORLD_HEIGHT);
@@ -296,11 +330,8 @@ describe('M2.5a/M3 360x1280 twin-deck geometry & zero-overlap invariants (Tables
         ];
 
         for (const enemy of checkTargets) {
-          const ringDist = Math.hypot(
-            enemy.x - layout.captureRing.x,
-            enemy.y - layout.captureRing.y,
-          );
-          expect(ringDist).toBeGreaterThan(enemy.radius + layout.captureRing.radius);
+          const ringDist = Math.hypot(enemy.x - capRing.x, enemy.y - capRing.y);
+          expect(ringDist).toBeGreaterThan(enemy.radius + capRing.radius);
 
           for (const ut of upperTargets) {
             const utDist = pointToSegmentDist(enemy.x, enemy.y, ut.ax, ut.ay, ut.bx, ut.by);
@@ -1275,9 +1306,11 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
             Math.hypot(s.x - layout.myceliumRing.x, s.y - layout.myceliumRing.y),
           ).toBeGreaterThan(s.r + layout.myceliumRing.radius + 4);
         }
-        expect(Math.hypot(s.x - layout.captureRing.x, s.y - layout.captureRing.y)).toBeGreaterThan(
-          s.r + layout.captureRing.radius + 4,
-        );
+        if (layout.captureRing) {
+          expect(
+            Math.hypot(s.x - layout.captureRing.x, s.y - layout.captureRing.y),
+          ).toBeGreaterThan(s.r + layout.captureRing.radius + 4);
+        }
         for (const target of layout.dropTargets) {
           expect(
             pointToSegmentDist(s.x, s.y, target.ax, target.ay, target.bx, target.by),
@@ -1509,9 +1542,9 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
           { name: 'elite', x: 166, y: 146, r: 22 },
           {
             name: 'captureRing',
-            x: layout.captureRing.x,
-            y: layout.captureRing.y,
-            r: layout.captureRing.radius,
+            x: layout.captureRing!.x,
+            y: layout.captureRing!.y,
+            r: layout.captureRing!.radius,
           },
           ...layout.bumpers
             .filter((b) => b.y < 640)
@@ -1689,8 +1722,8 @@ describe('Dungeon Gimmicks Geometry Clearance & Renderer Performance Hygiene', (
       }
 
       // 2. Upper Kickout Saucer coincides with top Capture Ring (166, 210), zero Boss/Elite overlap, safe eject angles
-      expect(saucer.pos.x).toBe(layout.captureRing.x);
-      expect(saucer.pos.y).toBe(layout.captureRing.y);
+      expect(saucer.pos.x).toBe(layout.captureRing!.x);
+      expect(saucer.pos.y).toBe(layout.captureRing!.y);
       expect(saucer.outerRadius).toBe(22);
       expect(saucer.scoopRadius).toBeGreaterThanOrEqual(14);
       expect(saucer.scoopRadius).toBeLessThanOrEqual(15);

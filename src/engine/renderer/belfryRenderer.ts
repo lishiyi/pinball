@@ -1,6 +1,6 @@
-import type { BelfryBossState, SimEnemy } from '../simulation/types';
+import { DECK_SPLIT_Y } from '../cameraController';
+import type { BelfryBossState, RoomSimulation, SimEnemy } from '../simulation/types';
 import type { TableLayout } from '../tableBuilder';
-import type { PhantomPendulumDef } from '../tablePresets';
 import {
   drawExpressiveEyes,
   drawSculptedBody,
@@ -11,24 +11,22 @@ import { hexToRgba, type TableArtTheme } from './playfieldInserts';
 
 const INK = '#181424';
 
-function drawClockworkGearWatermark(
+function drawClockworkGearShape(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   radius: number,
   teeth: number,
+  angle: number,
   strokeStyle: string,
+  fillStyle?: string,
+  lineWidth = 1.2,
 ): void {
   ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
   ctx.strokeStyle = strokeStyle;
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.34, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.lineWidth = lineWidth;
 
   const innerR = radius * 0.82;
   const outerR = radius;
@@ -38,53 +36,82 @@ function drawClockworkGearWatermark(
     const a1 = ((i + 0.35) / teeth) * Math.PI * 2;
     const a2 = ((i + 0.5) / teeth) * Math.PI * 2;
     const a3 = ((i + 0.85) / teeth) * Math.PI * 2;
-    const x0 = cx + Math.cos(a0) * innerR;
-    const y0 = cy + Math.sin(a0) * innerR;
+    const x0 = Math.cos(a0) * innerR;
+    const y0 = Math.sin(a0) * innerR;
     if (i === 0) ctx.moveTo(x0, y0);
     else ctx.lineTo(x0, y0);
-    ctx.lineTo(cx + Math.cos(a1) * outerR, cy + Math.sin(a1) * outerR);
-    ctx.lineTo(cx + Math.cos(a2) * outerR, cy + Math.sin(a2) * outerR);
-    ctx.lineTo(cx + Math.cos(a3) * innerR, cy + Math.sin(a3) * innerR);
+    ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+    ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+    ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
   }
   ctx.closePath();
+  if (fillStyle) {
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+  }
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.68, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.28, 0, Math.PI * 2);
   ctx.stroke();
 
   for (let s = 0; s < 4; s += 1) {
     const sa = (s * Math.PI) / 2 + Math.PI / 4;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(sa) * radius * 0.34, cy + Math.sin(sa) * radius * 0.34);
-    ctx.lineTo(cx + Math.cos(sa) * radius * 0.72, cy + Math.sin(sa) * radius * 0.72);
+    ctx.moveTo(Math.cos(sa) * radius * 0.28, Math.sin(sa) * radius * 0.28);
+    ctx.lineTo(Math.cos(sa) * radius * 0.68, Math.sin(sa) * radius * 0.68);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawRomanClockDialWatermark(
+function drawGothicRomanClockDial(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   radius: number,
 ): void {
   ctx.save();
-  // Ultra-low-luminance obsidian clock dial so steel ball, red charge bars & curses stay ultra-high contrast
-  ctx.strokeStyle = 'rgba(140, 150, 178, 0.13)';
-  ctx.lineWidth = 1.6;
+  // Recessed dark obsidian inner dial plate for crisp steel-ball contrast
+  const dialGrad = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius);
+  dialGrad.addColorStop(0, 'rgba(20, 22, 34, 0.72)');
+  dialGrad.addColorStop(0.76, 'rgba(14, 15, 24, 0.56)');
+  dialGrad.addColorStop(1, 'rgba(10, 11, 18, 0.2)');
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = dialGrad;
+  ctx.fill();
+
+  // Concentric antique bronze & moonlit silver rings
+  ctx.strokeStyle = 'rgba(154, 166, 196, 0.24)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(214, 178, 110, 0.11)';
-  ctx.lineWidth = 1.0;
+  ctx.strokeStyle = 'rgba(214, 178, 110, 0.22)';
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.arc(cx, cy, radius * 0.84, 0, Math.PI * 2);
   ctx.stroke();
 
+  ctx.strokeStyle = 'rgba(140, 150, 178, 0.14)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.58, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 12 hour markers
   for (let h = 0; h < 12; h += 1) {
     const a = (h / 12) * Math.PI * 2 - Math.PI / 2;
     const isCardinal = h % 3 === 0;
-    const r0 = radius * (isCardinal ? 0.76 : 0.84);
+    const r0 = radius * (isCardinal ? 0.77 : 0.85);
     const r1 = radius * 0.98;
-    ctx.strokeStyle = isCardinal ? 'rgba(214, 178, 110, 0.19)' : 'rgba(140, 150, 178, 0.14)';
+    ctx.strokeStyle = isCardinal ? 'rgba(214, 178, 110, 0.34)' : 'rgba(140, 150, 178, 0.19)';
     ctx.lineWidth = isCardinal ? 2.1 : 1.1;
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
@@ -92,26 +119,74 @@ function drawRomanClockDialWatermark(
     ctx.stroke();
   }
 
-  // Subtle midnight hands pointing toward XII
-  ctx.strokeStyle = 'rgba(168, 121, 230, 0.14)';
-  ctx.lineWidth = 2.0;
+  // Subtle low-luminance Roman numerals (XII / III / VI / IX)
+  ctx.font = '700 8.5px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(214, 178, 110, 0.32)';
+  const numR = radius * 0.69;
+  ctx.fillText('XII', cx, cy - numR);
+  ctx.fillText('III', cx + numR, cy + 0.5);
+  ctx.fillText('VI', cx, cy + numR);
+  ctx.fillText('IX', cx - numR, cy + 0.5);
+
+  // Subtle midnight clock hands pointing near XII
+  ctx.strokeStyle = 'rgba(168, 121, 230, 0.18)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(cx, cy);
-  ctx.lineTo(cx, cy - radius * 0.64);
+  ctx.lineTo(cx, cy - radius * 0.52);
   ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + radius * 0.36, cy - radius * 0.24);
+  ctx.lineTo(cx + radius * 0.28, cy - radius * 0.2);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(214, 178, 110, 0.2)';
+  ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(214, 178, 110, 0.32)';
   ctx.fill();
   ctx.restore();
 }
 
+function drawGothicRoseArchTracery(ctx: CanvasRenderingContext2D, cx: number, topY: number): void {
+  ctx.save();
+  // Subtle gothic pointed-arch stained-glass rosette ribs behind the Boss duel zone
+  ctx.strokeStyle = 'rgba(148, 158, 190, 0.12)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(cx, topY + 128, 76, Math.PI * 1.12, Math.PI * 1.88);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(214, 178, 110, 0.11)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.arc(cx, topY + 128, 56, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Radial rose tracery spokes
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 26, topY + 128 + Math.sin(a) * 26);
+    ctx.lineTo(cx + Math.cos(a) * 56, topY + 128 + Math.sin(a) * 56);
+    ctx.stroke();
+  }
+
+  // Subtle top gothic arch molding line just inside the arch wall
+  ctx.strokeStyle = 'rgba(168, 121, 230, 0.16)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(181, topY + 82, 160, 75, 0, Math.PI, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
- * Bakes Table 5 (Shadow Belfry) dark obsidian slate baseplate with subtle Roman clock dials,
- * interlocked clockwork gear watermarks, moonlit silver panel seams, and antique purple-gold rivets.
+ * Bakes Table 5 (Shadow Belfry) single-screen dark obsidian gothic clocktower baseplate
+ * mapped strictly to y = 640..1280:
+ * - Deep obsidian stone slab (#0c0d14 -> #161824)
+ * - Centered giant low-luminance Roman clock dial (166, 955) with XII/III/VI/IX markings
+ * - Top gothic arch rosette dark tracery behind Boss (166, 804)
+ * - Moonlit silver trim & antique purple-gold corner rivets
  * Strictly zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function drawTable5Surface(
@@ -121,106 +196,241 @@ export function drawTable5Surface(
 ): void {
   const { width, worldHeight } = layout;
   const cx = layout.playfieldCenterX;
+  const startY = layout.singleScreen ? DECK_SPLIT_Y : 0;
 
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, worldHeight);
-  bgGrad.addColorStop(0, '#0f1018');
-  bgGrad.addColorStop(0.32, '#131520');
-  bgGrad.addColorStop(0.55, '#161824');
-  bgGrad.addColorStop(1, '#191b28');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, width, worldHeight);
-
-  // Subtle recessed dark-slate floor panel seams
-  ctx.strokeStyle = 'rgba(140, 150, 178, 0.06)';
-  ctx.lineWidth = 1;
-  for (let y = 120; y < worldHeight; y += 96) {
-    ctx.beginPath();
-    ctx.moveTo(layout.bounds.left + 8, y);
-    ctx.lineTo(layout.launchLane.dividerX - 8, y);
-    ctx.stroke();
+  // Dark fill above single-screen region (invisible under cameraY=640)
+  if (startY > 0) {
+    ctx.fillStyle = '#0c0d14';
+    ctx.fillRect(0, 0, width, startY);
   }
 
-  // Interlocked low-luminance gears & Roman clock dials across both decks
-  drawClockworkGearWatermark(ctx, 88, 224, 42, 12, 'rgba(140, 150, 178, 0.09)');
-  drawClockworkGearWatermark(ctx, 246, 224, 38, 10, 'rgba(168, 121, 230, 0.08)');
-  drawRomanClockDialWatermark(ctx, cx, 360, 88);
+  const bgGrad = ctx.createLinearGradient(0, startY, 0, worldHeight);
+  bgGrad.addColorStop(0, '#0c0d14');
+  bgGrad.addColorStop(0.35, '#11131e');
+  bgGrad.addColorStop(0.72, '#141622');
+  bgGrad.addColorStop(1, '#161824');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, startY, width, worldHeight - startY);
 
-  drawClockworkGearWatermark(ctx, 96, 868, 44, 12, 'rgba(140, 150, 178, 0.08)');
-  drawClockworkGearWatermark(ctx, 234, 886, 36, 10, 'rgba(214, 178, 110, 0.08)');
-  drawRomanClockDialWatermark(ctx, cx, 945, 92);
+  // Recessed gothic flagstone seams
+  ctx.strokeStyle = 'rgba(140, 150, 178, 0.06)';
+  ctx.lineWidth = 1;
+  for (let y = startY + 72; y < worldHeight; y += 72) {
+    ctx.beginPath();
+    ctx.moveTo(layout.bounds.left + 6, y);
+    ctx.lineTo(layout.launchLane.dividerX - 6, y);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(cx, startY + 60);
+  ctx.lineTo(cx, worldHeight - 96);
+  ctx.strokeStyle = 'rgba(140, 150, 178, 0.05)';
+  ctx.stroke();
 
-  // Antique purple-gold corner rivets framing upper and lower belfry slabs
+  // Top gothic rosette tracery behind Boss arena
+  drawGothicRoseArchTracery(ctx, cx, layout.bounds.top);
+
+  // Recessed background flank gears (low-luminance engraved metalwork)
+  drawClockworkGearShape(ctx, 74, 832, 34, 10, 0.2, 'rgba(140, 150, 178, 0.08)');
+  drawClockworkGearShape(ctx, 258, 832, 34, 10, -0.2, 'rgba(168, 121, 230, 0.08)');
+
+  // Centered giant Roman Clock Dial at (166, 955, r=56)
+  drawGothicRomanClockDial(ctx, cx, 955, 56);
+
+  // Subtle decorative wing-lane guide curves flanking Boss (166, 804)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(140, 150, 178, 0.12)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(46, 895);
+  ctx.quadraticCurveTo(38, 792, 92, 728);
+  ctx.moveTo(286, 895);
+  ctx.quadraticCurveTo(294, 792, 240, 728);
+  ctx.stroke();
+  ctx.restore();
+
+  // Antique purple-gold corner rivets framing the single-screen gothic arena
   const rivets: readonly [number, number][] = [
-    [54, 124],
-    [278, 124],
-    [54, 520],
-    [278, 520],
-    [54, 704],
-    [278, 704],
-    [54, 1110],
-    [278, 1110],
+    [32, 768],
+    [300, 768],
+    [32, 924],
+    [300, 924],
+    [32, 1068],
+    [300, 1068],
   ];
   for (const [rx, ry] of rivets) {
     ctx.beginPath();
-    ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+    ctx.arc(rx, ry, 3.0, 0, Math.PI * 2);
     ctx.fillStyle = '#25283a';
     ctx.fill();
-    ctx.strokeStyle = hexToRgba(theme.secondary, 0.34);
+    ctx.strokeStyle = hexToRgba(theme.secondary, 0.36);
     ctx.lineWidth = 0.9;
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(rx - 0.8, ry - 0.8, 1.1, 0, Math.PI * 2);
+    ctx.arc(rx - 0.8, ry - 0.8, 1.0, 0, Math.PI * 2);
     ctx.fillStyle = hexToRgba(theme.accentBright, 0.45);
     ctx.fill();
   }
 }
 
 /**
- * Renders Table 5's upper-deck Phantom Pendulum pure force field at (166, 392):
- * - Dark silver calibrated swing arc
- * - Swinging metallic rod & antique purple-gold pendulum bob driven by `pendulumPhase`
- * - P1 silver-blue stabilizing halo vs P2/P3 charging purple-gold deflection pulse (Glow Sprite Cache)
+ * Renders Table 5's real-time morphing midfield Clock Dial arena across all 3 phases:
+ * - Phase I (铜钟封印): Cold silver-blue clock glow + live tether arcs from Clock Anchor Shield Towers to Boss
+ * - Phase II (齿轮暴走): Dark-moon purple-gold halo + Dual Interlocked Rotating Shadow Gears (pure visual)
+ * - Phase III (午夜破晓): Restrained crimson blood-moon eclipse halo + swinging metallic Phantom Pendulum
+ * Strictly zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
-export function renderPhantomPendulum(
+export function renderBelfryArenaMorph(
   ctx: CanvasRenderingContext2D,
-  pendulum: PhantomPendulumDef,
+  layout: TableLayout,
   belfry: BelfryBossState | null,
+  enemies: readonly SimEnemy[],
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
 ): void {
-  const phase = belfry ? belfry.pendulumPhase : elapsedSeconds * 2.15;
+  const pendulum = layout.phantomPendulum;
+  if (!pendulum) return;
+  const phase = belfry?.phase ?? 1;
+  const cx = pendulum.x;
+  const cy = pendulum.y;
+
+  if (phase === 1) {
+    // Phase I: Cold silver-blue stabilizing halo & Boss-to-Shield-Tower energy links
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 3.0);
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      cx,
+      cy,
+      '#7cc7ff',
+      pendulum.radius * 1.45,
+      0.14 + pulse * 0.06,
+    );
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, pendulum.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(124, 199, 255, 0.25)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Draw shield energy tether arcs between alive P1 Clock Anchor Shield Towers and Boss
+    const boss = enemies.find((e) => e.isBoss && e.alive);
+    if (boss) {
+      for (let i = 0; i < enemies.length; i += 1) {
+        const e = enemies[i]!;
+        if (!e.alive || e.creatureId !== 'summon_belfry_anchor') continue;
+        const midX = (boss.x + e.x) * 0.5;
+        const midY = (boss.y + e.y) * 0.5 - 12;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.quadraticCurveTo(midX, midY, boss.x, boss.y);
+        ctx.strokeStyle = 'rgba(124, 199, 255, 0.32)';
+        ctx.lineWidth = 4.2;
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(210, 238, 255, ${(0.62 + pulse * 0.25).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (phase === 2) {
+    // Phase II: Dark-moon purple-gold halo + Dual Interlocked Rotating Shadow Gears (pure visual)
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 5.2);
+    drawAdditiveGlow(ctx, glowCache, cx, cy, '#a879e6', pendulum.radius * 1.55, 0.2 + pulse * 0.08);
+
+    const gears = layout.belfryGears ?? [
+      { id: 'belfry-gear-left', x: 122, y: 955, radius: 44, dir: -1 as const, accel: 360 },
+      { id: 'belfry-gear-right', x: 210, y: 955, radius: 44, dir: 1 as const, accel: 360 },
+    ];
+    const gearAngle = belfry ? belfry.gearAngle : elapsedSeconds * 1.45;
+
+    for (let i = 0; i < gears.length; i += 1) {
+      const g = gears[i]!;
+      const ang = g.dir * gearAngle + (i === 1 ? Math.PI / 12 : 0);
+      drawAdditiveGlow(
+        ctx,
+        glowCache,
+        g.x,
+        g.y,
+        i === 0 ? '#a879e6' : '#d6b26e',
+        g.radius * 1.25,
+        0.16 + pulse * 0.06,
+      );
+      drawClockworkGearShape(
+        ctx,
+        g.x,
+        g.y,
+        g.radius,
+        12,
+        ang,
+        i === 0 ? 'rgba(186, 144, 248, 0.44)' : 'rgba(226, 192, 124, 0.44)',
+        'rgba(32, 24, 52, 0.28)',
+        1.5,
+      );
+
+      // Subtle directional swirl chevrons showing tangential deflection direction
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(ang * 1.2);
+      for (let k = 0; k < 3; k += 1) {
+        const ca = (k * Math.PI * 2) / 3;
+        const r = g.radius * 0.52;
+        ctx.save();
+        ctx.rotate(ca);
+        ctx.translate(r, 0);
+        ctx.rotate(g.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(4.2, 0);
+        ctx.lineTo(-2.5, -3.2);
+        ctx.lineTo(-0.8, 0);
+        ctx.lineTo(-2.5, 3.2);
+        ctx.closePath();
+        ctx.fillStyle = i === 0 ? 'rgba(216, 180, 255, 0.56)' : 'rgba(255, 224, 150, 0.56)';
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    return;
+  }
+
+  // Phase III: Crimson blood-moon eclipse halo + metallic swinging Phantom Pendulum
+  const phaseAngle = belfry ? belfry.pendulumPhase : elapsedSeconds * 2.15;
   const deflecting = Boolean(belfry?.pendulumDeflectActive);
-  const swingAngle = Math.sin(phase) * 0.68;
-  const pivotX = pendulum.x;
-  const pivotY = pendulum.y - pendulum.radius * 0.68;
+  const swingAngle = Math.sin(phaseAngle) * 0.68;
+  const pivotX = cx;
+  const pivotY = cy - pendulum.radius * 0.68;
   const rodLen = pendulum.radius * 1.12;
   const bobX = pivotX + Math.sin(swingAngle) * rodLen;
   const bobY = pivotY + Math.cos(swingAngle) * rodLen;
 
-  const auraColor = deflecting ? '#a879e6' : '#80b8f0';
-  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (deflecting ? 9.5 : 3.2));
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (deflecting ? 10.5 : 4.2));
   drawAdditiveGlow(
     ctx,
     glowCache,
-    pendulum.x,
-    pendulum.y,
-    auraColor,
-    pendulum.radius * 1.35,
-    deflecting ? 0.24 + pulse * 0.14 : 0.14 + pulse * 0.06,
+    cx,
+    cy,
+    deflecting ? '#ff4d63' : '#c83a56',
+    pendulum.radius * 1.55,
+    deflecting ? 0.28 + pulse * 0.14 : 0.16 + pulse * 0.06,
   );
 
   ctx.save();
-  // Outer calibrated dark-silver arc
+  // Blood-moon outer ring
   ctx.beginPath();
-  ctx.arc(pendulum.x, pendulum.y, pendulum.radius, 0, Math.PI * 2);
-  ctx.strokeStyle = deflecting ? 'rgba(168, 121, 230, 0.34)' : 'rgba(140, 150, 178, 0.24)';
-  ctx.lineWidth = 1.5;
+  ctx.arc(cx, cy, pendulum.radius, 0, Math.PI * 2);
+  ctx.strokeStyle = deflecting ? 'rgba(255, 92, 114, 0.45)' : 'rgba(214, 86, 112, 0.28)';
+  ctx.lineWidth = 1.8;
   ctx.stroke();
 
   // Calibrated lower swing scale arc
   ctx.beginPath();
   ctx.arc(pivotX, pivotY, rodLen, Math.PI * 0.5 - 0.78, Math.PI * 0.5 + 0.78);
-  ctx.strokeStyle = deflecting ? 'rgba(214, 178, 110, 0.55)' : 'rgba(140, 150, 178, 0.42)';
+  ctx.strokeStyle = deflecting ? 'rgba(255, 200, 120, 0.62)' : 'rgba(200, 120, 138, 0.42)';
   ctx.lineWidth = 2.0;
   ctx.stroke();
 
@@ -231,62 +441,62 @@ export function renderPhantomPendulum(
     ctx.beginPath();
     ctx.moveTo(pivotX + Math.cos(a) * r0, pivotY + Math.sin(a) * r0);
     ctx.lineTo(pivotX + Math.cos(a) * r1, pivotY + Math.sin(a) * r1);
-    ctx.strokeStyle = i === 0 ? 'rgba(214, 178, 110, 0.75)' : 'rgba(140, 150, 178, 0.45)';
+    ctx.strokeStyle = i === 0 ? 'rgba(255, 212, 128, 0.8)' : 'rgba(214, 132, 148, 0.48)';
     ctx.lineWidth = i === 0 ? 1.8 : 1.1;
     ctx.stroke();
   }
 
   // Pivot crown hub
   ctx.beginPath();
-  ctx.arc(pivotX, pivotY, 4.4, 0, Math.PI * 2);
-  ctx.fillStyle = '#363b4e';
+  ctx.arc(pivotX, pivotY, 4.6, 0, Math.PI * 2);
+  ctx.fillStyle = '#3c1e2e';
   ctx.fill();
-  ctx.strokeStyle = '#d6b26e';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#ffd87a';
+  ctx.lineWidth = 1.3;
   ctx.stroke();
 
   // Metallic pendulum rod
   ctx.beginPath();
   ctx.moveTo(pivotX, pivotY);
   ctx.lineTo(bobX, bobY);
-  ctx.strokeStyle = '#242838';
-  ctx.lineWidth = 4.0;
+  ctx.strokeStyle = '#241422';
+  ctx.lineWidth = 4.2;
   ctx.stroke();
-  ctx.strokeStyle = '#a4aec9';
+  ctx.strokeStyle = '#d4a6b4';
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Purple-gold weighted bob
+  // Crimson-gold weighted pendulum bob
   drawAdditiveGlow(
     ctx,
     glowCache,
     bobX,
     bobY,
-    deflecting ? '#d6b26e' : '#a879e6',
-    22,
-    deflecting ? 0.34 : 0.22,
+    deflecting ? '#ffd87a' : '#ff4d63',
+    24,
+    deflecting ? 0.38 : 0.24,
   );
   const bobGrad = ctx.createRadialGradient(bobX - 2.5, bobY - 2.5, 1.2, bobX, bobY, 10);
   bobGrad.addColorStop(0, '#fff2cf');
-  bobGrad.addColorStop(0.45, deflecting ? '#d6b26e' : '#a879e6');
-  bobGrad.addColorStop(1, '#2d2045');
+  bobGrad.addColorStop(0.45, deflecting ? '#ffd87a' : '#ff4d63');
+  bobGrad.addColorStop(1, '#4a1222');
   ctx.beginPath();
-  ctx.arc(bobX, bobY, 9.2, 0, Math.PI * 2);
+  ctx.arc(bobX, bobY, 9.6, 0, Math.PI * 2);
   ctx.fillStyle = bobGrad;
   ctx.fill();
   ctx.strokeStyle = '#181424';
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(bobX, bobY, 4.2, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(240, 216, 168, 0.72)';
+  ctx.arc(bobX, bobY, 4.4, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 224, 168, 0.78)';
   ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.restore();
 }
 
 /**
- * Renders Phase 3's open Weakpoint Breach sensor behind Boss with solid rotating arrows
+ * Renders Phase 3's open Weakpoint Breach sensor behind Boss at (166, 722) with solid rotating arrows
  * (strictly zero setLineDash / zero shadowBlur).
  */
 export function renderBelfryWeakpointBreach(
@@ -302,16 +512,15 @@ export function renderBelfryWeakpointBreach(
   const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 13);
 
   drawAdditiveGlow(ctx, glowCache, x, y, '#ffd87a', r * 2.5, 0.36 + pulse * 0.22);
-  drawAdditiveGlow(ctx, glowCache, x, y, '#a879e6', r * 1.9, 0.32);
+  drawAdditiveGlow(ctx, glowCache, x, y, '#ff4d63', r * 1.9, 0.32);
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Inner luminous breach core
   const coreG = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 0.92);
   coreG.addColorStop(0, '#fff9e0');
-  coreG.addColorStop(0.5, '#d6b26e');
-  coreG.addColorStop(1, 'rgba(122, 66, 204, 0.75)');
+  coreG.addColorStop(0.5, '#ffd87a');
+  coreG.addColorStop(1, 'rgba(224, 48, 86, 0.78)');
   ctx.beginPath();
   ctx.arc(0, 0, r * (0.72 + pulse * 0.08), 0, Math.PI * 2);
   ctx.fillStyle = coreG;
@@ -328,20 +537,20 @@ export function renderBelfryWeakpointBreach(
   ctx.stroke();
 
   // 4 solid rotating inward chevron arrows
-  const rot = elapsedSeconds * 3.6;
+  const rot = elapsedSeconds * 3.8;
   for (let i = 0; i < 4; i += 1) {
     const a = rot + (i * Math.PI) / 2;
     ctx.save();
     ctx.rotate(a);
-    const tip = r * 0.58;
+    const tip = r * 0.56;
     const tail = r * 1.15;
     ctx.beginPath();
     ctx.moveTo(tip, 0);
-    ctx.lineTo(tail, -4.2);
+    ctx.lineTo(tail, -4.4);
     ctx.lineTo(tail - 2.6, 0);
-    ctx.lineTo(tail, 4.2);
+    ctx.lineTo(tail, 4.4);
     ctx.closePath();
-    ctx.fillStyle = i % 2 === 0 ? '#fff2c2' : '#d8b4ff';
+    ctx.fillStyle = i % 2 === 0 ? '#fff2c2' : '#ff8ca0';
     ctx.fill();
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.9;
@@ -352,10 +561,10 @@ export function renderBelfryWeakpointBreach(
 }
 
 /**
- * Renders Table 5 True Boss 「时骸钟楼领主」 with 3-phase visual evolution:
- * - Phase 1 (>66% HP): Silver-plated armor shield ring & bronze-silver belfry helm
- * - Phase 2 (33%–66% HP): Cracked gears leaking violet-gold energy
- * - Phase 3 (<=33% HP): Exposed radiant purple-gold clockwork core & furious midnight crown
+ * Renders Table 5 True Boss 「时骸钟楼领主」 (r=32) with 3-phase damage evolution:
+ * - Phase 1: Silver-plated armor shield ring & bronze-silver belfry helm
+ * - Phase 2: Shattered armor exposing meshing dark-moon purple-gold gears
+ * - Phase 3: Crimson blood-moon furious core & radiant golden spire crown
  */
 export function renderBelfryBossSculpture(
   ctx: CanvasRenderingContext2D,
@@ -364,23 +573,24 @@ export function renderBelfryBossSculpture(
   elapsedSeconds: number,
   phaseOffset: number,
   eyeState: EyeExpressionState,
+  belfryPhase?: 1 | 2 | 3,
 ): void {
   const r = enemy.radius;
-  const hpRatio = enemy.maxHp > 0 ? Math.max(0, Math.min(1, enemy.hp / enemy.maxHp)) : 1;
-  const isPhase1 = hpRatio > 0.66;
-  const isPhase2 = hpRatio <= 0.66 && hpRatio > 0.33;
-  const isPhase3 = hpRatio <= 0.33;
+  const phase: 1 | 2 | 3 = belfryPhase ?? 1;
+  const isPhase1 = phase === 1;
+  const isPhase2 = phase === 2;
+  const isPhase3 = phase === 3;
   const sway = Math.sin(elapsedSeconds * 3.1 + phaseOffset) * 0.08;
 
   // Rear rotating twin clockwork gear halo
-  const gearSpin = elapsedSeconds * (isPhase3 ? 2.4 : isPhase2 ? 1.5 : 0.7);
+  const gearSpin = elapsedSeconds * (isPhase3 ? 2.6 : isPhase2 ? 1.7 : 0.75);
   ctx.save();
   ctx.rotate(gearSpin);
-  const teeth = 10;
+  const teeth = 12;
   ctx.beginPath();
   for (let i = 0; i < teeth; i += 1) {
     const a0 = (i / teeth) * Math.PI * 2;
-    const a1 = ((i + 0.4) / teeth) * Math.PI * 2;
+    const a1 = ((i + 0.42) / teeth) * Math.PI * 2;
     const rIn = r * 0.92;
     const rOut = r * 1.12;
     if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
@@ -388,10 +598,10 @@ export function renderBelfryBossSculpture(
     ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
   }
   ctx.closePath();
-  ctx.fillStyle = isPhase3 ? '#3b2459' : '#2d3245';
+  ctx.fillStyle = isPhase3 ? '#4c182a' : isPhase2 ? '#34224f' : '#2b3449';
   ctx.fill();
-  ctx.strokeStyle = isPhase3 ? '#d6b26e' : '#8c96b2';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = isPhase3 ? '#ff6b80' : isPhase2 ? '#d6b26e' : '#96b4d8';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
 
@@ -400,7 +610,7 @@ export function renderBelfryBossSculpture(
     x: 0,
     y: 0.5,
     radius: r * 0.84,
-    color: isPhase3 ? '#3a2254' : isPhase2 ? '#2c2944' : '#32384c',
+    color: isPhase3 ? '#4a1b30' : isPhase2 ? '#2e2548' : '#2d374c',
     theme,
     shape: 'octagon',
     glossAlpha: 0.42,
@@ -415,7 +625,7 @@ export function renderBelfryBossSculpture(
     ctx.lineTo(dir * r * 0.72, -r * 1.12);
     ctx.lineTo(dir * r * 0.56, -r * 0.38);
     ctx.closePath();
-    ctx.fillStyle = isPhase3 ? '#d6b26e' : '#8c96b2';
+    ctx.fillStyle = isPhase3 ? '#ffd87a' : isPhase2 ? '#c58aff' : '#9eb8d9';
     ctx.fill();
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.4;
@@ -428,55 +638,73 @@ export function renderBelfryBossSculpture(
   ctx.lineTo(0, -r * 1.18);
   ctx.lineTo(r * 0.2, -r * 0.68);
   ctx.closePath();
-  ctx.fillStyle = '#d6b26e';
+  ctx.fillStyle = isPhase3 ? '#ff5c72' : '#d6b26e';
   ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.3;
   ctx.stroke();
 
-  // Phase-specific chest armor / exposed core evolution
+  // Phase-specific armor / exposed clockwork / crimson core
   if (isPhase1) {
-    // Phase 1: Intact silver-plated shield ring
+    // Phase 1: Intact silver-blue shield ring & sealed bronze medallion
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(206, 216, 240, 0.78)';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = 'rgba(176, 218, 255, 0.82)';
+    ctx.lineWidth = 2.8;
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(0, r * 0.28, r * 0.28, 0, Math.PI * 2);
-    ctx.fillStyle = '#6c7794';
+    ctx.arc(0, r * 0.26, r * 0.28, 0, Math.PI * 2);
+    ctx.fillStyle = '#5c7296';
     ctx.fill();
-    ctx.strokeStyle = '#d6b26e';
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = '#d6eaff';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
   } else if (isPhase2) {
-    // Phase 2: Cracked gear seams leaking violet-gold energy
+    // Phase 2: Shattered armor with exposed meshing inner gears & purple-gold energy cracks
     const p2Pulse = 0.65 + 0.35 * Math.sin(elapsedSeconds * 7.5);
-    ctx.strokeStyle = hexToRgba('#a879e6', 0.85 * p2Pulse);
+    drawClockworkGearShape(
+      ctx,
+      -r * 0.22,
+      r * 0.24,
+      r * 0.24,
+      8,
+      elapsedSeconds * 2.2,
+      'rgba(214, 178, 110, 0.88)',
+      'rgba(48, 30, 74, 0.8)',
+      1.2,
+    );
+    drawClockworkGearShape(
+      ctx,
+      r * 0.2,
+      r * 0.24,
+      r * 0.2,
+      8,
+      -elapsedSeconds * 2.6,
+      'rgba(186, 138, 255, 0.9)',
+      'rgba(48, 30, 74, 0.8)',
+      1.2,
+    );
+    ctx.strokeStyle = hexToRgba('#c58aff', 0.85 * p2Pulse);
     ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(-r * 0.45, -r * 0.12);
-    ctx.lineTo(-r * 0.12, r * 0.18);
-    ctx.lineTo(r * 0.18, r * 0.06);
-    ctx.lineTo(r * 0.46, r * 0.36);
+    ctx.moveTo(-r * 0.48, -r * 0.14);
+    ctx.lineTo(-r * 0.14, r * 0.1);
+    ctx.lineTo(r * 0.18, -r * 0.02);
+    ctx.lineTo(r * 0.48, r * 0.28);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, r * 0.24, r * 0.26, 0, Math.PI * 2);
-    ctx.fillStyle = hexToRgba('#d6b26e', 0.82 * p2Pulse);
-    ctx.fill();
   } else {
-    // Phase 3: Exposed radiant purple-gold clockwork core
+    // Phase 3: Furious crimson blood-moon exposed core
     const p3Pulse = 0.72 + 0.28 * Math.sin(elapsedSeconds * 13);
-    const coreG = ctx.createRadialGradient(0, r * 0.2, 2, 0, r * 0.2, r * 0.44);
-    coreG.addColorStop(0, `rgba(255, 248, 212, ${p3Pulse.toFixed(3)})`);
-    coreG.addColorStop(0.5, `rgba(214, 178, 110, ${(0.9 * p3Pulse).toFixed(3)})`);
-    coreG.addColorStop(1, 'rgba(138, 72, 224, 0.92)');
+    const coreG = ctx.createRadialGradient(0, r * 0.2, 2, 0, r * 0.2, r * 0.46);
+    coreG.addColorStop(0, `rgba(255, 246, 212, ${p3Pulse.toFixed(3)})`);
+    coreG.addColorStop(0.45, `rgba(255, 92, 114, ${(0.95 * p3Pulse).toFixed(3)})`);
+    coreG.addColorStop(1, 'rgba(138, 18, 46, 0.94)');
     ctx.beginPath();
-    ctx.arc(0, r * 0.2, r * 0.38, 0, Math.PI * 2);
+    ctx.arc(0, r * 0.2, r * 0.4, 0, Math.PI * 2);
     ctx.fillStyle = coreG;
     ctx.fill();
-    ctx.strokeStyle = '#fff1bf';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#ffd87a';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
   }
 
@@ -484,11 +712,214 @@ export function renderBelfryBossSculpture(
     x: 0,
     y: -r * 0.16,
     spacing: r * 0.56,
-    radius: Math.max(2.6, r * 0.135),
+    radius: Math.max(3.0, r * 0.135),
     state: eyeState === 'idle' ? 'charging' : eyeState,
     elapsedSeconds,
     phaseOffset,
-    chargeGlowColor: isPhase3 ? '#ffd87a' : '#c69bff',
+    chargeGlowColor: isPhase3 ? '#ff5c72' : isPhase2 ? '#d6b26e' : '#8ad2ff',
     fierce: true,
   });
+}
+
+const BELFRY_PHASE_META: Record<
+  1 | 2 | 3,
+  {
+    readonly title: string;
+    readonly fillStart: string;
+    readonly fillEnd: string;
+    readonly ghostColor: string;
+    readonly borderColor: string;
+    readonly glowColor: string;
+  }
+> = {
+  1: {
+    title: 'I · 铜钟封印',
+    fillStart: '#a8e4ff',
+    fillEnd: '#4f92df',
+    ghostColor: 'rgba(232, 246, 255, 0.85)',
+    borderColor: '#90bce8',
+    glowColor: '#7cc7ff',
+  },
+  2: {
+    title: 'II · 齿轮暴走',
+    fillStart: '#c994ff',
+    fillEnd: '#d6a452',
+    ghostColor: 'rgba(255, 240, 198, 0.88)',
+    borderColor: '#d6b26e',
+    glowColor: '#a879e6',
+  },
+  3: {
+    title: 'III · 午夜破晓',
+    fillStart: '#ff7a8a',
+    fillEnd: '#d81e46',
+    ghostColor: 'rgba(255, 232, 186, 0.92)',
+    borderColor: '#ff7c8e',
+    glowColor: '#ff4d63',
+  },
+};
+
+function formatCompactHp(n: number): string {
+  return Math.max(0, Math.round(n)).toLocaleString('en-US');
+}
+
+/**
+ * Renders Table 5's screen-space Top Wide Gothic 3-Bar Boss Health HUD (~82% canvas width)
+ * tucked cleanly inside the reserved y = 0..34 header strip above the single-screen arch (y = 36).
+ * - Left: Current Phase title (`I · 铜钟封印` / `II · 齿轮暴走` / `III · 午夜破晓`)
+ * - Right: 3 diamond phase markers (`◆ ◆ ◆`), extinguishing one per shattered bar
+ * - Bar: Gradient live HP + bright ghost catch-up trail + left-to-right refill animation + compact HP text
+ * Strictly zero shadowBlur, zero ctx.filter, zero setLineDash.
+ */
+export function renderBelfryTopBossBar(
+  ctx: CanvasRenderingContext2D,
+  sim: RoomSimulation,
+  glowCache: OffscreenGlowCache,
+): void {
+  const belfry = sim.belfryBoss;
+  if (!belfry || sim.tableNumber !== 5) return;
+
+  const w = sim.layout.width; // 360
+  const barOuterW = Math.round(w * 0.82); // 295u (~82% screen width)
+  const barX = Math.round((w - barOuterW) * 0.5); // 32u
+  const topY = 4;
+  const panelH = 29;
+  const meta = BELFRY_PHASE_META[belfry.phase];
+  const refill = Math.max(0, Math.min(1, belfry.phaseRefillProgress));
+  const hpFrac =
+    belfry.phaseMaxHp > 0 ? Math.max(0, Math.min(1, belfry.phaseHp / belfry.phaseMaxHp)) : 0;
+  const ghostFrac =
+    belfry.phaseMaxHp > 0 ? Math.max(0, Math.min(1, belfry.phaseGhostHp / belfry.phaseMaxHp)) : 0;
+
+  ctx.save();
+
+  // Subtle gothic dark obsidian housing plate (zero arch occlusion)
+  ctx.beginPath();
+  ctx.roundRect(barX - 5, topY - 1, barOuterW + 10, panelH + 2, 7);
+  ctx.fillStyle = 'rgba(12, 13, 22, 0.9)';
+  ctx.fill();
+  ctx.strokeStyle =
+    belfry.phaseBreakFlashTimer > 0
+      ? 'rgba(255, 242, 196, 0.95)'
+      : hexToRgba(meta.borderColor, 0.58);
+  ctx.lineWidth = belfry.phaseBreakFlashTimer > 0 ? 1.8 : 1.1;
+  ctx.stroke();
+
+  // Phase break glow flare
+  if (belfry.phaseBreakFlashTimer > 0) {
+    const flashA = Math.min(1, belfry.phaseBreakFlashTimer / 0.45);
+    drawAdditiveGlow(
+      ctx,
+      glowCache,
+      w * 0.5,
+      topY + panelH * 0.5,
+      meta.glowColor,
+      90,
+      0.34 * flashA,
+    );
+  }
+
+  // Row 1: Left phase title & Right 3 diamond phase markers (◆ ◆ ◆)
+  const headerY = topY + 7.5;
+  ctx.font = '800 9.5px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f3eefc';
+  ctx.fillText(meta.title, barX + 1, headerY);
+
+  // 3 phase diamonds on the right (remaining bars = 4 - phase: P1->3, P2->2, P3->1)
+  const remainingBars = belfry.phaseHp <= 0 && belfry.phase === 3 ? 0 : 4 - belfry.phase;
+  for (let i = 0; i < 3; i += 1) {
+    const dx = barX + barOuterW - 6 - (2 - i) * 12;
+    const dy = headerY;
+    const lit = i < remainingBars;
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.beginPath();
+    ctx.moveTo(0, -4.2);
+    ctx.lineTo(3.8, 0);
+    ctx.lineTo(0, 4.2);
+    ctx.lineTo(-3.8, 0);
+    ctx.closePath();
+    if (lit) {
+      ctx.fillStyle = i === 0 ? '#ff6b80' : i === 1 ? '#d6b26e' : '#8ad2ff';
+      ctx.fill();
+      ctx.strokeStyle = '#fff5dc';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(42, 44, 62, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(130, 138, 168, 0.45)';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Row 2: Wide Boss HP Bar Track
+  const trackY = topY + 14.5;
+  const trackH = 11.5;
+  ctx.beginPath();
+  ctx.roundRect(barX, trackY, barOuterW, trackH, 4.5);
+  ctx.fillStyle = '#181424';
+  ctx.fill();
+
+  const innerPad = 1.5;
+  const innerW = barOuterW - innerPad * 2;
+  const innerH = trackH - innerPad * 2;
+  const liveW = innerW * hpFrac * refill;
+  const ghostW = innerW * ghostFrac * refill;
+
+  // Clip inside rounded bar track
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(barX + innerPad, trackY + innerPad, innerW, innerH, 3.2);
+  ctx.clip();
+
+  // Ghost HP catch-up bar
+  if (ghostW > liveW + 0.5) {
+    ctx.fillStyle = meta.ghostColor;
+    ctx.fillRect(barX + innerPad, trackY + innerPad, ghostW, innerH);
+  }
+
+  // Live HP gradient bar
+  if (liveW > 0.5) {
+    const barGrad = ctx.createLinearGradient(barX + innerPad, trackY, barX + barOuterW, trackY);
+    barGrad.addColorStop(0, meta.fillStart);
+    barGrad.addColorStop(1, meta.fillEnd);
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(barX + innerPad, trackY + innerPad, liveW, innerH);
+
+    // Top specular gloss strip
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fillRect(barX + innerPad, trackY + innerPad, liveW, innerH * 0.38);
+  }
+
+  // Subtle bar-break white flash wash inside track
+  if (belfry.phaseBreakFlashTimer > 0) {
+    const fA = Math.min(0.65, (belfry.phaseBreakFlashTimer / 0.45) * 0.65);
+    ctx.fillStyle = `rgba(255, 248, 224, ${fA.toFixed(3)})`;
+    ctx.fillRect(barX + innerPad, trackY + innerPad, innerW, innerH);
+  }
+  ctx.restore();
+
+  // Crisp metallic bar border
+  ctx.beginPath();
+  ctx.roundRect(barX, trackY, barOuterW, trackH, 4.5);
+  ctx.strokeStyle = hexToRgba(meta.borderColor, 0.85);
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Compact HP readout centered on the bar
+  const hpText = `${formatCompactHp(belfry.phaseHp)} / ${formatCompactHp(belfry.phaseMaxHp)}`;
+  ctx.font = '800 8.5px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(12, 10, 20, 0.9)';
+  ctx.strokeText(hpText, barX + barOuterW * 0.5, trackY + trackH * 0.5 + 0.5);
+  ctx.fillStyle = '#fff9ee';
+  ctx.fillText(hpText, barX + barOuterW * 0.5, trackY + trackH * 0.5 + 0.5);
+
+  ctx.restore();
 }

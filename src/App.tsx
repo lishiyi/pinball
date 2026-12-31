@@ -381,9 +381,9 @@ export function App() {
     if (quickSandboxBattle) {
       if (quickSandboxTable === 1) return undefined;
       return {
-        mode: 'sandbox',
+        mode: quickSandboxTable === 5 ? 'dungeon' : 'sandbox',
         tableNumber: quickSandboxTable,
-        stage: 1,
+        stage: quickSandboxTable === 5 ? 3 : 1,
         squadIds: save?.meta.unlockedCreatures.slice(0, 3) ?? ['slime_drop'],
         unlockedCreatureIds: save?.meta.unlockedCreatures ?? ['slime_drop'],
       };

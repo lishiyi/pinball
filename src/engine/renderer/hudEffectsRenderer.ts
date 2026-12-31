@@ -1442,14 +1442,22 @@ export class HudEffectsRenderer {
       }
       case 'belfry-phase-change': {
         const nextPhase = Math.round(event.value);
-        this.skillFlash = Math.max(this.skillFlash, 0.65);
-        this.spawnBurst(event.x, event.y, 22, nextPhase === 3 ? '#ffd87a' : '#a879e6', 250);
-        this.spawnRing(event.x, event.y, 16, 110, '#d6b26e', 0.55, 3.6);
+        this.skillFlash = Math.max(this.skillFlash, 0.72);
+        this.spawnBurst(event.x, event.y, 24, nextPhase === 3 ? '#ff5c72' : '#c58aff', 260);
+        this.spawnRing(
+          event.x,
+          event.y,
+          18,
+          124,
+          nextPhase === 3 ? '#ffd87a' : '#d6b26e',
+          0.58,
+          3.8,
+        );
         this.spawnText(
           166,
-          Math.max(115, event.y - 24),
-          nextPhase === 3 ? '🕰️ 午夜破晓 · 三阶段！' : '🕰️ 齿轮接管 · 二阶段！',
-          '#ffd87a',
+          Math.max(708, event.y - 36),
+          nextPhase === 3 ? '🔴 破条 · III 午夜破晓！' : '⚙️ 破条 · II 齿轮暴走！',
+          nextPhase === 3 ? '#ff9aa8' : '#ffd87a',
           1.18,
           1.25,
         );
@@ -1457,8 +1465,8 @@ export class HudEffectsRenderer {
       }
       case 'belfry-armor-break': {
         this.spawnBurst(event.x, event.y, 16, '#d6b26e', 200);
-        this.spawnRing(166, 144, 18, 92, '#a879e6', 0.45, 3.2);
-        this.spawnText(166, 196, '🔔 破甲共振 12s！', '#ffd87a', 1.08, 1.05);
+        this.spawnRing(166, 804, 18, 96, '#7cc7ff', 0.45, 3.2);
+        this.spawnText(166, 756, '🔔 破甲共振 10s！', '#ffd87a', 1.08, 1.05);
         break;
       }
       case 'belfry-interference': {
@@ -1479,7 +1487,7 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 12, 56, '#ffd87a', 0.42, 3.0);
         this.spawnText(
           166,
-          Math.max(92, event.y - 16),
+          Math.max(698, event.y - 16),
           '⚡ 钟芯贯穿口洞开 5s！',
           '#fff1b8',
           1.08,
@@ -1494,10 +1502,24 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 14, 98, '#ffd87a', 0.48, 3.6);
         this.spawnText(
           166,
-          Math.max(104, event.y - 12),
+          Math.max(706, event.y - 10),
           dmg > 0 ? `⚡ 贯穿钟芯！-${dmg}` : '⚡ 贯穿钟芯！',
           '#fff4c2',
           1.22,
+          1.15,
+        );
+        break;
+      }
+      case 'belfry-dual-ball': {
+        const isSpawn = Math.round(event.value) === 1;
+        this.spawnBurst(event.x, event.y, 18, '#ff5c72', 220);
+        this.spawnRing(event.x, event.y, 14, 86, '#ffd87a', 0.46, 3.2);
+        this.spawnText(
+          166,
+          isSpawn ? 746 : 762,
+          isSpawn ? '🔴 时骸共鸣 · 实体双球！' : '🔴 红月直撞 +25% · +6币！',
+          '#ffd87a',
+          1.12,
           1.15,
         );
         break;
@@ -2004,6 +2026,7 @@ export class HudEffectsRenderer {
     const hasCaptureHint = sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane;
     const hasUpperGuide =
       sim.layout.isTwinDeck &&
+      !sim.singleScreen &&
       ((sim.camera.mode !== 'continuous' &&
         sim.camera.activeDeck === 'lower' &&
         sim.enemies.some((e) => e.alive && e.y < DECK_SPLIT_Y) &&
@@ -2011,7 +2034,7 @@ export class HudEffectsRenderer {
         (sim.camera.mode === 'continuous' &&
           sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
     const hasTopCue = showWaveBanner || hasCaptureHint || hasUpperGuide;
-    const topPlaqueY = hasTopCue ? 38 : 9;
+    const topPlaqueY = sim.singleScreen ? 40 : hasTopCue ? 38 : 9;
 
     // Beveled arcade-gold Wizard Mode countdown capsule (zero shadowBlur / zero setLineDash)
     const showWizardPill = sim.masterMatrix.wizardActive && sim.masterMatrix.wizardTimer > 0;
@@ -2226,7 +2249,7 @@ export class HudEffectsRenderer {
    * - Viewing lower deck: top-edge triangles track upper-deck balls.
    */
   private renderOffscreenBallRadar(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
-    if (!sim.layout.isTwinDeck || sim.camera.mode === 'continuous') return;
+    if (!sim.layout.isTwinDeck || sim.singleScreen || sim.camera.mode === 'continuous') return;
     const w = sim.layout.width;
     const h = sim.camera.viewportHeight;
     const viewingUpper = sim.camera.activeDeck === 'upper';

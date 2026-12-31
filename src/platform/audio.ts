@@ -1640,15 +1640,20 @@ export class AudioEngine {
     });
   }
 
-  /** Deep cathedral bell toll with inharmonic metallic partials for Table 5 Boss phase transitions. */
+  /** Deep cathedral bell toll with bar-shatter transient & ascending refill chime for Table 5 phase bar breaks. */
   playBelfryBellToll(): void {
     if (!this.canPlayThrottled('belfry-bell', 180)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.duckBgm(0.55, 0.2, 0.35);
-      this.scheduleSfxTone(ctx, dest, 'triangle', 146.83, 145.5, 0, 0.72, 0.34);
-      this.scheduleSfxTone(ctx, dest, 'sine', 293.66, 292.0, 0.006, 0.56, 0.22);
-      this.scheduleSfxTone(ctx, dest, 'sine', 704.8, 698.0, 0.01, 0.34, 0.15);
-      this.scheduleSfxTone(ctx, dest, 'square', 440.0, 392.0, 0.004, 0.12, 0.09);
+      this.duckBgm(0.55, 0.22, 0.38);
+      // Crisp HP-bar shatter transient
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.06, 0.18, 'bandpass', 2600, 2.4);
+      // Deep cathedral bronze bell toll
+      this.scheduleSfxTone(ctx, dest, 'triangle', 146.83, 145.5, 0, 0.75, 0.34);
+      this.scheduleSfxTone(ctx, dest, 'sine', 293.66, 292.0, 0.008, 0.58, 0.22);
+      this.scheduleSfxTone(ctx, dest, 'sine', 704.8, 698.0, 0.012, 0.36, 0.15);
+      // Ascending bar-refill harmonic swell (~0.28s after break)
+      this.scheduleSfxTone(ctx, dest, 'triangle', 329.63, 659.25, 0.26, 0.32, 0.14);
+      this.scheduleSfxTone(ctx, dest, 'sine', 493.88, 987.77, 0.34, 0.34, 0.12);
     });
   }
 

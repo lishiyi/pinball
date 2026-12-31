@@ -5,6 +5,7 @@ import {
   computeCaptureRate,
   selectCaptureTarget,
 } from '../captureSystem';
+import { grantBottomShield } from '../physics';
 import { getRankDmgMultiplier } from '../rankSystem';
 import {
   BALLISTA_PIERCE_DAMAGE_BONUS,
@@ -15,11 +16,13 @@ import { DIVERTER_BOSS_EXTRA_STAGGER } from '../upperDiverter';
 import { SAUCER_CHARGE_DAMAGE_BONUS } from '../upperSaucer';
 import {
   BELFRY_CHRONO_STASIS_DIRECT_BONUS,
+  BELFRY_CHRONO_STASIS_DURATION,
   BELFRY_CHRONO_STASIS_WAVE_ATK_MULT,
   BELFRY_CHRONO_STASIS_WAVE_HITS,
   BELFRY_CHRONO_STASIS_WAVE_RADIUS,
   BELFRY_P1_RESONANCE_DIRECT_BONUS,
   BELFRY_P2_CURSE_DISPEL_STAGGER,
+  BELFRY_P3_RED_MOON_DIRECT_BONUS,
   handleBelfryWeakpointSensorHit,
   openBelfryP3WeakpointIfEligible,
 } from './belfryBoss';
@@ -27,6 +30,7 @@ import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
   addSquadEnergy,
+  addTableRankEnergy,
   deckFromY,
   getDefaultArcStyle,
   getTableThemeRippleColors,
@@ -174,6 +178,9 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     } else {
       addSquadEnergy(sim, 4);
     }
+    if (sim.tableNumber === 5) {
+      grantBottomShield(sim.world, 2.5);
+    }
     addSquadEnergy(sim, 10);
     addCombo(sim, 2, { deck: cDeck });
     sim.totalHits += 1;
@@ -206,22 +213,47 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     if (sim.braziers.length > 0 && litCount === sim.braziers.length) {
       for (const b of sim.braziers) b.extinguish();
       const enchantKind = getTableEnchantKind(sim.tableNumber);
-      sim.ballEnchantTimer = BALL_ENCHANT_DURATION;
-      sim.ballEnchantMaxDuration = BALL_ENCHANT_DURATION;
+      const enchantDuration =
+        enchantKind === 'chrono-stasis' ? BELFRY_CHRONO_STASIS_DURATION : BALL_ENCHANT_DURATION;
+      sim.ballEnchantTimer = enchantDuration;
+      sim.ballEnchantMaxDuration = enchantDuration;
       sim.ballEnchantKind = enchantKind;
       sim.moltenHammerHitCount = 0;
       if (sim.belfryBoss) {
         sim.belfryBoss.chronoStasisHitCount = 0;
+        addTableRankEnergy(sim, 18);
+        if (sim.guardPost) {
+          const gpDur = sim.guardPost.getDefaultDuration();
+          sim.guardPost.activate(gpDur);
+          const gpVis = sim.guardPost.getVisualState();
+          sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, gpDur, 0, sim.guardPost.id);
+        }
+        const unlitKb =
+          sim.kickbacks.find((k) => k.side === 'left' && !k.state.armed) ??
+          sim.kickbacks.find((k) => k.side === 'right' && !k.state.armed);
+        if (unlitKb?.arm(true)) {
+          sim.eventBus.push(
+            'kickback-armed',
+            unlitKb.x,
+            unlitKb.y,
+            1,
+            unlitKb.side === 'left' ? 0 : 1,
+            unlitKb.id,
+          );
+        }
+        grantBottomShield(sim.world, 4.0);
       }
       sim.eventBus.push(
         'ball-enchant-start',
         collider.x,
         collider.y,
-        BALL_ENCHANT_DURATION,
+        enchantDuration,
         sim.tableNumber,
         enchantKind,
       );
-      markMasterBadge(sim, 'enchant', collider.x, collider.y);
+      if (!sim.singleScreen) {
+        markMasterBadge(sim, 'enchant', collider.x, collider.y);
+      }
     }
   } else if (collider.tag === 'dungeon-chest' && collider.kind === 'circle') {
     const chest = sim.dungeonChest;
@@ -327,7 +359,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     }
     sim.eventBus.push('pickup-mote', mx, my, 1, 0, mid);
   } else if (collider.tag === 'capture-ring') {
-    if (!sim.captureRing.isReady()) return;
+    if (!sim.captureRing || !sim.layout.captureRing || !sim.captureRing.isReady()) return;
     const target = selectCaptureTarget(
       sim.enemies,
       sim.layout.captureRing.x,
@@ -395,7 +427,8 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       sim.divertedStrikeTimer = 0;
       sim.divertedStrikeBoost = 0;
     }
-    const hadBallistaPierce = enemy.deck === 'upper' && hitBall.ballistaShotTimer > 0;
+    const hadBallistaPierce =
+      (sim.singleScreen || enemy.deck === 'upper') && hitBall.ballistaShotTimer > 0;
     if (hadBallistaPierce) {
       hitBall.ballistaShotTimer = 0;
     }
@@ -403,20 +436,30 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     if (hadSaucerCharge) {
       hitBall.saucerChargeTimer = 0;
     }
+    const isBelfryTrueBoss = Boolean(enemy.isBoss && sim.belfryBoss);
     const staggerAmount =
       0.12 +
       sim.pipeline.relicSummary.extraStaggerFraction +
       (hadTemperedBall ? 0.15 : 0) +
       (hadRampSurge ? 0.12 : 0) +
       (hadDivertedStrike && enemy.isBoss ? DIVERTER_BOSS_EXTRA_STAGGER : 0) +
-      (hadBallistaPierce ? (enemy.isBoss ? BALLISTA_STAGGER_BOSS : BALLISTA_STAGGER_NORMAL) : 0);
-    const isBelfryTrueBoss = Boolean(enemy.isBoss && sim.belfryBoss);
+      (hadBallistaPierce
+        ? enemy.isBoss
+          ? isBelfryTrueBoss
+            ? Math.max(BALLISTA_STAGGER_BOSS, 0.45)
+            : BALLISTA_STAGGER_BOSS
+          : BALLISTA_STAGGER_NORMAL
+        : 0);
     const highSpeedBreak =
       !isBelfryTrueBoss &&
       (!enemy.isBoss || !hadBallistaPierce) &&
       (impactSpeed >= 1080 || (hadDivertedStrike && !enemy.isBoss));
     const prevEnemyCharge = enemy.chargeProgress;
-    const allowDangerInterrupt = !isBelfryTrueBoss && !(hadBallistaPierce && enemy.isBoss);
+    // On Table 5, Leader Ult is strictly capped at 55% Boss stagger; skilled Ballista pierce or
+    // solid direct ball hits (>= 480) in the red danger zone counter-break the Boss (opening P3 Weakpoint + Dual-Ball).
+    const allowDangerInterrupt = isBelfryTrueBoss
+      ? hadBallistaPierce || impactSpeed >= 480
+      : !(hadBallistaPierce && enemy.isBoss);
     const brokeEnemy = interruptOrStaggerEnemy(
       sim,
       enemy,
@@ -441,6 +484,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
     const hasBelfryResonance = Boolean(
       enemy.isBoss && sim.belfryBoss?.phase === 1 && sim.belfryBoss.armorBreakResonanceTimer > 0,
     );
+    const hasBelfryRedMoon = Boolean(sim.belfryBoss && sim.belfryBoss.p3RedMoonBuffTimer > 0);
     const hasChronoStasis = activeEnchant === 'chrono-stasis';
     const breakdown = sim.pipeline.computeDamage({
       baseAtk: sim.baseAtk,
@@ -464,6 +508,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
       saucerChargeBonus: hadSaucerCharge ? SAUCER_CHARGE_DAMAGE_BONUS : 0,
       synergyBallDirectBonus: sim.synergyBallDirectBonus,
       belfryResonanceBonus: hasBelfryResonance ? BELFRY_P1_RESONANCE_DIRECT_BONUS : 0,
+      belfryRedMoonBonus: hasBelfryRedMoon ? BELFRY_P3_RED_MOON_DIRECT_BONUS : 0,
       chronoStasisBonus: hasChronoStasis ? BELFRY_CHRONO_STASIS_DIRECT_BONUS : 0,
     });
 
@@ -484,6 +529,7 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hasCampPrepBuff ||
         hasWizardDirectBuff ||
         hasBelfryResonance ||
+        hasBelfryRedMoon ||
         hasChronoStasis,
       'ballDirect',
       {
@@ -491,6 +537,18 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
         hitDirY: enemy.y - hitBall.y,
       },
     );
+
+    // Anti-SDTM gothic facet deflection on Table 5's giant centered Boss (single-screen only):
+    // angles straight-down center rebounds toward left/right flippers without adding kinetic energy.
+    if (sim.singleScreen && enemy.isBoss && hitBall.vy > 110 && Math.abs(hitBall.vx) < 120) {
+      const speed = Math.hypot(hitBall.vx, hitBall.vy);
+      if (speed > 180) {
+        const dir = hitBall.x >= enemy.x ? 1 : -1;
+        const targetVx = Math.min(speed * 0.62, Math.max(155, Math.abs(hitBall.vx) + 110));
+        hitBall.vx = dir * targetVx;
+        hitBall.vy = Math.sqrt(Math.max(1, speed * speed - targetVx * targetVx));
+      }
+    }
 
     if (hadBallistaPierce) {
       sim.eventBus.push(

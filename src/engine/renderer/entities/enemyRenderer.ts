@@ -388,6 +388,7 @@ export function renderEnemy(
   sprite?: CanvasImageSource | null,
   tableNumber: TableNumber = 1,
   isQueuedOffDeck = false,
+  belfryPhase?: 1 | 2 | 3,
 ): void {
   if (!enemy.alive) return;
 
@@ -414,14 +415,24 @@ export function renderEnemy(
     ctx.restore();
   }
   if (enemy.isBoss) {
-    const rage = hpRatio <= 0.33;
+    const rage = tableNumber === 5 ? belfryPhase === 3 : hpRatio <= 0.33;
     const ragePulse = rage ? 0.24 + 0.16 * (0.5 + 0.5 * Math.sin(elapsedSeconds * 14)) : 0.22;
+    const auraCol =
+      tableNumber === 5
+        ? belfryPhase === 3
+          ? '#ff4d63'
+          : belfryPhase === 2
+            ? '#a879e6'
+            : '#7cc7ff'
+        : rage
+          ? '#ff4b3e'
+          : theme.accent;
     drawAdditiveGlow(
       ctx,
       glowCache,
       enemy.x,
       enemy.y + 1,
-      rage ? '#ff4b3e' : theme.accent,
+      auraCol,
       r * (rage ? 2.15 : 1.85),
       ragePulse,
     );
@@ -586,7 +597,16 @@ export function renderEnemy(
   } else if (enemy.isChest || enemy.shape === 'chest') {
     renderMimicFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
   } else if (enemy.isBoss) {
-    renderBossFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
+    renderBossFigurine(
+      ctx,
+      enemy,
+      theme,
+      tableNumber,
+      isActiveQueue,
+      elapsedSeconds,
+      phaseOffset,
+      belfryPhase,
+    );
   } else if (enemy.isElite) {
     renderEliteFigurine(ctx, enemy, theme, tableNumber, isActiveQueue, elapsedSeconds, phaseOffset);
   } else {
@@ -651,6 +671,11 @@ export function renderEnemy(
     ctx.lineWidth = 1.1;
     ctx.stroke();
     ctx.restore();
+  }
+
+  // Table 5 True Boss uses the dedicated wide 3-bar top HUD (keeps clear charge ring & stun icons on body)
+  if (enemy.isBoss && tableNumber === 5) {
+    return;
   }
 
   // 10. High-contrast rounded HP bar with top-left gloss & Boss 66%/33% milestone notches

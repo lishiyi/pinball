@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BELFRY_P2_HP_RATIO,
-  BELFRY_P3_HP_RATIO,
+  BELFRY_PHASE_MAX_HP,
   createRoomSimulation,
   getRoomHudSnapshot,
   setBelfryBossPhaseForDebug,
@@ -210,28 +209,32 @@ describe('debugProbe', () => {
       squadIds: ['ember_fox', 'bubble_otter', 'leaf_hedgehog'],
     });
     const boss = sim.enemies.find((e) => e.isBoss)!;
+    expect(sim.singleScreen).toBe(true);
     expect(sim.belfryBoss?.phase).toBe(1);
     expect(getRoomHudSnapshot(sim).belfryPhase).toBe(1);
+    expect(boss.hp).toBe(BELFRY_PHASE_MAX_HP[0]);
 
-    // P1 -> P2 threshold transition
+    // P1 -> P2 bar transition: P1 anchors cleared, bar refilled to P2 full HP, Ballista wakes up
     expect(setBelfryBossPhaseForDebug(sim, 2)).toBe(true);
     expect(sim.belfryBoss?.phase).toBe(2);
-    expect(boss.hp).toBe(Math.max(1, Math.round(boss.maxHp * BELFRY_P2_HP_RATIO)));
-    expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')).toBe(true);
+    expect(boss.hp).toBe(BELFRY_PHASE_MAX_HP[1]);
+    expect(sim.belfryBoss?.phaseHp).toBe(BELFRY_PHASE_MAX_HP[1]);
     expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_anchor')).toBe(false);
+    expect(sim.upperBallista?.sleeping).toBe(false);
 
-    // P2 -> P3 threshold transition + rear weakpoint breach open
+    // P2 -> P3 bar transition + rear weakpoint breach open & permanent dual-ball
     expect(setBelfryBossPhaseForDebug(sim, 3)).toBe(true);
     expect(sim.belfryBoss?.phase).toBe(3);
-    expect(boss.hp).toBe(Math.max(1, Math.round(boss.maxHp * BELFRY_P3_HP_RATIO)));
+    expect(boss.hp).toBe(BELFRY_PHASE_MAX_HP[2]);
     expect(triggerBelfryBreakOrWeakpointForDebug(sim)).toBe(true);
     expect(sim.belfryBoss?.weakpointTimer).toBeGreaterThan(0);
     expect(sim.belfryBoss?.weakpointCollider?.active).toBe(true);
+    expect(sim.world.balls.filter((b) => !b.isGhost).length).toBe(2);
 
-    // Jump back to P1 and shatter both Clock Anchors for Armor-Break Resonance
+    // Jump back to P1 and shatter both Clock Anchor Shield Towers for Armor-Break Resonance
     expect(setBelfryBossPhaseForDebug(sim, 1)).toBe(true);
     expect(sim.belfryBoss?.phase).toBe(1);
-    expect(boss.hp).toBe(boss.maxHp);
+    expect(boss.hp).toBe(BELFRY_PHASE_MAX_HP[0]);
     expect(
       sim.enemies.filter((e) => e.alive && e.creatureId === 'summon_belfry_anchor').length,
     ).toBe(2);

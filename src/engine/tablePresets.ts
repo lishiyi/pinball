@@ -1,9 +1,5 @@
 import type { TableNumber } from '../data/biomes';
-import {
-  buildBelfryCrossDeckWireformRamp,
-  buildLowerDeckWireformRamp,
-  type ElevatedRampDef,
-} from './elevatedRamp';
+import { buildLowerDeckWireformRamp, type ElevatedRampDef } from './elevatedRamp';
 import { buildLowerDeckLockVault, type LockVaultDef } from './lockVault';
 import type {
   BrazierMechanicConfig,
@@ -107,10 +103,22 @@ export interface PhantomPendulumDef {
   readonly deflectAccel: number;
 }
 
+export interface BelfryGearFieldDef {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  /** +1 = clockwise tangential swirl, -1 = counter-clockwise tangential swirl. */
+  readonly dir: 1 | -1;
+  /** Restrained tangential acceleration (u/s^2) applied to balls inside the gear field. */
+  readonly accel: number;
+}
+
 export interface TwinDeckPresetData {
   readonly id: string;
   readonly name: string;
   readonly tableNumber: TableNumber;
+  readonly singleScreen?: boolean;
   readonly left: number;
   readonly right: number;
   readonly top: number;
@@ -128,7 +136,7 @@ export interface TwinDeckPresetData {
   readonly boostZones: readonly BoostZone[];
   readonly upperFlipperY: number;
   readonly lowerFlipperY: number;
-  readonly upperFlippers: {
+  readonly upperFlippers?: {
     readonly leftPivot: Vec2;
     readonly rightPivot: Vec2;
     readonly length: number;
@@ -143,7 +151,7 @@ export interface TwinDeckPresetData {
   readonly bumpers: readonly BumperMechanicConfig[];
   readonly slingshots: readonly SlingshotMechanicConfig[];
   readonly rollovers: readonly RolloverMechanicConfig[];
-  readonly captureRing: CaptureRingMechanicConfig;
+  readonly captureRing?: CaptureRingMechanicConfig;
   readonly kickbacks: readonly KickbackMechanicConfig[];
   readonly dropTargets: readonly DropTargetMechanicConfig[];
   readonly spinners: readonly SpinnerMechanicConfig[];
@@ -154,23 +162,24 @@ export interface TwinDeckPresetData {
   readonly gravityWell?: GravityWellMechanicConfig;
   readonly forgeAnvil?: ForgeAnvilMechanicConfig;
   readonly phantomPendulum?: PhantomPendulumDef;
+  readonly belfryGears?: readonly BelfryGearFieldDef[];
   readonly chestSafeSlots: readonly Vec2[];
   readonly curseSafeSlots: {
     readonly upper: readonly Vec2[];
     readonly lower: readonly Vec2[];
   };
-  readonly campHole: CampHoleConfig;
-  readonly myceliumRing: MyceliumRingMechanicConfig;
+  readonly campHole?: CampHoleConfig;
+  readonly myceliumRing?: MyceliumRingMechanicConfig;
   readonly guardPost: GuardPostMechanicConfig;
   readonly prismReflectors: readonly PrismReflectorMechanicConfig[];
   readonly starWheel?: StarWheelMechanicConfig;
   readonly runeGates: readonly RuneGateMechanicConfig[];
   readonly elevatedRamps: readonly ElevatedRampDef[];
-  readonly lockVault: LockVaultDef;
-  readonly diverter: DiverterDef;
-  readonly upperBallista: UpperBallistaDef;
-  readonly upperSaucer: UpperSaucerDef;
-  readonly lowerLaunchExit: LowerLaunchExitDef;
+  readonly lockVault?: LockVaultDef;
+  readonly diverter?: DiverterDef;
+  readonly upperBallista?: UpperBallistaDef;
+  readonly upperSaucer?: UpperSaucerDef;
+  readonly lowerLaunchExit?: LowerLaunchExitDef;
   readonly metrics: TwinDeckGeometryMetrics;
 }
 
@@ -1254,7 +1263,7 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
       },
     ],
     myceliumRing: {
-      ...base.myceliumRing,
+      ...base.myceliumRing!,
       theme: 'crystal',
       requiredCharges: 3,
       cooldownSeconds: 0.58,
@@ -1361,7 +1370,7 @@ export function buildStarlightRuinsTwinDeckPreset(): TwinDeckPresetData {
       { id: 'rune-gate-right', side: 'right', x: 268, y: 332, radius: 15, cooldownSeconds: 0.45 },
     ],
     myceliumRing: {
-      ...base.myceliumRing,
+      ...base.myceliumRing!,
       theme: 'vortex',
       requiredCharges: 2,
       cooldownSeconds: 0.55,
@@ -1450,7 +1459,7 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
       ],
     },
     myceliumRing: {
-      ...base.myceliumRing,
+      ...base.myceliumRing!,
       theme: 'bellows',
       requiredCharges: 3,
       cooldownSeconds: 0.56,
@@ -1472,96 +1481,452 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
 }
 
 /**
- * Builds Table 5 (幽影钟楼 / Shadow Belfry) 360x1280 twin-deck preset:
- * - Top 3 clock rollover channels (🕰️) + verified twin-deck skeleton (diverter, saucer, ballista, vault, master matrix)
- * - Symmetrical lower-deck 3-bumper clockwork dial triad keeping left golden ramp & right vault corridors >= 28u clear
- * - Upper center-axis Phantom Pendulum pure force field at (166, 392, r=46) (zero hard colliders)
- * - Signature Cross-Deck Belfry Wireform soaring above y=640 from upper right flank to lower right inlane (270, 1094)
+/**
+ * Builds Table 5 (幽影钟楼 / Shadow Belfry) dedicated single-screen 360x640 arena
+ * mapped cleanly into virtual coordinates y = 640..1280 (`singleScreen: true`):
+ * - Dedicated top Boss 3-bar HUD header reserve: y = 640..676 (zero arch overlap)
+ * - Top midnight back-arch corridor (y = 676..758) wrapping smoothly behind giant Boss (166, 804, r=32)
+ *   with central rear Clock Core Weakpoint Breach sensor at (166, 722)
+ * - Short single-screen launch lane (dividerX=318..348, gate y=711..758, ~0.58s launch into back arch)
+ * - Mid-lower Dynamic Clock Dial (166, 955) hosting P2 Dual Interlocked Shadow Gears (pure tangential
+ *   vortex fields) & P3 Phantom Pendulum deflection field (zero hard colliders)
+ * - 3 Chrono-Stasis Rune sensors along the lower dial arc + symmetrical slanted sidewall Guard-Post
+ *   Standup Target banks + P2/P3 Execution Sweeping Ballista at (300, 812)
+ * - Verified safe bottom flipper/slingshot/kickback/guard-post geometry (y = 1094..1266)
+ * - Zero twin-deck clutter (no diverter, ramps, vault, saucer, master matrix, camp hole, chests, bumpers)
  */
 export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
-  const base = buildMushroomGrottoTwinDeckPreset();
-  const cx = base.playfieldCenterX;
+  const left = 14;
+  const right = 348;
+  const top = 676; // Leaves y = 640..676 dedicated to the wide top 3-bar Boss HUD
+  const dividerX = 318; // Launch lane width = 30u (>= 28u)
+  const playfieldCenterX = (left + dividerX) / 2; // 166
+  const floorY = TWIN_DECK_WORLD_HEIGHT - 14; // 1266
+  const restY = floorY - 26; // 1240
+  const lowerFlipperY = 1218;
+
+  // Smooth gothic elliptical arch guiding launched balls from right launch lane behind the Boss
+  const archCx = (left + right) / 2; // 181
+  const archRx = (right - left) / 2; // 167
+  const archRy = 82;
+  const archCy = top + archRy; // 758
+  const archSegments = 26;
+
+  const archPoints: Vec2[] = [];
+  for (let i = 0; i <= archSegments; i += 1) {
+    const theta = Math.PI + (Math.PI * i) / archSegments;
+    archPoints.push({
+      x: archCx + Math.cos(theta) * archRx,
+      y: archCy + Math.sin(theta) * archRy,
+    });
+  }
+
+  const walls: SegmentCollider[] = [];
+  for (let i = 0; i < archPoints.length - 1; i += 1) {
+    const a = archPoints[i]!;
+    const b = archPoints[i + 1]!;
+    walls.push({
+      kind: 'segment',
+      id: `arch-${i}`,
+      tag: 'wall',
+      ax: a.x,
+      ay: a.y,
+      bx: b.x,
+      by: b.y,
+      restitution: 0.42,
+      active: true,
+    });
+  }
+
+  const gateTopY = 711;
+  const gateBottomY = 758;
+  const leftLaneDivX = 46;
+  const rightLaneDivX = 286;
+  const lowerLaneDivTopY = 1094;
+  const lowerLaneDivKneeY = 1156;
+
+  walls.push(
+    // Outer left & right vertical arena walls
+    {
+      kind: 'segment',
+      id: 'wall-left-outer',
+      tag: 'wall',
+      ax: left,
+      ay: archCy,
+      bx: left,
+      by: 1172,
+      restitution: 0.52,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-right-outer',
+      tag: 'wall',
+      ax: right,
+      ay: archCy,
+      bx: right,
+      by: floorY,
+      restitution: 0.4,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-launch-floor',
+      tag: 'wall',
+      ax: dividerX,
+      ay: floorY,
+      bx: right,
+      by: floorY,
+      restitution: 0.2,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-launch-divider',
+      tag: 'wall',
+      ax: dividerX,
+      ay: gateBottomY,
+      bx: dividerX,
+      by: floorY,
+      restitution: 0.52,
+      active: true,
+    },
+
+    // Left Guard-Post Charge Standup Bank bevels & spacer (flush x=18 clears x=30 kickback lane, staggered vs right)
+    {
+      kind: 'segment',
+      id: 'wall-target-bevel-top',
+      tag: 'wall',
+      ax: left,
+      ay: 894,
+      bx: 18,
+      by: 904,
+      restitution: 0.52,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-spacer-1',
+      tag: 'wall',
+      ax: 18,
+      ay: 938,
+      bx: 18,
+      by: 944,
+      restitution: 0.52,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-bevel-bot',
+      tag: 'wall',
+      ax: 18,
+      ay: 978,
+      bx: left,
+      by: 988,
+      restitution: 0.52,
+      active: true,
+    },
+
+    // Right Guard-Post Charge Standup Bank bevels & spacer (flush x=314 clears x=302 kickback lane, staggered vs left)
+    {
+      kind: 'segment',
+      id: 'wall-target-right-bevel-top',
+      tag: 'wall',
+      ax: dividerX,
+      ay: 934,
+      bx: 314,
+      by: 944,
+      restitution: 0.52,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-right-spacer-1',
+      tag: 'wall',
+      ax: 314,
+      ay: 978,
+      bx: 314,
+      by: 984,
+      restitution: 0.52,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-target-right-bevel-bot',
+      tag: 'wall',
+      ax: 314,
+      ay: 1018,
+      bx: dividerX,
+      by: 1028,
+      restitution: 0.52,
+      active: true,
+    },
+
+    // Verified safe Lower Left Inlane & Outlane
+    {
+      kind: 'segment',
+      id: 'wall-lower-left-divider',
+      tag: 'wall',
+      ax: leftLaneDivX,
+      ay: lowerLaneDivTopY,
+      bx: leftLaneDivX,
+      by: lowerLaneDivKneeY,
+      restitution: 0.45,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-left-inlane',
+      tag: 'wall',
+      ax: leftLaneDivX,
+      ay: lowerLaneDivKneeY,
+      bx: 92,
+      by: lowerFlipperY,
+      restitution: 0.24,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-left-outlane',
+      tag: 'wall',
+      ax: left,
+      ay: 1172,
+      bx: 66,
+      by: 1254,
+      restitution: 0.3,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-left-drain-guard',
+      tag: 'wall',
+      ax: 66,
+      ay: 1254,
+      bx: 66,
+      by: TWIN_DECK_WORLD_HEIGHT + 40,
+      restitution: 0.3,
+      active: true,
+    },
+
+    // Verified safe Lower Right Inlane & Outlane
+    {
+      kind: 'segment',
+      id: 'wall-lower-right-divider',
+      tag: 'wall',
+      ax: rightLaneDivX,
+      ay: lowerLaneDivTopY,
+      bx: rightLaneDivX,
+      by: lowerLaneDivKneeY,
+      restitution: 0.45,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-right-inlane',
+      tag: 'wall',
+      ax: rightLaneDivX,
+      ay: lowerLaneDivKneeY,
+      bx: 240,
+      by: lowerFlipperY,
+      restitution: 0.24,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-lower-right-outlane',
+      tag: 'wall',
+      ax: dividerX,
+      ay: 1172,
+      bx: 266,
+      by: 1254,
+      restitution: 0.3,
+      active: true,
+    },
+    {
+      kind: 'segment',
+      id: 'wall-right-drain-guard',
+      tag: 'wall',
+      ax: 266,
+      ay: 1254,
+      bx: 266,
+      by: TWIN_DECK_WORLD_HEIGHT + 40,
+      restitution: 0.3,
+      active: true,
+    },
+  );
+
+  const postCaps: StaticPostCap[] = [
+    { id: 'post-left-lane-div', x: leftLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
+    { id: 'post-right-lane-div', x: rightLaneDivX, y: lowerLaneDivTopY, radius: 3, kickSpeed: 0 },
+  ];
+
+  const oneWayGate: SegmentCollider = {
+    kind: 'segment',
+    id: 'launch-oneway-gate',
+    tag: 'oneway-gate',
+    ax: dividerX,
+    ay: gateTopY,
+    bx: dividerX,
+    by: gateBottomY,
+    restitution: 0.5,
+    oneWayNormalX: -1,
+    oneWayNormalY: 0,
+    active: true,
+  };
+
+  const boostZones: BoostZone[] = [
+    {
+      id: 'boost-launch-lane',
+      minX: dividerX,
+      maxX: right,
+      minY: 740,
+      maxY: restY - 4,
+      accelX: 0,
+      accelY: 0,
+      requireVyBelow: -50,
+      gravityScale: 0.36,
+      onlyInLaunchLane: true,
+    },
+  ];
+
+  const slingshots: SlingshotMechanicConfig[] = [
+    {
+      id: 'slingshot-lower-left',
+      p0: { x: 78, y: 1096 },
+      p1: { x: 78, y: 1146 },
+      p2: { x: 111, y: 1162 },
+      kickSpeed: 470,
+    },
+    {
+      id: 'slingshot-lower-right',
+      p0: { x: 254, y: 1099 },
+      p1: { x: 254, y: 1148 },
+      p2: { x: 221, y: 1162 },
+      kickSpeed: 470,
+    },
+  ];
+
+  const kickbacks: KickbackMechanicConfig[] = [
+    {
+      id: 'kickback-left',
+      side: 'left',
+      x: (left + leftLaneDivX) * 0.5, // 30
+      y: 1148,
+      radius: 14,
+      kickSpeed: 1000,
+      launchDir: { x: 0, y: -1 },
+      pistonBaseY: 1172,
+      initiallyArmed: true,
+    },
+    {
+      id: 'kickback-right',
+      side: 'right',
+      x: (rightLaneDivX + dividerX) * 0.5, // 302
+      y: 1148,
+      radius: 14,
+      kickSpeed: 1000,
+      launchDir: { x: 0, y: -1 },
+      pistonBaseY: 1172,
+      initiallyArmed: true,
+    },
+  ];
+
+  // Symmetrical Guard-Post Charge Standup Target banks (flush x=18 / x=314 clears kickback lanes, staggered vertically)
+  const dropTargets: DropTargetMechanicConfig[] = [
+    { id: 'target-left-1', bank: 'left', ax: 18, ay: 904, bx: 18, by: 938, kickSpeed: 215 },
+    { id: 'target-left-2', bank: 'left', ax: 18, ay: 944, bx: 18, by: 978, kickSpeed: 215 },
+    { id: 'target-right-1', bank: 'right', ax: 314, ay: 944, bx: 314, by: 978, kickSpeed: 215 },
+    { id: 'target-right-2', bank: 'right', ax: 314, ay: 984, bx: 314, by: 1018, kickSpeed: 215 },
+  ];
+
+  // 3 Chrono-Stasis Rune sensors embedded along the lower arc of the central Roman Clock Dial
+  const braziers: BrazierMechanicConfig[] = [
+    { id: 'brazier-1', x: 114, y: 1024, radius: 13 },
+    { id: 'brazier-2', x: playfieldCenterX, y: 1042, radius: 13 },
+    { id: 'brazier-3', x: 218, y: 1024, radius: 13 },
+  ];
 
   return {
-    ...base,
     id: 'shadow_belfry',
     name: '幽影钟楼',
     tableNumber: 5,
-    elevatedRamps: [buildLowerDeckWireformRamp(5), buildBelfryCrossDeckWireformRamp()],
-    lockVault: buildLowerDeckLockVault(5),
-    diverter: buildUpperArchDiverter(5),
-    upperBallista: buildUpperBallista(5),
-    upperSaucer: buildUpperSaucer(5),
-    lowerLaunchExit: buildLowerLaunchExit(5, base.dividerX),
-    boostZones: base.boostZones.map((zone) =>
-      zone.id.startsWith('boost-return-rail-')
-        ? {
-            ...zone,
-            accelY: -1220,
-            maxUpwardSpeed: 920,
-            gravityScale: 0.3,
-          }
-        : zone,
-    ),
-    rollovers: [
-      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '🕰️' },
-      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '🕰️' },
-      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '🕰️' },
-    ],
-    bumpers: [
-      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 535, label: '🕰️' },
-      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 535, label: '🕰️' },
-      { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 505, label: '🕰️' },
-      { id: 'bumper-lower-dial-left', x: 132, y: 708, radius: 13, kickSpeed: 485, label: '🕰️' },
-      { id: 'bumper-lower-dial-right', x: 200, y: 708, radius: 13, kickSpeed: 485, label: '🕰️' },
-      { id: 'bumper-lower-center', x: cx, y: 758, radius: 13, kickSpeed: 495, label: '🕰️' },
-    ],
-    sporeGeyser: undefined,
-    forgeAnvil: undefined,
+    singleScreen: true,
+    left,
+    right,
+    top,
+    dividerX,
+    playfieldCenterX,
+    gateTopY,
+    gateBottomY,
+    floorY,
+    restY,
+    archPoints,
+    walls,
+    oneWayGate,
+    returnRailGates: [],
+    postCaps,
+    boostZones,
+    upperFlipperY: lowerFlipperY,
+    lowerFlipperY,
+    lowerFlippers: {
+      leftPivot: { x: 92, y: lowerFlipperY },
+      rightPivot: { x: 240, y: lowerFlipperY },
+      length: 56,
+      radius: 6.5,
+    },
+    bumpers: [],
+    slingshots,
+    rollovers: [],
+    kickbacks,
+    dropTargets,
+    spinners: [],
+    pressurePlates: [],
+    braziers,
     phantomPendulum: {
       id: 'phantom-pendulum',
-      x: cx,
-      y: 392,
-      radius: 46,
+      x: playfieldCenterX,
+      y: 955,
+      radius: 56,
       dampFactor: 0.94,
-      deflectAccel: 420,
+      deflectAccel: 430,
     },
-    chestSafeSlots: [
-      { x: cx, y: 896 },
-      { x: 114, y: 1022 },
-      { x: cx, y: 1068 },
+    belfryGears: [
+      { id: 'belfry-gear-left', x: 122, y: 955, radius: 44, dir: -1, accel: 360 },
+      { id: 'belfry-gear-right', x: 210, y: 955, radius: 44, dir: 1, accel: 360 },
     ],
+    chestSafeSlots: [],
     curseSafeSlots: {
-      upper: [
-        { x: 118, y: 488 },
-        { x: 214, y: 488 },
-        { x: cx, y: 272 },
-      ],
+      upper: [],
       lower: [
-        { x: 114, y: 1022 },
-        { x: cx, y: 896 },
-        { x: cx, y: 1068 },
+        { x: playfieldCenterX, y: 955 },
+        { x: 112, y: 960 },
+        { x: 220, y: 960 },
       ],
-    },
-    myceliumRing: {
-      ...base.myceliumRing,
-      theme: 'vortex',
-      requiredCharges: 3,
-      cooldownSeconds: 0.56,
     },
     guardPost: {
-      ...base.guardPost,
-      durationSeconds: 8,
-      kickSpeed: 415,
+      id: 'guard-post-center',
+      x: playfieldCenterX,
+      y: 1222,
+      radius: 8,
+      durationSeconds: 9,
+      kickSpeed: 420,
     },
-    slingshots: base.slingshots.map((s) => ({
-      ...s,
-      kickSpeed: 550,
-    })),
-    dropTargets: base.dropTargets.map((t) => ({
-      ...t,
-      kickSpeed: 400,
-    })),
+    prismReflectors: [],
+    runeGates: [],
+    elevatedRamps: [],
+    upperBallista: buildUpperBallista(5),
+    metrics: {
+      launchLaneWidth: right - dividerX, // 30u
+      topChannelWidths: [30, 30, 30],
+      leftReturnRailWidth: 32,
+      rightReturnRailWidth: 32,
+      leftOutlaneWidth: leftLaneDivX - left, // 32u
+      leftInlaneWidth: 32,
+      rightInlaneWidth: 32,
+      rightOutlaneWidth: dividerX - rightLaneDivX, // 32u
+      upperCenterDrainGap: 45,
+      lowerCenterDrainGap: 47.4,
+    },
   };
 }
 

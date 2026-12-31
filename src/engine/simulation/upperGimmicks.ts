@@ -99,7 +99,7 @@ export function hasUpperCaptureSlowdown(sim: RoomSimulation): boolean {
       !b.isGhost &&
       !b.ballistaCaptured &&
       !b.saucerCaptured &&
-      b.y < DECK_SPLIT_Y
+      (sim.singleScreen ? b.y >= DECK_SPLIT_Y : b.y < DECK_SPLIT_Y)
     ) {
       return false;
     }
@@ -134,7 +134,7 @@ export function handleUpperBallistaFire(
       sim.cameraManualOverrideTimer = 0;
     }
   }
-  addCombo(sim, 2, { deck: 'upper' });
+  addCombo(sim, 2, { deck: sim.singleScreen ? 'lower' : 'upper' });
   sim.totalHits += 1;
   addSquadEnergy(sim, 3);
   pushSingleBallOutOfAliveEnemies(sim, ball);
@@ -147,7 +147,9 @@ export function handleUpperBallistaFire(
     autoTimeout ? 1 : 0,
     def.id,
   );
-  recordMasterCounterStep(sim, def.pos.x, def.pos.y);
+  if (!sim.singleScreen) {
+    recordMasterCounterStep(sim, def.pos.x, def.pos.y);
+  }
 }
 
 export function handleUpperSaucerCapture(

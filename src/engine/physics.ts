@@ -1662,9 +1662,11 @@ function updatePlunger(
   ball.atPlungerRest = restingNearPlunger;
 
   if (input.plungerQuickLaunch && restingNearPlunger) {
-    const launchSpeed = layout.isTwinDeck
-      ? 1120 + world.rng.range(-20, 20)
-      : 1100 + world.rng.range(-20, 25);
+    const launchSpeed = layout.singleScreen
+      ? 845 + world.rng.range(-18, 18)
+      : layout.isTwinDeck
+        ? 1120 + world.rng.range(-20, 20)
+        : 1100 + world.rng.range(-20, 25);
     ball.vy = -launchSpeed;
     ball.vx = 0;
     ball.atPlungerRest = false;
@@ -1672,7 +1674,10 @@ function updatePlunger(
     plunger.wasHeld = false;
     plunger.lastLaunchSpeed = launchSpeed;
     plunger.lastLaunchCharge = 0;
-    ball.bubbleShieldTimer = Math.max(ball.bubbleShieldTimer, BUBBLE_SHIELD_DURATION);
+    ball.bubbleShieldTimer = Math.max(
+      ball.bubbleShieldTimer,
+      layout.singleScreen ? 5.5 : BUBBLE_SHIELD_DURATION,
+    );
     eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     return;
   }
@@ -1686,9 +1691,11 @@ function updatePlunger(
     plunger.wasHeld = false;
     const rawCharge = plunger.charge;
     const effectiveCharge = Math.max(0.45, rawCharge);
-    const launchSpeed = layout.isTwinDeck
-      ? 840 + effectiveCharge * 420 + world.rng.range(-12, 12)
-      : 820 + effectiveCharge * 420 + world.rng.range(-15, 18);
+    const launchSpeed = layout.singleScreen
+      ? 690 + effectiveCharge * 240 + world.rng.range(-12, 12)
+      : layout.isTwinDeck
+        ? 840 + effectiveCharge * 420 + world.rng.range(-12, 12)
+        : 820 + effectiveCharge * 420 + world.rng.range(-15, 18);
     plunger.charge = 0;
     if (restingNearPlunger) {
       ball.vy = -launchSpeed;
@@ -1696,7 +1703,10 @@ function updatePlunger(
       ball.atPlungerRest = false;
       plunger.lastLaunchSpeed = launchSpeed;
       plunger.lastLaunchCharge = rawCharge;
-      ball.bubbleShieldTimer = Math.max(ball.bubbleShieldTimer, BUBBLE_SHIELD_DURATION);
+      ball.bubbleShieldTimer = Math.max(
+        ball.bubbleShieldTimer,
+        layout.singleScreen ? 5.5 : BUBBLE_SHIELD_DURATION,
+      );
       eventBus?.push('ball-launched', ball.x, ball.y, launchSpeed);
     }
   } else if (restingNearPlunger && ball.y >= plungerHeadBallY && ball.vy >= 0) {
@@ -1753,6 +1763,7 @@ function applyBoostZones(
   if (
     lowerEmptyBoostActive &&
     layout.isTwinDeck &&
+    !layout.singleScreen &&
     !ball.inLaunchLane &&
     ball.elevation === 'playfield' &&
     ball.y >= 832 &&

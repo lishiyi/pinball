@@ -102,7 +102,8 @@ export type CombatEventKind =
   | 'belfry-armor-break'
   | 'belfry-interference'
   | 'belfry-breach-open'
-  | 'belfry-breach-hit';
+  | 'belfry-breach-hit'
+  | 'belfry-dual-ball';
 
 export interface CombatEventSlot {
   kind: CombatEventKind;

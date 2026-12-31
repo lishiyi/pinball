@@ -52,6 +52,8 @@ interface TableMetricBucket {
   totalBallistaFires: number;
   totalSaucerTriggers: number;
   totalCoinsEarned: number;
+  p3DualBallRuns: number;
+  p3DualBallTriggers: number;
   damageBySource: DamageBySourceStats;
 }
 
@@ -213,6 +215,8 @@ function makeTableBucket(): TableMetricBucket {
     totalBallistaFires: 0,
     totalSaucerTriggers: 0,
     totalCoinsEarned: 0,
+    p3DualBallRuns: 0,
+    p3DualBallTriggers: 0,
     damageBySource: makeEmptyDamageStats(),
   };
 }
@@ -270,6 +274,8 @@ function simulateFullRun(
   let cleared = false;
   let failureReason: RunFailureReason = 'none';
   let failureTable: TableNumber | null = null;
+  let t5P3DualBallTriggered = false;
+  let t5P3DualBallTriggers = 0;
 
   const perTableDuration: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const perTablePlayingSec: Record<TableNumber, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -503,6 +509,10 @@ function simulateFullRun(
     perTableWizardModes[tbl] += wizCount;
     perTableBallistaFires[tbl] += ballistaCount;
     perTableSaucerTriggers[tbl] += saucerCount;
+    if (tbl === 5 && sim.belfryBoss) {
+      if (sim.belfryBoss.p3DualBallTriggered) t5P3DualBallTriggered = true;
+      t5P3DualBallTriggers += sim.belfryBoss.p3DualBallTriggerCount;
+    }
     addDamageStats(perTableDamageBySource[tbl], sim.damageBySource);
 
     if (sim.status !== 'victory') {
@@ -646,6 +656,8 @@ function simulateFullRun(
     perTableEntered,
     perTableCleared,
     perTableFailure,
+    t5P3DualBallTriggered,
+    t5P3DualBallTriggers,
   };
 }
 
@@ -803,6 +815,10 @@ function runBatch(
         b.totalWizardModes += res.perTableWizardModes[tbl];
         b.totalBallistaFires += res.perTableBallistaFires[tbl];
         b.totalSaucerTriggers += res.perTableSaucerTriggers[tbl];
+        if (tbl === 5) {
+          if (res.t5P3DualBallTriggered) b.p3DualBallRuns += 1;
+          b.p3DualBallTriggers += res.t5P3DualBallTriggers;
+        }
       }
     }
   }
@@ -970,7 +986,6 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
   const avgDmgTaken = b.entries > 0 ? (b.totalDamageTaken / b.entries).toFixed(1) : '--';
   const avgUlt = b.entries > 0 ? (b.totalUltCasts / b.entries).toFixed(1) : '0.0';
   const avgBallista = b.entries > 0 ? (b.totalBallistaFires / b.entries).toFixed(2) : '0.00';
-  const avgRamps = b.entries > 0 ? (b.totalRampCompletions / b.entries).toFixed(2) : '0.00';
   const empUp = formatRatioPct(b.emptyDeckUpperSec, b.totalPlayingSec);
   const empLo = formatRatioPct(b.emptyDeckLowerSec, b.totalPlayingSec);
   const empTot = formatRatioPct(b.emptyDeckUpperSec + b.emptyDeckLowerSec, b.totalPlayingSec);
@@ -981,6 +996,9 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
   const petTotalPct = totalDmg > 0 ? ((petTotal / totalDmg) * 100).toFixed(1) : '0.0';
   const mechPct =
     totalDmg > 0 ? ((b.damageBySource.tableMechanic / totalDmg) * 100).toFixed(1) : '0.0';
+  const dualBallRatePct = b.entries > 0 ? ((b.p3DualBallRuns / b.entries) * 100).toFixed(1) : '0.0';
+  const avgDualBallTriggers =
+    b.entries > 0 ? (b.p3DualBallTriggers / b.entries).toFixed(2) : '0.00';
 
   console.log(`\n  [T5 Shadow Belfry | ${label}]`);
   console.log(
@@ -990,7 +1008,7 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
     `    Duration: clearMed=${medClearMin}m (avgAll=${avgAllMin}m) | dmgTaken=${avgDmgTaken} | escapes=${avgNudges}/tbl`,
   );
   console.log(
-    `    EmptyDeck: up=${empUp}% lo=${empLo}% tot=${empTot}% | ult=${avgUlt}/tbl | ballista=${avgBallista}/tbl | ramps=${avgRamps}/tbl`,
+    `    EmptyDeck: up=${empUp}% lo=${empLo}% tot=${empTot}% | ult=${avgUlt}/tbl | ballista=${avgBallista}/tbl | p3DualBall=${b.p3DualBallRuns}/${b.entries} (${dualBallRatePct}%, avg=${avgDualBallTriggers}/tbl)`,
   );
   console.log(
     `    DamageShare: ballDirect=${ballDirectPct}% | petTotal=${petTotalPct}% (ult=${formatRatioPct(b.damageBySource.leaderUltimate, totalDmg)}%, assist=${formatRatioPct(b.damageBySource.assistPassive, totalDmg)}%) | tableMechanic=${mechPct}%`,
@@ -1000,7 +1018,7 @@ function printSecretTableSummary(label: string, b: TableMetricBucket): string {
     `### T5 Shadow Belfry (${label})`,
     `- **Clear**: ${b.clears}/${b.entries} (${clearPct}%) | **hpDeath**: ${b.hpDeaths} | **timeout/noProg**: ${b.timeouts}/${b.noProgresses}`,
     `- **Duration**: clear median ${medClearMin}m (avg all ${avgAllMin}m) | **Avg Dmg Taken**: ${avgDmgTaken} | **Escapes/Tbl**: ${avgNudges}`,
-    `- **Empty Deck**: up=${empUp}% / lo=${empLo}% / tot=${empTot}% | **Ult/Ballista/Ramp**: ${avgUlt} / ${avgBallista} / ${avgRamps}`,
+    `- **Empty Deck**: up=${empUp}% / lo=${empLo}% / tot=${empTot}% | **Ult/Ballista**: ${avgUlt} / ${avgBallista} | **P3 Dual-Ball**: ${b.p3DualBallRuns}/${b.entries} (${dualBallRatePct}%, avg ${avgDualBallTriggers}/tbl)`,
     `- **Damage Share**: ballDirect=${ballDirectPct}% | petTotal=${petTotalPct}% | tableMechanic=${mechPct}%`,
     '',
   ].join('\n');

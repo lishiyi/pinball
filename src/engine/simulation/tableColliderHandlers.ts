@@ -5,7 +5,12 @@ import {
   StarWheelMechanic,
 } from '../mechanics/builtInMechanics';
 import type { PhysicsCollider, TableMechanic } from '../mechanics/types';
-import { type BallState, ejectBallsFromGuardPost, MAX_BALL_SPEED } from '../physics';
+import {
+  type BallState,
+  ejectBallsFromGuardPost,
+  grantBottomShield,
+  MAX_BALL_SPEED,
+} from '../physics';
 import {
   LOWER_BUMPER_BASE_ENERGY,
   RANK_ENERGY_REWARDS,
@@ -240,21 +245,32 @@ export function handleTableColliderHit(ctx: ColliderHitContext): boolean {
       }
     } else if (bankTargets.length > 0 && bankTargets.every((t) => t.isLit())) {
       for (const t of bankTargets) t.resetLit();
-      armComboShot(sim, 'center-pad', 6);
+      if (!sim.singleScreen) {
+        armComboShot(sim, 'center-pad', 6);
+      }
       if (bank === 'left') {
-        tryArmKickback(sim, 'left');
+        const armed = tryArmKickback(sim, 'left');
+        if (!armed && sim.tableNumber === 5) {
+          tryArmKickback(sim, 'auto');
+        }
         addCombo(sim, 2 * wizardComboMult, { deck: hitDeck });
         addSquadEnergy(sim, 12);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankLeft);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 0, 'target-bank-left');
       } else {
-        tryArmKickback(sim, 'right');
+        const armed = tryArmKickback(sim, 'right');
+        if (!armed && sim.tableNumber === 5) {
+          tryArmKickback(sim, 'auto');
+        }
         addCombo(sim, 2 * wizardComboMult, { deck: hitDeck });
         addSquadEnergy(sim, 10);
         addTableRankEnergy(sim, RANK_ENERGY_REWARDS.targetBankRight);
         sim.eventBus.push('target-bank-cleared', hitBall.x, hitBall.y, 1, 1, 'target-bank-right');
       }
       activateGuardPost(sim);
+      if (sim.tableNumber === 5) {
+        grantBottomShield(sim.world, 2.5);
+      }
     }
   } else if (collider.tag === 'prism-reflector') {
     if (!triggered) return true;
