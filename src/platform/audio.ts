@@ -84,6 +84,7 @@ interface ActiveRampRollHandle {
 interface ActiveFileTrackHandle {
   theme: BgmTheme;
   source: AudioBufferSourceNode;
+  intensityGain: GainNode;
   trackGain: GainNode;
 }
 
@@ -349,18 +350,23 @@ export class AudioEngine {
     }
   }
 
-  private getFilePlaybackRate(intensity: BgmIntensity): number {
-    if (intensity === 'boss_multiball') return 1.06;
-    if (intensity === 'boss') return 1.04;
-    if (intensity === 'multiball') return 1.03;
+  /**
+   * Expresses combat intensity on external MP3 tracks via subtle gain lift instead of
+   * `playbackRate` resampling, which pitch-shifts the entire track (+51 to +101 cents).
+   */
+  private getFileIntensityGain(intensity: BgmIntensity): number {
+    if (intensity === 'boss_multiball') return 1.1;
+    if (intensity === 'multiball') return 1.07;
+    if (intensity === 'boss') return 1.05;
     return 1.0;
   }
 
   private syncBgmGraph(): void {
-    if (this.ctx && this.activeFileTrack?.source.playbackRate) {
-      this.activeFileTrack.source.playbackRate.setTargetAtTime(
-        this.getFilePlaybackRate(this.status.bgmIntensity),
-        this.ctx.currentTime,
+    if (this.ctx && this.activeFileTrack) {
+      const now = this.ctx.currentTime;
+      this.activeFileTrack.intensityGain.gain.setTargetAtTime(
+        this.getFileIntensityGain(this.status.bgmIntensity),
+        now,
         0.12,
       );
     }
@@ -397,6 +403,7 @@ export class AudioEngine {
       try {
         oldTrack.source.stop();
         oldTrack.source.disconnect();
+        oldTrack.intensityGain.disconnect();
         oldTrack.trackGain.disconnect();
       } catch {
         // Ignore already-stopped nodes.
@@ -429,6 +436,7 @@ export class AudioEngine {
       this.retiredGraphTimers.delete(timer);
       try {
         oldTrack.source.disconnect();
+        oldTrack.intensityGain.disconnect();
         oldTrack.trackGain.disconnect();
       } catch {
         // Ignore already-disconnected nodes.
@@ -462,18 +470,23 @@ export class AudioEngine {
         ? buffer.duration
         : entry.loopEnd;
     if (source.playbackRate) {
-      source.playbackRate.setValueAtTime(this.getFilePlaybackRate(this.status.bgmIntensity), now);
+      // Always keep playbackRate locked at 1.0 so MP3 BGM never pitch-shifts on intensity changes
+      source.playbackRate.setValueAtTime(1.0, now);
     }
+
+    const intensityGain = this.ctx.createGain();
+    intensityGain.gain.setValueAtTime(this.getFileIntensityGain(this.status.bgmIntensity), now);
 
     const trackGain = this.ctx.createGain();
     trackGain.gain.setValueAtTime(0.0001, now);
     trackGain.gain.linearRampToValueAtTime(entry.gain, now + Math.max(0.04, fadeSec));
 
-    source.connect(trackGain);
+    source.connect(intensityGain);
+    intensityGain.connect(trackGain);
     trackGain.connect(bgmDest);
     source.start(now, safeStart);
 
-    this.activeFileTrack = { theme, source, trackGain };
+    this.activeFileTrack = { theme, source, intensityGain, trackGain };
     this.emit({
       activeBgmSource: 'file',
       lastEvent: `播放 MP3：${getBgmTrackMeta(theme).name}`,

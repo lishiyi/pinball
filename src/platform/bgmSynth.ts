@@ -110,8 +110,7 @@ export function createBgmAudioGraph(
   delaySend.gain.value = 1.0;
 
   const delayNode = ctx.createDelay(1.2);
-  const initialStepDur = getEffectiveStepDurationSec(initialTrack, initialIntensity);
-  delayNode.delayTime.value = Math.min(1.0, initialStepDur * initialTrack.delayStepRatio);
+  delayNode.delayTime.value = getBaseDelaySec(initialTrack);
 
   const delayTone = ctx.createBiquadFilter();
   delayTone.type = 'lowpass';
@@ -150,7 +149,12 @@ export function createBgmAudioGraph(
   };
 }
 
-/** Smoothly aligns melodic bus filter and tempo-synced delay with the active track & intensity. */
+function getBaseDelaySec(track: BgmTrackSpec): number {
+  const baseStepDur = track.stepMs / 1000;
+  return Math.max(0.08, Math.min(1.0, baseStepDur * track.delayStepRatio));
+}
+
+/** Smoothly aligns melodic bus filter and spatial delay mix with the active track & intensity. */
 export function syncBgmGraphParams(
   ctx: AudioContext,
   graph: BgmAudioGraph,
@@ -170,9 +174,7 @@ export function syncBgmGraphParams(
   graph.melodicFilter.frequency.setTargetAtTime(cutoff, now, 0.12);
   graph.melodicFilter.Q.setTargetAtTime(q, now, 0.12);
 
-  const stepDur = getEffectiveStepDurationSec(track, intensity);
-  const delaySec = Math.max(0.08, Math.min(1.0, stepDur * track.delayStepRatio));
-  graph.delayNode.delayTime.setTargetAtTime(delaySec, now, 0.18);
+  // Keep delayNode.delayTime anchored to base tempo to avoid Doppler pitch-bend artifacts on intensity shifts
   graph.delayFeedback.gain.setTargetAtTime(track.delayFeedback, now, 0.15);
   graph.delayWet.gain.setTargetAtTime(
     isMultiballIntensity(intensity) ? Math.min(0.24, track.delayWet * 1.18) : track.delayWet,

@@ -656,7 +656,7 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
     expect(() => engine.playVaultJackpot()).not.toThrow();
   });
 
-  it('loads 5-table MP3 on HTTP 200 with loopStart/loopEnd, playbackRate scaling, and negative-caches HTTP 404 fallback', async () => {
+  it('loads 5-table MP3 on HTTP 200 with loopStart/loopEnd, pitch-locked playbackRate=1, intensityGain lift, and negative-caches HTTP 404 fallback', async () => {
     const { BGM_TRACK_MANIFEST } = await import('../platform/bgmManifest');
     for (const key of ['table1', 'table2', 'table3', 'table4', 'table5'] as const) {
       expect(BGM_TRACK_MANIFEST[key].url).toContain(`audio/${key}.mp3`);
@@ -686,13 +686,16 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       playbackRate: ReturnType<typeof createParam>;
       started: boolean;
     }> = [];
+    const createdGains: Array<{ gain: ReturnType<typeof createParam> }> = [];
 
     const mockCtx = {
       state: 'running' as AudioContextState,
       currentTime: 2,
       sampleRate: 44100,
       createGain() {
-        return { gain: createParam(1), connect() {}, disconnect() {} };
+        const node = { gain: createParam(1), connect() {}, disconnect() {} };
+        createdGains.push(node);
+        return node;
       },
       createBufferSource() {
         const rec = {
@@ -741,6 +744,9 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       ctx: unknown;
       bgmGain: unknown;
       bgmPulseDuckGain: unknown;
+      activeFileTrack: {
+        intensityGain: { gain: ReturnType<typeof createParam> };
+      } | null;
       status: ReturnType<AudioEngine['getStatus']>;
       tryLoadAndSwitchToFileTrack: (
         theme: 'table1' | 'table2' | 'table3' | 'table4' | 'table5',
@@ -790,14 +796,25 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       expect(startedFileSources[0]!.loopStart).toBe(BGM_TRACK_MANIFEST.table5.loopStart);
       expect(startedFileSources[0]!.loopEnd).toBe(BGM_TRACK_MANIFEST.table5.loopEnd);
       expect(startedFileSources[0]!.playbackRate.value).toBe(1);
+      expect(internal.activeFileTrack?.intensityGain.gain.value).toBe(1);
 
-      // Boss / multiball intensity dynamically adjusts MP3 playbackRate
+      // Boss / multiball intensity must NEVER pitch-shift MP3 playbackRate; only intensityGain lifts
       engine.setBgmContext({ tableNumber: 5, intensity: 'boss' });
-      expect(startedFileSources[0]!.playbackRate.value).toBeGreaterThan(1);
+      expect(startedFileSources[0]!.playbackRate.value).toBe(1);
+      expect(internal.activeFileTrack?.intensityGain.gain.value).toBeGreaterThan(1);
+
+      engine.setBgmContext({ tableNumber: 5, intensity: 'multiball' });
+      expect(startedFileSources[0]!.playbackRate.value).toBe(1);
+      expect(internal.activeFileTrack?.intensityGain.gain.value).toBeGreaterThan(1.05);
+
       engine.setBgmContext({ tableNumber: 5, intensity: 'boss_multiball' });
-      expect(startedFileSources[0]!.playbackRate.value).toBeGreaterThan(1.04);
+      expect(startedFileSources[0]!.playbackRate.value).toBe(1);
+      expect(internal.activeFileTrack?.intensityGain.gain.value).toBeGreaterThan(1.07);
+
       engine.setBgmContext({ tableNumber: 5, intensity: 'normal' });
       expect(startedFileSources[0]!.playbackRate.value).toBe(1);
+      expect(internal.activeFileTrack?.intensityGain.gain.value).toBe(1);
+      expect(createdGains.length).toBeGreaterThanOrEqual(4);
 
       // HTTP 404 falls back silently and negative-caches table2 for the session
       internal.status = {
@@ -816,6 +833,48 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
       expect(fetchCalls).toBe(callsBeforeT2 + 1);
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+
+  it('keeps procedural BGM delayNode.delayTime fixed across combat intensity transitions to avoid Doppler pitch bends', async () => {
+    const bgmSynth = await import('../platform/bgmSynth');
+    const createParam = (initial = 0) => {
+      const param = {
+        value: initial,
+        targetCalls: 0,
+        setTargetAtTime(v: number) {
+          param.targetCalls += 1;
+          param.value = v;
+        },
+      };
+      return param;
+    };
+    const delayParam = createParam(0.2);
+    const mockCtx = {
+      currentTime: 5,
+      createGain: () => ({ gain: createParam(1), connect() {}, disconnect() {} }),
+      createBiquadFilter: () => ({
+        type: 'lowpass',
+        frequency: createParam(1000),
+        Q: createParam(1),
+        connect() {},
+        disconnect() {},
+      }),
+      createDelay: () => ({ delayTime: delayParam, connect() {}, disconnect() {} }),
+      createStereoPanner: () => ({ pan: createParam(0), connect() {}, disconnect() {} }),
+    } as unknown as AudioContext;
+
+    for (const track of DUNGEON_BGM_TRACKS) {
+      delayParam.targetCalls = 0;
+      const bgmGain = mockCtx.createGain();
+      const graph = bgmSynth.createBgmAudioGraph(mockCtx, bgmGain, track, 'normal');
+      const initialDelay = graph.delayNode.delayTime.value;
+
+      for (const intensity of ['boss', 'multiball', 'boss_multiball', 'normal'] as const) {
+        bgmSynth.syncBgmGraphParams(mockCtx, graph, track, intensity);
+        expect(graph.delayNode.delayTime.value).toBe(initialDelay);
+      }
+      expect(delayParam.targetCalls).toBe(0);
     }
   });
 
