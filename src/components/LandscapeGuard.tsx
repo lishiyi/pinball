@@ -16,34 +16,52 @@ export function LandscapeGuard({ visible }: LandscapeGuardProps) {
       <div className="cabinet-panel-gold max-w-sm px-6 py-5 text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#f5d07a]/55 bg-[#160e1f]">
           <svg
-            width="28"
-            height="28"
-            viewBox="0 0 28 28"
+            width="30"
+            height="30"
+            viewBox="0 0 32 32"
             fill="none"
             aria-hidden="true"
             className="text-[#ffe394]"
           >
             <rect
-              x="7"
-              y="3"
-              width="12"
-              height="20"
-              rx="2.8"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              fill="#2b1a3b"
+              x="7.5"
+              y="3.5"
+              width="13.5"
+              height="24"
+              rx="3.4"
+              fill="#e8ba66"
+              stroke="#1b0e24"
+              strokeWidth="1.6"
             />
-            <circle cx="13" cy="19.5" r="1.1" fill="currentColor" />
+            <rect
+              x="9.6"
+              y="6.6"
+              width="9.3"
+              height="15.8"
+              rx="1.5"
+              fill="#231436"
+              stroke="#1b0e24"
+              strokeWidth="1.1"
+            />
+            <circle cx="14.2" cy="11.6" r="2" fill="#6ec8ff" />
             <path
-              d="M22.5 9.5C24.2 11.4 24.5 14.3 23.2 16.6C22.4 18 21.1 19 19.6 19.4"
+              d="M11.6 18.8L14.2 20.2L16.8 18.8"
+              stroke="#ffbe55"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="14.2" cy="24.9" r="1.2" fill="#1b0e24" />
+            <path
+              d="M24.2 10.6C26.4 13 26.8 16.6 25.2 19.6C24.2 21.4 22.6 22.6 20.8 23.2"
               stroke="#5bd1a4"
-              strokeWidth="2.2"
+              strokeWidth="2.4"
               strokeLinecap="round"
             />
             <path
-              d="M21 7.5L22.8 9.7L20.1 10.6"
-              stroke="#5bd1a4"
-              strokeWidth="2"
+              d="M22.4 8.2L24.8 11L21.4 12"
+              stroke="#8ef2cb"
+              strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />

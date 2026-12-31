@@ -244,28 +244,37 @@ export function BattleStageView({
                 </span>
               ) : (
                 <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 20 20"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
                   fill="none"
                   aria-hidden="true"
                   className="relative z-10"
                 >
                   <path
-                    d="M5.5 6.5L3 10L5.5 13.5M14.5 6.5L17 10L14.5 13.5"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
+                    d="M5.6 7.4L2.8 12L5.6 16.6M18.4 7.4L21.2 12L18.4 16.6"
+                    stroke="#ffe599"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
                   <rect
-                    x="7.5"
-                    y="6.5"
-                    width="5"
-                    height="7"
-                    rx="1.5"
+                    x="7.6"
+                    y="5.6"
+                    width="8.8"
+                    height="12.8"
+                    rx="2.4"
+                    fill="#3f2757"
                     stroke="currentColor"
                     strokeWidth="1.7"
+                  />
+                  <circle cx="12" cy="10.2" r="1.8" fill="#ffe078" />
+                  <path
+                    d="M9.6 14.8L12 16L14.4 14.8"
+                    stroke="#7fe6bf"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                   />
                 </svg>
               )}
@@ -466,10 +475,7 @@ export function BattleStageView({
               }}
               className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] border border-[#d4a85c]/50 bg-gradient-to-b from-[#3b264c] to-[#1f132a] text-[#fff5e4] shadow-[inset_0_1px_0_rgba(255,240,196,0.28),0_2px_0_#130a1c] transition-transform active:scale-95"
             >
-              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                <rect x="4" y="3" width="3.5" height="12" rx="1.2" fill="currentColor" />
-                <rect x="10.5" y="3" width="3.5" height="12" rx="1.2" fill="currentColor" />
-              </svg>
+              <GameIcon name="pause" size={16} />
             </button>
           </div>
         </div>

@@ -151,7 +151,21 @@ test.describe('M3 Full 3-Table Expedition, WebP Sprites & Lazy Progression Modal
       await expect(page.getByTestId('rest-camp-heal')).toBeDisabled();
       await expect(page.getByTestId('rest-camp-heal')).toContainText('已满血');
       await expect(page.getByTestId('reward-continue-btn')).toContainText('糖果水晶矿洞');
-      await page.locator('[data-testid^="relic-choice-"]').first().click();
+      const relicCards = page.locator('[data-testid^="relic-choice-"]');
+      await expect(relicCards).toHaveCount(3);
+      await expect(page.getByTestId('relic-detail-panel')).toBeVisible();
+      const relicBox0 = await relicCards.nth(0).boundingBox();
+      const relicBox1 = await relicCards.nth(1).boundingBox();
+      const relicBox2 = await relicCards.nth(2).boundingBox();
+      expect(relicBox0 && relicBox1 && relicBox2).toBeTruthy();
+      if (relicBox0 && relicBox1 && relicBox2) {
+        expect(Math.abs(relicBox0.y - relicBox1.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(relicBox1.y - relicBox2.y)).toBeLessThanOrEqual(2);
+      }
+      const firstRelicDetail = await page.getByTestId('relic-detail-panel').innerText();
+      await relicCards.nth(1).click();
+      await expect(page.getByTestId('relic-detail-panel')).not.toHaveText(firstRelicDetail);
+      await relicCards.first().click();
       await page.getByTestId('rest-camp-skill').click();
       await expect(page.getByTestId('rest-skill-picker')).toBeVisible();
       await expect(page.getByTestId('rest-skill-preview')).toBeVisible();

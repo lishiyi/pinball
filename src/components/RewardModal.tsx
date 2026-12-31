@@ -16,7 +16,6 @@ import {
   getScaledSkillPowerMult,
   MAX_SKILL_LEVEL,
 } from '../data/creatures';
-import { getRelic } from '../data/relics';
 import { getNextPlayableTable } from '../game/expeditionPlan';
 import type { CampSupplyAction } from '../game/progression';
 import type { ActiveRunState, PendingStageRestState } from '../game/saveMigrations';
@@ -25,7 +24,7 @@ import { audioEngine } from '../platform/audio';
 import { CreatureBadge } from './CreatureBadge';
 import { GameIcon, resolveGameIconName } from './GameIcon';
 import { HeartBar } from './HeartBar';
-import { RelicIcon } from './RelicIcon';
+import { RewardRelicPicker } from './RewardRelicPicker';
 
 interface RewardModalProps {
   reward: PendingStageRestState;
@@ -321,95 +320,15 @@ export function RewardModal({
           </section>
         )}
 
-        {/* Part 1: 3-Choice Relic Picker */}
-        {showRestChoices && reward.relicChoices.length > 0 && (
-          <section className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-1 px-0.5">
-              <h3 className="inline-flex min-w-0 items-center gap-1 truncate text-[11.5px] font-extrabold text-[#ffe394]">
-                <GameIcon name="sparkle" size={13} />
-                <span>① {zhCN.m2.rewardRelicPick}</span>
-              </h3>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {rerollsLeft > 0 && onRerollRelics && (
-                  <button
-                    type="button"
-                    data-testid="relic-reroll-btn"
-                    onClick={() => {
-                      void audioEngine.unlock();
-                      audioEngine.playCoinChime();
-                      onRerollRelics();
-                    }}
-                    className="arcade-btn arcade-btn-sky inline-flex min-h-[28px] items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold"
-                  >
-                    <GameIcon name="refresh" size={11} />
-                    <span>刷新({rerollsLeft})</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedRelicId(null)}
-                  className={`min-h-[28px] rounded-full border px-2.5 py-0.5 text-[10.5px] font-extrabold ${
-                    selectedRelicId === null
-                      ? 'border-[#ffe6a3] bg-[#ffbe55] text-[#221206]'
-                      : 'border-white/15 bg-[#2a1a38] text-[#e8d8be]'
-                  }`}
-                >
-                  不选遗物
-                </button>
-              </div>
-            </div>
-            {reward.relicChoices.map((relicId) => {
-              const relic = getRelic(relicId);
-              if (!relic) return null;
-              const selected = selectedRelicId === relicId;
-              return (
-                <button
-                  key={relicId}
-                  type="button"
-                  data-testid={`relic-choice-${relicId}`}
-                  onClick={() => {
-                    void audioEngine.unlock();
-                    audioEngine.playFlipperClick();
-                    setSelectedRelicId(relicId);
-                  }}
-                  className={`flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-all ${
-                    selected
-                      ? 'cabinet-panel-gold ring-2 ring-[#ffbe55]/75'
-                      : 'cabinet-panel opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#d4a85c]/45 bg-[#160e1f]">
-                    <RelicIcon iconKey={relic.icon} size={20} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11.5px] font-black leading-tight text-[#fff5e4]">
-                        {relic.name}
-                      </span>
-                      <span
-                        className={`rounded-full px-1.5 py-[1px] text-[9.5px] font-extrabold ${
-                          relic.rarity === 'rare'
-                            ? 'bg-[#b58cff]/28 text-[#e5d4ff]'
-                            : 'bg-[#5bd1a4]/22 text-[#9ff0d1]'
-                        }`}
-                      >
-                        {relic.rarity === 'rare' ? '稀有' : '普通'}
-                      </span>
-                      {selected && (
-                        <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-[10.5px] font-extrabold text-[#7fe6bf]">
-                          <GameIcon name="check" size={11} />
-                          <span>已选</span>
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-[10.5px] font-semibold leading-snug text-[#e8d8be]/85">
-                      {relic.description}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </section>
+        {/* Part 1: 3-Choice Relic Picker (3-column row + detail panel) */}
+        {showRestChoices && (
+          <RewardRelicPicker
+            relicChoices={reward.relicChoices}
+            selectedRelicId={selectedRelicId}
+            rerollsLeft={rerollsLeft}
+            onSelectRelic={setSelectedRelicId}
+            onRerollRelics={onRerollRelics}
+          />
         )}
 
         {/* Part 2: Camp Supply 3-Choice */}
@@ -417,7 +336,7 @@ export function RewardModal({
           <section className="flex flex-col gap-1.5 pb-0.5">
             <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
               <h3 className="inline-flex items-center gap-1 text-[11.5px] font-extrabold text-[#7fe6bf]">
-                <GameIcon name="campfire" size={13} />
+                <GameIcon name="campfire" size={14} />
                 <span>② {reward.isTableBoss ? '跨台营地整备三选一' : '营地补给三选一'}</span>
               </h3>
               <HeartBar hp={run.hp} maxHp={run.maxHp} compact />
@@ -440,7 +359,7 @@ export function RewardModal({
                 }`}
               >
                 <div className="flex justify-center">
-                  <GameIcon name="marshmallow" size={18} />
+                  <GameIcon name="marshmallow" size={24} />
                 </div>
                 <div className="mt-1 truncate text-[10.5px] font-extrabold leading-tight">
                   烤棉花糖 {healPctLabel}%
@@ -461,7 +380,7 @@ export function RewardModal({
                 }`}
               >
                 <div className="flex justify-center">
-                  <GameIcon name="egg" size={18} />
+                  <GameIcon name="egg" size={24} />
                 </div>
                 <div className="mt-1 truncate text-[10.5px] font-extrabold leading-tight">
                   营地孵蛋
@@ -483,7 +402,7 @@ export function RewardModal({
                 }`}
               >
                 <div className="flex justify-center">
-                  <GameIcon name="bolt" size={18} />
+                  <GameIcon name="bolt" size={24} />
                 </div>
                 <div className="mt-1 truncate text-[10.5px] font-extrabold leading-tight">
                   强化技能 +1

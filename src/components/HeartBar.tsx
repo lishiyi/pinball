@@ -76,54 +76,74 @@ export function HeartBar({
               <>
                 <path
                   d={FULL_HEART_PATH}
-                  fill="#ff5c77"
-                  stroke="#3a192b"
+                  fill="#ff5475"
+                  stroke="#2a1122"
                   strokeWidth="1.15"
                   strokeLinejoin="round"
                 />
-                <ellipse
-                  cx="4.5"
-                  cy="4.7"
-                  rx="1.35"
-                  ry="0.85"
-                  transform="rotate(-28 4.5 4.7)"
-                  fill="rgba(255, 255, 255, 0.7)"
+                <path
+                  d="M3.8 9.2C5.4 11.6 7.6 13.4 8 13.7C8.4 13.4 12.4 10.6 13.4 7C12 10 8.5 12 6.8 11.7C5.4 11.4 4.4 10.2 3.8 9.2Z"
+                  fill="#c22346"
+                  opacity="0.58"
                 />
+                <ellipse
+                  cx="4.7"
+                  cy="4.7"
+                  rx="1.45"
+                  ry="0.88"
+                  transform="rotate(-28 4.7 4.7)"
+                  fill="rgba(255, 255, 255, 0.84)"
+                />
+                <circle cx="3.5" cy="6.6" r="0.55" fill="rgba(255, 224, 234, 0.8)" />
               </>
             ) : fill === 1 ? (
               <>
                 <path
                   d={FULL_HEART_PATH}
-                  fill="rgba(28, 16, 38, 0.72)"
-                  stroke="rgba(255, 248, 236, 0.35)"
+                  fill="rgba(26, 14, 36, 0.76)"
+                  stroke="rgba(255, 244, 224, 0.34)"
                   strokeWidth="1.1"
                   strokeLinejoin="round"
                 />
-                <path d={LEFT_HALF_HEART_PATH} fill="#ff5c77" />
+                <path d={LEFT_HALF_HEART_PATH} fill="#ff5475" />
+                <path
+                  d="M3.8 9.2C5.4 11.6 7.4 13.2 8 13.6V11.8C6.4 11.8 4.8 10.6 3.8 9.2Z"
+                  fill="#c22346"
+                  opacity="0.55"
+                />
                 <ellipse
-                  cx="4.5"
+                  cx="4.7"
                   cy="4.7"
-                  rx="1.25"
-                  ry="0.8"
-                  transform="rotate(-28 4.5 4.7)"
-                  fill="rgba(255, 255, 255, 0.65)"
+                  rx="1.35"
+                  ry="0.82"
+                  transform="rotate(-28 4.7 4.7)"
+                  fill="rgba(255, 255, 255, 0.78)"
                 />
                 <path
                   d={FULL_HEART_PATH}
                   fill="none"
-                  stroke="#3a192b"
+                  stroke="#2a1122"
                   strokeWidth="1.15"
                   strokeLinejoin="round"
                 />
               </>
             ) : (
-              <path
-                d={FULL_HEART_PATH}
-                fill="rgba(28, 16, 38, 0.58)"
-                stroke="rgba(255, 248, 236, 0.32)"
-                strokeWidth="1.1"
-                strokeLinejoin="round"
-              />
+              <>
+                <path
+                  d={FULL_HEART_PATH}
+                  fill="rgba(24, 13, 34, 0.64)"
+                  stroke="rgba(255, 244, 224, 0.32)"
+                  strokeWidth="1.1"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M3.8 4.6C4.4 3.8 5.2 3.4 6 3.5"
+                  stroke="rgba(255, 244, 224, 0.22)"
+                  strokeWidth="0.9"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </>
             )}
           </svg>
         ))}
@@ -133,10 +153,18 @@ export function HeartBar({
           <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
             <path
               d={FULL_HEART_PATH}
-              fill="#ff5c77"
-              stroke="#3a192b"
+              fill="#ff5475"
+              stroke="#2a1122"
               strokeWidth="1.2"
               strokeLinejoin="round"
+            />
+            <ellipse
+              cx="4.7"
+              cy="4.7"
+              rx="1.35"
+              ry="0.8"
+              transform="rotate(-28 4.7 4.7)"
+              fill="rgba(255, 255, 255, 0.8)"
             />
           </svg>
           <span>
