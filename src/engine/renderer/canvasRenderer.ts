@@ -800,6 +800,7 @@ export function renderPinballFrame(
       sim.elapsedSeconds,
       sim.tableNumber,
       glowCache,
+      Boolean(sim.belfryBoss?.p3AltarOvercharged),
     );
   }
   if (sim.captureRing) {

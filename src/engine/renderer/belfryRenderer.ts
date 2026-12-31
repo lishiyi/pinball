@@ -7,7 +7,13 @@ import {
   type EyeExpressionState,
 } from './miniaturePrimitives';
 import { drawAdditiveGlow, type OffscreenGlowCache } from './offscreenCache';
-import { hexToRgba, type TableArtTheme } from './playfieldInserts';
+import {
+  drawMetalRivet,
+  drawPrismLensTexture,
+  drawSolidProgressArc,
+  hexToRgba,
+  type TableArtTheme,
+} from './playfieldInserts';
 
 const INK = '#181424';
 
@@ -438,7 +444,7 @@ export function renderBelfryArenaMorph(
   }
 
   if (phase === 2) {
-    // Phase II: Dark-moon purple-gold halo + Dual Interlocked Rotating Shadow Gears (pure visual)
+    // Phase II: Dark-moon purple-gold halo + Dual Interlocked Sculpted Shadow Gears
     const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 5.2);
     drawAdditiveGlow(ctx, glowCache, cx, cy, '#a879e6', pendulum.radius * 1.55, 0.2 + pulse * 0.08);
 
@@ -450,63 +456,178 @@ export function renderBelfryArenaMorph(
 
     for (let i = 0; i < gears.length; i += 1) {
       const g = gears[i]!;
-      const ang = g.dir * gearAngle + (i === 1 ? Math.PI / 12 : 0);
-      drawAdditiveGlow(
-        ctx,
-        glowCache,
-        g.x,
-        g.y,
-        i === 0 ? '#a879e6' : '#d6b26e',
-        g.radius * 1.25,
-        0.16 + pulse * 0.06,
-      );
-      drawClockworkGearShape(
-        ctx,
-        g.x,
-        g.y,
-        g.radius,
-        12,
-        ang,
-        i === 0 ? 'rgba(186, 144, 248, 0.44)' : 'rgba(226, 192, 124, 0.44)',
-        'rgba(32, 24, 52, 0.28)',
-        1.5,
-      );
+      const isLeft = i === 0;
+      const ang = g.dir * gearAngle + (isLeft ? 0 : Math.PI / 12);
+      const primaryCol = isLeft ? '#a879e6' : '#d6b26e';
+      const rimHi = isLeft ? 'rgba(218, 188, 255, 0.62)' : 'rgba(255, 232, 168, 0.62)';
+      const rimMid = isLeft ? 'rgba(132, 92, 198, 0.34)' : 'rgba(176, 134, 66, 0.34)';
+      const rimDark = isLeft ? 'rgba(28, 18, 48, 0.58)' : 'rgba(38, 26, 16, 0.58)';
 
-      // Subtle directional swirl chevrons showing tangential deflection direction
+      drawAdditiveGlow(ctx, glowCache, g.x, g.y, primaryCol, g.radius * 1.25, 0.14 + pulse * 0.06);
+
       ctx.save();
       ctx.translate(g.x, g.y);
-      ctx.rotate(ang * 1.2);
-      for (let k = 0; k < 3; k += 1) {
-        const ca = (k * Math.PI * 2) / 3;
-        const r = g.radius * 0.52;
+
+      // Subtle grounded rim shadow beneath rotating shadow-gear
+      ctx.beginPath();
+      ctx.arc(1.5, 2.2, g.radius * 0.96, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(ang);
+
+      // 1. Sculpted 12-tooth chamfered metallic-translucent outer gear ring (hollow center via evenodd)
+      const teeth = 12;
+      const outerR = g.radius;
+      const rootR = g.radius * 0.84;
+      const innerRimR = g.radius * 0.66;
+      const hubOuterR = g.radius * 0.28;
+      ctx.beginPath();
+      for (let t = 0; t < teeth; t += 1) {
+        const a0 = (t / teeth) * Math.PI * 2;
+        const a1 = ((t + 0.22) / teeth) * Math.PI * 2;
+        const a2 = ((t + 0.52) / teeth) * Math.PI * 2;
+        const a3 = ((t + 0.74) / teeth) * Math.PI * 2;
+        const x0 = Math.cos(a0) * rootR;
+        const y0 = Math.sin(a0) * rootR;
+        if (t === 0) ctx.moveTo(x0, y0);
+        else ctx.lineTo(x0, y0);
+        ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+        ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+        ctx.lineTo(Math.cos(a3) * rootR, Math.sin(a3) * rootR);
+      }
+      ctx.closePath();
+      ctx.moveTo(innerRimR, 0);
+      ctx.arc(0, 0, innerRimR, 0, Math.PI * 2, true);
+
+      const gearGrad = ctx.createRadialGradient(
+        -g.radius * 0.25,
+        -g.radius * 0.25,
+        innerRimR * 0.7,
+        0,
+        0,
+        outerR,
+      );
+      gearGrad.addColorStop(0, rimHi);
+      gearGrad.addColorStop(0.55, rimMid);
+      gearGrad.addColorStop(1, rimDark);
+      ctx.fillStyle = gearGrad;
+      ctx.fill('evenodd');
+      ctx.strokeStyle = rimHi;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+
+      // Recessed inner race track line along toothed ring
+      ctx.beginPath();
+      ctx.arc(0, 0, g.radius * 0.75, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(primaryCol, 0.32);
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      // 2. Six tapered gothic filigree spokes (sculpted width + specular spine + junction rivet)
+      const spokes = 6;
+      for (let s = 0; s < spokes; s += 1) {
+        const sa = (s / spokes) * Math.PI * 2;
         ctx.save();
-        ctx.rotate(ca);
-        ctx.translate(r, 0);
-        ctx.rotate(g.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+        ctx.rotate(sa);
         ctx.beginPath();
-        ctx.moveTo(4.2, 0);
-        ctx.lineTo(-2.5, -3.2);
-        ctx.lineTo(-0.8, 0);
-        ctx.lineTo(-2.5, 3.2);
+        ctx.moveTo(hubOuterR - 1, -2.5);
+        ctx.quadraticCurveTo((hubOuterR + innerRimR) * 0.5, -1.1, innerRimR + 1, -3.0);
+        ctx.lineTo(innerRimR + 1, 3.0);
+        ctx.quadraticCurveTo((hubOuterR + innerRimR) * 0.5, 1.1, hubOuterR - 1, 2.5);
         ctx.closePath();
-        ctx.fillStyle = i === 0 ? 'rgba(216, 180, 255, 0.56)' : 'rgba(255, 224, 150, 0.56)';
+        ctx.fillStyle = rimMid;
+        ctx.fill();
+        ctx.strokeStyle = hexToRgba(primaryCol, 0.48);
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+
+        // Subtle metallic ridge down spoke center
+        ctx.beginPath();
+        ctx.moveTo(hubOuterR + 1, 0);
+        ctx.lineTo(innerRimR - 1, 0);
+        ctx.strokeStyle = hexToRgba(isLeft ? '#ead6ff' : '#fff0c4', 0.38);
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+
+        // Rim-spoke junction micro-rivet
+        ctx.beginPath();
+        ctx.arc(g.radius * 0.75, 0, 1.35, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(isLeft ? '#e4ccff' : '#ffebb2', 0.65);
         ctx.fill();
         ctx.restore();
       }
+
+      // 3. Sculpted metallic center hub bushing
+      ctx.beginPath();
+      ctx.arc(0, 0, hubOuterR, 0, Math.PI * 2);
+      ctx.fillStyle = rimDark;
+      ctx.fill();
+      ctx.strokeStyle = rimHi;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, hubOuterR * 0.52, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(10, 8, 18, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(primaryCol, 0.52);
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.restore();
+
+      // 4. Sleek curved directional slipstream arcs showing tangential deflection direction
+      const swirlR = g.radius * 0.49;
+      ctx.save();
+      ctx.rotate(ang * 1.15);
+      ctx.lineCap = 'round';
+      for (let k = 0; k < 3; k += 1) {
+        const baseA = (k * Math.PI * 2) / 3;
+        const arcSpan = 0.56;
+        const startA = g.dir > 0 ? baseA - arcSpan : baseA;
+        const endA = g.dir > 0 ? baseA : baseA + arcSpan;
+        ctx.beginPath();
+        ctx.arc(0, 0, swirlR, startA, endA);
+        ctx.strokeStyle = hexToRgba(isLeft ? '#d8b4ff' : '#ffe49e', 0.36 + pulse * 0.14);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Sleek tapered dart tip pointing in rotation direction
+        const tipA = g.dir > 0 ? endA + 0.04 : startA - 0.04;
+        ctx.save();
+        ctx.rotate(tipA);
+        ctx.translate(swirlR, 0);
+        ctx.rotate(g.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(4.2, 0);
+        ctx.lineTo(-1.8, -2.3);
+        ctx.lineTo(-0.5, 0);
+        ctx.lineTo(-1.8, 2.3);
+        ctx.closePath();
+        ctx.fillStyle = hexToRgba(isLeft ? '#ead8ff' : '#fff0c2', 0.68);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
       ctx.restore();
     }
     return;
   }
 
-  // Phase III: Crimson blood-moon eclipse halo + metallic swinging Phantom Pendulum
+  // Phase III: Crimson blood-moon eclipse halo + Cathedral Blood-Moon Scythe Pendulum
   const phaseAngle = belfry ? belfry.pendulumPhase : elapsedSeconds * 2.15;
   const deflecting = Boolean(belfry?.pendulumDeflectActive);
   const swingAngle = Math.sin(phaseAngle) * 0.68;
+  const swingVelSign = Math.cos(phaseAngle) >= 0 ? 1 : -1;
   const pivotX = cx;
   const pivotY = cy - pendulum.radius * 0.68;
   const rodLen = pendulum.radius * 1.12;
   const bobX = pivotX + Math.sin(swingAngle) * rodLen;
   const bobY = pivotY + Math.cos(swingAngle) * rodLen;
+  const bobArcAngle = Math.PI * 0.5 - swingAngle;
 
   const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (deflecting ? 10.5 : 4.2));
   drawAdditiveGlow(
@@ -520,100 +641,305 @@ export function renderBelfryArenaMorph(
   );
 
   ctx.save();
-  // Blood-moon outer ring
+  // 1. Subtle engraved blood-moon outer astrolabe ring
   ctx.beginPath();
   ctx.arc(cx, cy, pendulum.radius, 0, Math.PI * 2);
-  ctx.strokeStyle = deflecting ? 'rgba(255, 92, 114, 0.45)' : 'rgba(214, 86, 112, 0.28)';
-  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = deflecting ? 'rgba(255, 92, 114, 0.36)' : 'rgba(214, 86, 112, 0.22)';
+  ctx.lineWidth = 1.4;
   ctx.stroke();
 
-  // Calibrated lower swing scale arc
+  // 2. Recessed dark astrolabe swing track groove + gilded guide rail
+  const trackStart = Math.PI * 0.5 - 0.8;
+  const trackEnd = Math.PI * 0.5 + 0.8;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(pivotX, pivotY, rodLen, Math.PI * 0.5 - 0.78, Math.PI * 0.5 + 0.78);
-  ctx.strokeStyle = deflecting ? 'rgba(255, 200, 120, 0.62)' : 'rgba(200, 120, 138, 0.42)';
-  ctx.lineWidth = 2.0;
+  ctx.arc(pivotX, pivotY, rodLen, trackStart, trackEnd);
+  ctx.strokeStyle = 'rgba(10, 6, 14, 0.62)';
+  ctx.lineWidth = 5.2;
   ctx.stroke();
 
-  for (let i = -3; i <= 3; i += 1) {
-    const a = Math.PI * 0.5 + i * 0.24;
-    const r0 = rodLen - (i === 0 ? 6 : 3.5);
-    const r1 = rodLen + (i === 0 ? 5 : 3);
+  ctx.beginPath();
+  ctx.arc(pivotX + 0.6, pivotY + 0.8, rodLen, trackStart, trackEnd);
+  ctx.strokeStyle = 'rgba(255, 224, 168, 0.2)';
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, rodLen, trackStart, trackEnd);
+  ctx.strokeStyle = deflecting ? 'rgba(255, 206, 128, 0.58)' : 'rgba(196, 122, 138, 0.42)';
+  ctx.lineWidth = 1.55;
+  ctx.stroke();
+
+  // Dynamic motion-wake energy ribbon trailing behind the swinging scythe
+  const wakeSpan = deflecting ? 0.32 : 0.22;
+  const wakeStart = swingVelSign > 0 ? bobArcAngle : bobArcAngle - wakeSpan;
+  const wakeEnd = swingVelSign > 0 ? bobArcAngle + wakeSpan : bobArcAngle;
+  const clampedWakeStart = Math.max(trackStart, Math.min(trackEnd, wakeStart));
+  const clampedWakeEnd = Math.max(trackStart, Math.min(trackEnd, wakeEnd));
+  if (clampedWakeEnd - clampedWakeStart > 0.02) {
     ctx.beginPath();
-    ctx.moveTo(pivotX + Math.cos(a) * r0, pivotY + Math.sin(a) * r0);
-    ctx.lineTo(pivotX + Math.cos(a) * r1, pivotY + Math.sin(a) * r1);
-    ctx.strokeStyle = i === 0 ? 'rgba(255, 212, 128, 0.8)' : 'rgba(214, 132, 148, 0.48)';
-    ctx.lineWidth = i === 0 ? 1.8 : 1.1;
+    ctx.arc(pivotX, pivotY, rodLen, clampedWakeStart, clampedWakeEnd);
+    ctx.strokeStyle = deflecting ? 'rgba(255, 198, 118, 0.46)' : 'rgba(255, 77, 99, 0.34)';
+    ctx.lineWidth = 3.2;
     ctx.stroke();
   }
 
-  // Pivot crown hub
-  ctx.beginPath();
-  ctx.arc(pivotX, pivotY, 4.6, 0, Math.PI * 2);
-  ctx.fillStyle = '#3c1e2e';
-  ctx.fill();
-  ctx.strokeStyle = '#ffd87a';
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
+  // Calibrated astrolabe degree pips (gilded diamonds at center & extremes, fine ticks between)
+  for (let i = -3; i <= 3; i += 1) {
+    const a = Math.PI * 0.5 + i * 0.24;
+    const isMajor = i === 0 || Math.abs(i) === 3;
+    if (isMajor) {
+      const mx = pivotX + Math.cos(a) * rodLen;
+      const my = pivotY + Math.sin(a) * rodLen;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(a);
+      const sz = i === 0 ? 3.4 : 2.3;
+      ctx.beginPath();
+      ctx.moveTo(sz, 0);
+      ctx.lineTo(0, -sz * 0.72);
+      ctx.lineTo(-sz, 0);
+      ctx.lineTo(0, sz * 0.72);
+      ctx.closePath();
+      ctx.fillStyle = i === 0 ? '#ffd87a' : 'rgba(232, 184, 140, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      const r0 = rodLen - 3.0;
+      const r1 = rodLen + 3.0;
+      ctx.beginPath();
+      ctx.moveTo(pivotX + Math.cos(a) * r0, pivotY + Math.sin(a) * r0);
+      ctx.lineTo(pivotX + Math.cos(a) * r1, pivotY + Math.sin(a) * r1);
+      ctx.strokeStyle = 'rgba(220, 152, 164, 0.52)';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+    }
+  }
 
-  // Metallic pendulum rod
+  // 3. Grounded cast shadow offset (+3, +5) under the hovering pendulum rod, scythe & bob
+  const bladeSpan = deflecting ? 27 : 22;
+  ctx.save();
+  ctx.translate(3.0, 5.0);
   ctx.beginPath();
   ctx.moveTo(pivotX, pivotY);
   ctx.lineTo(bobX, bobY);
-  ctx.strokeStyle = '#241422';
-  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.lineWidth = 4.6;
   ctx.stroke();
-  ctx.strokeStyle = '#d4a6b4';
-  ctx.lineWidth = 1.8;
+  ctx.save();
+  ctx.translate(bobX, bobY);
+  ctx.rotate(-swingAngle);
+  ctx.beginPath();
+  ctx.moveTo(-bladeSpan, -3.5);
+  ctx.quadraticCurveTo(0, 13.5, bladeSpan, -3.5);
+  ctx.quadraticCurveTo(0, 3.8, -bladeSpan, -3.5);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 0, 10.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+
+  // 4. Sculpted fluted gothic pendulum lance shaft + decorative mid-collar ring
+  ctx.save();
+  ctx.translate(pivotX, pivotY);
+  ctx.rotate(-swingAngle);
+
+  // Tapered metallic shaft body
+  const rodGrad = ctx.createLinearGradient(-2.6, 0, 2.6, 0);
+  rodGrad.addColorStop(0, '#f4dce0');
+  rodGrad.addColorStop(0.45, '#9e7a86');
+  rodGrad.addColorStop(1, '#2a1622');
+  ctx.beginPath();
+  ctx.moveTo(-2.4, 3);
+  ctx.lineTo(-1.35, rodLen * 0.48);
+  ctx.lineTo(-2.2, rodLen - 8);
+  ctx.lineTo(2.2, rodLen - 8);
+  ctx.lineTo(1.35, rodLen * 0.48);
+  ctx.lineTo(2.4, 3);
+  ctx.closePath();
+  ctx.fillStyle = rodGrad;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.0;
   ctx.stroke();
 
-  // Crimson-gold weighted Midnight Scythe Pendulum blade & bob
+  // Left-edge specular metallic glint down shaft
+  ctx.beginPath();
+  ctx.moveTo(-1.0, 6);
+  ctx.lineTo(-0.55, rodLen - 11);
+  ctx.strokeStyle = 'rgba(255, 244, 232, 0.65)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // Decorative antique-gold mid-shaft collar ring
+  const collarY = rodLen * 0.48;
+  ctx.beginPath();
+  ctx.roundRect(-3.4, collarY - 2.4, 6.8, 4.8, 1.8);
+  ctx.fillStyle = '#c89b52';
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-2.2, collarY - 1.1);
+  ctx.lineTo(2.2, collarY - 1.1);
+  ctx.strokeStyle = '#fff0c4';
+  ctx.lineWidth = 0.75;
+  ctx.stroke();
+  ctx.restore();
+
+  // 5. Ornate rose-pinion pivot crown medallion at (pivotX, pivotY)
+  ctx.save();
+  ctx.translate(pivotX, pivotY);
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.4, 0, Math.PI * 2);
+  const pivotGrad = ctx.createLinearGradient(-6, -6, 6, 6);
+  pivotGrad.addColorStop(0, '#f4dca2');
+  pivotGrad.addColorStop(0.5, '#966d36');
+  pivotGrad.addColorStop(1, '#26141a');
+  ctx.fillStyle = pivotGrad;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.15;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 5.2, Math.PI * 0.92, Math.PI * 1.62);
+  ctx.strokeStyle = 'rgba(255, 248, 224, 0.78)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  // Ruby center jewel in pivot crown
+  const pivGemGrad = ctx.createRadialGradient(-1, -1, 0.3, 0, 0, 2.8);
+  pivGemGrad.addColorStop(0, '#fff2d8');
+  pivGemGrad.addColorStop(0.45, '#ff4d63');
+  pivGemGrad.addColorStop(1, '#4a0c1e');
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+  ctx.fillStyle = pivGemGrad;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+  ctx.restore();
+
+  // 6. Forged Twin-Crescent Midnight Scythe Blade & Blood-Moon Medallion Bob
   drawAdditiveGlow(
     ctx,
     glowCache,
     bobX,
     bobY,
     deflecting ? '#ffd87a' : '#ff4d63',
-    deflecting ? 30 : 24,
-    deflecting ? 0.42 : 0.24,
+    deflecting ? 34 : 26,
+    deflecting ? 0.44 : 0.25,
   );
   ctx.save();
   ctx.translate(bobX, bobY);
   ctx.rotate(-swingAngle);
-  // Twin curved crescent scythe blades spanning across the bob
-  const bladeSpan = deflecting ? 24 : 18;
+
+  // Forged crescent scythe body (two-tone crimson-steel with gilded cutting bevel)
+  const bladeGrad = ctx.createLinearGradient(0, -4, 0, 12);
+  bladeGrad.addColorStop(0, deflecting ? '#ffd87a' : '#c4425c');
+  bladeGrad.addColorStop(0.48, deflecting ? '#d93856' : '#6e162e');
+  bladeGrad.addColorStop(1, '#260814');
   ctx.beginPath();
-  ctx.moveTo(-bladeSpan, -2);
-  ctx.quadraticCurveTo(0, 12, bladeSpan, -2);
-  ctx.quadraticCurveTo(0, 5.5, -bladeSpan, -2);
+  ctx.moveTo(-bladeSpan, -4.2);
+  ctx.quadraticCurveTo(0, 14.2, bladeSpan, -4.2);
+  ctx.quadraticCurveTo(0, 3.8, -bladeSpan, -4.2);
   ctx.closePath();
-  ctx.fillStyle = deflecting ? '#ff5c72' : '#9c2440';
+  ctx.fillStyle = bladeGrad;
   ctx.fill();
-  ctx.strokeStyle = deflecting ? '#fff2c2' : '#ffd87a';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  // Razor-honed outer metallic cutting bevel along the sweeping lower curve
+  ctx.beginPath();
+  ctx.moveTo(-bladeSpan + 1.4, -3.2);
+  ctx.quadraticCurveTo(0, 12.6, bladeSpan - 1.4, -3.2);
+  ctx.strokeStyle = deflecting ? '#fff6d6' : '#ffd898';
+  ctx.lineWidth = 1.35;
+  ctx.stroke();
+
+  // Engraved dark fuller groove inside scythe wing
+  ctx.beginPath();
+  ctx.moveTo(-bladeSpan * 0.72, -0.8);
+  ctx.quadraticCurveTo(0, 7.6, bladeSpan * 0.72, -0.8);
+  ctx.strokeStyle = 'rgba(20, 6, 14, 0.58)';
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+
+  // Sculpted antique-gold & obsidian outer medallion bezel
+  const bezelGrad = ctx.createLinearGradient(-10, -10, 10, 10);
+  bezelGrad.addColorStop(0, '#fff0c2');
+  bezelGrad.addColorStop(0.45, '#c4944a');
+  bezelGrad.addColorStop(1, '#361c1c');
+  ctx.beginPath();
+  ctx.arc(0, 0, 10.2, 0, Math.PI * 2);
+  ctx.fillStyle = bezelGrad;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.35;
+  ctx.stroke();
+
+  // 4 micro-claws gripping the blood-moon ruby dome
+  for (let c = 0; c < 4; c += 1) {
+    ctx.save();
+    ctx.rotate((c * Math.PI) / 2);
+    ctx.beginPath();
+    ctx.moveTo(10.6, -1.6);
+    ctx.lineTo(7.2, -0.8);
+    ctx.lineTo(7.2, 0.8);
+    ctx.lineTo(10.6, 1.6);
+    ctx.closePath();
+    ctx.fillStyle = '#f0d494';
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.65;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Faceted Blood-Moon Ruby Core Dome (lit from top-left 35 deg)
+  const bobGrad = ctx.createRadialGradient(-2.6, -2.8, 0.9, 0, 0, 8.2);
+  bobGrad.addColorStop(0, '#fff8e2');
+  bobGrad.addColorStop(0.32, deflecting ? '#ffd87a' : '#ff667e');
+  bobGrad.addColorStop(0.7, '#b01638');
+  bobGrad.addColorStop(1, '#340614');
+  ctx.beginPath();
+  ctx.arc(0, 0, 7.8, 0, Math.PI * 2);
+  ctx.fillStyle = bobGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(24, 10, 18, 0.8)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  // Engraved golden astrolabe inner reticle & top-left crystal highlight crescent
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.3, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 224, 160, 0.56)';
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.2, Math.PI * 0.96, Math.PI * 1.54);
+  ctx.strokeStyle = 'rgba(255, 255, 245, 0.82)';
+  ctx.lineWidth = 1.25;
   ctx.stroke();
   ctx.restore();
 
-  const bobGrad = ctx.createRadialGradient(bobX - 2.5, bobY - 2.5, 1.2, bobX, bobY, 10);
-  bobGrad.addColorStop(0, '#fff2cf');
-  bobGrad.addColorStop(0.45, deflecting ? '#ffd87a' : '#ff4d63');
-  bobGrad.addColorStop(1, '#4a1222');
-  ctx.beginPath();
-  ctx.arc(bobX, bobY, 9.6, 0, Math.PI * 2);
-  ctx.fillStyle = bobGrad;
-  ctx.fill();
-  ctx.strokeStyle = '#181424';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(bobX, bobY, 4.4, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 224, 168, 0.78)';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
   ctx.restore();
 }
 
 /**
- * Renders Phase 3's open Weakpoint Breach sensor behind Boss at (166, 722) with solid rotating arrows
+ * Renders Phase 3's open Weakpoint Breach sensor behind Boss at (166, 722)
+ * as a gilded gothic clock-core dimensional rift with sculpted compass pointers
  * (strictly zero setLineDash / zero shadowBlur).
  */
 export function renderBelfryWeakpointBreach(
@@ -626,51 +952,97 @@ export function renderBelfryWeakpointBreach(
   const { x, y } = belfry.weakpointPos;
   const r = belfry.weakpointRadius;
   const frac = Math.max(0, Math.min(1, belfry.weakpointTimer / belfry.weakpointMaxDuration));
-  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 13);
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * 11);
 
-  drawAdditiveGlow(ctx, glowCache, x, y, '#ffd87a', r * 2.5, 0.36 + pulse * 0.22);
-  drawAdditiveGlow(ctx, glowCache, x, y, '#ff4d63', r * 1.9, 0.32);
+  drawAdditiveGlow(ctx, glowCache, x, y, '#ffd87a', r * 2.6, 0.34 + pulse * 0.2);
+  drawAdditiveGlow(ctx, glowCache, x, y, '#ff4d63', r * 1.95, 0.28);
 
   ctx.save();
   ctx.translate(x, y);
 
-  const coreG = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 0.92);
-  coreG.addColorStop(0, '#fff9e0');
-  coreG.addColorStop(0.5, '#ffd87a');
-  coreG.addColorStop(1, 'rgba(224, 48, 86, 0.78)');
+  // 1. Fractured obsidian-gold rift bezel housing
   ctx.beginPath();
-  ctx.arc(0, 0, r * (0.72 + pulse * 0.08), 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(18, 6, 14, 0.82)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 216, 122, 0.65)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // 2. Radiant gilded-crimson prism lens core
+  const coreR = r * (0.74 + pulse * 0.05);
+  const coreG = ctx.createRadialGradient(-coreR * 0.2, -coreR * 0.2, 1.2, 0, 0, coreR);
+  coreG.addColorStop(0, '#fffdf2');
+  coreG.addColorStop(0.42, '#ffd87a');
+  coreG.addColorStop(0.82, '#e84464');
+  coreG.addColorStop(1, 'rgba(92, 12, 34, 0.88)');
+  ctx.beginPath();
+  ctx.arc(0, 0, coreR, 0, Math.PI * 2);
   ctx.fillStyle = coreG;
   ctx.fill();
-  ctx.strokeStyle = '#fff5d6';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
 
-  // Remaining time arc
+  ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-  ctx.strokeStyle = '#ffd87a';
-  ctx.lineWidth = 2.6;
-  ctx.stroke();
+  ctx.arc(0, 0, Math.max(2, coreR - 0.8), 0, Math.PI * 2);
+  ctx.clip();
+  ctx.rotate(-elapsedSeconds * 1.6);
+  drawPrismLensTexture(ctx, coreR, '#ffd87a', 0.68 + pulse * 0.24, 8);
+  ctx.restore();
 
-  // 4 solid rotating inward chevron arrows
-  const rot = elapsedSeconds * 3.8;
+  // Counter-rotating delicate engraved astrolabe notches around core
+  ctx.save();
+  ctx.rotate(-elapsedSeconds * 1.4);
+  ctx.strokeStyle = 'rgba(255, 240, 192, 0.72)';
+  ctx.lineWidth = 0.95;
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    const r0 = r * 0.76;
+    const r1 = r * (i % 2 === 0 ? 0.96 : 0.88);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Beveled countdown progress bezel
+  drawSolidProgressArc(ctx, 0, 0, r + 3.4, frac, '#ffd87a', 2.4, 'rgba(16, 8, 18, 0.78)', 3.8);
+
+  // 4. Four slender sculpted gothic compass-needle pointers pulsing inward
+  const rot = elapsedSeconds * 2.4;
+  const inwardShift = pulse * 2.0;
   for (let i = 0; i < 4; i += 1) {
     const a = rot + (i * Math.PI) / 2;
     ctx.save();
     ctx.rotate(a);
-    const tip = r * 0.56;
-    const tail = r * 1.15;
+    const tip = r * 0.58 - inwardShift;
+    const mid = r * 1.02 - inwardShift * 0.5;
+    const tail = r * 1.24 - inwardShift * 0.5;
+    // Upper light bevel facet
     ctx.beginPath();
     ctx.moveTo(tip, 0);
-    ctx.lineTo(tail, -4.4);
-    ctx.lineTo(tail - 2.6, 0);
-    ctx.lineTo(tail, 4.4);
+    ctx.lineTo(tail, -2.9);
+    ctx.lineTo(mid, 0);
     ctx.closePath();
-    ctx.fillStyle = i % 2 === 0 ? '#fff2c2' : '#ff8ca0';
+    ctx.fillStyle = '#fff5d2';
     ctx.fill();
+    // Lower shaded crimson-gold facet
+    ctx.beginPath();
+    ctx.moveTo(tip, 0);
+    ctx.lineTo(mid, 0);
+    ctx.lineTo(tail, 2.9);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? '#e8a848' : '#ff667e';
+    ctx.fill();
+    // Crisp dark ink outline
+    ctx.beginPath();
+    ctx.moveTo(tip, 0);
+    ctx.lineTo(tail, -2.9);
+    ctx.lineTo(mid, 0);
+    ctx.lineTo(tail, 2.9);
+    ctx.closePath();
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.9;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
     ctx.restore();
   }
@@ -678,7 +1050,7 @@ export function renderBelfryWeakpointBreach(
 }
 
 /**
- * Renders the live rotating 12-tooth clockwork gear halo behind the Table 5 True Boss
+ * Renders the live rotating 12-tooth chamfered gothic clockwork gear halo behind the Table 5 True Boss
  * (shared by both the HD WebP storybook sticker and the procedural sculpture fallback).
  */
 export function renderBelfryBossRearGearHalo(
@@ -690,26 +1062,58 @@ export function renderBelfryBossRearGearHalo(
   const phase: 1 | 2 | 3 = belfryPhase ?? 1;
   const isPhase2 = phase === 2;
   const isPhase3 = phase === 3;
-  const gearSpin = elapsedSeconds * (isPhase3 ? 2.6 : isPhase2 ? 1.7 : 0.75);
+  const gearSpin = elapsedSeconds * (isPhase3 ? 2.2 : isPhase2 ? 1.5 : 0.72);
 
   ctx.save();
   ctx.rotate(gearSpin);
   const teeth = 12;
+  const rIn = r * 0.96;
+  const rOut = r * 1.15;
+
+  // Proper chamfered trapezoidal clockwork gear teeth (matching machined cathedral gears)
   ctx.beginPath();
   for (let i = 0; i < teeth; i += 1) {
     const a0 = (i / teeth) * Math.PI * 2;
-    const a1 = ((i + 0.42) / teeth) * Math.PI * 2;
-    const rIn = r * 0.96;
-    const rOut = r * 1.18;
+    const a1 = ((i + 0.2) / teeth) * Math.PI * 2;
+    const a2 = ((i + 0.54) / teeth) * Math.PI * 2;
+    const a3 = ((i + 0.74) / teeth) * Math.PI * 2;
     if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
     else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
     ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
+    ctx.lineTo(Math.cos(a2) * rOut, Math.sin(a2) * rOut);
+    ctx.lineTo(Math.cos(a3) * rIn, Math.sin(a3) * rIn);
   }
   ctx.closePath();
-  ctx.fillStyle = isPhase3 ? '#4c182a' : isPhase2 ? '#34224f' : '#2b3449';
+
+  const gearGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.4, 0, 0, rOut);
+  if (isPhase3) {
+    gearGrad.addColorStop(0, '#6e2438');
+    gearGrad.addColorStop(0.68, '#421222');
+    gearGrad.addColorStop(1, '#240814');
+  } else if (isPhase2) {
+    gearGrad.addColorStop(0, '#503470');
+    gearGrad.addColorStop(0.68, '#2d1c44');
+    gearGrad.addColorStop(1, '#190f28');
+  } else {
+    gearGrad.addColorStop(0, '#445270');
+    gearGrad.addColorStop(0.68, '#252e42');
+    gearGrad.addColorStop(1, '#151a28');
+  }
+  ctx.fillStyle = gearGrad;
   ctx.fill();
-  ctx.strokeStyle = isPhase3 ? '#ff6b80' : isPhase2 ? '#d6b26e' : '#96b4d8';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = isPhase3 ? '#e88268' : isPhase2 ? '#d6b26e' : '#96b4d8';
+  ctx.lineWidth = 1.35;
+  ctx.stroke();
+
+  // Inner engraved antique trim ring inside the gear rim
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.89, 0, Math.PI * 2);
+  ctx.strokeStyle = isPhase3
+    ? 'rgba(255, 216, 122, 0.42)'
+    : isPhase2
+      ? 'rgba(214, 178, 110, 0.42)'
+      : 'rgba(182, 212, 245, 0.36)';
+  ctx.lineWidth = 0.95;
   ctx.stroke();
   ctx.restore();
 }
@@ -717,8 +1121,8 @@ export function renderBelfryBossRearGearHalo(
 /**
  * Renders live 3-phase foreground emblems over the Table 5 True Boss HD WebP sticker:
  * - Phase 1 (铜钟封印): Silver-blue protective bell-seal shield ring with 4 cardinal clasps
- * - Phase 2 (齿轮暴走): Orbiting antique-gold & amethyst arcane clockwork pips
- * - Phase 3 (午夜破晓): Pulsing crimson blood-moon eclipse corona arcs
+ * - Phase 2 (齿轮暴走): Orbiting sculpted miniature antique-gold & amethyst bevel gears
+ * - Phase 3 (午夜破晓): Refined crimson-gold blood-moon eclipse corona arcs with diamond tips
  */
 export function renderBelfryBossFrontPhaseOverlay(
   ctx: CanvasRenderingContext2D,
@@ -733,51 +1137,74 @@ export function renderBelfryBossFrontPhaseOverlay(
     ctx.beginPath();
     ctx.arc(0, 0, r * 1.04, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(176, 218, 255, ${(0.55 + 0.25 * pulse).toFixed(3)})`;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.0;
     ctx.stroke();
     for (let i = 0; i < 4; i += 1) {
       const a = (i * Math.PI) / 2 + elapsedSeconds * 0.4;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * r * 1.04, Math.sin(a) * r * 1.04, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#e0f2ff';
-      ctx.fill();
-      ctx.strokeStyle = '#3a5d8a';
-      ctx.lineWidth = 0.9;
-      ctx.stroke();
+      drawMetalRivet(
+        ctx,
+        Math.cos(a) * r * 1.04,
+        Math.sin(a) * r * 1.04,
+        2.5,
+        '#d6eeff',
+        '#32537d',
+        '#ffffff',
+      );
     }
   } else if (phase === 2) {
-    const pulse = 0.65 + 0.35 * Math.sin(elapsedSeconds * 7.5);
+    const pulse = 0.68 + 0.32 * Math.sin(elapsedSeconds * 7.5);
     for (let i = 0; i < 2; i += 1) {
-      const a = elapsedSeconds * 2.1 + i * Math.PI;
+      const a = elapsedSeconds * 2.0 + i * Math.PI;
       const gx = Math.cos(a) * r * 1.08;
       const gy = Math.sin(a) * r * 1.08;
+      const isGold = i === 0;
       drawClockworkGearShape(
         ctx,
         gx,
         gy,
-        5.8,
+        6.2,
         6,
-        (i === 0 ? 1 : -1) * elapsedSeconds * 3.8,
-        hexToRgba(i === 0 ? '#d6b26e' : '#c58aff', 0.85 * pulse),
-        'rgba(32, 20, 52, 0.72)',
-        1.1,
+        (isGold ? 1 : -1) * elapsedSeconds * 3.6,
+        hexToRgba(isGold ? '#ffebb2' : '#dec2ff', 0.92 * pulse),
+        isGold ? 'rgba(136, 94, 34, 0.88)' : 'rgba(72, 42, 118, 0.88)',
+        1.05,
       );
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = isGold ? '#fff6d6' : '#f2e0ff';
+      ctx.fill();
     }
   } else {
-    const pulse = 0.7 + 0.3 * Math.sin(elapsedSeconds * 13);
+    const pulse = 0.72 + 0.28 * Math.sin(elapsedSeconds * 11);
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i += 1) {
-      const a0 = -elapsedSeconds * 2.4 + (i * Math.PI * 2) / 3;
+      const a0 = -elapsedSeconds * 2.1 + (i * Math.PI * 2) / 3;
+      const arcEnd = a0 + 0.86;
+      // Soft crimson eclipse corona arc
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.06, a0, a0 + 0.92);
-      ctx.strokeStyle = `rgba(255, 92, 114, ${(0.88 * pulse).toFixed(3)})`;
-      ctx.lineWidth = 2.6;
+      ctx.arc(0, 0, r * 1.06, a0, arcEnd);
+      ctx.strokeStyle = `rgba(255, 84, 108, ${(0.68 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
+      // Crisp gilded inner crescent filament
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.06, a0 + 0.16, a0 + 0.76);
-      ctx.strokeStyle = `rgba(255, 224, 150, ${(0.78 * pulse).toFixed(3)})`;
-      ctx.lineWidth = 1.1;
+      ctx.arc(0, 0, r * 1.06, a0 + 0.14, arcEnd - 0.08);
+      ctx.strokeStyle = `rgba(255, 224, 150, ${(0.84 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.0;
       ctx.stroke();
+      // Tiny diamond star node at leading tip of each crescent
+      ctx.save();
+      ctx.rotate(a0);
+      ctx.translate(r * 1.06, 0);
+      ctx.beginPath();
+      ctx.moveTo(2.4, 0);
+      ctx.lineTo(0, -1.6);
+      ctx.lineTo(-2.4, 0);
+      ctx.lineTo(0, 1.6);
+      ctx.closePath();
+      ctx.fillStyle = '#fff3cc';
+      ctx.fill();
+      ctx.restore();
     }
   }
   ctx.restore();

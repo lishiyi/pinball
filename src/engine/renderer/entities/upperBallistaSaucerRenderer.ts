@@ -755,8 +755,20 @@ export function renderUpperSaucerDynamic(
   elapsedSeconds: number,
   tableNumber: TableNumber,
   glowCache: OffscreenGlowCache,
+  overchargedCrimson = false,
 ): void {
-  const pal = getUpperGimmickPalette(tableNumber);
+  const basePal = getUpperGimmickPalette(tableNumber);
+  const pal: UpperGimmickPalette = overchargedCrimson
+    ? {
+        ...basePal,
+        dark: '#2e101c',
+        mid: '#8c3c52',
+        light: '#f5ccd2',
+        rim: '#120810',
+        accent: '#ff4d63',
+        accentBright: '#ffd87a',
+      }
+    : basePal;
   const { pos, outerRadius, scoopRadius, holdSeconds } = def;
   const capturing = state.capturedBallId !== null;
   const holdProgress = capturing
