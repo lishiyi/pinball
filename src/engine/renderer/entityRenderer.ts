@@ -4,7 +4,6 @@ export {
   renderMushroomBumper,
   renderPlunger,
   renderRollover,
-  renderSlingshot,
 } from './entities/coreHardwareRenderer';
 export {
   renderCaptureProjectile,
@@ -37,6 +36,7 @@ export {
   renderRuneGate,
   renderStarWheel,
 } from './entities/mechanicEffectsRenderer';
+export { renderSlingshot } from './entities/slingshotRenderer';
 export {
   renderUpperBallistaDynamic,
   renderUpperBallistaStatic,

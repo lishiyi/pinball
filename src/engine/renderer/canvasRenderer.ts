@@ -566,7 +566,7 @@ export function renderPinballFrame(
           0.12 + smoothedPulse * 0.14,
         );
       }
-      renderSlingshot(ctx, vis, glowCache, sim.tableNumber);
+      renderSlingshot(ctx, vis, glowCache, sim.tableNumber, smoothedPulse);
     } else if (vis.type === 'kickback') {
       renderKickback(
         ctx,
