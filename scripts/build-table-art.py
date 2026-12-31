@@ -484,18 +484,58 @@ def build_contact_sheet(boards: dict[int, Image.Image]) -> None:
 
 
 def build_table5() -> None:
-    raw_path = find_raw_image(5, "single")
-    raw_img = Image.open(raw_path).convert("RGB")
     dx_u, dy_u = PANEL_ALIGN[5]["single"]
-    aligned = cover_resize_aligned(raw_img, OUT_W, HALF_H, dx_u, dy_u)
-    graded, stats = apply_readability_guard(aligned, 5)
-    out_path = OUT_DIR / "table5.webp"
-    quality, size_kb = export_webp_with_budget(graded, out_path, min_kb=T5_MIN_KB, max_kb=T5_MAX_KB)
-    print(
-        f"[table5] {OUT_W}x{HALF_H} q={quality} size={size_kb:.1f}KB meanLuma={stats['mean_luma']} redClamped={stats['red_clamped_pixels']} -> {out_path.relative_to(ROOT)}"
-    )
-    build_table5_qa_sheet(graded)
-    print(f"[table5-qa] saved {TABLE5_QA_PATH}")
+    variants: list[tuple[str, str]] = [
+        ("single", "table5.webp"),
+        ("p2", "table5_p2.webp"),
+        ("p3", "table5_p3.webp"),
+    ]
+    built_boards: list[tuple[str, Image.Image]] = []
+    for suffix, out_name in variants:
+        try:
+            raw_path = find_raw_image(5, suffix)
+        except FileNotFoundError:
+            out_existing = OUT_DIR / out_name
+            if out_existing.exists():
+                built_boards.append((out_name, Image.open(out_existing).convert("RGB")))
+                print(f"[{out_name}] kept existing (no raw_t5_{suffix}.* in {RAW_DIR})")
+            continue
+        raw_img = Image.open(raw_path).convert("RGB")
+        aligned = cover_resize_aligned(raw_img, OUT_W, HALF_H, dx_u, dy_u)
+        graded, stats = apply_readability_guard(aligned, 5)
+        out_path = OUT_DIR / out_name
+        quality, size_kb = export_webp_with_budget(
+            graded, out_path, min_kb=T5_MIN_KB, max_kb=T5_MAX_KB
+        )
+        print(
+            f"[{out_name}] {OUT_W}x{HALF_H} q={quality} size={size_kb:.1f}KB meanLuma={stats['mean_luma']} redClamped={stats['red_clamped_pixels']} -> {out_path.relative_to(ROOT)}"
+        )
+        built_boards.append((out_name, graded))
+        if suffix == "single":
+            build_table5_qa_sheet(graded)
+            print(f"[table5-qa] saved {TABLE5_QA_PATH}")
+
+    if built_boards:
+        thumb_w, thumb_h = 360, 640
+        pad, header_h = 16, 30
+        cols = len(built_boards)
+        sheet = Image.new(
+            "RGB", (pad + cols * (thumb_w + pad), header_h + thumb_h * 2 + pad * 3), (12, 13, 20)
+        )
+        draw = ImageDraw.Draw(sheet)
+        for idx, (label, board) in enumerate(built_boards):
+            x = pad + idx * (thumb_w + pad)
+            draw.text((x + 6, 8), label, fill=(235, 224, 248))
+            sheet.paste(board.resize((thumb_w, thumb_h), Image.Resampling.LANCZOS), (x, header_h))
+            sheet.paste(
+                draw_table5_landmark_overlay(board).resize(
+                    (thumb_w, thumb_h), Image.Resampling.LANCZOS
+                ),
+                (x, header_h + thumb_h + pad),
+            )
+        phases_qa = RAW_DIR / "table5-phases-qa.png"
+        sheet.save(phases_qa, format="PNG", optimize=True)
+        print(f"[table5-phases-qa] saved {phases_qa}")
 
 
 def main() -> None:

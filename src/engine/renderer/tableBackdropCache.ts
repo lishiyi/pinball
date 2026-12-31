@@ -1431,7 +1431,9 @@ export function renderStaticTableBackdrop(
 
   // 1a/1b. Route B hand-painted playfield under-art with readability scrim, or procedural micro-texture fallback
   if (backdropArtImage) {
-    const artCfg = getTableArtConfig(layout.tableNumber);
+    const artPhase: 1 | 2 | 3 | undefined =
+      layout.tableNumber === 5 ? (variant === 2 ? 2 : variant === 3 ? 3 : 1) : undefined;
+    const artCfg = getTableArtConfig(layout.tableNumber, artPhase);
     const artY = layout.singleScreen ? DECK_SPLIT_Y : 0;
     const artH = layout.worldHeight - artY;
     ctx.save();

@@ -333,9 +333,13 @@ export function renderPinballFrame(
   //    clearcoat wear, cabinet frame + 2.5D inner side blades, sculpted divider eaves, wireform rails,
   //    beveled apron, launch lane, and 4-layer 3D walls)
   const belfryPhase = sim.tableNumber === 5 ? (sim.belfryBoss?.phase ?? 1) : 0;
-  // Note: P2/P3 art lookup will be upgraded in PR 3 to per-phase artPath; procedural surfaces render cleanly meanwhile
-  const resolvePhaseArt = (phase: number): CanvasImageSource | null =>
-    sim.tableNumber === 5 && phase > 1 ? null : (backdropArtLookup?.(layout.tableNumber) ?? null);
+  const resolvePhaseArt = (phase: number): CanvasImageSource | null => {
+    if (sim.tableNumber === 5) {
+      const p: 1 | 2 | 3 = phase === 2 ? 2 : phase === 3 ? 3 : 1;
+      return backdropArtLookup?.(5, p) ?? null;
+    }
+    return backdropArtLookup?.(layout.tableNumber) ?? null;
+  };
   const backdropArtImage = resolvePhaseArt(belfryPhase);
 
   // Pre-warm the upcoming phase's offscreen backdrop when Boss HP drops <= 25% so bar-break never hitches
@@ -865,6 +869,12 @@ export function renderPinballFrame(
       !isActiveQueue &&
       !onCameraDeck &&
       (isQueued || enemy.chargeProgress > 0.01);
+    const enemySprite =
+      enemy.creatureId === 'boss_clockwork_lord' && sim.belfryBoss?.phase === 2
+        ? (spriteLookup?.('boss_clockwork_lord_p2') ?? spriteLookup?.(enemy.creatureId))
+        : enemy.creatureId === 'boss_clockwork_lord' && sim.belfryBoss?.phase === 3
+          ? (spriteLookup?.('boss_clockwork_lord_p3') ?? spriteLookup?.(enemy.creatureId))
+          : spriteLookup?.(enemy.creatureId);
     renderEnemy(
       ctx,
       enemy,
@@ -872,7 +882,7 @@ export function renderPinballFrame(
       enemy.id === sim.lockedCaptureTargetId,
       sim.elapsedSeconds,
       glowCache,
-      spriteLookup?.(enemy.creatureId),
+      enemySprite,
       sim.tableNumber,
       isQueuedOffDeck,
       sim.belfryBoss?.phase,
@@ -1098,7 +1108,12 @@ export function renderPinballFrame(
     renderVaultBallSaverBadge(ctx, sim.vaultState, layout.width, sim.elapsedSeconds);
   }
   if (sim.belfryBoss && sim.tableNumber === 5) {
-    const cutsceneBossSprite = spriteLookup?.('boss_clockwork_lord') ?? null;
+    const cutsceneSpriteId =
+      sim.belfryBoss.phaseCutsceneToPhase === 3
+        ? 'boss_clockwork_lord_p3'
+        : 'boss_clockwork_lord_p2';
+    const cutsceneBossSprite =
+      spriteLookup?.(cutsceneSpriteId) ?? spriteLookup?.('boss_clockwork_lord') ?? null;
     renderBelfryCutsceneOverlay(ctx, sim, cutsceneBossSprite, glowCache);
     renderBelfryTopBossBar(ctx, sim, glowCache);
   }

@@ -1035,7 +1035,10 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
     const engine = new AudioEngine();
     expect(() => engine.setBgmContext({ tableNumber: 5, intensity: 'boss' })).not.toThrow();
     expect(engine.getStatus().bgmTheme).toBe('table5');
-    expect(() => engine.playBelfryBellToll()).not.toThrow();
+    expect(() => engine.playBelfryBellToll(2)).not.toThrow();
+    expect(() => engine.playBelfryBellToll(3)).not.toThrow();
+    expect(() => engine.playBelfryFixtureClash(false)).not.toThrow();
+    expect(() => engine.playBelfryFixtureClash(true)).not.toThrow();
     expect(() => engine.playWeakpointBreach()).not.toThrow();
   });
 });

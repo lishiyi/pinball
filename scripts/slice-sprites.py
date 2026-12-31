@@ -80,6 +80,8 @@ TABLE4_SPECS: list[tuple[str, str, str, int, int]] = [
 
 TABLE5_SPECS: list[tuple[str, str, str, int, int]] = [
     ("m5_boss_clockwork_lord", "creatures", "boss_clockwork_lord", 320, 82),
+    ("m5_boss_clockwork_lord_p2", "creatures", "boss_clockwork_lord_p2", 320, 68),
+    ("m5_boss_clockwork_lord_p3", "creatures", "boss_clockwork_lord_p3", 320, 68),
     ("m5_summon_belfry_anchor", "creatures", "summon_belfry_anchor", 256, 80),
     ("m5_summon_belfry_guard", "creatures", "summon_belfry_guard", 256, 80),
     ("m5_summon_clockwork_doll", "creatures", "summon_clockwork_doll", 256, 80),
@@ -90,8 +92,17 @@ TABLE5_SPECS: list[tuple[str, str, str, int, int]] = [
 
 def find_source_file(src_dir: Path, prefix: str) -> Path:
     matches = sorted(
-        p for p in src_dir.iterdir()
-        if p.is_file() and p.stem.startswith(prefix) and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        p
+        for p in src_dir.iterdir()
+        if p.is_file()
+        and (
+            p.stem == prefix
+            or (
+                p.stem.startswith(f"{prefix}_")
+                and p.stem[len(prefix) + 1 : len(prefix) + 2].isdigit()
+            )
+        )
+        and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
     )
     if not matches:
         raise FileNotFoundError(f"No source image matching '{prefix}*' in {src_dir}")

@@ -1281,7 +1281,10 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       ).not.toThrow();
     }
 
-    // Verify phase variant keying & that P3 static backdrop skips the 2 destroyed top dividers + 4 post caps
+    // Verify phase variant keying, per-phase art manifest paths, & that P3 static backdrop skips the 2 destroyed top dividers + 4 post caps
+    expect(getTableArtConfig(5, 1).artPath).toBe('tables/table5.webp');
+    expect(getTableArtConfig(5, 2).artPath).toBe('tables/table5_p2.webp');
+    expect(getTableArtConfig(5, 3).artPath).toBe('tables/table5_p3.webp');
     const p1Key = TableBackdropCache.buildKey(layout, 2, false, 1);
     const p3Key = TableBackdropCache.buildKey(layout, 2, false, 3);
     expect(p1Key).toContain('|v1');

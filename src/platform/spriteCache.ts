@@ -10,21 +10,23 @@ interface CachedSpriteEntry {
 
 const spriteEntries = new Map<string, CachedSpriteEntry>();
 
-const PROP_SPRITE_PATHS: Readonly<Record<string, string>> = {
+const EXTRA_SPRITE_PATHS: Readonly<Record<string, string>> = {
   sealed_chest_t1: 'assets/props/sealed_chest_t1.webp',
   sealed_chest_t2: 'assets/props/sealed_chest_t2.webp',
   sealed_chest_t3: 'assets/props/sealed_chest_t3.webp',
   sealed_chest_t4: 'assets/props/sealed_chest_t4.webp',
   sealed_chest_t5: 'assets/props/sealed_chest_t5.webp',
+  boss_clockwork_lord_p2: 'assets/creatures/boss_clockwork_lord_p2.webp',
+  boss_clockwork_lord_p3: 'assets/creatures/boss_clockwork_lord_p3.webp',
 };
 
 /**
- * Resolves a creature or dungeon prop's versioned WebP URL (?v=<8-char-hash>) via updateManager.
+ * Resolves a creature, Boss phase form, or dungeon prop's versioned WebP URL (?v=<8-char-hash>) via updateManager.
  */
 export function resolveCreatureSpriteUrl(spriteId: string): string {
-  const propPath = PROP_SPRITE_PATHS[spriteId];
-  if (propPath) {
-    return updateManager.resolveMediaUrl(propPath);
+  const extraPath = EXTRA_SPRITE_PATHS[spriteId];
+  if (extraPath) {
+    return updateManager.resolveMediaUrl(extraPath);
   }
   const cfg = getCreature(spriteId);
   return updateManager.resolveMediaUrl(cfg.spritePath);

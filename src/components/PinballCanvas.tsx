@@ -420,6 +420,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       }
       if (sim.tableNumber === 5) {
         preloadIds.add('boss_clockwork_lord');
+        preloadIds.add('boss_clockwork_lord_p2');
+        preloadIds.add('boss_clockwork_lord_p3');
         preloadIds.add('summon_belfry_anchor');
         preloadIds.add('summon_belfry_guard');
         preloadIds.add('summon_clockwork_doll');
@@ -693,7 +695,17 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             audioEngine.playRankUp();
             break;
           case 'belfry-phase-change':
-            audioEngine.playBelfryBellToll();
+            audioEngine.playBelfryBellToll(Math.round(event.value) === 3 ? 3 : 2);
+            triggerCabinetShake.current();
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+              navigator.vibrate([45, 30, 75]);
+            }
+            break;
+          case 'belfry-sawtooth-clash':
+            audioEngine.playBelfryFixtureClash(Math.round(event.value) === 1);
+            break;
+          case 'belfry-fixture-shatter':
+            audioEngine.playBelfryFixtureClash(false);
             break;
           case 'belfry-breach-hit':
             audioEngine.playWeakpointBreach();

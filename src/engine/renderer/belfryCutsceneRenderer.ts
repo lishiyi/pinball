@@ -483,10 +483,9 @@ export function renderBelfryCutsceneOverlay(
     ctx.fillStyle = `rgba(6, 5, 14, ${(bannerEase * 0.52).toFixed(3)})`;
     ctx.fillRect(0, 38, w, h - 38);
 
-    const bandTop = 212;
-    const bandH = 196;
-    const bandMidY = bandTop + bandH * 0.5;
-    const skew = 16;
+    const bandTop = 190;
+    const bandH = 236;
+    const skew = 12;
 
     // Slanted full-width gothic banner polygon
     ctx.save();
@@ -517,7 +516,7 @@ export function renderBelfryCutsceneOverlay(
     const stripeColor = isPhase3 ? 'rgba(255, 100, 124, 0.16)' : 'rgba(204, 156, 255, 0.15)';
     ctx.fillStyle = stripeColor;
     for (let i = 0; i < 6; i += 1) {
-      const sy = bandTop + 14 + i * 31;
+      const sy = bandTop + 18 + i * 36;
       const sx = ((sim.elapsedSeconds * 420 + i * 73) % (w + 160)) - 120;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -537,32 +536,32 @@ export function renderBelfryCutsceneOverlay(
     ctx.lineWidth = 1.0;
     ctx.stroke();
 
-    // Centered Boss Awakening Portrait (zoom-settle 1.32 -> 1.02)
+    // Centered Boss Awakening Portrait (cleanly spaced above title block, zoom-settle 1.22 -> 1.0)
     const portraitX = w * 0.5;
-    const portraitY = bandMidY - 14;
-    const zoom = 1.02 + (1 - enterT) * 0.3;
+    const portraitY = bandTop + 76;
+    const zoom = 1.0 + (1 - enterT) * 0.22;
     drawAdditiveGlow(
       ctx,
       glowCache,
       portraitX,
       portraitY,
       isPhase3 ? '#ff4d63' : '#c58aff',
-      92,
+      84,
       0.52 * bannerEase,
     );
-    drawAdditiveGlow(ctx, glowCache, portraitX, portraitY, '#ffd87a', 64, 0.38 * bannerEase);
+    drawAdditiveGlow(ctx, glowCache, portraitX, portraitY, '#ffd87a', 58, 0.38 * bannerEase);
 
     ctx.save();
     ctx.translate(portraitX, portraitY);
     ctx.scale(zoom, zoom);
-    renderBelfryBossRearGearHalo(ctx, 48, sim.elapsedSeconds * 1.4, belfry.phaseCutsceneToPhase);
+    renderBelfryBossRearGearHalo(ctx, 42, sim.elapsedSeconds * 1.4, belfry.phaseCutsceneToPhase);
     if (bossSprite) {
-      const size = 126;
+      const size = 110;
       ctx.drawImage(bossSprite, -size * 0.5, -size * 0.5, size, size);
     } else {
       // Crisp fallback emblem crest when WebP sprite is absent (Node/headless tests)
       ctx.beginPath();
-      ctx.arc(0, 0, 42, 0, Math.PI * 2);
+      ctx.arc(0, 0, 38, 0, Math.PI * 2);
       ctx.fillStyle = isPhase3 ? '#5c142a' : '#2e1e4c';
       ctx.fill();
       ctx.strokeStyle = '#ffd87a';
@@ -571,21 +570,25 @@ export function renderBelfryCutsceneOverlay(
     }
     ctx.restore();
 
-    // Phase Awakening Title & Lore Subtitle
+    // Phase Awakening Title & Lore Subtitle (well clear of both portrait bottom y~321 and slanted border y~414)
+    const titleY = bandTop + 162;
+    const subY = bandTop + 186;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const titleText = isPhase3 ? 'PHASE III · 午夜破晓' : 'PHASE II · 齿轮暴走';
     const subText = isPhase3 ? '苍穹碎裂 · 血月终焉降临' : '钟楼崩塌 · 坠入时骸深渊';
 
     ctx.font = '900 18px sans-serif';
-    ctx.fillStyle = 'rgba(12, 6, 18, 0.85)';
-    ctx.fillText(titleText, w * 0.5 + 1.5, bandTop + bandH - 44 + 1.5);
+    ctx.fillStyle = 'rgba(12, 6, 18, 0.88)';
+    ctx.fillText(titleText, w * 0.5 + 1.5, titleY + 1.5);
     ctx.fillStyle = isPhase3 ? '#ffe08a' : '#fff0c4';
-    ctx.fillText(titleText, w * 0.5, bandTop + bandH - 44);
+    ctx.fillText(titleText, w * 0.5, titleY);
 
     ctx.font = '700 12px sans-serif';
+    ctx.fillStyle = 'rgba(12, 6, 18, 0.82)';
+    ctx.fillText(subText, w * 0.5 + 1, subY + 1);
     ctx.fillStyle = isPhase3 ? '#ff9eb0' : '#dcc0ff';
-    ctx.fillText(subText, w * 0.5, bandTop + bandH - 22);
+    ctx.fillText(subText, w * 0.5, subY);
 
     ctx.restore();
     ctx.restore();

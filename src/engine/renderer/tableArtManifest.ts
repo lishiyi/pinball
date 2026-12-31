@@ -2,7 +2,10 @@ import type { TableNumber } from '../../data/biomes';
 
 export type TableBackdropArtStatus = 'art' | 'procedural';
 
-export type TableBackdropArtLookup = (tableNumber: TableNumber) => CanvasImageSource | null;
+export type TableBackdropArtLookup = (
+  tableNumber: TableNumber,
+  belfryPhase?: 1 | 2 | 3,
+) => CanvasImageSource | null;
 
 export interface TableArtConfig {
   readonly tableNumber: TableNumber;
@@ -73,6 +76,36 @@ export const TABLE_ART_MANIFEST: Readonly<Record<TableNumber, TableArtConfig>> =
   },
 };
 
-export function getTableArtConfig(tableNumber: TableNumber): TableArtConfig {
+export const TABLE5_PHASE_ART_MANIFEST: Readonly<Record<1 | 2 | 3, TableArtConfig>> = {
+  1: TABLE_ART_MANIFEST[5],
+  2: {
+    tableNumber: 5,
+    artPath: 'tables/table5_p2.webp',
+    naturalWidth: 720,
+    naturalHeight: 1280,
+    artOpacity: 0.94,
+    readabilityScrim: 0.16,
+    lowerDeckExtraScrim: 0,
+    scrimColor: '#0c0816',
+  },
+  3: {
+    tableNumber: 5,
+    artPath: 'tables/table5_p3.webp',
+    naturalWidth: 720,
+    naturalHeight: 1280,
+    artOpacity: 0.94,
+    readabilityScrim: 0.16,
+    lowerDeckExtraScrim: 0,
+    scrimColor: '#100710',
+  },
+};
+
+export function getTableArtConfig(
+  tableNumber: TableNumber,
+  belfryPhase?: 1 | 2 | 3,
+): TableArtConfig {
+  if (tableNumber === 5 && belfryPhase && TABLE5_PHASE_ART_MANIFEST[belfryPhase]) {
+    return TABLE5_PHASE_ART_MANIFEST[belfryPhase];
+  }
   return TABLE_ART_MANIFEST[tableNumber] ?? TABLE_ART_MANIFEST[1];
 }

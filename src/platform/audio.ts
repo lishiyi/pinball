@@ -1670,20 +1670,62 @@ export class AudioEngine {
     });
   }
 
-  /** Deep cathedral bell toll with bar-shatter transient & ascending refill chime for Table 5 phase bar breaks. */
-  playBelfryBellToll(): void {
+  /** Multi-stage cathedral bell toll, arena collapse/shatter & harmonic swell for Table 5 phase transformations. */
+  playBelfryBellToll(nextPhase: 2 | 3 = 2): void {
     if (!this.canPlayThrottled('belfry-bell', 180)) return;
     this.withReadySfxContext((ctx, dest) => {
-      this.duckBgm(0.55, 0.22, 0.38);
+      this.duckBgm(0.45, 0.3, 0.55);
       // Crisp HP-bar shatter transient
-      this.scheduleNoiseBurst(ctx, dest, 0, 0.06, 0.18, 'bandpass', 2600, 2.4);
+      this.scheduleNoiseBurst(ctx, dest, 0, 0.08, 0.22, 'bandpass', 2600, 2.4);
       // Deep cathedral bronze bell toll
-      this.scheduleSfxTone(ctx, dest, 'triangle', 146.83, 145.5, 0, 0.75, 0.34);
-      this.scheduleSfxTone(ctx, dest, 'sine', 293.66, 292.0, 0.008, 0.58, 0.22);
-      this.scheduleSfxTone(ctx, dest, 'sine', 704.8, 698.0, 0.012, 0.36, 0.15);
-      // Ascending bar-refill harmonic swell (~0.28s after break)
-      this.scheduleSfxTone(ctx, dest, 'triangle', 329.63, 659.25, 0.26, 0.32, 0.14);
-      this.scheduleSfxTone(ctx, dest, 'sine', 493.88, 987.77, 0.34, 0.34, 0.12);
+      this.scheduleSfxTone(ctx, dest, 'triangle', 146.83, 145.5, 0, 0.85, 0.36);
+      this.scheduleSfxTone(ctx, dest, 'sine', 293.66, 292.0, 0.008, 0.65, 0.24);
+      this.scheduleSfxTone(ctx, dest, 'sine', 704.8, 698.0, 0.012, 0.42, 0.16);
+      if (nextPhase === 3) {
+        // P2 -> P3: double ominous midnight bell toll + sky-shatter chimes + crimson organ fifth
+        this.scheduleSfxTone(ctx, dest, 'triangle', 130.81, 129.0, 0.36, 0.9, 0.38);
+        this.scheduleSfxTone(ctx, dest, 'sine', 261.63, 259.5, 0.37, 0.72, 0.24);
+        this.scheduleNoiseBurst(ctx, dest, 0.42, 0.18, 0.22, 'highpass', 1800, 1.4);
+        this.scheduleSfxTone(ctx, dest, 'sawtooth', 73.42, 65.41, 0.52, 0.78, 0.18);
+        this.scheduleSfxTone(ctx, dest, 'triangle', 392.0, 783.99, 0.78, 0.45, 0.16);
+        this.scheduleSfxTone(ctx, dest, 'sine', 587.33, 1174.66, 0.86, 0.42, 0.14);
+      } else {
+        // P1 -> P2: stone floor collapse rumble + meshing brass gear grind + amethyst chord
+        this.scheduleNoiseBurst(ctx, dest, 0.24, 0.36, 0.24, 'lowpass', 420, 1.2);
+        this.scheduleSfxTone(ctx, dest, 'sawtooth', 98.0, 76.0, 0.28, 0.44, 0.16);
+        this.scheduleSfxTone(ctx, dest, 'triangle', 329.63, 659.25, 0.62, 0.36, 0.15);
+        this.scheduleSfxTone(ctx, dest, 'sine', 493.88, 987.77, 0.7, 0.38, 0.13);
+      }
+    });
+  }
+
+  /** Crisp metallic spark clang for Table 5 P2 Sawtooth Posts & P3 Astral Obelisks. */
+  playBelfryFixtureClash(isInterrupt = false): void {
+    if (!this.canPlayThrottled('belfry-fixture', 65)) return;
+    this.withReadySfxContext((ctx, dest) => {
+      this.scheduleNoiseBurst(
+        ctx,
+        dest,
+        0,
+        0.035,
+        0.14,
+        'bandpass',
+        isInterrupt ? 3200 : 2100,
+        2.8,
+      );
+      this.scheduleSfxTone(
+        ctx,
+        dest,
+        'square',
+        isInterrupt ? 740 : 420,
+        isInterrupt ? 1120 : 260,
+        0,
+        0.09,
+        0.16,
+      );
+      if (isInterrupt) {
+        this.scheduleSfxTone(ctx, dest, 'triangle', 880, 1320, 0.02, 0.18, 0.18);
+      }
     });
   }
 
