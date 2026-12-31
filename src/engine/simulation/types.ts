@@ -506,6 +506,7 @@ export interface BelfryBossState {
   phaseFixtures: BelfryPhaseFixture[];
   destroyedFixtures: BelfryDestroyedFixture[];
   p2SawtoothCycleTimer: number;
+  p2SawtoothSideToggle: 0 | 1;
   p2SawtoothOverchargeCount: number;
   p2SawtoothInterruptCount: number;
   p3EclipseSqueezeIntensity: number;

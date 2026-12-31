@@ -130,6 +130,7 @@ export function createInitialBelfryBossState(): BelfryBossState {
     phaseFixtures: [],
     destroyedFixtures: [],
     p2SawtoothCycleTimer: BELFRY_P2_SAWTOOTH_CYCLE_SECONDS,
+    p2SawtoothSideToggle: 0,
     p2SawtoothOverchargeCount: 0,
     p2SawtoothInterruptCount: 0,
     p3EclipseSqueezeIntensity: 0,
@@ -538,17 +539,27 @@ export function handleBelfryEnemyDefeated(sim: RoomSimulation, defeated: SimEnem
         boss.chargeProgress = Math.max(0, boss.chargeProgress - 0.25);
         const chainDmg = Math.max(1, Math.round(sim.baseAtk * 10));
         applyEnemyDamage(sim, boss, chainDmg, true, 'tableMechanic');
+        if (state.phase !== 1) return;
         spawnResonanceWave(sim, boss.x, boss.y, 92, '#7cc7ff', '#d6b26e', 0.36);
       }
       trySpawnBelfryEchoBumper(sim, defeated.x, defeated.y + 24);
       return;
     }
 
-    state.armorBreakResonanceTimer = BELFRY_P1_RESONANCE_SECONDS;
     if (sim.tableBondStacks === 0) {
       sim.tableBondStacks = 1;
       recomputeSquadStats(sim);
     }
+    if (boss?.alive) {
+      boss.chargeProgress = Math.max(0, boss.chargeProgress - 0.5);
+      const backlashDmg = Math.max(1, Math.round(sim.baseAtk * 18));
+      applyEnemyDamage(sim, boss, backlashDmg, true, 'tableMechanic');
+      // If backlash emptied P1 HP and started the P1->P2 cutscene, skip P1 armor-break ceremony/event
+      // so it does not overlap the phase transition cutscene.
+      if (state.phase !== 1) return;
+      spawnResonanceWave(sim, boss.x, boss.y, 120, '#d6b26e', '#7cc7ff', 0.46);
+    }
+    state.armorBreakResonanceTimer = BELFRY_P1_RESONANCE_SECONDS;
     addTableRankEnergy(sim, 25);
     if (sim.guardPost) {
       const gpDur = sim.guardPost.getDefaultDuration();
@@ -557,12 +568,6 @@ export function handleBelfryEnemyDefeated(sim: RoomSimulation, defeated: SimEnem
       sim.eventBus.push('guard-post-up', gpVis.x, gpVis.y, gpDur, 0, sim.guardPost.id);
     }
     grantBottomShield(sim.world, 3.0);
-    if (boss?.alive) {
-      boss.chargeProgress = Math.max(0, boss.chargeProgress - 0.5);
-      const backlashDmg = Math.max(1, Math.round(sim.baseAtk * 18));
-      applyEnemyDamage(sim, boss, backlashDmg, true, 'tableMechanic');
-      spawnResonanceWave(sim, boss.x, boss.y, 120, '#d6b26e', '#7cc7ff', 0.46);
-    }
     trySpawnBelfryEchoBumper(sim, sim.layout.playfieldCenterX, 892);
     sim.eventBus.push(
       'belfry-armor-break',

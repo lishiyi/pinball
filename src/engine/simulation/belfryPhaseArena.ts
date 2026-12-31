@@ -14,7 +14,7 @@ export const BELFRY_P2_SAWTOOTH_RADIUS = 12;
 export const BELFRY_P2_SAWTOOTH_BASE_KICK = 520;
 export const BELFRY_P2_SAWTOOTH_OVERCHARGE_KICK = 590;
 export const BELFRY_P2_SAWTOOTH_CYCLE_SECONDS = 6.5;
-export const BELFRY_P2_SAWTOOTH_WARNING_SECONDS = 1.4;
+export const BELFRY_P2_SAWTOOTH_WARNING_SECONDS = 2.5;
 export const BELFRY_P2_SAWTOOTH_INTERRUPT_STAGGER = 0.04;
 export const BELFRY_P2_OVERCHARGE_BOSS_BOOST = 0.12;
 export const BELFRY_P2_GEAR_OVERLOAD_CHARGE_THRESHOLD = 0.65;
@@ -204,6 +204,7 @@ export function syncBelfryPhaseArena(
 
   // 5. Reset phase pressure timers
   state.p2SawtoothCycleTimer = BELFRY_P2_SAWTOOTH_CYCLE_SECONDS;
+  state.p2SawtoothSideToggle = 0;
   state.p3EclipseSqueezeIntensity = 0;
 
   if (targetPhase === 1) {
@@ -293,8 +294,9 @@ export function syncBelfryPhaseArena(
 
 /**
  * Handles ball impact against dynamic Table 5 phase fixtures:
- * - P2 Sawtooth Crush Posts: oppressive bumper obstacle; hitting during the 1.4s overcharge
- *   warning interrupts the upcoming curse/charge pulse (-4% Boss stagger, zero free direct damage).
+ * - P2 Sawtooth Crush Posts: oppressive bumper obstacle; posts alternate lighting one side at a time
+ *   for a 2.5s overcharge warning, and hitting the lit post interrupts the upcoming curse/charge pulse
+ *   (-4% Boss stagger, zero free direct damage).
  * - P3 Astral Obelisks: high-kick blood-moon ricochet pylons feeding the 4-hit bumper resonance
  *   counter (zero extra free direct damage).
  */
@@ -464,12 +466,24 @@ export function stepBelfryPhaseArenaFrame(
       } else {
         state.p2SawtoothCycleTimer = Math.max(0, state.p2SawtoothCycleTimer - dt);
         if (state.p2SawtoothCycleTimer === 0) {
+          const targetId = BELFRY_P2_SAWTOOTH_POSITIONS[state.p2SawtoothSideToggle]?.id;
+          let activated = false;
           for (let i = 0; i < state.phaseFixtures.length; i += 1) {
             const f = state.phaseFixtures[i]!;
             if (f.kind !== 'sawtooth_post') continue;
-            f.overchargeActive = true;
-            f.overchargeTimer = BELFRY_P2_SAWTOOTH_WARNING_SECONDS;
-            f.collider.kickSpeed = BELFRY_P2_SAWTOOTH_OVERCHARGE_KICK;
+            if (f.id === targetId) {
+              f.overchargeActive = true;
+              f.overchargeTimer = BELFRY_P2_SAWTOOTH_WARNING_SECONDS;
+              f.collider.kickSpeed = BELFRY_P2_SAWTOOTH_OVERCHARGE_KICK;
+              activated = true;
+            } else {
+              f.overchargeActive = false;
+              f.overchargeTimer = 0;
+              f.collider.kickSpeed = f.baseKickSpeed;
+            }
+          }
+          if (activated) {
+            state.p2SawtoothSideToggle = state.p2SawtoothSideToggle === 0 ? 1 : 0;
           }
         }
       }

@@ -330,6 +330,7 @@ export function hasLeaderUltimateTarget(sim: RoomSimulation, _creatureId?: strin
  */
 export function triggerSquadSkill(sim: RoomSimulation, slotIndex: number): boolean {
   if (sim.status !== 'playing') return false;
+  if (sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) return false;
   if (slotIndex !== 0) return false;
   const member = sim.squad[0];
   if (!member) return false;

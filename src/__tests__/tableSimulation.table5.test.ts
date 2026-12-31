@@ -790,6 +790,7 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
     sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
+    sim.belfryBoss!.phaseResumeSlowMoTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(2);
     expect(centerBumper.getVisualState().active).toBe(false);
     expect(sim.belfryBoss!.phaseFixtures).toHaveLength(2);
@@ -811,9 +812,17 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
       }
     }
 
-    // P2 Sawtooth overcharge cycle -> uninterrupted spawns curse & boosts Boss charge +6%; no P2 Shadow Guard spawns
+    // P2 Sawtooth cycle 1 lights ONLY the left post; uninterrupted spawns curse & boosts Boss charge
     boss.chargeProgress = 0.2;
     sim.belfryBoss!.p2SawtoothCycleTimer = 0.05;
+    for (let f = 0; f < 5; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    }
+    expect(sim.belfryBoss!.phaseFixtures[0]!.overchargeActive).toBe(true);
+    expect(sim.belfryBoss!.phaseFixtures[0]!.overchargeTimer).toBeGreaterThan(
+      BELFRY_P2_SAWTOOTH_WARNING_SECONDS - 0.15,
+    );
+    expect(sim.belfryBoss!.phaseFixtures[1]!.overchargeActive).toBe(false);
     for (let f = 0; f < Math.ceil((BELFRY_P2_SAWTOOTH_WARNING_SECONDS + 0.2) * 60); f += 1) {
       stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
     }
@@ -821,23 +830,43 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')).toBe(false);
     expect(boss.chargeProgress).toBeCloseTo(0.2 + BELFRY_P2_OVERCHARGE_BOSS_BOOST, 2);
 
-    // P2 Sawtooth hit during overcharge interrupts pulse (-4% stagger, zero free direct damage)
+    // P2 Sawtooth cycle 2 alternates to light ONLY the right post; hitting the unlit left post does NOT interrupt
     sim.belfryBoss!.p2SawtoothCycleTimer = 0.01;
     stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
     stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
-    expect(sim.belfryBoss!.phaseFixtures[0]!.overchargeActive).toBe(true);
+    expect(sim.belfryBoss!.phaseFixtures[0]!.overchargeActive).toBe(false);
+    expect(sim.belfryBoss!.phaseFixtures[1]!.overchargeActive).toBe(true);
     const bossHpBefore = boss.hp;
     boss.chargeProgress = 0.5;
-    const hitOk = handleBelfryPhaseFixtureHit(
+    const unlitHitOk = handleBelfryPhaseFixtureHit(
       sim,
       sim.belfryBoss!.phaseFixtures[0]!.id,
+      sim.world.ball,
+    );
+    expect(unlitHitOk).toBe(true);
+    expect(sim.belfryBoss!.phaseFixtures[1]!.overchargeActive).toBe(true);
+    expect(sim.belfryBoss!.p2SawtoothInterruptCount).toBe(0);
+    expect(boss.chargeProgress).toBeCloseTo(0.5, 2);
+
+    // Hitting the lit right post interrupts pulse (-4% stagger, zero free direct damage)
+    const hitOk = handleBelfryPhaseFixtureHit(
+      sim,
+      sim.belfryBoss!.phaseFixtures[1]!.id,
       sim.world.ball,
     );
     expect(hitOk).toBe(true);
     expect(boss.hp).toBe(bossHpBefore);
     expect(boss.chargeProgress).toBeCloseTo(0.5 - BELFRY_P2_SAWTOOTH_INTERRUPT_STAGGER, 2);
+    expect(sim.belfryBoss!.p2SawtoothInterruptCount).toBe(1);
     expect(sim.belfryBoss!.phaseFixtures.every((f) => !f.overchargeActive)).toBe(true);
     expect(sim.belfryBoss!.p2SawtoothCycleTimer).toBeCloseTo(BELFRY_P2_SAWTOOTH_CYCLE_SECONDS, 2);
+
+    // Cycle 3 alternates back to the left post
+    sim.belfryBoss!.p2SawtoothCycleTimer = 0.01;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.belfryBoss!.phaseFixtures[0]!.overchargeActive).toBe(true);
+    expect(sim.belfryBoss!.phaseFixtures[1]!.overchargeActive).toBe(false);
 
     // P2 -> P3: destroys sawtooth posts & top dividers/caps, mutates saucer (0.22s hold, midfield angles), raises 2 Astral Obelisks
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
@@ -967,5 +996,41 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     expect(slowSteps).toBeGreaterThan(0);
     expect(slowSteps).toBeLessThan(8);
     expect(ball.vy).toBeGreaterThan(360);
+  });
+
+  it('skips P1 armor-break event and echo bumper when 2nd anchor backlash triggers P1->P2 transition', () => {
+    const sim = makeTable5Sim(5920);
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+    const anchors = sim.enemies.filter((e) => e.alive && e.creatureId === 'summon_belfry_anchor');
+    expect(anchors).toHaveLength(2);
+
+    // Defeat 1st anchor normally
+    applyEnemyDamage(sim, anchors[0]!, anchors[0]!.maxHp + 100, true, 'ballDirect');
+    expect(sim.belfryBoss!.phase).toBe(1);
+
+    // Clear pre-existing echo bumpers and flush earlier events
+    sim.echoBumpers.length = 0;
+    sim.eventBus.flush();
+
+    // Bring Boss P1 HP low enough that the 2nd anchor's backlash empties P1 HP
+    boss.hp = 1;
+    sim.belfryBoss!.phaseHp = 1;
+
+    const events: string[] = [];
+    sim.eventBus.subscribe((evt) => {
+      events.push(evt.kind);
+    });
+
+    // Defeat 2nd anchor -> backlash triggers P1->P2 cutscene
+    applyEnemyDamage(sim, anchors[1]!, anchors[1]!.maxHp + 100, true, 'ballDirect');
+    sim.eventBus.flush();
+
+    expect(sim.belfryBoss!.phase).toBe(2);
+    expect(sim.belfryBoss!.phaseCutsceneTimer).toBeCloseTo(BELFRY_PHASE_CUTSCENE_SECONDS, 2);
+    expect(sim.belfryBoss!.armorBreakResonanceTimer).toBe(0);
+    expect(sim.echoBumpers).toHaveLength(0);
+    expect(events).toContain('belfry-phase-change');
+    expect(events).not.toContain('belfry-armor-break');
+    expect(events.filter((t) => t === 'guard-post-up')).toHaveLength(1);
   });
 });

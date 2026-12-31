@@ -838,27 +838,46 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           return;
         }
         const activeSim = simRef.current;
-        if (
-          !e.repeat &&
-          activeSim?.belfryBoss &&
-          activeSim.belfryBoss.phaseCutsceneTimer > 0 &&
-          (e.code === 'ArrowLeft' ||
-            e.code === 'KeyA' ||
-            e.code === 'KeyZ' ||
-            e.code === 'ArrowRight' ||
-            e.code === 'KeyD' ||
-            e.code === 'Slash' ||
+        const isLeftFlipperKey = e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyZ';
+        const isRightFlipperKey =
+          e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Slash';
+        const inBelfryCutscene = Boolean(
+          activeSim?.belfryBoss && activeSim.belfryBoss.phaseCutsceneTimer > 0,
+        );
+        if (inBelfryCutscene) {
+          if (
+            !e.repeat &&
+            activeSim &&
+            (isLeftFlipperKey || isRightFlipperKey || e.code === 'Space' || e.code === 'Enter')
+          ) {
+            fastForwardBelfryCutscene(activeSim);
+          }
+          if (isLeftFlipperKey) {
+            e.preventDefault();
+            keyboardRef.current.left = true;
+          } else if (isRightFlipperKey) {
+            e.preventDefault();
+            keyboardRef.current.right = true;
+          } else if (
             e.code === 'Space' ||
-            e.code === 'Enter')
-        ) {
-          e.preventDefault();
-          fastForwardBelfryCutscene(activeSim);
+            e.code === 'ArrowDown' ||
+            e.code === 'Digit1' ||
+            e.code === 'Enter' ||
+            e.code === 'KeyE' ||
+            e.code === 'ArrowUp' ||
+            e.code === 'KeyW' ||
+            e.code === 'ShiftLeft' ||
+            e.code === 'ShiftRight' ||
+            e.code === 'Tab'
+          ) {
+            e.preventDefault();
+          }
           return;
         }
-        if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyZ') {
+        if (isLeftFlipperKey) {
           e.preventDefault();
           keyboardRef.current.left = true;
-        } else if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Slash') {
+        } else if (isRightFlipperKey) {
           e.preventDefault();
           keyboardRef.current.right = true;
         } else if (e.code === 'Space' || e.code === 'ArrowDown') {
@@ -1130,9 +1149,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       const sim = simRef.current;
       if (!sim) return;
 
-      if (sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) {
+      const inBelfryCutscene = Boolean(sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0);
+      if (inBelfryCutscene) {
         fastForwardBelfryCutscene(sim);
-        return;
       }
 
       setOpeningHintDismissed(true);
@@ -1141,8 +1160,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       const localX = e.clientX - rect.left;
       const isRightHalf = localX >= rect.width * 0.5;
       // Only capture plunger gesture when sole ball is resting on the plunger spring;
-      // once launched and ascending the lane, touch immediately drives flippers & ★ Lane Change!
+      // once launched and ascending the lane (or during Belfry phase cutscene), touch drives flippers.
       const canCapturePlunger =
+        !inBelfryCutscene &&
         sim.world.balls.length === 1 &&
         sim.world.ball.atPlungerRest &&
         plungerPointerRef.current === null;
@@ -1171,9 +1191,14 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       if (controlModeRef.current !== 'one-hand') return;
       const entry = oneHandPointersRef.current.get(e.pointerId);
       if (!entry || entry.swiped) return;
+      const sim = simRef.current;
+      if (sim?.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) {
+        // Block skill swipe gesture during cutscene and re-anchor startY so resume needs a fresh swipe
+        entry.startY = e.clientY;
+        return;
+      }
       if (e.clientY - entry.startY < -48) {
         entry.swiped = true;
-        const sim = simRef.current;
         if (sim) {
           const ok = triggerSkillPulse(sim);
           sim.eventBus.flush();
