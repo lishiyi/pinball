@@ -71,10 +71,10 @@ export const BGM_TRACK_MANIFEST: Readonly<Record<BgmTheme, BgmManifestEntry>> = 
   table5: {
     theme: 'table5',
     assetPath: 'audio/table5.mp3',
-    url: `${BASE_URL}audio/table5.mp3`,
+    url: `${BASE_URL}audio/table5.mp3?v=2`,
     gain: 0.96,
-    loopStart: 0.03,
-    loopEnd: 54.08,
+    loopStart: 0.5,
+    loopEnd: 96.5,
     fallback: 'procedural',
     fallbackLabel: '合成兜底 · 钟楼管风琴',
     loop: true,

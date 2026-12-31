@@ -736,7 +736,7 @@ describe('AudioEngine adaptive BGM context and lifecycle safety', () => {
         };
       },
       async decodeAudioData() {
-        return { duration: 70 } as AudioBuffer;
+        return { duration: 100 } as AudioBuffer;
       },
     };
 

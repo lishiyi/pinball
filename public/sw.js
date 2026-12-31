@@ -389,8 +389,11 @@ async function handlePruneCache(payload, sourceClientId) {
   const mediaRequests = await mediaCache.keys();
   let prunedMedia = 0;
   for (const req of mediaRequests) {
-    if (req.url.includes('/audio/') && req.url.endsWith('.mp3')) {
-      continue;
+    const reqUrl = new URL(req.url);
+    if (reqUrl.pathname.includes('/audio/') && reqUrl.pathname.endsWith('.mp3')) {
+      if (!reqUrl.pathname.endsWith('/audio/table5.mp3') || reqUrl.searchParams.get('v') === '2') {
+        continue;
+      }
     }
     if (!activeMedia.has(req.url)) {
       await mediaCache.delete(req);
