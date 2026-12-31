@@ -67,6 +67,10 @@ export interface PinballPhysicsDebugSnapshot {
   enemiesRemaining?: number;
   activeEnemyHp?: number | null;
   backdropArtStatus?: 'art' | 'procedural';
+  belfryPhase?: 1 | 2 | 3 | null;
+  belfryCutsceneTimer?: number;
+  belfryFixtureCount?: number;
+  belfryDestroyedCount?: number;
 }
 
 export interface PinballDebugSnapshot {
@@ -130,7 +134,7 @@ export interface PinballDebugActions {
   completeRoomForDebug?: (capturedIds?: string[]) => void;
   captureCreatureForDebug?: (creatureId?: string) => string | null;
   clearCurrentWaveForDebug?: () => boolean;
-  setBelfryPhaseForDebug?: (phase: 1 | 2 | 3) => boolean;
+  setBelfryPhaseForDebug?: (phase: 1 | 2 | 3, triggerCutscene?: boolean) => boolean;
   triggerBelfryBreakOrWeakpointForDebug?: () => boolean;
   grantRankEnergyForDebug?: (amount: number) => void;
   triggerMultiballForDebug?: () => void;

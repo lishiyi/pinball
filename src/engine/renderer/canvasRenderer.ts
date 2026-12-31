@@ -7,6 +7,12 @@ import {
 } from '../tableSimulation';
 import { renderBelfryPhaseFixturesAndCraters } from './belfryArenaVisuals';
 import {
+  renderBelfryCutsceneOverlay,
+  renderBelfryPressureAtmosphere,
+  renderBelfryShatterBackdropTransition,
+  renderBelfryStasisBallHalos,
+} from './belfryCutsceneRenderer';
+import {
   renderBelfryArenaMorph,
   renderBelfryTopBossBar,
   renderBelfryWeakpointBreach,
@@ -327,15 +333,37 @@ export function renderPinballFrame(
   //    clearcoat wear, cabinet frame + 2.5D inner side blades, sculpted divider eaves, wireform rails,
   //    beveled apron, launch lane, and 4-layer 3D walls)
   const belfryPhase = sim.tableNumber === 5 ? (sim.belfryBoss?.phase ?? 1) : 0;
-  // Note: in PR 1, P2/P3 use distinct procedural surfaces until PR 3 hand-painted P2/P3 art lands
-  const backdropArtImage =
-    sim.tableNumber === 5 && belfryPhase > 1
-      ? null
-      : (backdropArtLookup?.(layout.tableNumber) ?? null);
+  // Note: P2/P3 art lookup will be upgraded in PR 3 to per-phase artPath; procedural surfaces render cleanly meanwhile
+  const resolvePhaseArt = (phase: number): CanvasImageSource | null =>
+    sim.tableNumber === 5 && phase > 1 ? null : (backdropArtLookup?.(layout.tableNumber) ?? null);
+  const backdropArtImage = resolvePhaseArt(belfryPhase);
+
+  // Pre-warm the upcoming phase's offscreen backdrop when Boss HP drops <= 25% so bar-break never hitches
+  if (
+    backdropCache &&
+    sim.tableNumber === 5 &&
+    sim.belfryBoss &&
+    sim.belfryBoss.phaseCutsceneTimer <= 0 &&
+    sim.belfryBoss.phase < 3 &&
+    sim.belfryBoss.phaseMaxHp > 0 &&
+    sim.belfryBoss.phaseHp / sim.belfryBoss.phaseMaxHp <= 0.25
+  ) {
+    const upcomingPhase = (sim.belfryBoss.phase + 1) as 2 | 3;
+    backdropCache.getBackdrop(layout, clampedDpr, resolvePhaseArt(upcomingPhase), upcomingPhase);
+  }
+
   if (backdropCache) {
     backdropCache.drawBackdrop(ctx, layout, clampedDpr, backdropArtImage, belfryPhase);
   } else {
     renderStaticTableBackdrop(ctx, layout, undefined, backdropArtImage, belfryPhase);
+  }
+
+  // Table 5 Beats 1 & 2 (0.00..1.08s): crack & shatter previous phase backdrop into 8 bounding-box slabs over new backdrop
+  if (sim.tableNumber === 5 && sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) {
+    const fromPhase = sim.belfryBoss.phaseCutsceneFromPhase;
+    const oldBackdrop =
+      backdropCache?.getBackdrop(layout, clampedDpr, resolvePhaseArt(fromPhase), fromPhase) ?? null;
+    renderBelfryShatterBackdropTransition(ctx, layout, sim.belfryBoss, oldBackdrop, glowCache);
   }
 
   // Subtle ambient themed offscreen glows & twinkles (fixed 6 sprites, restrained alpha for high combat contrast)
@@ -1041,6 +1069,9 @@ export function renderPinballFrame(
 
   // 7. World-space playfield particles, shockwaves & ultimate ceremony flash
   effects.renderPlayfieldEffects(ctx, sim, glowCache);
+  if (sim.tableNumber === 5 && sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) {
+    renderBelfryStasisBallHalos(ctx, sim, glowCache);
+  }
 
   // 8. Foreground Overpass Occlusion Layer (waist bridge cornice cap, animated spring wire gates,
   //    overhead return rail clamps) rendered AFTER balls/particles and BEFORE HUD floating text
@@ -1058,12 +1089,17 @@ export function renderPinballFrame(
   ctx.restore();
 
   // --- SCREEN-SPACE OVERLAY PASS ---
+  if (sim.tableNumber === 5 && sim.belfryBoss) {
+    renderBelfryPressureAtmosphere(ctx, sim);
+  }
   if (layout.isTwinDeck && !layout.singleScreen) {
     renderMiniDeckBar(ctx, sim);
     renderCrossDeckWarnings(ctx, sim, suppressTopCue);
     renderVaultBallSaverBadge(ctx, sim.vaultState, layout.width, sim.elapsedSeconds);
   }
   if (sim.belfryBoss && sim.tableNumber === 5) {
+    const cutsceneBossSprite = spriteLookup?.('boss_clockwork_lord') ?? null;
+    renderBelfryCutsceneOverlay(ctx, sim, cutsceneBossSprite, glowCache);
     renderBelfryTopBossBar(ctx, sim, glowCache);
   }
   effects.renderScreenOverlay(ctx, sim);

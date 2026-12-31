@@ -1449,8 +1449,9 @@ export class HudEffectsRenderer {
       }
       case 'belfry-phase-change': {
         const nextPhase = Math.round(event.value);
-        this.skillFlash = Math.max(this.skillFlash, 0.72);
-        this.spawnBurst(event.x, event.y, 24, nextPhase === 3 ? '#ff5c72' : '#c58aff', 260);
+        this.skillFlash = Math.max(this.skillFlash, 0.78);
+        this.triggerShake(nextPhase === 3 ? 11.5 : 8.5, 0.55);
+        this.spawnBurst(event.x, event.y, 26, nextPhase === 3 ? '#ff5c72' : '#c58aff', 280);
         this.spawnRing(
           event.x,
           event.y,

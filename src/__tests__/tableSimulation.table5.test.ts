@@ -44,13 +44,17 @@ import {
   BELFRY_P3_SAUCER_HOLD_SECONDS,
   BELFRY_P3_WEAKPOINT_CRIT_MULT,
   BELFRY_P3_WEAKPOINT_SECONDS,
+  BELFRY_PHASE_CUTSCENE_SECONDS,
+  BELFRY_PHASE_CUTSCENE_SKIP_LOCK,
   BELFRY_PHASE_INVULN_SECONDS,
+  BELFRY_PHASE_RESUME_SLOWMO_SECONDS,
   BELFRY_ROLLOVER_ALL_LIT_COINS,
   BELFRY_ROLLOVER_ALL_LIT_STAGGER,
   BELFRY_WEAKPOINT_POS,
   countGhostBalls,
   countRealPrimaryBalls,
   createTableSimulation,
+  fastForwardBelfryCutscene,
   getRoomHudSnapshot,
   getTableEnchantKind,
   handleBelfryBumperHit,
@@ -163,17 +167,26 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     expect(sim.belfryBoss!.phaseMaxHp).toBe(TABLE5_PHASE_MAX_HP[1]);
     expect(sim.belfryBoss!.phaseHp).toBe(TABLE5_PHASE_MAX_HP[1]);
     expect(boss.hp).toBe(TABLE5_PHASE_MAX_HP[1]);
+    expect(sim.belfryBoss!.phaseCutsceneTimer).toBeCloseTo(BELFRY_PHASE_CUTSCENE_SECONDS, 2);
     expect(sim.belfryBoss!.phaseInvulnTimer).toBeCloseTo(BELFRY_PHASE_INVULN_SECONDS, 2);
     expect(sim.belfryBoss!.phaseRefillProgress).toBe(0);
     expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_anchor')).toBe(false);
     expect(sim.upperBallista?.sleeping).toBe(false);
 
-    // Damage during 1.2s phase invuln is ignored
+    // Damage during cutscene & post-cutscene invuln is ignored
     applyEnemyDamage(sim, boss, 500, false, 'ballDirect');
     expect(boss.hp).toBe(TABLE5_PHASE_MAX_HP[1]);
 
-    // Step past 1.2s invuln -> phaseRefillProgress reaches 1
-    for (let f = 0; f < 80; f += 1) {
+    // Step past 2.0s cutscene -> HP bar is 100% refilled and stays filled during 0.3s post-cutscene invuln
+    for (let f = 0; f < Math.ceil((BELFRY_PHASE_CUTSCENE_SECONDS + 0.05) * 60); f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    }
+    expect(sim.belfryBoss!.phaseCutsceneTimer).toBe(0);
+    expect(sim.belfryBoss!.phaseRefillProgress).toBe(1);
+    expect(sim.belfryBoss!.phaseInvulnTimer).toBeGreaterThan(0);
+
+    // Step past brief 0.3s landing invuln + slow-mo -> Boss becomes damageable and HP bar never re-empties
+    for (let f = 0; f < 36; f += 1) {
       stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
     }
     expect(sim.belfryBoss!.phaseInvulnTimer).toBe(0);
@@ -188,9 +201,11 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     expect(sim.belfryBoss!.phaseHp).toBe(TABLE5_PHASE_MAX_HP[2]);
     expect(boss.hp).toBe(TABLE5_PHASE_MAX_HP[2]);
     expect(boss.attackDamage).toBe(15);
+    expect(sim.belfryBoss!.phaseCutsceneTimer).toBeCloseTo(BELFRY_PHASE_CUTSCENE_SECONDS, 2);
     expect(sim.belfryBoss!.phaseInvulnTimer).toBeCloseTo(BELFRY_PHASE_INVULN_SECONDS, 2);
 
     // Shattering bar 3 defeats Boss and triggers True Ending victory
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
     expect(boss.alive).toBe(false);
@@ -280,6 +295,7 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // Advance cleanly to Phase 2 -> Dual Shadow Gears tangential vortex active
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(2);
     expect(BELFRY_P2_CURSE_DISPEL_STAGGER).toBe(0.25);
@@ -299,8 +315,10 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // Fast-forward cleanly to Phase 3
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(3);
 
@@ -348,8 +366,10 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     const ghostSim = makeTable5Sim(5105);
     const ghostBoss = ghostSim.enemies.find((e) => e.isBoss)!;
     applyEnemyDamage(ghostSim, ghostBoss, 99999, true, 'ballDirect');
+    ghostSim.belfryBoss!.phaseCutsceneTimer = 0;
     ghostSim.belfryBoss!.phaseInvulnTimer = 0;
     applyEnemyDamage(ghostSim, ghostBoss, 99999, true, 'ballDirect');
+    ghostSim.belfryBoss!.phaseCutsceneTimer = 0;
     ghostSim.belfryBoss!.phaseInvulnTimer = 0;
     ghostSim.belfryBoss!.weakpointTimer = 4.0;
     const ghost = spawnExtraBall(ghostSim.world, 166, 722, 0, -220, 0, {
@@ -527,8 +547,10 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // Phase 3 drops resonance threshold to 4 hits and launches extra curved Red Moon bolt to Boss
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(3);
 
@@ -689,8 +711,10 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // Advance to Phase 3 and spawn 2 permanent real balls
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(tryTriggerBelfryP3DualBall(sim, 'interrupt')).toBe(true);
     expect(countRealPrimaryBalls(sim)).toBe(2);
@@ -764,6 +788,7 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // P1 -> P2: destroys center bumper, spawns 2 sawtooth posts at (70,968)/(262,968) with >=35u clearance
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(2);
     expect(centerBumper.getVisualState().active).toBe(false);
@@ -816,6 +841,7 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // P2 -> P3: destroys sawtooth posts & top dividers/caps, mutates saucer (0.22s hold, midfield angles), raises 2 Astral Obelisks
     applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseCutsceneTimer = 0;
     sim.belfryBoss!.phaseInvulnTimer = 0;
     expect(sim.belfryBoss!.phase).toBe(3);
     expect(topDividers.every((w) => w.active === false)).toBe(true);
@@ -848,7 +874,7 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
 
     // Below y = BELFRY_P3_ECLIPSE_MAX_Y: eclipse applies zero swirl (ball at y=1020)
     const lowerSim = makeTable5Sim(5111);
-    setBelfryBossPhaseForDebug(lowerSim, 3);
+    setBelfryBossPhaseForDebug(lowerSim, 3, false);
     lowerSim.belfryBoss!.phaseInvulnTimer = 0;
     lowerSim.belfryBoss!.p3EclipseSqueezeIntensity = 1;
     const lowerBoss = lowerSim.enemies.find((e) => e.isBoss)!;
@@ -875,5 +901,71 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     expect(sim.upperSaucer?.ejectAnglesOverride).toBeNull();
     expect(sim.belfryBoss!.phaseFixtures).toHaveLength(0);
     expect(sim.belfryBoss!.destroyedFixtures).toHaveLength(0);
+  });
+
+  it('freezes physics & shield timers during 2.0s cutscene, enforces rising-edge fast-forward after 0.35s, and resumes with 0.3s slow-mo (no vy clamp)', () => {
+    const sim = makeTable5Sim(5112);
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = 166;
+    ball.y = 1090;
+    ball.vx = 40;
+    ball.vy = 420;
+
+    // Hold left flipper down BEFORE bar break to verify continuous hold never triggers fast-forward
+    stepRoomFrame(sim, 1 / 60, { leftPressed: true, rightPressed: false, plungerHeld: false });
+
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    const state = sim.belfryBoss!;
+    expect(state.phaseCutsceneTimer).toBeCloseTo(BELFRY_PHASE_CUTSCENE_SECONDS, 2);
+    expect(state.phaseResumeSlowMoTimer).toBeCloseTo(BELFRY_PHASE_RESUME_SLOWMO_SECONDS, 2);
+
+    const frozenX = ball.x;
+    const frozenY = ball.y;
+    const frozenVy = ball.vy;
+    const frozenShield = ball.bubbleShieldTimer;
+
+    // Before 0.35s lock: fastForward is rejected, physics stays completely frozen, shield does not drain
+    expect(fastForwardBelfryCutscene(sim)).toBe(false);
+    for (let f = 0; f < 15; f += 1) {
+      const steps = stepRoomFrame(sim, 1 / 60, {
+        leftPressed: true,
+        rightPressed: false,
+        plungerHeld: false,
+      });
+      expect(steps).toBe(0);
+    }
+    expect(ball.x).toBe(frozenX);
+    expect(ball.y).toBe(frozenY);
+    expect(ball.vy).toBe(frozenVy);
+    expect(ball.bubbleShieldTimer).toBe(frozenShield);
+    expect(state.phaseCutsceneFastForwarded).toBe(false);
+
+    // Step past 0.35s lock while STILL holding left flipper -> still NOT fast-forwarded (rising edge only!)
+    for (let f = 0; f < Math.ceil(BELFRY_PHASE_CUTSCENE_SKIP_LOCK * 60); f += 1) {
+      stepRoomFrame(sim, 1 / 60, { leftPressed: true, rightPressed: false, plungerHeld: false });
+    }
+    expect(state.phaseCutsceneFastForwarded).toBe(false);
+
+    // Fresh rising edge on right flipper triggers 3.5x fast-forward cleanly
+    stepRoomFrame(sim, 1 / 60, { leftPressed: true, rightPressed: true, plungerHeld: false });
+    expect(state.phaseCutsceneFastForwarded).toBe(true);
+
+    // Fast-forward finishes quickly (< 35 frames)
+    for (let f = 0; f < 35; f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      if (state.phaseCutsceneTimer === 0) break;
+    }
+    expect(state.phaseCutsceneTimer).toBe(0);
+    expect(state.phaseRefillProgress).toBe(1);
+    expect(state.phaseResumeSlowMoTimer).toBeCloseTo(BELFRY_PHASE_RESUME_SLOWMO_SECONDS, 2);
+
+    // First post-cutscene frame runs in ease-in slow-motion (fewer substeps than normal 8) and does NOT clamp vy
+    const slowSteps = stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(slowSteps).toBeGreaterThan(0);
+    expect(slowSteps).toBeLessThan(8);
+    expect(ball.vy).toBeGreaterThan(360);
   });
 });

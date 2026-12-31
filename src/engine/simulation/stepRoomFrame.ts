@@ -19,7 +19,13 @@ import {
 } from '../physics';
 import { RANK_ENERGY_REWARDS, RANK_MAX_DMG_LEVEL } from '../rankSystem';
 import { clamp } from '../vector';
-import { BELFRY_CHRONO_STASIS_CHARGE_MULT, stepBelfryBossFrame } from './belfryBoss';
+import {
+  BELFRY_CHRONO_STASIS_CHARGE_MULT,
+  BELFRY_PHASE_RESUME_SLOWMO_SECONDS,
+  fastForwardBelfryCutscene,
+  stepBelfryBossFrame,
+  stepBelfryCutsceneFrame,
+} from './belfryBoss';
 import {
   applyInRunCreatureCapture,
   checkCaptureWindowSensorForBall,
@@ -173,6 +179,35 @@ export function stepRoomFrame(
     return 0;
   }
 
+  // Table 5 Boss 2.0s time-stop cutscene: freezes physics & shield timers cleanly; rising-edge input fast-forwards after 0.35s
+  if (sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) {
+    const safeDt = Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, 1 / 20) : 0;
+    const leftRising = manualInput.leftPressed && !sim.prevLeftPressed;
+    const rightRising = manualInput.rightPressed && !sim.prevRightPressed;
+    sim.prevLeftPressed = manualInput.leftPressed;
+    sim.prevRightPressed = manualInput.rightPressed;
+    if (!sim.autoFlipperBot && (leftRising || rightRising)) {
+      fastForwardBelfryCutscene(sim);
+    }
+    stepBelfryCutsceneFrame(sim, safeDt);
+    sim.world.accumulator = 0;
+    sim.world.lastSubsteps = 0;
+    return 0;
+  }
+
+  // Smooth 0.3s ease-in slow-motion (0.35x -> 1.0x) right after Table 5 cutscene finishes (no vy hard clamp)
+  let effectiveFrameDt = rawFrameDt;
+  if (sim.belfryBoss && sim.belfryBoss.phaseResumeSlowMoTimer > 0) {
+    const safeDt = Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? Math.min(rawFrameDt, 1 / 20) : 0;
+    const progress = 1 - sim.belfryBoss.phaseResumeSlowMoTimer / BELFRY_PHASE_RESUME_SLOWMO_SECONDS;
+    const timeScale = 0.35 + 0.65 * clamp(progress, 0, 1);
+    sim.belfryBoss.phaseResumeSlowMoTimer = Math.max(
+      0,
+      sim.belfryBoss.phaseResumeSlowMoTimer - safeDt,
+    );
+    effectiveFrameDt = rawFrameDt * timeScale;
+  }
+
   // Re-arm Skill Shot ONLY on rising edge when a sole primary ball settles at manual plunger rest
   // (never triggered by Lock 1, Ball Saver, or Wizard Mode spirit ball auto-plunge)
   const atManualPlungerRest =
@@ -296,7 +331,7 @@ export function stepRoomFrame(
   try {
     steps = advancePhysicsFrame(
       sim.world,
-      rawFrameDt,
+      effectiveFrameDt,
       () => {
         if (!sim.autoFlipperBot) return manualInput;
         let bonusTargets:

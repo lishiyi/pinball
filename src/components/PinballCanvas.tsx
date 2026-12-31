@@ -14,6 +14,7 @@ import {
   type ControlMode,
   clearCurrentWaveForDebug as clearSimWaveForDebug,
   createRoomSimulation,
+  fastForwardBelfryCutscene,
   getRoomHudSnapshot,
   type RoomBattleConfig,
   type RoomHudSnapshot,
@@ -824,6 +825,24 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           keyboardRef.current.plunger = false;
           return;
         }
+        const activeSim = simRef.current;
+        if (
+          !e.repeat &&
+          activeSim?.belfryBoss &&
+          activeSim.belfryBoss.phaseCutsceneTimer > 0 &&
+          (e.code === 'ArrowLeft' ||
+            e.code === 'KeyA' ||
+            e.code === 'KeyZ' ||
+            e.code === 'ArrowRight' ||
+            e.code === 'KeyD' ||
+            e.code === 'Slash' ||
+            e.code === 'Space' ||
+            e.code === 'Enter')
+        ) {
+          e.preventDefault();
+          fastForwardBelfryCutscene(activeSim);
+          return;
+        }
         if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyZ') {
           e.preventDefault();
           keyboardRef.current.left = true;
@@ -1099,6 +1118,11 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
       const sim = simRef.current;
       if (!sim) return;
 
+      if (sim.belfryBoss && sim.belfryBoss.phaseCutsceneTimer > 0) {
+        fastForwardBelfryCutscene(sim);
+        return;
+      }
+
       setOpeningHintDismissed(true);
 
       const rect = e.currentTarget.getBoundingClientRect();
@@ -1279,6 +1303,12 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             activeEnemyHp: hud.activeEnemyHp,
             backdropArtStatus:
               backdropCacheRef.current?.getActiveBackdropArtStatus() ?? 'procedural',
+            belfryPhase: sim.belfryBoss?.phase ?? null,
+            belfryCutsceneTimer: sim.belfryBoss
+              ? Number(sim.belfryBoss.phaseCutsceneTimer.toFixed(3))
+              : 0,
+            belfryFixtureCount: sim.belfryBoss?.phaseFixtures.length ?? 0,
+            belfryDestroyedCount: sim.belfryBoss?.destroyedFixtures.length ?? 0,
           };
         },
         getPressedState: () => {
@@ -1423,10 +1453,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           onHudUpdateRef.current(snap);
           return true;
         },
-        setBelfryPhaseForDebug: (phase: 1 | 2 | 3) => {
+        setBelfryPhaseForDebug: (phase: 1 | 2 | 3, triggerCutscene = true) => {
           const sim = simRef.current;
           if (!sim || finishedNotifiedRef.current) return false;
-          const ok = setBelfryBossPhaseForDebug(sim, phase);
+          const ok = setBelfryBossPhaseForDebug(sim, phase, triggerCutscene);
           if (!ok) return false;
           sim.eventBus.flush();
           const snap = getRoomHudSnapshot(sim);

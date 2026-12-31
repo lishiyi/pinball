@@ -1294,6 +1294,28 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     renderStaticTableBackdrop(p3WallsRec.ctx, layout, undefined, null, 3);
     expect(p3WallsRec.calls.arc ?? 0).toBeLessThan(p1WallsRec.calls.arc ?? 0);
 
+    // Verify 25%-HP pre-warm caches upcoming P2 backdrop before bar-break, and Beat 1/2/3 cutscene frames render cleanly
+    if (sim.belfryBoss) {
+      sim.belfryBoss.phase = 1;
+      sim.belfryBoss.phaseCutsceneTimer = 0;
+      sim.belfryBoss.phaseHp = Math.round(sim.belfryBoss.phaseMaxHp * 0.2);
+      renderPinballFrame(mainRec.ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache);
+      expect(cache.getEntryCount()).toBe(2);
+
+      // Render Beat 1 (crack), Beat 2 (8-slab shatter), Beat 3 (cut-in banner)
+      sim.belfryBoss.phase = 2;
+      sim.belfryBoss.phaseCutsceneFromPhase = 1;
+      sim.belfryBoss.phaseCutsceneToPhase = 2;
+      sim.belfryBoss.phaseCutsceneDuration = 2.0;
+      for (const remaining of [1.8, 1.3, 0.8]) {
+        sim.belfryBoss.phaseCutsceneTimer = remaining;
+        expect(() =>
+          renderPinballFrame(mainRec.ctx, sim, glowCache, effects, 360, 640, 2, undefined, cache),
+        ).not.toThrow();
+      }
+      sim.belfryBoss.phaseCutsceneTimer = 0;
+    }
+
     // Evict and verify VRAM zeroing on cached offscreen canvases
     cache.clear();
     glowCache.clear();

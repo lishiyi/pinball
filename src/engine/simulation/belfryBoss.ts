@@ -29,7 +29,11 @@ import type { BelfryBossState, RoomSimulation, SimEnemy } from './types';
 import { pushBallsOutOfSpawnedEnemies } from './waveLifecycle';
 
 export const BELFRY_PHASE_MAX_HP: readonly [number, number, number] = TABLE5_PHASE_MAX_HP;
-export const BELFRY_PHASE_INVULN_SECONDS = 1.2;
+export const BELFRY_PHASE_CUTSCENE_SECONDS = 2.0;
+export const BELFRY_PHASE_CUTSCENE_SKIP_LOCK = 0.35;
+export const BELFRY_PHASE_CUTSCENE_FAST_MULT = 3.5;
+export const BELFRY_PHASE_RESUME_SLOWMO_SECONDS = 0.3;
+export const BELFRY_PHASE_INVULN_SECONDS = 0.3;
 export const BELFRY_GHOST_HP_CATCHUP_SECONDS = 0.35;
 
 export const BELFRY_P1_CHARGE_SECONDS = 10.5;
@@ -188,7 +192,7 @@ export function countGhostBalls(sim: RoomSimulation): number {
 export function getBelfryBossDamageMultiplier(sim: RoomSimulation, enemy: SimEnemy): number {
   const state = sim.belfryBoss;
   if (!state || !enemy.isBoss) return 1;
-  if (state.phaseInvulnTimer > 0) return 0;
+  if (state.phaseCutsceneTimer > 0 || state.phaseInvulnTimer > 0) return 0;
   if (state.phase === 1) {
     if (state.armorBreakResonanceTimer > 0) return 1;
     const anchors = countAliveBelfryAnchors(sim);
@@ -435,8 +439,9 @@ export function applyBelfryBossPhaseTransitions(sim: RoomSimulation, boss: SimEn
 
   if (state.phaseHp > 0) return;
 
-  // Phase 1 -> Phase 2 or Phase 2 -> Phase 3 bar-shatter & refill ritual
+  // Phase 1 -> Phase 2 or Phase 2 -> Phase 3 bar-shatter & 2.0s time-stop cutscene ritual
   if (state.phase < 3) {
+    const prevPhase = state.phase as 1 | 2;
     const nextPhase = (state.phase + 1) as 2 | 3;
     const nextMaxHp = getBelfryPhaseMaxHp(nextPhase);
 
@@ -447,7 +452,13 @@ export function applyBelfryBossPhaseTransitions(sim: RoomSimulation, boss: SimEn
     state.phaseGhostDelayTimer = 0;
     state.phaseRefillProgress = 0;
     state.phaseBreakFlashTimer = 0.45;
+    state.phaseCutsceneFromPhase = prevPhase;
+    state.phaseCutsceneToPhase = nextPhase;
+    state.phaseCutsceneDuration = BELFRY_PHASE_CUTSCENE_SECONDS;
+    state.phaseCutsceneTimer = BELFRY_PHASE_CUTSCENE_SECONDS;
+    state.phaseCutsceneFastForwarded = false;
     state.phaseInvulnTimer = BELFRY_PHASE_INVULN_SECONDS;
+    state.phaseResumeSlowMoTimer = BELFRY_PHASE_RESUME_SLOWMO_SECONDS;
     state.armorBreakResonanceTimer = 0;
 
     boss.maxHp = nextMaxHp;
@@ -749,6 +760,64 @@ function respawnP1Anchors(sim: RoomSimulation): void {
 }
 
 /**
+ * Fast-forwards an active Table 5 phase transition cutscene (3.5x speed) on a fresh tap/key press
+ * once the 0.35s accidental-tap lock has elapsed.
+ */
+export function fastForwardBelfryCutscene(sim: RoomSimulation): boolean {
+  const state = sim.belfryBoss;
+  if (!state || state.phaseCutsceneTimer <= 0.25 || state.phaseCutsceneFastForwarded) {
+    return false;
+  }
+  const elapsed = state.phaseCutsceneDuration - state.phaseCutsceneTimer;
+  if (elapsed < BELFRY_PHASE_CUTSCENE_SKIP_LOCK) {
+    return false;
+  }
+  state.phaseCutsceneFastForwarded = true;
+  return true;
+}
+
+/**
+ * Steps the 2.0s time-stop phase transformation cutscene while physics integration is frozen.
+ * Drives phaseRefillProgress (0.85s..1.55s) and fixture rise/shatter animations without draining
+ * post-cutscene invuln or bottom-shield timers.
+ */
+export function stepBelfryCutsceneFrame(sim: RoomSimulation, safeDt: number): boolean {
+  const state = sim.belfryBoss;
+  if (!state || state.phaseCutsceneTimer <= 0) return false;
+
+  const cutDt = state.phaseCutsceneFastForwarded
+    ? safeDt * BELFRY_PHASE_CUTSCENE_FAST_MULT
+    : safeDt;
+  sim.elapsedSeconds += safeDt;
+  state.phaseCutsceneTimer = Math.max(0, state.phaseCutsceneTimer - cutDt);
+  if (state.phaseBreakFlashTimer > 0) {
+    state.phaseBreakFlashTimer = Math.max(0, state.phaseBreakFlashTimer - safeDt);
+  }
+
+  const elapsed = Math.max(0, state.phaseCutsceneDuration - state.phaseCutsceneTimer);
+  // Beat 3 (0.85s..1.55s): smooth left-to-right Boss HP bar refill synced with portrait cut-in
+  state.phaseRefillProgress = Math.max(0, Math.min(1, (elapsed - 0.85) / 0.7));
+
+  // Beat 2 (0.45s..1.00s): new phase fixtures rise from the revealed arena
+  const emergeProg = Math.max(0, Math.min(1, (elapsed - 0.45) / 0.55));
+  for (let i = 0; i < state.phaseFixtures.length; i += 1) {
+    state.phaseFixtures[i]!.emergeProgress = emergeProg;
+  }
+  for (let i = 0; i < state.destroyedFixtures.length; i += 1) {
+    state.destroyedFixtures[i]!.shatterAge += cutDt;
+  }
+
+  if (state.phaseCutsceneTimer === 0) {
+    state.phaseRefillProgress = 1;
+    state.phaseCutsceneFastForwarded = false;
+    for (let i = 0; i < state.phaseFixtures.length; i += 1) {
+      state.phaseFixtures[i]!.emergeProgress = 1;
+    }
+  }
+  return true;
+}
+
+/**
  * Advances Table 5 Shadow Belfry per-frame timers, 3-bar ghost HP / refill animations,
  * periodic Clockwork Chest spawns, P1 anchor respawns, and delegates P2/P3 arena fixtures
  * & force fields to stepBelfryPhaseArenaFrame.
@@ -767,12 +836,11 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
     state.clockworkDirectBuffTimer = Math.max(0, state.clockworkDirectBuffTimer - dt);
   }
 
+  // Post-cutscene brief 0.3s landing invuln: never clears or re-refills the already filled HP bar
   if (state.phaseInvulnTimer > 0) {
     state.phaseInvulnTimer = Math.max(0, state.phaseInvulnTimer - dt);
-    const elapsed = BELFRY_PHASE_INVULN_SECONDS - state.phaseInvulnTimer;
-    // Brief 0.25s shatter beat, then smooth 0 -> 1 left-to-right refill of next bar
-    state.phaseRefillProgress = Math.max(0, Math.min(1, (elapsed - 0.25) / 0.78));
-  } else {
+  }
+  if (state.phaseCutsceneTimer <= 0) {
     state.phaseRefillProgress = 1;
   }
 
@@ -861,7 +929,11 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
  * Debug-only helper that jumps Table 5 Belfry Boss directly to Phase 1, 2, or 3
  * using genuine 3-bar phase transition logic.
  */
-export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 | 2 | 3): boolean {
+export function setBelfryBossPhaseForDebug(
+  sim: RoomSimulation,
+  targetPhase: 1 | 2 | 3,
+  triggerCutscene = true,
+): boolean {
   const state = sim.belfryBoss;
   if (sim.tableNumber !== 5 || !state || sim.status !== 'playing') return false;
   const boss = findBelfryBoss(sim);
@@ -869,6 +941,20 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
 
   closeBelfryWeakpoint(sim);
   clearCurseTiles(sim);
+
+  const settleCutsceneIfSkipped = () => {
+    if (triggerCutscene) return;
+    state.phaseCutsceneTimer = 0;
+    state.phaseCutsceneFastForwarded = false;
+    state.phaseResumeSlowMoTimer = 0;
+    state.phaseRefillProgress = 1;
+    for (let i = 0; i < state.phaseFixtures.length; i += 1) {
+      state.phaseFixtures[i]!.emergeProgress = 1;
+    }
+    for (let i = 0; i < state.destroyedFixtures.length; i += 1) {
+      state.destroyedFixtures[i]!.shatterAge = 2;
+    }
+  };
 
   if (targetPhase === 1) {
     clearBelfryEnemiesByPredicate(sim, (e) => !e.isBoss);
@@ -881,6 +967,9 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
     state.phaseRefillProgress = 1;
     state.phaseBreakFlashTimer = 0;
     state.phaseInvulnTimer = 0;
+    state.phaseCutsceneTimer = 0;
+    state.phaseCutsceneFastForwarded = false;
+    state.phaseResumeSlowMoTimer = 0;
     state.armorBreakResonanceTimer = 0;
     state.chronoStasisHitCount = 0;
     state.p3RedMoonBuffTimer = 0;
@@ -904,30 +993,38 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
 
   if (targetPhase === 2) {
     if (state.phase !== 1) {
-      setBelfryBossPhaseForDebug(sim, 1);
+      setBelfryBossPhaseForDebug(sim, 1, false);
     }
+    state.phaseCutsceneTimer = 0;
     state.phaseInvulnTimer = 0;
     boss.hp = 0;
     applyBelfryBossPhaseTransitions(sim, boss);
+    settleCutsceneIfSkipped();
     return true;
   }
 
   // targetPhase === 3
   if (state.phase === 1) {
+    state.phaseCutsceneTimer = 0;
     state.phaseInvulnTimer = 0;
     boss.hp = 0;
     applyBelfryBossPhaseTransitions(sim, boss);
   }
   if (state.phase === 2) {
+    state.phaseCutsceneTimer = 0;
     state.phaseInvulnTimer = 0;
     boss.hp = 0;
     applyBelfryBossPhaseTransitions(sim, boss);
+    settleCutsceneIfSkipped();
     return true;
   }
 
   // Already in Phase 3: refresh bar cleanly
   const p3Max = getBelfryPhaseMaxHp(3);
   state.phaseInvulnTimer = 0;
+  state.phaseCutsceneTimer = 0;
+  state.phaseCutsceneFastForwarded = false;
+  state.phaseResumeSlowMoTimer = 0;
   state.phaseMaxHp = p3Max;
   state.phaseHp = p3Max;
   state.phaseGhostHp = p3Max;
