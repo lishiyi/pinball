@@ -16,16 +16,17 @@ export const CAMP_UPGRADES: readonly CampUpgradeConfig[] = [
   {
     id: 'tent',
     name: '暖心帐篷',
-    icon: '⛺',
+    icon: 'tent',
     maxLevel: 5,
     costs: [360, 720, 1300, 2100, 3100],
-    summary: '每级提升开局最大生命 +1❤（+10 HP）',
-    describeLevel: (lv) => (lv === 0 ? '未升级（+0❤）' : `初始最大生命 +${lv}❤（+${lv * 10} HP）`),
+    summary: '每级提升开局最大生命 +1心（+10 HP）',
+    describeLevel: (lv) =>
+      lv === 0 ? '未升级（+0心）' : `初始最大生命 +${lv}心（+${lv * 10} HP）`,
   },
   {
     id: 'wax',
     name: '弹珠打蜡',
-    icon: '🕯️',
+    icon: 'wax',
     maxLevel: 5,
     costs: [450, 900, 1600, 2550, 3750],
     summary: '每级提升全队基础撞击攻击 +5%',
@@ -34,7 +35,7 @@ export const CAMP_UPGRADES: readonly CampUpgradeConfig[] = [
   {
     id: 'cookie',
     name: '爱心饼干',
-    icon: '🍪',
+    icon: 'cookie',
     maxLevel: 5,
     costs: [400, 800, 1450, 2300, 3400],
     summary: '每级提升基础捕获率 +4%',
@@ -43,7 +44,7 @@ export const CAMP_UPGRADES: readonly CampUpgradeConfig[] = [
   {
     id: 'pocket',
     name: '星尘口袋',
-    icon: '🎒',
+    icon: 'pocket',
     maxLevel: 5,
     costs: [560, 1120, 1950, 3050, 4400],
     summary: '1 级开局带 1 件普通遗物；2–5 级提升稀有率与休整刷新次数',
@@ -59,7 +60,7 @@ export const CAMP_UPGRADES: readonly CampUpgradeConfig[] = [
   {
     id: 'nest',
     name: '幸运孵蛋窝',
-    icon: '🥚',
+    icon: 'nest',
     maxLevel: 5,
     costs: [500, 1000, 1750, 2750, 4000],
     summary: '每级提升孵蛋出现稀有萌宠概率 +6%',

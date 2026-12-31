@@ -512,7 +512,7 @@ export function renderCurseTile(
     drawCachedSparkle(ctx, glowCache, sx, sy, '#ffd166', 7, (pulse - 0.52) * 2.0);
   }
 
-  drawGimmickTag(ctx, x, y + r + 9, '⚠ 踩灭', urgent ? 'trap-urgent' : 'trap');
+  drawGimmickTag(ctx, x, y + r + 9, '踩灭', urgent ? 'trap-urgent' : 'trap');
 }
 
 /**
@@ -2018,7 +2018,7 @@ export function renderCaptureWindow(
     ctx,
     x,
     y + r + 14.5,
-    `🐾 捕获阵 ${secLabel}s`,
+    `捕获阵 ${secLabel}s`,
     urgent ? 'trap-urgent' : 'loot',
     countdownColor,
   );

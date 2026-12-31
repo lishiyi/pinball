@@ -807,7 +807,7 @@ export function renderRankFloorEmblem(
   if (tableBondStacks > 0) {
     ctx.fillStyle = '#ff99c8';
     ctx.font = 'bold 8px sans-serif';
-    ctx.fillText(`💞+${tableBondStacks * 8}%`, 0, 14);
+    ctx.fillText(`羁绊+${tableBondStacks * 8}%`, 0, 14);
   } else {
     ctx.fillStyle = 'rgba(255, 248, 236, 0.34)';
     ctx.font = 'bold 8px sans-serif';

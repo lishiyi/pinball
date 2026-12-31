@@ -40,6 +40,7 @@ import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { getCreatureSpriteImage, preloadCreatureSprites } from '../platform/spriteCache';
 import { getTableBackdropArtImage, preloadTableBackdropArt } from '../platform/tableArtCache';
+import { GameIcon } from './GameIcon';
 import { shouldIgnorePauseDuringPlunger } from './uiUtils';
 
 export interface WaveCheckpointEvent {
@@ -145,10 +146,10 @@ function createHtmlOffscreenCanvas(width: number, height: number) {
 
 const SKILL_SHOT_LABELS_BY_TABLE: Record<TableNumber, readonly [string, string, string]> = {
   1: ['左★', '中★', '右★'],
-  2: ['左💎', '中💎', '右💎'],
+  2: ['左晶', '中晶', '右晶'],
   3: ['左✦', '中✦', '右✦'],
-  4: ['左🔥', '中🔥', '右🔥'],
-  5: ['左🕰️', '中🕰️', '右🕰️'],
+  4: ['左焰', '中焰', '右焰'],
+  5: ['左钟', '中钟', '右钟'],
 };
 
 type BeginnerToastKey =
@@ -647,7 +648,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             if (event.secondaryValue === 1) {
               enqueueBannerToast.current(
                 `full-squad-coins-${Math.round(sim.elapsedSeconds * 10)}`,
-                `✨ 满队羁绊！获得 +${Math.round(event.value)} 星币`,
+                `满队羁绊！获得 +${Math.round(event.value)} 星币`,
                 'high',
                 2400,
               );
@@ -655,7 +656,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               const name = getCreature(event.targetId).name;
               enqueueBannerToast.current(
                 `full-squad-skill-${event.targetId}-${Math.round(event.value)}`,
-                `✨ 满队羁绊！${name} 技能 Lv.${Math.round(event.value)}`,
+                `满队羁绊！${name} 技能 Lv.${Math.round(event.value)}`,
                 'high',
                 2400,
               );
@@ -673,10 +674,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
               lastUltBlockedToastAtRef.current = nowMs;
               const msg =
                 event.secondaryValue === 1
-                  ? '⬆️ 目标在上层 · 打左右轨道冲锋'
+                  ? '▲ 目标在上层 · 打左右轨道冲锋'
                   : event.secondaryValue === 2
-                    ? '⬇️ 目标在下层'
-                    : '⏳ 当前无存活目标';
+                    ? '▼ 目标在下层'
+                    : '当前无存活目标';
               enqueueBannerToast.current('ult-blocked-dir', msg, 'high', 1800);
             }
             break;
@@ -1672,9 +1673,10 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                   setLocalHud(snap);
                   onHudUpdateRef.current(snap);
                 }}
-                className="rounded border border-white/20 bg-white/10 px-1.5 py-0.5 text-[#fff8ec]"
+                className="inline-flex items-center gap-1 rounded border border-white/20 bg-white/10 px-1.5 py-0.5 text-[#fff8ec]"
               >
-                🔄 重置球
+                <GameIcon name="refresh" size={11} />
+                <span>重置球</span>
               </button>
               {battleConfig?.mode === 'dungeon' && localHud.tableNumber !== 5 && (
                 <button
@@ -1827,8 +1829,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                         : 'top-2 left-12'
                   }`}
                 >
-                  <span className="max-w-full truncate rounded-full border border-[#ff99c8]/80 bg-[#23152a]/92 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ff99c8] shadow">
-                    {zhCN.m2.captureHint}
+                  <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-[#ff99c8]/80 bg-[#1f1228]/94 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffb5d6] shadow">
+                    <GameIcon name="captureHeart" size={12} />
+                    <span className="truncate">{zhCN.m2.captureHint}</span>
                   </span>
                 </div>
               ) : activeToast && !localHud.atPlungerRest ? (

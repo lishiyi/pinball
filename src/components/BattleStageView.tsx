@@ -6,6 +6,7 @@ import type { TableHeightOption } from '../game/debugProbe';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { CreatureBadge } from './CreatureBadge';
+import { GameIcon } from './GameIcon';
 import {
   type PerfSnapshot,
   PinballCanvas,
@@ -206,7 +207,7 @@ export function BattleStageView({
       {/* 3-Tier Symmetrical Battle Bottom Bar: Far-Left 38px Nudge | Pass-Through Left Support | Centered Leader Ult | Pass-Through Right Support | Far-Right 38px Pause */}
       <footer
         data-testid="battle-bottom-bar"
-        className="bottom-bar-solid touch-canvas shrink-0 border-t border-white/12"
+        className="bottom-bar-solid touch-canvas shrink-0 border-t border-[#d4a85c]/28"
       >
         <div className="mx-auto grid h-[58px] w-full max-w-[520px] grid-cols-[1fr_auto_1fr] items-end gap-1.5 px-2 pt-1">
           {/* Left Wing: Flush 38px Corner Nudge + Flat Pass-Through Left Support Medallion */}
@@ -224,8 +225,8 @@ export function BattleStageView({
               }}
               className={`relative flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-[11px] border transition-transform ${
                 nudgeReady
-                  ? 'border-white/20 bg-[#1f162a]/82 text-[#f2cf8e]/90 active:scale-95'
-                  : 'border-white/10 bg-[#171120]/55 text-[#f7ebd4]/35'
+                  ? 'border-[#d4a85c]/50 bg-gradient-to-b from-[#3b264c] to-[#1f132a] text-[#ffd87a] shadow-[inset_0_1px_0_rgba(255,240,196,0.28),0_2px_0_#130a1c] active:scale-95'
+                  : 'border-white/10 bg-[#171021]/65 text-[#e8d8be]/35'
               }`}
             >
               {nudgeOnCooldown && (
@@ -286,7 +287,7 @@ export function BattleStageView({
                   className={`support-medallion pointer-events-none flex h-[46px] w-[54px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[11px] border px-0.5 py-0.5 transition-transform duration-150 ${
                     leftSupport.procActive
                       ? 'support-proc-pop bg-[#442d52]/90 text-[#fff8ec]'
-                      : 'border-white/10 bg-white/[0.04] text-[#f7ebd4]/80'
+                      : 'border-[#d4a85c]/22 bg-[#160e1f]/75 text-[#e8d8be]/85'
                   }`}
                 >
                   <CreatureBadge creatureId={leftSupport.creatureId} size={22} />
@@ -328,7 +329,7 @@ export function BattleStageView({
                       ? 'ult-ready-btn text-[#23152a] ring-2 ring-[#fff8ec]'
                       : leaderStandby
                         ? 'border-[#ffbe55]/55 bg-gradient-to-b from-[#594132] to-[#32221e] text-[#f7ebd4]/90 opacity-90'
-                        : 'border-[#9e89b3]/50 bg-gradient-to-b from-[#493259] to-[#271834] text-[#fff8ec]/95'
+                        : 'border-[#c89a52]/50 bg-gradient-to-b from-[#493259] to-[#271834] text-[#fff8ec]/95'
                   }`}
                 >
                   {/* Top curved acrylic button glass bevel highlight */}
@@ -353,8 +354,10 @@ export function BattleStageView({
                             : 'text-[9.5px] font-extrabold'
                       }`}
                     >
-                      <span className={leaderCastable ? 'inline-block animate-bounce' : ''}>
-                        {leaderUlt.ready ? '⚡' : '👑'}
+                      <span
+                        className={leaderCastable ? 'inline-flex animate-bounce' : 'inline-flex'}
+                      >
+                        <GameIcon name={leaderUlt.ready ? 'bolt' : 'crown'} size={11} />
                       </span>
                       <span className="truncate">
                         {leaderCastable
@@ -440,7 +443,7 @@ export function BattleStageView({
                   className={`support-medallion pointer-events-none flex h-[46px] w-[54px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[11px] border px-0.5 py-0.5 transition-transform duration-150 ${
                     rightSupport.procActive
                       ? 'support-proc-pop bg-[#442d52]/90 text-[#fff8ec]'
-                      : 'border-white/10 bg-white/[0.04] text-[#f7ebd4]/80'
+                      : 'border-[#d4a85c]/22 bg-[#160e1f]/75 text-[#e8d8be]/85'
                   }`}
                 >
                   <CreatureBadge creatureId={rightSupport.creatureId} size={22} />
@@ -461,7 +464,7 @@ export function BattleStageView({
                 if (canvasHandleRef.current?.isPlungerPauseGuarded()) return;
                 onPause();
               }}
-              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] border border-white/20 bg-[#1f162a]/82 text-[#f7ebd4]/85 transition-transform active:scale-95"
+              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] border border-[#d4a85c]/50 bg-gradient-to-b from-[#3b264c] to-[#1f132a] text-[#fff5e4] shadow-[inset_0_1px_0_rgba(255,240,196,0.28),0_2px_0_#130a1c] transition-transform active:scale-95"
             >
               <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
                 <rect x="4" y="3" width="3.5" height="12" rx="1.2" fill="currentColor" />

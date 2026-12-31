@@ -26,7 +26,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
     title: '第 1 波 · 探索清怪',
     shortGoal: '清空上下层 4 怪',
     targetCount: 4,
-    icon: '🎯',
+    icon: 'target',
   },
   {
     stage: 2,
@@ -34,7 +34,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
     title: '第 2 波 · 精英与宝箱',
     shortGoal: '清空 4 目标',
     targetCount: 4,
-    icon: '🎯',
+    icon: 'target',
   },
   {
     stage: 3,
@@ -42,7 +42,7 @@ export const TABLE1_STAGES: readonly StageDescriptor[] = [
     title: '第 3 波 · 呆萌大菇王',
     shortGoal: '击败上层大菇王',
     targetCount: 1,
-    icon: '👑',
+    icon: 'crown',
   },
 ];
 
@@ -56,7 +56,7 @@ export function getTableStages(tableNumber: TableNumber): readonly StageDescript
         title: '一阶段 · 铜钟封印',
         shortGoal: '击碎下层双锚破甲',
         targetCount: 1,
-        icon: '🔔',
+        icon: 'bell',
       },
       {
         stage: 2,
@@ -64,7 +64,7 @@ export function getTableStages(tableNumber: TableNumber): readonly StageDescript
         title: '二阶段 · 齿轮接管',
         shortGoal: '反制诅咒压制领主',
         targetCount: 1,
-        icon: '⚙️',
+        icon: 'settings',
       },
       {
         stage: 3,
@@ -72,7 +72,7 @@ export function getTableStages(tableNumber: TableNumber): readonly StageDescript
         title: `三阶段 · ${cfg.bossName}`,
         shortGoal: '破招贯穿午夜终结',
         targetCount: 1,
-        icon: '🕰️',
+        icon: 'clocktower',
       },
     ];
   }
@@ -85,7 +85,7 @@ export function getTableStages(tableNumber: TableNumber): readonly StageDescript
       title: `第 3 波 · ${cfg.bossName}`,
       shortGoal: `击败${cfg.bossName}`,
       targetCount: 1,
-      icon: '👑',
+      icon: 'crown',
     },
   ];
 }

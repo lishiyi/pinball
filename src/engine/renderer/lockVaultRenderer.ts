@@ -711,6 +711,6 @@ export function renderVaultBallSaverBadge(
   ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`🛡️ 护球 ${secs}s`, tableWidth * 0.5, y + h * 0.5 + 0.5);
+  ctx.fillText(`护球 ${secs}s`, tableWidth * 0.5, y + h * 0.5 + 0.5);
   ctx.restore();
 }

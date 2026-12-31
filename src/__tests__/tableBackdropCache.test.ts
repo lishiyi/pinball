@@ -285,7 +285,7 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       }
       sim.pendingWaveSpawns = buildTableStageEncounter(tableNumber, 2, 0);
       sim.waveTransitionTimer = 0.9;
-      sim.waveBannerText = '✨ 第 1 波清除 · 精英来袭！';
+      sim.waveBannerText = '第 1 波清除 · 精英来袭！';
       if (sim.enemies[0]) {
         sim.enemies[0].freezeTimer = 1.5;
       }

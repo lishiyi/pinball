@@ -129,8 +129,19 @@ export function HeartBar({
         ))}
       </div>
       {showNumericFallback && (
-        <span className="ml-1 text-[10px] font-extrabold tabular-nums">
-          ❤️ {heartsText}/{maxHeartsText}
+        <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] font-extrabold tabular-nums">
+          <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+            <path
+              d={FULL_HEART_PATH}
+              fill="#ff5c77"
+              stroke="#3a192b"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>
+            {heartsText}/{maxHeartsText}
+          </span>
         </span>
       )}
     </div>

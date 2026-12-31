@@ -454,7 +454,7 @@ export class CaptureRingMechanic implements TableMechanic {
       radius: this.collider.radius,
       pulse: this.pulse,
       lit: this.available && this.cooldown <= 0,
-      label: this.available ? '💖' : '',
+      label: this.available ? 'capture' : '',
     };
   }
 }

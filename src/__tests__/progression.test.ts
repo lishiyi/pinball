@@ -598,7 +598,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     });
     expect(restRes.save.activeRun!.hp).toBe(95); // 55 + 40 = 95
     expect(restRes.save.activeRun!.hp % 5).toBe(0);
-    expect(restRes.campSummary).toContain('4❤');
+    expect(restRes.campSummary).toContain('4心');
 
     // Cross-table heal from Table 1 Boss -> Table 2
     const bossSave = resolveStageCleared(
@@ -614,7 +614,7 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     });
     expect(bossSave.activeRun!.hp % 5).toBe(0);
     expect(crossRes.save.activeRun!.hp % 5).toBe(0);
-    expect(crossRes.campSummary).toContain('❤');
+    expect(crossRes.campSummary).toContain('心');
   });
 
   it('swaps support directly with leader via swapSquadLeader and preserves relic coin bonuses plus legacy save migration', () => {

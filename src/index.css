@@ -3,15 +3,21 @@
 :root {
   color-scheme: dark;
   --poko-bg-bar: #24182c;
-  --poko-bg-deep: #2d1f36;
-  --poko-bg-plum: #3b2747;
-  --poko-cream: #fff8ec;
-  --poko-cream-soft: #f7ebd4;
-  --poko-cocoa: #462c49;
+  --poko-bg-deep: #1b1124;
+  --poko-bg-plum: #2e1e3b;
+  --poko-cream: #fff5e4;
+  --poko-cream-soft: #e8d8be;
+  --poko-cocoa: #24152d;
   --poko-coral: #ff7b6b;
   --poko-amber: #ffbe55;
   --poko-mint: #5bd1a4;
   --poko-lilac: #b58cff;
+  --brass-light: #f5d88f;
+  --brass-mid: #c89a52;
+  --brass-dark: #6b491c;
+  --cabinet-surface: #2e1e3c;
+  --cabinet-surface-deep: #21142d;
+  --cabinet-well: #150d1e;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -65,10 +71,22 @@ textarea,
   overflow: hidden;
   background-color: var(--poko-bg-deep);
   background-image:
-    radial-gradient(circle at 20% 18%, rgba(255, 190, 85, 0.12), transparent 42%),
-    radial-gradient(circle at 82% 76%, rgba(91, 209, 164, 0.12), transparent 44%),
-    repeating-linear-gradient(90deg, rgba(255, 248, 236, 0.025) 0 1px, transparent 1px 36px),
-    repeating-linear-gradient(0deg, rgba(255, 248, 236, 0.025) 0 1px, transparent 1px 36px);
+    radial-gradient(ellipse 85% 42% at 50% 8%, rgba(245, 198, 102, 0.14), transparent 65%),
+    radial-gradient(circle at 14% 82%, rgba(91, 209, 164, 0.1), transparent 46%),
+    radial-gradient(circle at 88% 72%, rgba(168, 121, 230, 0.12), transparent 48%),
+    radial-gradient(
+      circle at 50% -18%,
+      transparent 56%,
+      rgba(212, 168, 92, 0.06) 56.4%,
+      transparent 57%
+    ),
+    radial-gradient(
+      circle at 50% -18%,
+      transparent 66%,
+      rgba(212, 168, 92, 0.04) 66.4%,
+      transparent 67%
+    ),
+    linear-gradient(180deg, #22152d 0%, #190f22 52%, #150c1d 100%);
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
 }
@@ -140,28 +158,233 @@ textarea,
   display: none;
 }
 
+/* Dark Brass Pinball Cabinet Plaque (with CSS corner brass rivets, zero extra DOM nodes) */
+.cabinet-panel,
 .sticker-card {
-  background-color: var(--poko-cream);
-  color: var(--poko-cocoa);
-  border: 2.5px solid #5a385e;
+  background-color: var(--cabinet-surface-deep);
+  background-image:
+    radial-gradient(circle at 10px 10px, rgba(245, 216, 143, 0.45) 1.5px, transparent 2.1px),
+    radial-gradient(
+      circle at calc(100% - 10px) 10px,
+      rgba(245, 216, 143, 0.45) 1.5px,
+      transparent 2.1px
+    ),
+    radial-gradient(
+      circle at 10px calc(100% - 10px),
+      rgba(245, 216, 143, 0.35) 1.5px,
+      transparent 2.1px
+    ),
+    radial-gradient(
+      circle at calc(100% - 10px) calc(100% - 10px),
+      rgba(245, 216, 143, 0.35) 1.5px,
+      transparent 2.1px
+    ),
+    linear-gradient(180deg, #342244 0%, #231630 100%);
+  color: var(--poko-cream);
+  border: 1.5px solid rgba(208, 162, 88, 0.48);
   border-radius: 18px;
-  box-shadow: 0 4px 0 rgba(25, 13, 33, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 194, 0.24),
+    inset 0 -2px 0 rgba(12, 6, 20, 0.55),
+    0 5px 0 rgba(12, 6, 20, 0.68),
+    0 10px 22px rgba(8, 4, 15, 0.45);
 }
 
+.cabinet-panel-gold {
+  background-color: #291a36;
+  background-image:
+    radial-gradient(ellipse 75% 55% at 50% 0%, rgba(255, 198, 92, 0.16), transparent 72%),
+    radial-gradient(circle at 10px 10px, rgba(255, 224, 138, 0.68) 1.7px, transparent 2.3px),
+    radial-gradient(
+      circle at calc(100% - 10px) 10px,
+      rgba(255, 224, 138, 0.68) 1.7px,
+      transparent 2.3px
+    ),
+    radial-gradient(
+      circle at 10px calc(100% - 10px),
+      rgba(255, 224, 138, 0.5) 1.7px,
+      transparent 2.3px
+    ),
+    radial-gradient(
+      circle at calc(100% - 10px) calc(100% - 10px),
+      rgba(255, 224, 138, 0.5) 1.7px,
+      transparent 2.3px
+    ),
+    linear-gradient(180deg, #3a264a 0%, #241631 100%);
+  color: var(--poko-cream);
+  border: 1.5px solid rgba(242, 196, 108, 0.72);
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 243, 206, 0.34),
+    inset 0 -2px 0 rgba(14, 7, 22, 0.65),
+    0 5px 0 rgba(14, 7, 22, 0.74),
+    0 12px 26px rgba(10, 4, 18, 0.5);
+}
+
+.cabinet-modal {
+  background-color: #22152d;
+  background-image:
+    radial-gradient(ellipse 80% 30% at 50% 0%, rgba(245, 200, 110, 0.12), transparent 70%),
+    linear-gradient(180deg, #322041 0%, #21142c 100%);
+  color: var(--poko-cream);
+  border: 2px solid rgba(218, 173, 98, 0.62);
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.28),
+    inset 0 -2px 0 rgba(12, 6, 20, 0.6),
+    0 6px 0 rgba(12, 6, 20, 0.78),
+    0 18px 40px rgba(4, 2, 10, 0.72);
+}
+
+/* Recessed enamel well (score windows, squad trays, skill readouts) */
+.cabinet-well {
+  background: linear-gradient(180deg, #160e1f 0%, #1d1328 100%);
+  border: 1px solid rgba(216, 172, 100, 0.22);
+  border-radius: 13px;
+  box-shadow:
+    inset 0 2px 5px rgba(5, 2, 12, 0.65),
+    0 1px 0 rgba(255, 236, 194, 0.1);
+}
+
+.score-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(180deg, #160e20 0%, #20142c 100%);
+  border: 1px solid rgba(226, 180, 102, 0.42);
+  border-radius: 999px;
+  box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3D Acrylic / Brass Mechanical Arcade Buttons */
+.arcade-btn,
 .sticker-btn {
-  border: 2px solid #462c49;
+  position: relative;
+  border: 1.5px solid #1a0f24;
   border-radius: 14px;
-  box-shadow: 0 3px 0 #462c49;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 252, 238, 0.34),
+    inset 0 -2px 0 rgba(16, 8, 26, 0.35),
+    0 3.5px 0 #160c20,
+    0 6px 12px rgba(8, 4, 16, 0.36);
   transition:
     transform 80ms ease,
-    box-shadow 80ms ease;
+    box-shadow 80ms ease,
+    filter 100ms ease;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.sticker-btn:active {
+.arcade-btn:active:not(:disabled),
+.sticker-btn:active:not(:disabled) {
+  transform: translateY(2.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 238, 0.22),
+    0 1px 0 #160c20;
+}
+
+.arcade-btn-emerald {
+  border-color: #9bf2cf;
+  background-image: linear-gradient(180deg, #52d9a8 0%, #2fb083 56%, #228f6a 100%);
+  color: #0e2c21;
+  box-shadow:
+    inset 0 1.5px 0 rgba(232, 255, 245, 0.65),
+    inset 0 -2px 0 rgba(13, 58, 42, 0.45),
+    0 4px 0 #124634,
+    0 8px 18px rgba(34, 165, 118, 0.28);
+}
+
+.arcade-btn-emerald:active:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(232, 255, 245, 0.4),
+    0 1px 0 #124634;
+}
+
+.arcade-btn-brass {
+  border-color: #ffe8a6;
+  background-image: linear-gradient(180deg, #ffd670 0%, #f2ae42 58%, #d68a24 100%);
+  color: #241307;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 251, 224, 0.72),
+    inset 0 -2px 0 rgba(112, 58, 8, 0.42),
+    0 4px 0 #66380a,
+    0 8px 18px rgba(240, 174, 62, 0.25);
+}
+
+.arcade-btn-brass:active:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 224, 0.45),
+    0 1px 0 #66380a;
+}
+
+.arcade-btn-plum {
+  border-color: rgba(212, 168, 94, 0.48);
+  background-image: linear-gradient(180deg, #47305a 0%, #312040 100%);
+  color: #fff5e4;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 194, 0.24),
+    inset 0 -2px 0 rgba(14, 7, 22, 0.48),
+    0 3px 0 #150c1f;
+}
+
+.arcade-btn-plum:active:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 194, 0.16),
+    0 1px 0 #150c1f;
+}
+
+.arcade-btn-crimson {
+  border-color: #ffaaa0;
+  background-image: linear-gradient(180deg, #f26c63 0%, #c93f43 100%);
+  color: #fff6f4;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 232, 228, 0.45),
+    inset 0 -2px 0 rgba(88, 16, 22, 0.45),
+    0 3.5px 0 #59141b;
+}
+
+.arcade-btn-amethyst {
+  border-color: #d6bcff;
+  background-image: linear-gradient(180deg, #a678f0 0%, #7648c4 100%);
+  color: #fcf8ff;
+  box-shadow:
+    inset 0 1.5px 0 rgba(244, 235, 255, 0.5),
+    inset 0 -2px 0 rgba(48, 20, 96, 0.45),
+    0 4px 0 #32175e,
+    0 8px 18px rgba(146, 98, 230, 0.3);
+}
+
+.arcade-btn-sky {
+  border-color: #b8e6ff;
+  background-image: linear-gradient(180deg, #6ec8ff 0%, #3d9ad6 100%);
+  color: #0e253a;
+  box-shadow:
+    inset 0 1.5px 0 rgba(235, 249, 255, 0.65),
+    inset 0 -2px 0 rgba(16, 54, 88, 0.4),
+    0 3.5px 0 #153c61;
+}
+
+/* Grounded arcade cabinet dock switch */
+.arcade-dock-key {
+  background-image: linear-gradient(180deg, #3c274d 0%, #271935 100%);
+  border: 1.5px solid rgba(214, 168, 92, 0.45);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 198, 0.24),
+    0 3px 0 #130a1c;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease,
+    border-color 120ms ease;
+}
+
+.arcade-dock-key:active {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 #462c49;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 198, 0.16),
+    0 1px 0 #130a1c;
+  border-color: rgba(255, 214, 118, 0.8);
 }
 
 /* Landscape guard on mobile phones: shown automatically via CSS and mirrored in React state */

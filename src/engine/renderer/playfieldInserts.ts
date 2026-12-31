@@ -471,11 +471,57 @@ export function drawPlayfieldInsert(
   ctx.restore();
 
   if (label) {
-    ctx.fillStyle = labelColor ?? (glowLevel > 0.45 ? '#23152a' : 'rgba(247, 238, 220, 0.36)');
-    ctx.font = `bold ${Math.max(8, Math.round(radius * 0.92))}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, 0.6);
+    const col = labelColor ?? (glowLevel > 0.45 ? '#23152a' : 'rgba(247, 238, 220, 0.36)');
+    ctx.fillStyle = col;
+    ctx.strokeStyle = col;
+    const s = Math.max(3.5, radius * 0.46);
+    if (label === 'gem') {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.15);
+      ctx.lineTo(s * 0.9, 0);
+      ctx.lineTo(0, s * 1.15);
+      ctx.lineTo(-s * 0.9, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (label === 'flame') {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.15);
+      ctx.quadraticCurveTo(s * 1.05, 0, 0, s * 1.05);
+      ctx.quadraticCurveTo(-s * 1.05, 0, 0, -s * 1.15);
+      ctx.closePath();
+      ctx.fill();
+    } else if (label === 'clock') {
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.52);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(s * 0.45, s * 0.25);
+      ctx.stroke();
+    } else if (label === 'mushroom') {
+      ctx.beginPath();
+      ctx.arc(0, 0.5, s * 0.88, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-s * 0.28, 0.5, s * 0.56, s * 0.72);
+    } else if (label === 'anvil') {
+      ctx.beginPath();
+      ctx.moveTo(-s, -s * 0.35);
+      ctx.lineTo(s, -s * 0.35);
+      ctx.lineTo(s * 0.65, s * 0.22);
+      ctx.lineTo(s * 0.75, s * 0.8);
+      ctx.lineTo(-s * 0.75, s * 0.8);
+      ctx.lineTo(-s * 0.65, s * 0.22);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.font = `bold ${Math.max(8, Math.round(radius * 0.92))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, 0.6);
+    }
   }
 
   ctx.restore();

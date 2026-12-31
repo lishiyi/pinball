@@ -32,7 +32,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'amber_wax',
     name: '琥珀弹珠蜡',
-    icon: '🕯️',
+    icon: 'amber_wax',
     rarity: 'common',
     description: '所有弹珠撞击与技能伤害 +18%',
     priority: 10,
@@ -43,7 +43,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'bubble_charm',
     name: '泡泡护符',
-    icon: '🫧',
+    icon: 'bubble_charm',
     rarity: 'common',
     description: '每阶段开场附带 4 秒泡泡护盾，并额外免疫 1 次掉球扣血',
     priority: 20,
@@ -56,7 +56,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'heart_ribbon',
     name: '爱心缎带',
-    icon: '🎀',
+    icon: 'heart_ribbon',
     rarity: 'common',
     description: '捕获率 +15%，粉色捕获环冷却缩短 0.3 秒',
     priority: 30,
@@ -68,7 +68,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'combo_bell',
     name: '连击风铃',
-    icon: '🔔',
+    icon: 'combo_bell',
     rarity: 'rare',
     description: '每累计 10 连击额外 +6 能量，连击倍率上限提升 +10',
     priority: 40,
@@ -80,7 +80,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'break_hammer',
     name: '破防小木锤',
-    icon: '🔨',
+    icon: 'break_hammer',
     rarity: 'rare',
     description: '撞击额外击退 20% 蓄力，破防增伤由 1.3× 升至 1.55×',
     priority: 50,
@@ -92,9 +92,9 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'star_clover',
     name: '星愿四叶草',
-    icon: '🍀',
+    icon: 'star_clover',
     rarity: 'rare',
-    description: '每阶段完成额外回复 +0.5❤；连击 ≥ 8 时伤害额外 +15%',
+    description: '每阶段完成额外回复 +0.5心；连击 ≥ 8 时伤害额外 +15%',
     priority: 60,
     effects: {
       extraPostBattleHeal: 5,
@@ -107,7 +107,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'crystal_prism',
     name: '糖果棱镜',
-    icon: '💠',
+    icon: 'crystal_prism',
     rarity: 'common',
     description: '全队主动技能伤害 +22%',
     priority: 15,
@@ -118,9 +118,9 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'moss_cushion',
     name: '绒毛苔藓垫',
-    icon: '🌿',
+    icon: 'moss_cushion',
     rarity: 'common',
-    description: '每阶段完成额外回复 +1❤',
+    description: '每阶段完成额外回复 +1心',
     priority: 25,
     effects: {
       extraPostBattleHeal: 10,
@@ -129,7 +129,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'spark_feather',
     name: '火星羽毛',
-    icon: '🪶',
+    icon: 'spark_feather',
     rarity: 'common',
     description: '基础伤害 +10%，每累计 10 连击额外 +4 能量',
     priority: 12,
@@ -141,7 +141,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'honey_jar',
     name: '暖心蜂蜜罐',
-    icon: '🍯',
+    icon: 'honey_jar',
     rarity: 'common',
     description: '捕获率 +10%，每阶段开场附带 3 秒泡泡护盾',
     priority: 28,
@@ -153,7 +153,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'rubber_ring',
     name: '弹性菇圈',
-    icon: '🍩',
+    icon: 'rubber_ring',
     rarity: 'common',
     description: '撞击额外击退 15% 蓄力，连击倍率上限提升 +5',
     priority: 35,
@@ -165,7 +165,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'lucky_coin',
     name: '幸运星币',
-    icon: '🪙',
+    icon: 'lucky_coin',
     rarity: 'common',
     description: '阶段通关与宝箱星币收益额外 +20%',
     priority: 38,
@@ -176,7 +176,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'ruby_fang',
     name: '红玉尖牙',
-    icon: '🔺',
+    icon: 'ruby_fang',
     rarity: 'rare',
     description: '对精英与层底 Boss 伤害额外 +25%',
     priority: 42,
@@ -187,7 +187,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'frost_mirror',
     name: '冰晶反射镜',
-    icon: '🪞',
+    icon: 'frost_mirror',
     rarity: 'rare',
     description: '每阶段开场附带 6 秒泡泡护盾，全队基础伤害 +12%',
     priority: 45,
@@ -199,7 +199,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'nebula_crown',
     name: '星云冠冕',
-    icon: '👑',
+    icon: 'nebula_crown',
     rarity: 'rare',
     description: '技能伤害 +30%，每累计 10 连击额外 +6 能量',
     priority: 48,
@@ -211,7 +211,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'magnet_heart',
     name: '磁力爱心扣',
-    icon: '🧲',
+    icon: 'magnet_heart',
     rarity: 'rare',
     description: '捕获率 +20%，粉色捕获环冷却缩短 0.4 秒',
     priority: 52,
@@ -223,7 +223,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'meteor_tail',
     name: '流星尾羽',
-    icon: '☄️',
+    icon: 'meteor_tail',
     rarity: 'rare',
     description: '连击 ≥ 12 时伤害 +25%，连击倍率上限提升 +12',
     priority: 56,
@@ -236,7 +236,7 @@ export const ALL_RELICS: readonly RelicConfig[] = [
   {
     id: 'sun_emblem',
     name: '辉光勋章',
-    icon: '☀️',
+    icon: 'sun_emblem',
     rarity: 'rare',
     description: '基础伤害 +14%，破防增伤 +0.3×，每阶段免疫 1 次掉球扣血',
     priority: 64,

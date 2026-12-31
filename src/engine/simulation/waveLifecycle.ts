@@ -490,8 +490,8 @@ export function checkRoomOrWaveCleared(sim: RoomSimulation): void {
       sim.waveTransitionTimer = WAVE_TRANSITION_DURATION;
       sim.waveBannerText =
         sim.waveIndex === 0
-          ? '✨ 第 1 波清除 · 精英来袭！'
-          : `⚠️ 第 2 波清除 · ${tableCfg.bossName}降临！`;
+          ? '第 1 波清除 · 精英来袭！'
+          : `第 2 波清除 · ${tableCfg.bossName}降临！`;
 
       sim.eventBus.push(
         'wave-cleared',

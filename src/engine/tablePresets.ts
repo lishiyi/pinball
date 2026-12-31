@@ -804,15 +804,15 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
   ];
 
   const bumpers: BumperMechanicConfig[] = [
-    { id: 'bumper-upper-left', x: 92, y: 274, radius: 17, kickSpeed: 500, label: '🍄' },
-    { id: 'bumper-upper-right', x: 240, y: 274, radius: 17, kickSpeed: 500, label: '🍄' },
+    { id: 'bumper-upper-left', x: 92, y: 274, radius: 17, kickSpeed: 500, label: 'mushroom' },
+    { id: 'bumper-upper-right', x: 240, y: 274, radius: 17, kickSpeed: 500, label: 'mushroom' },
     {
       id: 'bumper-upper-center',
       x: playfieldCenterX,
       y: 336,
       radius: 17,
       kickSpeed: 480,
-      label: '🍄',
+      label: 'mushroom',
     },
     {
       id: 'bumper-lower-center',
@@ -820,9 +820,9 @@ export function buildMushroomGrottoTwinDeckPreset(): TwinDeckPresetData {
       y: 720,
       radius: 14,
       kickSpeed: 465,
-      label: '🍄',
+      label: 'mushroom',
     },
-    { id: 'bumper-lower-right', x: 196, y: 684, radius: 14, kickSpeed: 455, label: '🍄' },
+    { id: 'bumper-lower-right', x: 196, y: 684, radius: 14, kickSpeed: 455, label: 'mushroom' },
   ];
 
   const slingshots: SlingshotMechanicConfig[] = [
@@ -1202,16 +1202,16 @@ export function buildCandyCrystalMineTwinDeckPreset(): TwinDeckPresetData {
         : zone,
     ),
     rollovers: [
-      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '💎' },
-      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '💎' },
-      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '💎' },
+      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: 'gem' },
+      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: 'gem' },
+      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: 'gem' },
     ],
     bumpers: [
-      { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
-      { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 540, label: '💎' },
-      { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 530, label: '💎' },
-      { id: 'bumper-lower-center', x: 138, y: 718, radius: 14, kickSpeed: 490, label: '💎' },
-      { id: 'bumper-lower-right', x: 196, y: 682, radius: 14, kickSpeed: 480, label: '💎' },
+      { id: 'bumper-upper-left', x: 96, y: 270, radius: 16, kickSpeed: 540, label: 'gem' },
+      { id: 'bumper-upper-right', x: 236, y: 270, radius: 16, kickSpeed: 540, label: 'gem' },
+      { id: 'bumper-upper-center', x: cx, y: 342, radius: 16, kickSpeed: 530, label: 'gem' },
+      { id: 'bumper-lower-center', x: 138, y: 718, radius: 14, kickSpeed: 490, label: 'gem' },
+      { id: 'bumper-lower-right', x: 196, y: 682, radius: 14, kickSpeed: 480, label: 'gem' },
     ],
     braziers: [
       { id: 'brazier-upper-outer', x: 270, y: 154, radius: 12, cooldownSeconds: 0.25 },
@@ -1421,16 +1421,16 @@ export function buildMagmaForgeTwinDeckPreset(): TwinDeckPresetData {
         : zone,
     ),
     rollovers: [
-      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: '🔥' },
-      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: '🔥' },
-      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: '🔥' },
+      { id: 'rollover-1', x: 130, y: 68, radius: 10, label: 'flame' },
+      { id: 'rollover-2', x: cx, y: 68, radius: 10, label: 'flame' },
+      { id: 'rollover-3', x: 202, y: 68, radius: 10, label: 'flame' },
     ],
     bumpers: [
-      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
-      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: '🔥' },
-      { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 500, label: '🔥' },
-      { id: 'bumper-lower-center', x: 138, y: 724, radius: 14, kickSpeed: 480, label: '⚒' },
-      { id: 'bumper-lower-right', x: 196, y: 688, radius: 14, kickSpeed: 480, label: '⚒' },
+      { id: 'bumper-upper-left', x: 92, y: 274, radius: 16, kickSpeed: 530, label: 'flame' },
+      { id: 'bumper-upper-right', x: 240, y: 274, radius: 16, kickSpeed: 530, label: 'flame' },
+      { id: 'bumper-upper-center', x: cx, y: 326, radius: 15, kickSpeed: 500, label: 'flame' },
+      { id: 'bumper-lower-center', x: 138, y: 724, radius: 14, kickSpeed: 480, label: 'anvil' },
+      { id: 'bumper-lower-right', x: 196, y: 688, radius: 14, kickSpeed: 480, label: 'anvil' },
     ],
     sporeGeyser: undefined,
     forgeAnvil: {
@@ -1815,23 +1815,23 @@ export function buildShadowBelfryTwinDeckPreset(): TwinDeckPresetData {
 
   // Zone 3: Midfield 3-Clockwork Pop-Bumper Cluster (>= 38u to P1 anchors, >= 60u pairwise, anti-loop whitelisted)
   const bumpers: BumperMechanicConfig[] = [
-    { id: 'bumper-belfry-left', x: 108, y: 920, radius: 14, kickSpeed: 490, label: '🕰️' },
-    { id: 'bumper-belfry-right', x: 224, y: 920, radius: 14, kickSpeed: 490, label: '🕰️' },
+    { id: 'bumper-belfry-left', x: 108, y: 920, radius: 14, kickSpeed: 490, label: 'clock' },
+    { id: 'bumper-belfry-right', x: 224, y: 920, radius: 14, kickSpeed: 490, label: 'clock' },
     {
       id: 'bumper-belfry-center',
       x: playfieldCenterX,
       y: 986,
       radius: 13,
       kickSpeed: 435,
-      label: '🕰️',
+      label: 'clock',
     },
   ];
 
   // Zone 1: Top 3 Clock-Inscription Rollovers (Skill Shot + Flipper Lane Change)
   const rollovers: RolloverMechanicConfig[] = [
-    { id: 'rollover-1', x: 130, y: 721, radius: 10, label: '🕰️' },
-    { id: 'rollover-2', x: playfieldCenterX, y: 721, radius: 10, label: '🕰️' },
-    { id: 'rollover-3', x: 202, y: 721, radius: 10, label: '🕰️' },
+    { id: 'rollover-1', x: 130, y: 721, radius: 10, label: 'clock' },
+    { id: 'rollover-2', x: playfieldCenterX, y: 721, radius: 10, label: 'clock' },
+    { id: 'rollover-3', x: 202, y: 721, radius: 10, label: 'clock' },
   ];
 
   // Zone 1: Dual Wing High-Speed Clockwork Spinners across left/right back-arch entrances (zero-blocking)

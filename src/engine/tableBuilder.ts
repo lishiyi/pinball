@@ -566,7 +566,7 @@ export function buildTableLayout(
       y: Math.round(height * 0.35),
       radius: 18,
       kickSpeed: 500,
-      label: '🍄',
+      label: 'mushroom',
     },
     {
       id: 'bumper-right',
@@ -574,7 +574,7 @@ export function buildTableLayout(
       y: Math.round(height * 0.35),
       radius: 18,
       kickSpeed: 500,
-      label: '🍄',
+      label: 'mushroom',
     },
     {
       id: 'bumper-center',
@@ -582,7 +582,7 @@ export function buildTableLayout(
       y: Math.round(height * 0.44),
       radius: 17,
       kickSpeed: 480,
-      label: '🍄',
+      label: 'mushroom',
     },
   ];
 

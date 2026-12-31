@@ -244,8 +244,6 @@ export function renderMyceliumRing(
     return;
   }
 
-  const icon = theme === 'vortex' ? '🌀' : theme === 'crystal' ? '💎' : '🍄';
-
   if (charge > 0 || visual.pulse > 0.05 || theme === 'vortex') {
     drawGlow(
       ctx,
@@ -329,12 +327,35 @@ export function renderMyceliumRing(
     ctx.stroke();
   }
 
-  // Center emblem + charge counter
+  // Center vector emblem + charge counter
+  const emblemCol = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.45)';
+  ctx.fillStyle = emblemCol;
+  ctx.strokeStyle = emblemCol;
+  if (theme === 'vortex') {
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -4, 4.2, 0.2, Math.PI * 1.65);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -4, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (theme === 'crystal') {
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.lineTo(4.2, -4);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(-4.2, -4);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, -4, 4.5, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(-1.5, -4, 3, 3.6);
+  }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 11px sans-serif';
-  ctx.fillStyle = charge > 0 ? '#fff8ec' : 'rgba(255, 248, 236, 0.42)';
-  ctx.fillText(icon, 0, -4);
   ctx.font = 'bold 8px sans-serif';
   ctx.fillStyle = charge > 0 ? '#fff5d4' : 'rgba(255, 248, 236, 0.4)';
   ctx.fillText(

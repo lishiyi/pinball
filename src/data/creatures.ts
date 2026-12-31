@@ -101,10 +101,10 @@ export const ELEMENT_META: Record<
   ElementType,
   { readonly icon: string; readonly label: string; readonly color: string; readonly bg: string }
 > = {
-  fire: { icon: '🔥', label: '火苗', color: '#ff7b6b', bg: 'rgba(255, 123, 107, 0.22)' },
-  water: { icon: '💧', label: '泡泡', color: '#6ec8ff', bg: 'rgba(110, 200, 255, 0.22)' },
-  leaf: { icon: '🌿', label: '嫩叶', color: '#5bd1a4', bg: 'rgba(91, 209, 164, 0.22)' },
-  star: { icon: '✨', label: '星光', color: '#ffbe55', bg: 'rgba(255, 190, 85, 0.22)' },
+  fire: { icon: 'fire', label: '火苗', color: '#ff7b6b', bg: 'rgba(255, 123, 107, 0.22)' },
+  water: { icon: 'water', label: '泡泡', color: '#6ec8ff', bg: 'rgba(110, 200, 255, 0.22)' },
+  leaf: { icon: 'leaf', label: '嫩叶', color: '#5bd1a4', bg: 'rgba(91, 209, 164, 0.22)' },
+  star: { icon: 'star', label: '星光', color: '#ffbe55', bg: 'rgba(255, 190, 85, 0.22)' },
 };
 
 export const ELEMENT_ADVANTAGE_MULT = 1.35;
@@ -406,7 +406,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'bubble_heart_sustain',
       name: '暖心泡泡',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -441,7 +441,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'wave_heart_sustain',
       name: '潮汐回心',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -476,7 +476,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'dew_heart_sustain',
       name: '清露回心',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -511,7 +511,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'pearl_heart_sustain',
       name: '珍珠回心',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -897,7 +897,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'cotton_heart_sustain',
       name: '柔云回心',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -1140,7 +1140,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'summon_mite_passive',
       name: '晶壳回心',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -1452,7 +1452,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
       id: 'chest_crystal_passive',
       name: '晶石回心',
       shortLabel: '回心',
-      description: '每过一台回复+0.5❤',
+      description: '每过一台回复+0.5心',
       kind: 'heart_sustain',
       baseValue: 5,
       perLevelValue: 5,
@@ -1720,7 +1720,7 @@ export function formatPassiveDescription(passive: CreaturePassive, skillLevel = 
     const hits = getPassiveTriggerEvery(passive, skillLevel);
     return `每${hits}连击射1枚追踪弹`;
   }
-  const heartsText = val % 10 === 0 ? `${val / 10}❤` : `${(val / 10).toFixed(1)}❤`;
+  const heartsText = val % 10 === 0 ? `${val / 10}心` : `${(val / 10).toFixed(1)}心`;
   return `每过一台回复+${heartsText}`;
 }
 
@@ -1765,7 +1765,7 @@ export function evaluateSquadSynergy(squad: readonly string[]): SquadSynergyResu
         kind: 'same_element',
         element: elem,
         icon: meta.icon,
-        label: `${meta.icon} 同系共鸣`,
+        label: '同系共鸣',
         shortEffect: '直撞+8%',
         ballDirectBonus: SAME_ELEMENT_SYNERGY_BALL_BONUS,
         coinBonusMult: 0,
@@ -1776,8 +1776,8 @@ export function evaluateSquadSynergy(squad: readonly string[]): SquadSynergyResu
   if (squad.length === 3 && counts.size === 3) {
     return {
       kind: 'tri_element',
-      icon: '🌈',
-      label: '🌈 三系齐鸣',
+      icon: 'prismTri',
+      label: '三系齐鸣',
       shortEffect: '星币+15% 充能+10%',
       ballDirectBonus: 0,
       coinBonusMult: TRI_ELEMENT_SYNERGY_COIN_BONUS,

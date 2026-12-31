@@ -216,7 +216,7 @@ export class HudEffectsRenderer {
 
   private resolveFloatingMergeKey(text: string): string {
     // Keep individual enemy damage numbers distinct so multi-target hits remain readable
-    if (text.startsWith('-') || text.startsWith('💥-') || text.startsWith('⚡-')) {
+    if (text.startsWith('-') || text.startsWith('暴击-') || text.startsWith('技-')) {
       return '';
     }
     return text;
@@ -363,7 +363,7 @@ export class HudEffectsRenderer {
           this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
           if (lit >= 1 && lit < total) {
             const icon =
-              tableNumber === 2 ? '💎' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '🔥' : '★';
+              tableNumber === 2 ? '晶' : tableNumber === 3 ? '✦' : tableNumber === 4 ? '焰' : '★';
             this.spawnText(event.x, event.y + 16, `${icon} ${lit}/${total}`, '#ffbe55', 0.96);
           }
         }
@@ -372,7 +372,7 @@ export class HudEffectsRenderer {
       case 'rollover-all-lit':
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 195);
         this.spawnRing(event.x, event.y, 14, 52, '#ffbe55', 0.36, 3);
-        this.spawnText(event.x, event.y + 8, '✨ 3道全亮！充能+破防', '#ffbe55', 1.06, 1.05);
+        this.spawnText(event.x, event.y + 8, '3道全亮！充能+破防', '#ffbe55', 1.06, 1.05);
         break;
       case 'rail-arc':
         this.spawnBurst(event.x, event.y, 12, '#6ec8ff', 185);
@@ -380,7 +380,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           Math.max(120, event.y - 10),
-          event.secondaryValue > 0 ? '🌀 轨道电弧！打断破防' : '🌀 轨道连击！破防电弧',
+          event.secondaryValue > 0 ? '轨道电弧！打断破防' : '轨道连击！破防电弧',
           '#6ec8ff',
           1.05,
           1.0,
@@ -427,7 +427,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           event.y - 14,
-          `🎁 宝箱破开！+${Math.round(event.value)}星币 · 双球出击!`,
+          `宝箱破开！+${Math.round(event.value)}星币 · 双球出击!`,
           '#ffbe55',
           1.0,
           1.2,
@@ -436,7 +436,7 @@ export class HudEffectsRenderer {
       case 'mercy-break':
         this.spawnBurst(event.x, event.y, 10, '#ff7eb6', 165);
         this.spawnRing(event.x, event.y, 12, 46, '#ff7eb6', 0.34, 3, 'starburst');
-        this.spawnText(event.x, event.y - 24, '防误杀破防 💖', '#ff7eb6', 1.12);
+        this.spawnText(event.x, event.y - 24, '防误杀破防', '#ff7eb6', 1.12);
         break;
       case 'enemy-break':
         this.spawnBurst(event.x, event.y, 9, '#6ec8ff', 165);
@@ -444,7 +444,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 22,
-          event.secondaryValue > 0 ? '⚡ 打断破防!' : '破防眩晕!',
+          event.secondaryValue > 0 ? '打断破防!' : '破防眩晕!',
           '#6ec8ff',
           1.12,
         );
@@ -454,9 +454,9 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 8, '#ff6464', 140);
         const dmgLabel = formatHeartsText(event.value);
         if (event.secondaryValue === 1) {
-          this.spawnScreenText(180, 62, `⬆️ 上层攻击 -${dmgLabel}`, '#ff7b6b', 1.1, 10);
+          this.spawnScreenText(180, 62, `▲ 上层攻击 -${dmgLabel}`, '#ff7b6b', 1.1, 10);
         } else if (event.secondaryValue === 2) {
-          this.spawnScreenText(180, 560, `⬇️ 下层攻击 -${dmgLabel}`, '#ff7b6b', 1.1, -14);
+          this.spawnScreenText(180, 560, `▼ 下层攻击 -${dmgLabel}`, '#ff7b6b', 1.1, -14);
         } else {
           this.spawnText(event.x, event.y + 18, `被攻击 -${dmgLabel}`, '#ff7b6b', 1.06, 0.95);
         }
@@ -477,28 +477,22 @@ export class HudEffectsRenderer {
       case 'capture-throw':
         this.spawnBurst(event.x, event.y, 8, '#ff7eb6', 130);
         this.spawnRing(event.x, event.y, 10, 38, '#ff7eb6', 0.3, 2.6);
-        this.spawnText(
-          event.x,
-          event.y - 22,
-          `💖 捕获 ${Math.round(event.value)}%`,
-          '#ff99c8',
-          1.05,
-        );
+        this.spawnText(event.x, event.y - 22, `捕获 ${Math.round(event.value)}%`, '#ff99c8', 1.05);
         break;
       case 'capture-success':
         this.spawnBurst(event.x, event.y, 16, '#ff7eb6', 210);
         this.spawnRing(event.x, event.y, 14, 60, '#ff7eb6', 0.42, 3.4);
-        this.spawnText(event.x, event.y - 20, '💖 收服成功!', '#ffbe55', 1.3);
+        this.spawnText(event.x, event.y - 20, '收服成功!', '#ffbe55', 1.3);
         break;
       case 'capture-zone-open':
         this.spawnRing(event.x, event.y, 18, 52, '#ffd166', 0.4, 2.8);
-        this.spawnText(event.x, event.y - 28, '🐾 捕获阵开启!', '#ffd166', 1.12);
+        this.spawnText(event.x, event.y - 28, '捕获阵开启!', '#ffd166', 1.12);
         break;
       case 'capture-zone-capture': {
         const petName = event.targetId ? getCreature(event.targetId).name : '萌宠';
         this.spawnBurst(event.x, event.y, 18, '#ffd166', 225);
         this.spawnRing(event.x, event.y, 16, 68, '#ffd166', 0.45, 3.4);
-        this.spawnText(event.x, event.y - 24, `🐾 捕获成功！${petName}`, '#ffd166', 1.32);
+        this.spawnText(event.x, event.y - 24, `捕获成功！${petName}`, '#ffd166', 1.32);
         break;
       }
       case 'capture-fail':
@@ -520,7 +514,7 @@ export class HudEffectsRenderer {
         if (event.secondaryValue === 1) {
           this.triggerShake(4.2, 0.18);
           this.spawnRing(event.x, event.y, 10, 44, '#6ec8ff', 0.28, 2.6);
-          this.spawnText(event.x, event.y - 16, '🌪️ 气流破环', '#6ec8ff', 1.02);
+          this.spawnText(event.x, event.y - 16, '气流破环', '#6ec8ff', 1.02);
         } else {
           this.spawnText(event.x, event.y - 14, '微风脱困', '#6ec8ff', 0.95);
         }
@@ -529,12 +523,12 @@ export class HudEffectsRenderer {
         this.triggerShake(7.5, 0.28);
         this.spawnBurst(event.x, event.y, 12, '#ffbe55', 165);
         this.spawnRing(event.x, event.y, 12, 56, '#ffbe55', 0.3, 3.0);
-        this.spawnText(event.x, Math.max(88, event.y - 20), '📳 摇台震动!', '#ffbe55', 1.12);
+        this.spawnText(event.x, Math.max(88, event.y - 20), '摇台震动!', '#ffbe55', 1.12);
         break;
       case 'bubble-saved':
         this.spawnBurst(event.x, event.y, 8, '#6ec8ff', 140);
         this.spawnRing(event.x, event.y, 10, 40, '#6ec8ff', 0.3, 2.6);
-        this.spawnText(event.x, event.y - 18, '🫧 护盾救球!', '#6ec8ff', 1.1);
+        this.spawnText(event.x, event.y - 18, '护盾救球!', '#6ec8ff', 1.1);
         break;
       case 'skill-pulse': {
         const cfg = event.targetId ? getCreature(event.targetId) : null;
@@ -557,7 +551,7 @@ export class HudEffectsRenderer {
           this.spawnText(
             event.x,
             event.y - 26,
-            isFreeze ? '❄️ 冰封破招！' : '⚡ 破招重击！',
+            isFreeze ? '冰封破招！' : '破招重击！',
             isFreeze ? '#bfefff' : '#ffe58f',
             1.38,
             0.92,
@@ -574,11 +568,7 @@ export class HudEffectsRenderer {
           this.spawnText(
             event.x,
             event.y - 16,
-            cfg
-              ? `${isFreeze ? '❄️' : '⚡'} ${cfg.skill.name}!`
-              : isFreeze
-                ? '❄️ 冻结蓄力!'
-                : '⚡ 萌宠必杀!',
+            cfg ? `${cfg.skill.name}!` : isFreeze ? '冻结蓄力!' : '萌宠必杀!',
             isFreeze ? '#bfefff' : '#ffe58f',
             1.32,
             0.84,
@@ -588,7 +578,7 @@ export class HudEffectsRenderer {
       }
       case 'skill-ready':
         this.spawnRing(event.x, event.y, 12, 46, '#ffbe55', 0.34, 2.8);
-        this.spawnText(event.x, event.y - 16, '⚡ 必杀就绪！点击释放', '#ffbe55', 1.02, 0.95);
+        this.spawnText(event.x, event.y - 16, '必杀就绪！点击释放', '#ffbe55', 1.02, 0.95);
         break;
       case 'skill-blocked':
         this.spawnScreenText(
@@ -608,18 +598,18 @@ export class HudEffectsRenderer {
           this.spawnRing(event.x, event.y, 16, 68, '#5bd1a4', 0.42, 3.4);
           const healText =
             event.secondaryValue > 0
-              ? ` +${(event.secondaryValue / 10).toFixed(1).replace(/\.0$/, '')}❤`
+              ? ` +${(event.secondaryValue / 10).toFixed(1).replace(/\.0$/, '')}心`
               : '';
           this.spawnText(
             event.x,
             event.y - 12,
-            `✨ 第 ${Math.round(event.value)} 波清空${healText}`,
+            `第 ${Math.round(event.value)} 波清空${healText}`,
             '#5bd1a4',
             1.16,
             1.15,
           );
         } else {
-          this.spawnText(event.x, event.y, '波次清空 +1❤', '#5bd1a4', 1.15);
+          this.spawnText(event.x, event.y, '波次清空 +1心', '#5bd1a4', 1.15);
         }
         break;
       case 'stage-cleared':
@@ -628,7 +618,7 @@ export class HudEffectsRenderer {
         this.spawnScreenText(
           180,
           240,
-          event.value === 3 ? '👑 层底 Boss 击败！' : `🎯 第 ${Math.round(event.value)} 波完成！`,
+          event.value === 3 ? '层底 Boss 击败！' : `第 ${Math.round(event.value)} 波完成！`,
           '#5bd1a4',
           1.25,
           -16,
@@ -644,7 +634,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           textX,
           event.y - 22,
-          isLeft ? '⚡ 左外道救球！' : '⚡ 右外道救球！',
+          isLeft ? '左外道救球！' : '右外道救球！',
           leaderColor,
           1.12,
         );
@@ -658,7 +648,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           textX,
           event.y - 24,
-          isLeft ? '🛡️ 左外道弹射就绪！' : '🛡️ 右外道弹射就绪！',
+          isLeft ? '左外道弹射就绪！' : '右外道弹射就绪！',
           '#5bd1a4',
           1.0,
         );
@@ -682,7 +672,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           event.y - 12,
-          isUpperSide ? '🎯 侧壁双靶达成！快击对侧触发超载' : '🎯 靶牌全破！救球柱点亮',
+          isUpperSide ? '侧壁双靶达成！快击对侧触发超载' : '靶牌全破！救球柱点亮',
           color,
           0.98,
           1.0,
@@ -692,29 +682,29 @@ export class HudEffectsRenderer {
       case 'camp-hole-enter':
         this.spawnBurst(event.x, event.y, 10, '#ff9f43', 150);
         this.spawnRing(event.x, event.y, 10, 42, '#ff9f43', 0.32, 2.8);
-        this.spawnText(214, event.y - 18, '🔥 营地补给 +1❤ +能量', '#ffbe55', 0.96, 1.05);
+        this.spawnText(214, event.y - 18, '营地补给 +1心 +能量', '#ffbe55', 0.96, 1.05);
         break;
       case 'camp-hole-repeat':
         this.spawnBurst(event.x, event.y, 6, '#ffbe55', 120);
-        this.spawnText(224, event.y - 16, '🔥 营地余温 +5能量', '#f7ebd4', 0.9, 0.8);
+        this.spawnText(224, event.y - 16, '营地余温 +5能量', '#f7ebd4', 0.9, 0.8);
         break;
       case 'camp-hole-prep': {
         const mode = Math.round(event.value);
         if (mode === 1) {
           this.spawnBurst(event.x, event.y, 10, '#5bd1a4', 155);
           this.spawnRing(event.x, event.y, 10, 44, '#5bd1a4', 0.36, 2.8);
-          this.spawnText(206, event.y - 18, '⛺ 营地整备 · 救球就绪！', '#5bd1a4', 0.98, 1.05);
+          this.spawnText(206, event.y - 18, '营地整备 · 救球就绪！', '#5bd1a4', 0.98, 1.05);
         } else if (mode === 2) {
           this.spawnBurst(event.x, event.y, 12, '#ffd166', 170);
           this.spawnRing(event.x, event.y, 10, 46, '#ffd166', 0.38, 2.8, 'starburst');
-          this.spawnText(204, event.y - 18, '⛺ 营地整备 · 撞击 +20%！', '#ffd166', 0.98, 1.08);
+          this.spawnText(204, event.y - 18, '营地整备 · 撞击 +20%！', '#ffd166', 0.98, 1.08);
         } else {
           this.spawnBurst(event.x, event.y, 5, '#ffbe55', 110);
           const cdCoins = Math.round(event.secondaryValue);
           this.spawnText(
             224,
             event.y - 16,
-            cdCoins > 0 ? `⛺ 营地小憩 +${cdCoins}星币` : '⛺ 营地小憩 +1连击',
+            cdCoins > 0 ? `营地小憩 +${cdCoins}星币` : '营地小憩 +1连击',
             '#f7ebd4',
             0.88,
             0.78,
@@ -729,7 +719,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           event.y + 20,
-          armedKickback ? '🎯 精准发球 · 救球就绪！' : '🎯 精准发球 · 额外星币！',
+          armedKickback ? '精准发球 · 救球就绪！' : '精准发球 · 额外星币！',
           '#ffd166',
           1.12,
           1.1,
@@ -747,12 +737,12 @@ export class HudEffectsRenderer {
                 : '#5bd1a4';
         const label =
           tableNumber === 2
-            ? '💎 晶阵'
+            ? '晶阵'
             : tableNumber === 3
-              ? '🌀 涡流'
+              ? '涡流'
               : tableNumber === 4
-                ? '🔥 风箱'
-                : '🍄 菌丝';
+                ? '风箱'
+                : '菌丝';
         this.spawnBurst(event.x, event.y, 6, color, 120);
         this.spawnText(
           event.x,
@@ -786,9 +776,9 @@ export class HudEffectsRenderer {
         const dmgVal = Math.round(event.value);
         let text: string;
         if (isBelfryBumperResonance) {
-          text = event.secondaryValue > 0 ? `🕰️ 钟铃共振 -${dmgVal}` : '🕰️ 钟铃共振！';
+          text = event.secondaryValue > 0 ? `钟铃共振 -${dmgVal}` : '钟铃共振！';
         } else if (isUpwardBoost) {
-          text = tableNumber === 4 ? '🔥 风箱鼓风！' : `⬆️ 上攻充能助推 +${dmgVal}能！`;
+          text = tableNumber === 4 ? '风箱鼓风！' : `▲ 上攻充能助推 +${dmgVal}能！`;
         } else if (isRuneResonance) {
           text =
             event.secondaryValue > 0
@@ -797,18 +787,18 @@ export class HudEffectsRenderer {
                 ? `✦ 双符文共鸣！-${dmgVal}`
                 : '✦ 双符文共鸣！';
         } else if (tableNumber === 2) {
-          text = event.secondaryValue > 0 ? '💎 晶石飞弹！打断破防' : `💎 晶石飞弹 -${dmgVal}`;
+          text = event.secondaryValue > 0 ? '晶石飞弹！打断破防' : `晶石飞弹 -${dmgVal}`;
         } else if (tableNumber === 3) {
           text =
             event.secondaryValue > 0
-              ? '🌀 星陨魔弹！打断破防'
+              ? '星陨魔弹！打断破防'
               : dmgVal > 0
-                ? `🌀 星陨魔弹 -${dmgVal}`
-                : '🌀 星光传送！';
+                ? `星陨魔弹 -${dmgVal}`
+                : '星光传送！';
         } else if (tableNumber === 4) {
-          text = event.secondaryValue > 0 ? '🔥 熔渣弹！打断破防' : `🔥 熔渣弹 -${dmgVal}`;
+          text = event.secondaryValue > 0 ? '熔渣弹！打断破防' : `熔渣弹 -${dmgVal}`;
         } else {
-          text = event.secondaryValue > 0 ? '🍄 孢子魔弹！打断破防' : `🍄 孢子魔弹 -${dmgVal}`;
+          text = event.secondaryValue > 0 ? '孢子魔弹！打断破防' : `孢子魔弹 -${dmgVal}`;
         }
         this.spawnText(event.x, Math.max(96, event.y - 18), text, color, 1.04, 1.0);
         break;
@@ -825,12 +815,12 @@ export class HudEffectsRenderer {
                 : '#5bd1a4';
         const label =
           tableNumber === 2
-            ? `💎 晶石护柱 ${sec}s!`
+            ? `晶石护柱 ${sec}s!`
             : tableNumber === 3
-              ? `✨ 星光护柱 ${sec}s!`
+              ? `星光护柱 ${sec}s!`
               : tableNumber === 4
-                ? `🔥 炙铁护柱 ${sec}s!`
-                : `🍄 护球中柱 ${sec}s!`;
+                ? `炙铁护柱 ${sec}s!`
+                : `护球中柱 ${sec}s!`;
         this.spawnBurst(event.x, event.y, 8, color, 135);
         this.spawnText(event.x, event.y - 18, label, color, 0.96, 0.85);
         break;
@@ -844,7 +834,7 @@ export class HudEffectsRenderer {
         this.spawnScreenText(
           180,
           176,
-          unlock ? `⭐ 台面 Rank Lv.${lv}！${unlock}` : `⭐ 台面 Rank Lv.${lv}！`,
+          unlock ? `台面 Rank Lv.${lv}！${unlock}` : `台面 Rank Lv.${lv}！`,
           '#ffbe55',
           1.08,
           -14,
@@ -855,14 +845,14 @@ export class HudEffectsRenderer {
         this.skillFlash = Math.max(this.skillFlash, 0.75);
         this.spawnBurst(event.x, event.y, 18, '#6ec8ff', 220);
         this.spawnRing(event.x, event.y, 16, 70, '#6ec8ff', 0.44, 3.6);
-        this.spawnScreenText(180, 214, '✨ 双球狂欢！8s底部护盾', '#6ec8ff', 1.15, -16);
+        this.spawnScreenText(180, 214, '双球狂欢！8s底部护盾', '#6ec8ff', 1.15, -16);
         break;
       case 'multiball-overflow':
         this.spawnBurst(event.x, event.y, 14, '#ffbe55', 195);
         this.spawnScreenText(
           180,
           214,
-          `⚡ 双球满载！+${Math.round(event.value)}能量 +${Math.round(event.secondaryValue)}s护盾`,
+          `双球满载！+${Math.round(event.value)}能量 +${Math.round(event.secondaryValue)}s护盾`,
           '#ffbe55',
           1.04,
           -14,
@@ -871,7 +861,7 @@ export class HudEffectsRenderer {
       case 'squad-joined':
         this.spawnBurst(event.x, event.y, 14, '#5bd1a4', 190);
         this.spawnRing(event.x, event.y, 14, 52, '#5bd1a4', 0.36, 3);
-        this.spawnText(event.x, event.y - 34, '✨ 当场入队！技能已就位', '#5bd1a4', 1.06, 1.1);
+        this.spawnText(event.x, event.y - 34, '当场入队！技能已就位', '#5bd1a4', 1.06, 1.1);
         break;
       case 'bond-stack-up':
         this.spawnBurst(event.x, event.y, 12, '#ff99c8', 175);
@@ -879,7 +869,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 34,
-          `💞 羁绊增伤 +${Math.round(event.secondaryValue)}% (${Math.round(event.value)}/3)`,
+          `羁绊增伤 +${Math.round(event.secondaryValue)}% (${Math.round(event.value)}/3)`,
           '#ff99c8',
           1.04,
           1.1,
@@ -909,12 +899,12 @@ export class HudEffectsRenderer {
                 : '#5bd1a4';
         const burstLabel =
           tableNumber === 2
-            ? '💎 碎晶爆裂！'
+            ? '碎晶爆裂！'
             : tableNumber === 3
               ? '✦ 星骸脉冲！'
               : tableNumber === 4
-                ? '🔥 炉渣爆裂！'
-                : '🍄 孢子残响！';
+                ? '炉渣爆裂！'
+                : '孢子残响！';
         this.spawnBurst(event.x, event.y, 14, color, 200);
         this.spawnRing(event.x, event.y, 12, 54, color, 0.36, 3.2);
         this.spawnText(event.x, event.y - 16, burstLabel, color, 1.12, 0.95);
@@ -948,7 +938,7 @@ export class HudEffectsRenderer {
           this.spawnText(
             event.x,
             event.y - 14,
-            event.value > 1 ? '🌀 风车×2!' : '🌀 风车连击!',
+            event.value > 1 ? '风车×2!' : '风车连击!',
             color,
             0.88,
             0.55,
@@ -967,12 +957,12 @@ export class HudEffectsRenderer {
                 : '#5bd1a4';
         const label =
           tableNumber === 2
-            ? '💎 棱镜超载 8s！风车×2 · 阵+2'
+            ? '棱镜超载 8s！风车×2 · 阵+2'
             : tableNumber === 3
               ? '✦ 星轨超载 8s！风车×2 · 阵+2'
               : tableNumber === 4
-                ? '🔥 锻炉超载 8s！风车×2 · 阵+2'
-                : '🍄 轨道超载 8s！风车×2 · 阵+2';
+                ? '锻炉超载 8s！风车×2 · 阵+2'
+                : '轨道超载 8s！风车×2 · 阵+2';
         this.skillFlash = Math.max(this.skillFlash, 0.55);
         this.spawnBurst(event.x, event.y, 16, color, 210);
         this.spawnRing(event.x, event.y, 14, 62, '#ffbe55', 0.4, 3.4);
@@ -995,7 +985,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           Math.max(96, event.y - 20),
-          dmg > 0 ? `⚡ 追灯连击 ×${chain}！-${dmg}` : `⚡ 追灯连击 ×${chain}！`,
+          dmg > 0 ? `追灯连击 ×${chain}！-${dmg}` : `追灯连击 ×${chain}！`,
           color,
           1.1,
           0.95,
@@ -1010,20 +1000,20 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 6, color, 110);
         if (kind === 'combo_bolt') {
           this.spawnRing(event.x, event.y, 8, 28, color, 0.24, 2.0);
-          this.spawnText(event.x, Math.max(88, event.y - 16), `✨追击 -${val}`, color, 0.9, 0.65);
+          this.spawnText(event.x, Math.max(88, event.y - 16), `追击 -${val}`, color, 0.9, 0.65);
         } else if (kind === 'heart_sustain') {
           const hearts = val % 10 === 0 ? `${val / 10}` : (val / 10).toFixed(1);
           this.spawnRing(event.x, event.y, 10, 34, '#6ec8ff', 0.28, 2.2);
           this.spawnText(
             event.x,
             Math.max(88, event.y - 16),
-            `❤️回心 +${hearts}❤`,
+            `回心 +${hearts}心`,
             '#6ec8ff',
             0.92,
             0.75,
           );
         } else if (kind === 'break_power') {
-          this.spawnText(event.x, Math.max(88, event.y - 18), `💥重击+${val}%`, color, 0.82, 0.55);
+          this.spawnText(event.x, Math.max(88, event.y - 18), `重击+${val}%`, color, 0.82, 0.55);
         }
         break;
       }
@@ -1038,7 +1028,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 16,
-          hitCount > 0 ? `🏹 机关齐射 -${dmg}` : '🏹 机关触发!',
+          hitCount > 0 ? `机关齐射 -${dmg}` : '机关触发!',
           color,
           0.98,
           0.8,
@@ -1078,12 +1068,12 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, isTriple ? 18 : 12, color, isTriple ? 225 : 175);
         this.spawnRing(event.x, event.y, 10, isTriple ? 62 : 44, color, 0.36, isTriple ? 3.2 : 2.4);
         const label = isTriple
-          ? '⚡ 高架三连！'
+          ? '高架三连！'
           : !hadLowerEnemy
-            ? '✨ 高架蓄势 · 冲上层！'
+            ? '高架蓄势 · 冲上层！'
             : chain > 1
-              ? `⚡ 高架连击 ×${chain}`
-              : '✨ 高架势能！';
+              ? `高架连击 ×${chain}`
+              : '高架势能！';
         this.spawnText(
           event.x - 16,
           event.y - 20,
@@ -1114,27 +1104,13 @@ export class HudEffectsRenderer {
       case 'vault-gate-open': {
         this.spawnBurst(event.x, event.y, 18, '#ffd166', 220);
         this.spawnRing(event.x, event.y, 10, 56, '#ffd166', 0.36, 3.0);
-        this.spawnText(
-          event.x - 14,
-          event.y - 24,
-          '🔓 密室门开 · 进坑锁球！',
-          '#ffe699',
-          1.05,
-          1.1,
-        );
+        this.spawnText(event.x - 14, event.y - 24, '密室门开 · 进坑锁球！', '#ffe699', 1.05, 1.1);
         break;
       }
       case 'vault-lock': {
         this.spawnBurst(event.x, event.y, 16, '#6ec8ff', 200);
         this.spawnRing(event.x, event.y, 10, 48, '#6ec8ff', 0.34, 2.8);
-        this.spawnText(
-          event.x - 16,
-          event.y - 22,
-          '🔒 锁球 1/2 · 补发新球！',
-          '#aee6ff',
-          1.06,
-          1.15,
-        );
+        this.spawnText(event.x - 16, event.y - 22, '锁球 1/2 · 补发新球！', '#aee6ff', 1.06, 1.15);
         break;
       }
       case 'vault-multiball': {
@@ -1142,14 +1118,7 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 24, '#ffbe55', 260);
         this.spawnRing(event.x, event.y, 12, 72, '#ff8c2e', 0.42, 3.6);
         this.spawnRing(event.x, event.y, 8, 48, '#fff2b2', 0.3, 2.6);
-        this.spawnText(
-          event.x - 18,
-          event.y - 26,
-          '🔥 密室开闸 · 双球狂潮！',
-          '#ffdf85',
-          1.18,
-          1.35,
-        );
+        this.spawnText(event.x - 18, event.y - 26, '密室开闸 · 双球狂潮！', '#ffdf85', 1.18, 1.35);
         break;
       }
       case 'vault-jackpot': {
@@ -1160,7 +1129,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x - 16,
           event.y - 22,
-          hitLower ? '💰 密室赏金！' : '⚡ 密室赏金 · 冲上层！',
+          hitLower ? '密室赏金！' : '密室赏金 · 冲上层！',
           color,
           1.1,
           1.05,
@@ -1170,7 +1139,7 @@ export class HudEffectsRenderer {
       case 'vault-ball-saved': {
         this.spawnBurst(event.x, event.y - 6, 10, leaderColor, 165);
         this.spawnRing(event.x, event.y - 8, 10, 44, leaderColor, 0.45, 2.8, 'starburst');
-        this.spawnText(event.x - 42, event.y - 24, '🛡️ 护球重发！', leaderColor, 1.08, 1.05);
+        this.spawnText(event.x - 42, event.y - 24, '护球重发！', leaderColor, 1.08, 1.05);
         break;
       }
       case 'vault-reset': {
@@ -1191,7 +1160,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           Math.max(96, event.x + 48),
           Math.max(44, event.y - 8),
-          '🔀 分流闸开 · 冲上轨破招！',
+          '分流闸开 · 冲上轨破招！',
           color,
           1.0,
           1.05,
@@ -1206,7 +1175,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           Math.max(96, event.x + 42),
           Math.max(54, event.y + 8),
-          '⚡ 切轨破甲俯冲！',
+          '切轨破甲俯冲！',
           color,
           isFull ? 1.12 : 1.02,
           1.0,
@@ -1221,7 +1190,7 @@ export class HudEffectsRenderer {
           this.spawnText(
             Math.max(120, event.x - 48),
             event.y - 20,
-            '🎯 下层精准切入！',
+            '下层精准切入！',
             '#ffd166',
             1.02,
             0.95,
@@ -1242,7 +1211,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           Math.min(256, Math.max(108, event.x - 42)),
           Math.max(76, event.y - 16),
-          '🏹 弩炮穿甲狙击！',
+          '弩炮穿甲狙击！',
           color,
           1.08,
           1.0,
@@ -1268,7 +1237,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           Math.max(72, event.y - 26),
-          isCombat ? '🌀 暗坑蓄力弹射！' : '✨ 暗坑蓄势！',
+          isCombat ? '暗坑蓄力弹射！' : '暗坑蓄势！',
           color,
           1.06,
           1.0,
@@ -1319,8 +1288,8 @@ export class HudEffectsRenderer {
           180,
           164,
           compCoins > 0
-            ? `🌟 地牢终极狂潮 · ${durSec}s！（满球补偿 +${compCoins}币）`
-            : `🌟 地牢终极狂潮 · ${durSec}s！`,
+            ? `地牢终极狂潮 · ${durSec}s！（满球补偿 +${compCoins}币）`
+            : `地牢终极狂潮 · ${durSec}s！`,
           '#ffd166',
           1.16,
           -14,
@@ -1330,7 +1299,7 @@ export class HudEffectsRenderer {
       case 'wizard-ball-saved': {
         this.spawnBurst(event.x, event.y, 12, '#ffd166', 170);
         this.spawnRing(event.x, event.y, 8, 42, '#ffd166', 0.32, 2.5);
-        this.spawnScreenText(180, 224, '🛡️ 狂潮护球重发！', '#ffd166', 1.04, -14);
+        this.spawnScreenText(180, 224, '狂潮护球重发！', '#ffd166', 1.04, -14);
         break;
       }
       case 'wizard-ball-dissipate': {
@@ -1344,7 +1313,7 @@ export class HudEffectsRenderer {
       }
       case 'curse-tile-spawn': {
         this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
-        this.spawnText(event.x, event.y - 18, '☠ 诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);
+        this.spawnText(event.x, event.y - 18, '诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);
         break;
       }
       case 'curse-tile-dispel': {
@@ -1356,7 +1325,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 18,
-          dmg > 0 ? `✨ 陷阱反噬 -${dmg}` : '✨ 诅咒解除 +10能',
+          dmg > 0 ? `陷阱反噬 -${dmg}` : '诅咒解除 +10能',
           theme.accentBright,
           1.08,
           0.95,
@@ -1366,7 +1335,7 @@ export class HudEffectsRenderer {
       case 'curse-tile-explode': {
         this.spawnBurst(event.x, event.y, 14, '#ff4d6d', 180);
         this.spawnRing(event.x, event.y, 12, 52, '#ff4d6d', 0.38, 3.0);
-        this.spawnText(event.x, event.y - 18, '☠ 诅咒爆发 +25%蓄力', '#ff8fa3', 0.96, 0.95);
+        this.spawnText(event.x, event.y - 18, '诅咒爆发 +25%蓄力', '#ff8fa3', 0.96, 0.95);
         break;
       }
       case 'brazier-lit': {
@@ -1382,7 +1351,7 @@ export class HudEffectsRenderer {
         const total = Math.round(event.secondaryValue);
         this.spawnBurst(event.x, event.y, 8, color, 130);
         this.spawnRing(event.x, event.y, 8, 28, '#ffbe55', 0.28, 2.0);
-        this.spawnText(event.x, event.y - 14, `🔥 火盆 ${lit}/${total}`, color, 0.9, 0.65);
+        this.spawnText(event.x, event.y - 14, `火盆 ${lit}/${total}`, color, 0.9, 0.65);
         break;
       }
       case 'ball-enchant-start': {
@@ -1398,14 +1367,14 @@ export class HudEffectsRenderer {
                   : '#4ee28a';
         const label =
           tableNumber === 2
-            ? '💎 冰棱附魔 10s!'
+            ? '冰棱附魔 10s!'
             : tableNumber === 3
               ? '✦ 星陨附魔 10s!'
               : tableNumber === 4
-                ? '🔥 熔核重锤 10s!'
+                ? '熔核重锤 10s!'
                 : tableNumber === 5
-                  ? '🕰️ 刹那凝滞 10s!'
-                  : '🍄 毒火附魔 10s!';
+                  ? '刹那凝滞 10s!'
+                  : '毒火附魔 10s!';
         this.skillFlash = Math.max(this.skillFlash, 0.5);
         this.spawnBurst(event.x, event.y, 18, color, 220);
         this.spawnRing(event.x, event.y, 12, 62, color, 0.4, 3.4);
@@ -1418,13 +1387,13 @@ export class HudEffectsRenderer {
         if (kind === 1 && dmg > 0) {
           this.spawnBurst(event.x, event.y, 8, '#4ee28a', 140);
           this.spawnRing(event.x, event.y, 10, 40, '#4ee28a', 0.28, 2.4);
-          this.spawnText(event.x, event.y - 18, `🍄 毒火溅射 -${dmg}`, '#9effcc', 0.86, 0.65);
+          this.spawnText(event.x, event.y - 18, `毒火溅射 -${dmg}`, '#9effcc', 0.86, 0.65);
         } else if (kind === 2) {
           this.spawnBurst(event.x, event.y, 8, '#6ec8ff', 140);
           this.spawnText(
             event.x,
             event.y - 18,
-            dmg > 0 ? `💎 冰棱折射 -${dmg}` : '❄️ 冻结 2s',
+            dmg > 0 ? `冰棱折射 -${dmg}` : '冻结 2s',
             '#b8eeff',
             0.86,
             0.65,
@@ -1436,13 +1405,13 @@ export class HudEffectsRenderer {
           this.spawnBurst(event.x, event.y, 9, '#ff8c2e', 150);
           this.spawnRing(event.x, event.y, 10, 42, '#ffd166', 0.28, 2.4);
           if (dmg > 0) {
-            this.spawnText(event.x, event.y - 18, `🔥 铁花溅射 -${dmg}`, '#ffd166', 0.88, 0.65);
+            this.spawnText(event.x, event.y - 18, `铁花溅射 -${dmg}`, '#ffd166', 0.88, 0.65);
           }
         } else if (kind === 5) {
           this.spawnBurst(event.x, event.y, 9, '#a879e6', 150);
           this.spawnRing(event.x, event.y, 10, 46, '#d6b26e', 0.3, 2.4);
           if (dmg > 0) {
-            this.spawnText(event.x, event.y - 18, `🕰️ 银紫钟波 -${dmg}`, '#e8d4ff', 0.88, 0.65);
+            this.spawnText(event.x, event.y - 18, `银紫钟波 -${dmg}`, '#e8d4ff', 0.88, 0.65);
           }
         }
         break;
@@ -1464,7 +1433,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           Math.max(708, event.y - 36),
-          nextPhase === 3 ? '🔴 破条 · III 午夜破晓！' : '⚙️ 破条 · II 齿轮暴走！',
+          nextPhase === 3 ? '破条 · III 午夜破晓！' : '破条 · II 齿轮暴走！',
           nextPhase === 3 ? '#ff9aa8' : '#ffd87a',
           1.18,
           1.25,
@@ -1474,7 +1443,7 @@ export class HudEffectsRenderer {
       case 'belfry-armor-break': {
         this.spawnBurst(event.x, event.y, 16, '#d6b26e', 200);
         this.spawnRing(166, 804, 18, 96, '#7cc7ff', 0.45, 3.2);
-        this.spawnText(166, 756, '🔔 破甲共振 10s！', '#ffd87a', 1.08, 1.05);
+        this.spawnText(166, 756, '破甲共振 10s！', '#ffd87a', 1.08, 1.05);
         break;
       }
       case 'belfry-interference': {
@@ -1484,10 +1453,10 @@ export class HudEffectsRenderer {
           event.x,
           event.y - 14,
           event.value === 3
-            ? '⚙️ 碎齿过载 · 蓄力+12%'
+            ? '碎齿过载 · 蓄力+12%'
             : event.value === 2
-              ? '🕰️ 幽影侵蚀 -3s'
-              : '🕰️ 幽影熄灯',
+              ? '幽影侵蚀 -3s'
+              : '幽影熄灯',
           event.value === 3 ? '#ffd87a' : '#d8b4ff',
           0.86,
           0.8,
@@ -1517,7 +1486,7 @@ export class HudEffectsRenderer {
         );
         if (mode === 1) {
           this.spawnRing(event.x, event.y, 10, 48, '#ffd87a', 0.32, 2.4);
-          this.spawnText(event.x, event.y - 16, '⚡ 打断锯齿过载!', '#ffe6a3', 0.92, 0.85);
+          this.spawnText(event.x, event.y - 16, '打断锯齿过载!', '#ffe6a3', 0.92, 0.85);
         }
         break;
       }
@@ -1527,7 +1496,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           Math.max(698, event.y - 16),
-          '⚡ 钟芯贯穿口洞开 5s！',
+          '钟芯贯穿口洞开 5s！',
           '#fff1b8',
           1.08,
           1.05,
@@ -1542,7 +1511,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           Math.max(706, event.y - 10),
-          dmg > 0 ? `⚡ 贯穿钟芯！-${dmg}` : '⚡ 贯穿钟芯！',
+          dmg > 0 ? `贯穿钟芯！-${dmg}` : '贯穿钟芯！',
           '#fff4c2',
           1.22,
           1.15,
@@ -1556,7 +1525,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           166,
           isSpawn ? 746 : 762,
-          isSpawn ? '🔴 时骸共鸣 · 实体双球！' : '🔴 红月直撞 +25% · +6币！',
+          isSpawn ? '时骸共鸣 · 实体双球！' : '红月直撞 +25% · +6币！',
           '#ffd87a',
           1.12,
           1.15,
@@ -1565,7 +1534,7 @@ export class HudEffectsRenderer {
       }
       case 'dungeon-chest-spawn': {
         this.spawnRing(event.x, event.y, 10, 42, '#ffbe55', 0.36, 2.6);
-        this.spawnText(event.x, event.y - 20, '🔒 封印宝箱出现!', '#ffd56b', 0.96, 0.9);
+        this.spawnText(event.x, event.y - 20, '封印宝箱出现!', '#ffd56b', 0.96, 0.9);
         break;
       }
       case 'dungeon-chest-hit': {
@@ -1575,7 +1544,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 16,
-          broke >= 2 ? `🔓 附魔破2锁 (${remaining})` : `🔓 破锁 (${remaining})`,
+          broke >= 2 ? `附魔破2锁 (${remaining})` : `破锁 (${remaining})`,
           '#ffd56b',
           0.9,
           0.65,
@@ -1588,12 +1557,12 @@ export class HudEffectsRenderer {
         this.spawnRing(event.x, event.y, 12, 64, '#ffd56b', 0.42, 3.4);
         const label =
           mode === 1
-            ? '👻 幽灵副球 12s!'
+            ? '幽灵副球 12s!'
             : mode === 2
-              ? '💎 秘宝爆裂 +8币!'
+              ? '秘宝爆裂 +8币!'
               : mode === 3
-                ? '💧 圣泉 +0.5❤'
-                : '💥 圣泉破防震荡!';
+                ? '圣泉 +0.5心'
+                : '圣泉破防震荡!';
         const color = mode === 3 ? '#6ec8ff' : mode === 1 ? '#d6a4ff' : '#ffd56b';
         this.spawnText(event.x, event.y - 20, label, color, 1.12, 1.1);
         break;
@@ -1608,7 +1577,7 @@ export class HudEffectsRenderer {
           this.spawnText(
             event.x,
             event.y - 18,
-            lits > 0 ? `💎 晶石共振 · 亮${lits}靶!` : `💎 晶石共振 ×${hits}`,
+            lits > 0 ? `晶石共振 · 亮${lits}靶!` : `晶石共振 ×${hits}`,
             '#b8eeff',
             0.94,
             0.75,
@@ -1627,7 +1596,7 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, 10, '#ffd166', 195);
         this.spawnBurst(event.x, event.y, 6, '#ff8c2e', 145);
         this.spawnRing(event.x, event.y, 10, 40, '#ff8c2e', 0.26, 2.4, 'starburst');
-        this.spawnText(event.x, event.y - 18, `⚒️ 余温锻打 ${heat}/${maxHeat}`, '#ffd166', 0.9, 0.7);
+        this.spawnText(event.x, event.y - 18, `余温锻打 ${heat}/${maxHeat}`, '#ffd166', 0.9, 0.7);
         break;
       }
       case 'forge-anvil-slam': {
@@ -1643,7 +1612,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 20,
-          hits > 0 ? `🔥 锻炉震荡！-${val}` : `🔥 锻炉震荡 +${val}能`,
+          hits > 0 ? `锻炉震荡！-${val}` : `锻炉震荡 +${val}能`,
           '#ffd166',
           1.12,
           1.05,
@@ -1658,7 +1627,7 @@ export class HudEffectsRenderer {
         this.spawnText(
           event.x,
           event.y - 16,
-          hitEnemy ? `🔥 火星反击 -${val}` : `🔥 炙铁充能 +${val}`,
+          hitEnemy ? `火星反击 -${val}` : `炙铁充能 +${val}`,
           '#ffd166',
           0.9,
           0.65,
@@ -2086,8 +2055,8 @@ export class HudEffectsRenderer {
       const py = topPlaqueY;
       const hasSaver = sim.masterMatrix.wizardSaverTimer > 0;
       const label = hasSaver
-        ? `🌟 狂潮 ${sim.masterMatrix.wizardTimer.toFixed(1)}s · 🛡️`
-        : `🌟 狂潮 ${sim.masterMatrix.wizardTimer.toFixed(1)}s`;
+        ? `狂潮 ${sim.masterMatrix.wizardTimer.toFixed(1)}s · 护球`
+        : `狂潮 ${sim.masterMatrix.wizardTimer.toFixed(1)}s`;
 
       ctx.save();
       ctx.beginPath();
@@ -2166,14 +2135,14 @@ export class HudEffectsRenderer {
                 : '#4ee28a';
       const label =
         sim.ballEnchantKind === 'frost-prism'
-          ? `💎 冰棱附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
+          ? `冰棱附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
           : sim.ballEnchantKind === 'starfall'
             ? `✦ 星陨附魔 ${sim.ballEnchantTimer.toFixed(1)}s`
             : sim.ballEnchantKind === 'molten-hammer'
-              ? `🔥 熔核重锤 ${sim.ballEnchantTimer.toFixed(1)}s`
+              ? `熔核重锤 ${sim.ballEnchantTimer.toFixed(1)}s`
               : sim.ballEnchantKind === 'chrono-stasis'
-                ? `🕰️ 刹那凝滞 ${sim.ballEnchantTimer.toFixed(1)}s`
-                : `🍄 毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
+                ? `刹那凝滞 ${sim.ballEnchantTimer.toFixed(1)}s`
+                : `毒火附魔 ${sim.ballEnchantTimer.toFixed(1)}s`;
 
       ctx.save();
 

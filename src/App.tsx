@@ -7,6 +7,7 @@ import type {
   WaveCheckpointEvent,
 } from './components/PinballCanvas';
 import type { RunSummaryInfo } from './components/RunResultView';
+import { ShellIcon } from './components/ShellIcon';
 import { UpdateBanner } from './components/UpdateBanner';
 import {
   formatHeartsValue,
@@ -1222,12 +1223,12 @@ export function App() {
 
   const objectiveLabel = useMemo(() => {
     if (quickSandboxBattle) {
-      return `W${hud.wave} · 🎯${hud.enemiesRemaining}`;
+      return `W${hud.wave} · 剩${hud.enemiesRemaining}`;
     }
     const waveNum = hud.waveIndex + 1;
     if (hud.waveIndex === hud.wavesPerTable - 1 && hud.bossHpRatio !== null) {
       const pct = Math.ceil(hud.bossHpRatio * 100);
-      return `台${hud.tableNumber} · 👑${pct}%`;
+      return `台${hud.tableNumber} · 首领 ${pct}%`;
     }
     return `台${hud.tableNumber} · 第${waveNum}/${hud.wavesPerTable}波`;
   }, [
@@ -1250,7 +1251,7 @@ export function App() {
       <div ref={safeProbeRef} className="safe-area-probe" aria-hidden="true" />
 
       {/* Solid Opaque Sticky Top Bar */}
-      <header className="top-bar-solid shrink-0 border-b border-white/10">
+      <header className="top-bar-solid shrink-0 border-b border-[#d4a85c]/26">
         {phase === 'battle' ? (
           <div
             data-testid="battle-top-hud"
@@ -1264,13 +1265,14 @@ export function App() {
                   ? 'animate-hp-shake border-[#ff5454] bg-[#ff5454]/35'
                   : lowHp
                     ? 'animate-pulse border-[#ff5c77] bg-[#ff5c77]/25'
-                    : 'border-[#ff5c77]/45 bg-[#3b2747]'
+                    : 'border-[#ff5c77]/45 bg-[#190f23]'
               }`}
             >
               <Suspense
                 fallback={
-                  <span className="px-1 text-[10px] font-extrabold text-[#ffd4dc]">
-                    ❤️ {formatHeartsValue(displayHp)}
+                  <span className="inline-flex items-center gap-0.5 px-1 text-[10px] font-extrabold text-[#ffd4dc]">
+                    <ShellIcon name="heart" size={10} />
+                    <span>{formatHeartsValue(displayHp)}</span>
                   </span>
                 }
               >
@@ -1281,7 +1283,7 @@ export function App() {
             {/* Center Segment: Wave / Objective Pill (expanded with freed top-right width) */}
             <span
               data-testid="battle-objective-pill"
-              className="min-w-0 truncate whitespace-nowrap rounded-full border border-[#ffbe55]/45 bg-[#3b2747] px-2 py-0.5 text-center text-[10.5px] font-extrabold tracking-tight text-[#ffbe55]"
+              className="min-w-0 truncate whitespace-nowrap rounded-full border border-[#d4a85c]/50 bg-[#190f23] px-2 py-0.5 text-center text-[10.5px] font-extrabold tracking-tight text-[#ffe191]"
             >
               {objectiveLabel}
             </span>
@@ -1290,20 +1292,22 @@ export function App() {
             <div className="flex shrink-0 items-center gap-1">
               <span
                 data-testid="battle-coin-combo-pill"
-                className="shrink-0 whitespace-nowrap rounded-full border border-[#ffbe55]/35 bg-[#3b2747] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums tracking-tight text-[#ffe29a]"
+                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-[#d4a85c]/40 bg-[#190f23] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums tracking-tight text-[#ffe29a]"
               >
-                ⭐
-                {(quickSandboxBattle ? 0 : (save?.meta.starCoins ?? 0)) +
-                  hud.waveCoinsEarned +
-                  hud.chestBonusCoins}
-                {hud.combo > 0 ? ` · ${hud.combo}连` : ''}
+                <ShellIcon name="starCoin" size={11} />
+                <span>
+                  {(quickSandboxBattle ? 0 : (save?.meta.starCoins ?? 0)) +
+                    hud.waveCoinsEarned +
+                    hud.chestBonusCoins}
+                  {hud.combo > 0 ? ` · ${hud.combo}连` : ''}
+                </span>
               </span>
               <span
                 data-testid="battle-rank-pill"
                 className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold tracking-tight ${
                   hud.rankLevel >= 5
-                    ? 'border-[#ffbe55] bg-[#ffbe55] text-[#23152a]'
-                    : 'border-[#ffbe55]/40 bg-[#3b2747] text-[#ffbe55]'
+                    ? 'border-[#ffe6a3] bg-[#ffbe55] text-[#23152a]'
+                    : 'border-[#d4a85c]/45 bg-[#190f23] text-[#ffbe55]'
                 }`}
               >
                 ★{hud.rankLevel >= 5 ? 'MAX' : `Lv.${hud.rankLevel}`}
@@ -1312,36 +1316,42 @@ export function App() {
             </div>
           </div>
         ) : (
-          <div className="mx-auto flex h-[46px] w-full max-w-[460px] items-center justify-between gap-1 px-2">
+          <div className="mx-auto flex h-[46px] w-full max-w-[460px] items-center justify-between gap-1.5 px-2.5">
             <div className="flex min-w-0 items-center gap-2">
-              <img
-                src={iconUrl}
-                alt={zhCN.app.name}
-                className="h-6 w-6 shrink-0 rounded-lg border border-[#ffbe55]/70 object-cover"
-              />
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#e3b96c]/75 bg-[#160d1f] p-0.5 shadow-[inset_0_1px_0_rgba(255,240,196,0.35)]">
+                <img
+                  src={iconUrl}
+                  alt={zhCN.app.name}
+                  className="h-full w-full rounded-[5px] object-cover"
+                />
+              </span>
               <div className="flex min-w-0 items-center gap-1.5">
-                <h1 className="truncate text-sm font-extrabold tracking-wide text-[#fff8ec]">
+                <h1 className="truncate text-sm font-black tracking-wider text-[#fff5e4]">
                   {zhCN.app.name}
                 </h1>
                 {(phase === 'map' || phase === 'reward') && (
                   <div className="flex shrink-0 items-center gap-1 text-[11px] font-extrabold">
-                    <span className="rounded-full bg-[#ff5c77]/25 px-2 py-0.5 text-[#ffd4dc]">
-                      ❤️ {formatHeartsValue(displayHp)}/{formatHeartsValue(displayMaxHp)}
+                    <span className="score-counter border-[#ff5c77]/45 px-2 py-0.5 text-[#ffd4dc]">
+                      <ShellIcon name="heart" size={11} />
+                      <span>
+                        {formatHeartsValue(displayHp)}/{formatHeartsValue(displayMaxHp)}
+                      </span>
                     </span>
-                    <span className="rounded-full bg-[#ffbe55]/20 px-2 py-0.5 text-[#ffbe55]">
-                      ⭐ {save?.meta.starCoins ?? 0}
+                    <span className="score-counter px-2 py-0.5 text-[#ffe191]">
+                      <ShellIcon name="starCoin" size={11} />
+                      <span>{save?.meta.starCoins ?? 0}</span>
                     </span>
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1.5">
               {phase === 'm0-checklist' ? (
                 <button
                   type="button"
                   onClick={() => setPhase(save?.meta.starterPicked ? 'home' : 'starter')}
-                  className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
+                  className="arcade-btn arcade-btn-plum min-h-[34px] px-2.5 py-1 text-xs font-extrabold"
                 >
                   {zhCN.m1.tabPlay}
                 </button>
@@ -1355,22 +1365,23 @@ export function App() {
                     audioEngine.playFlipperClick();
                     setSettingsOpen(true);
                   }}
-                  className="sticker-btn min-h-[34px] bg-[#3b2747] px-2.5 py-1 text-xs font-extrabold text-[#fff8ec]"
+                  className="arcade-btn arcade-btn-plum inline-flex min-h-[34px] items-center gap-1 px-2.5 py-1 text-xs font-extrabold"
                 >
-                  ⚙️ {zhCN.m4.settingsButton}
+                  <ShellIcon name="settings" size={13} />
+                  <span>{zhCN.m4.settingsButton}</span>
                 </button>
               ) : null}
               <button
                 type="button"
                 onClick={() => audioEngine.toggleMuted()}
                 aria-label={audioStatus.muted ? '取消静音' : '静音'}
-                className={`sticker-btn flex h-[34px] w-[34px] items-center justify-center text-xs font-extrabold ${
+                className={`arcade-btn flex h-[34px] w-[34px] items-center justify-center ${
                   audioStatus.muted
-                    ? 'bg-[#2d1f36] text-[#f7ebd4]/60'
-                    : 'bg-[#3b2747] text-[#ffbe55]'
+                    ? 'border-white/15 bg-[#1b1124] text-[#e8d8be]/55'
+                    : 'arcade-btn-plum text-[#ffd87a]'
                 }`}
               >
-                {audioStatus.muted ? '🔇' : '🔊'}
+                <ShellIcon name={audioStatus.muted ? 'volumeOff' : 'volumeOn'} size={16} />
               </button>
             </div>
           </div>
@@ -1383,7 +1394,7 @@ export function App() {
         style={{ paddingBottom: phase === 'battle' ? '0px' : 'var(--safe-bottom)' }}
       >
         {phase === 'boot' && (
-          <div className="flex flex-1 items-center justify-center text-xs font-bold text-[#f7ebd4]/80">
+          <div className="flex flex-1 items-center justify-center text-xs font-bold text-[#e8d8be]/80">
             加载地牢存档中…
           </div>
         )}
@@ -1392,16 +1403,19 @@ export function App() {
           <div
             role="alert"
             data-testid="save-write-error-banner"
-            className="mx-auto mt-1.5 flex w-[calc(100%-24px)] max-w-[460px] shrink-0 items-center justify-between gap-2 rounded-xl border border-[#ff7b6b] bg-[#3a1f2d] px-2.5 py-1.5 text-[11px] font-bold text-[#ffe6e2]"
+            className="mx-auto mt-1.5 flex w-[calc(100%-24px)] max-w-[460px] shrink-0 items-center justify-between gap-2 rounded-xl border border-[#ff7b6b]/70 bg-[#351828] px-2.5 py-1.5 text-[11px] font-bold text-[#ffe6e2]"
           >
-            <span>⚠️ 存档写入失败（可能是隐私模式或存储空间不足），进度暂仅保留在内存</span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShellIcon name="warn" size={13} />
+              <span>存档写入失败（可能是隐私模式或存储空间不足），进度暂仅保留在内存</span>
+            </span>
             <button
               type="button"
               aria-label="关闭存档写入提示"
               onClick={() => setSaveWriteError(false)}
-              className="shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[#fff8ec]"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-white/12 text-[#fff5e4]"
             >
-              ✕
+              <ShellIcon name="close" size={12} />
             </button>
           </div>
         )}
@@ -1541,16 +1555,20 @@ export function App() {
                     : 'border-[#ffbe55]/80 bg-[#352316]/88 text-[#fff2d2]'
                 }`}
               >
+                <ShellIcon
+                  name={hud.activeDeck === 'lower' ? 'chevronUp' : 'chevronDown'}
+                  size={13}
+                />
                 <span>
                   {hud.activeDeck === 'lower'
-                    ? `▲ 切上层 · ${hud.upperBallCount}球`
-                    : `▼ 切下层 · ${hud.lowerBallCount}球`}
+                    ? `切上层 · ${hud.upperBallCount}球`
+                    : `切下层 · ${hud.lowerBallCount}球`}
                 </span>
                 {hud.activeDeck === 'lower' && hud.upperBallistaCaptured && (
-                  <span aria-hidden="true">🏹</span>
+                  <ShellIcon name="crossbow" size={13} />
                 )}
                 {hud.activeDeck === 'lower' && hud.upperEnemyChargingDanger && (
-                  <span aria-hidden="true">⚠️</span>
+                  <ShellIcon name="warn" size={13} />
                 )}
               </button>
             </div>

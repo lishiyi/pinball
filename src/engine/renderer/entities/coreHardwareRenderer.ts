@@ -30,7 +30,15 @@ export function renderRollover(
 ): void {
   const label = visual.label ?? '★';
   const accent =
-    label === '💎' ? '#6ec8ff' : label === '✦' ? '#cfa3ff' : label === '🔥' ? '#ff8c2e' : '#ffbe55';
+    label === 'gem'
+      ? '#6ec8ff'
+      : label === '✦'
+        ? '#cfa3ff'
+        : label === 'flame'
+          ? '#ff8c2e'
+          : label === 'clock'
+            ? '#a879e6'
+            : '#ffbe55';
   const effectiveLit = visual.lit || highlightLit;
   const effectiveIntensity =
     smoothedGlow !== undefined
@@ -129,8 +137,8 @@ export function renderMushroomBumper(
     smoothedPulse !== undefined ? Math.max(visual.pulse, smoothedPulse) : visual.pulse;
   const isGolden = visual.golden === true;
   const isCrystal =
-    visual.label === '💎' || (!isGolden && tableNumber === 2 && visual.label !== '✦');
-  const isStar = visual.label === '✦' || (!isGolden && tableNumber === 3 && visual.label !== '💎');
+    visual.label === 'gem' || (!isGolden && tableNumber === 2 && visual.label !== '✦');
+  const isStar = visual.label === '✦' || (!isGolden && tableNumber === 3 && visual.label !== 'gem');
   const isForge = !isGolden && !isCrystal && !isStar && tableNumber === 4;
   const isBelfry = !isGolden && !isCrystal && !isStar && !isForge && tableNumber === 5;
   const belfryPhase = belfryResonance?.phase ?? 1;

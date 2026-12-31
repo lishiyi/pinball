@@ -286,7 +286,7 @@ function renderCrossDeckWarnings(
   ctx.fillStyle = guideUpper ? '#d8fff0' : '#fff3cf';
   ctx.font = 'bold 10px sans-serif';
   ctx.fillText(
-    guideUpper ? '⬆️ 目标在上层 · 射左右轨道冲锋' : '⬇️ 目标在下层 · 落回下层清怪',
+    guideUpper ? '▲ 目标在上层 · 射左右轨道冲锋' : '▼ 目标在下层 · 落回下层清怪',
     sim.layout.width / 2,
     bannerY + bannerH / 2 + 0.5,
   );
@@ -519,11 +519,15 @@ export function renderPinballFrame(
       const accent =
         highlightSkillShot || skillShotFlash > 0
           ? '#ffd166'
-          : vis.label === '💎'
+          : vis.label === 'gem'
             ? '#6ec8ff'
             : vis.label === '✦'
               ? '#cfa3ff'
-              : '#ffbe55';
+              : vis.label === 'flame'
+                ? '#ff8c2e'
+                : vis.label === 'clock'
+                  ? '#a879e6'
+                  : '#ffbe55';
       realism.emitGiLightBleed(
         ctx,
         glowCache,

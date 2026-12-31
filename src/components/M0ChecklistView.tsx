@@ -3,6 +3,7 @@ import { updateManager } from '../game/updateManager';
 import type { ViewportMetrics } from '../hooks/useViewportMetrics';
 import { zhCN } from '../locales/zh-CN';
 import { type AudioStatus, audioEngine, DUNGEON_BGM_META } from '../platform/audio';
+import { GameIcon } from './GameIcon';
 
 interface M0ChecklistViewProps {
   metrics: ViewportMetrics;
@@ -13,54 +14,61 @@ interface M0ChecklistViewProps {
 export function M0ChecklistView({ metrics, audioStatus, updateState }: M0ChecklistViewProps) {
   return (
     <div className="touch-scroll mx-auto w-full max-w-[460px] flex-1 space-y-3 overflow-y-auto px-3 py-3">
-      {/* iOS Safari non-standalone install tip */}
       {!metrics.standalone && (
-        <section className="rounded-2xl border-2 border-[#ffbe55]/60 bg-[#3f2a4c]/90 px-3 py-2.5 text-[#fff8ec]">
-          <p className="text-xs font-extrabold text-[#ffbe55]">📱 {zhCN.iosInstall.title}</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-[#f7ebd4]/90">
+        <section className="cabinet-panel-gold px-3 py-2.5 text-[#fff5e4]">
+          <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#ffe394]">
+            <GameIcon name="phone" size={14} />
+            <span>{zhCN.iosInstall.title}</span>
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-[#e8d8be]/90">
             {zhCN.iosInstall.body}
           </p>
         </section>
       )}
 
       {/* Web Audio Unlock & Synthesizer Verification Card */}
-      <section className="sticker-card p-3">
+      <section className="cabinet-panel p-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-extrabold">🎵 {zhCN.m0.audioSectionTitle}</h2>
+          <h2 className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#ffe5a3]">
+            <GameIcon name="music" size={14} />
+            <span>{zhCN.m0.audioSectionTitle}</span>
+          </h2>
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
               audioStatus.unlocked
-                ? 'bg-[#5bd1a4]/30 text-[#195941]'
-                : 'bg-[#ff7b6b]/25 text-[#8a251b]'
+                ? 'bg-[#5bd1a4]/22 text-[#9ff0d1]'
+                : 'bg-[#ff7b6b]/22 text-[#ffb4ab]'
             }`}
           >
             {audioStatus.state}
           </span>
         </div>
-        <p className="mt-1 text-[11px] leading-snug text-[#462c49]/80">{zhCN.m0.audioHint}</p>
+        <p className="mt-1 text-[11px] leading-snug text-[#e8d8be]/80">{zhCN.m0.audioHint}</p>
 
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => void audioEngine.unlock('button')}
-            className={`sticker-btn px-2.5 py-2 text-xs font-extrabold ${
-              audioStatus.unlocked ? 'bg-[#5bd1a4] text-[#23152a]' : 'bg-[#ffbe55] text-[#23152a]'
+            className={`arcade-btn inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-extrabold ${
+              audioStatus.unlocked ? 'arcade-btn-emerald' : 'arcade-btn-brass'
             }`}
           >
-            {audioStatus.unlocked ? `✅ ${zhCN.m0.btnUnlocked}` : `🔓 ${zhCN.m0.btnUnlock}`}
+            <GameIcon name={audioStatus.unlocked ? 'check' : 'lock'} size={13} />
+            <span>{audioStatus.unlocked ? zhCN.m0.btnUnlocked : zhCN.m0.btnUnlock}</span>
           </button>
           <button
             type="button"
             onClick={() => void audioEngine.togglePreviewBgm()}
-            className={`sticker-btn px-2.5 py-2 text-xs font-extrabold ${
-              audioStatus.bgmPlaying ? 'bg-[#ff7b6b] text-white' : 'bg-[#b58cff] text-[#23152a]'
+            className={`arcade-btn inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-extrabold ${
+              audioStatus.bgmPlaying ? 'arcade-btn-crimson' : 'arcade-btn-amethyst'
             }`}
           >
-            {audioStatus.bgmPlaying ? `⏹ ${zhCN.m0.btnBgmOn}` : `🎶 ${zhCN.m0.btnBgmOff}`}
+            <GameIcon name={audioStatus.bgmPlaying ? 'stop' : 'music'} size={13} />
+            <span>{audioStatus.bgmPlaying ? zhCN.m0.btnBgmOn : zhCN.m0.btnBgmOff}</span>
           </button>
         </div>
 
-        <div className="mt-2 grid grid-cols-3 gap-1.5">
+        <div className="mt-2 grid grid-cols-4 gap-1.5">
           {DUNGEON_BGM_META.map((track) => {
             const playing = audioStatus.bgmPlaying && audioStatus.bgmTheme === track.id;
             return (
@@ -68,11 +76,12 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
                 key={track.id}
                 type="button"
                 onClick={() => void audioEngine.previewBgm(track.id)}
-                className={`sticker-btn px-1.5 py-1.5 text-[10px] font-extrabold ${
-                  playing ? 'bg-[#ffbe55] text-[#23152a]' : 'bg-[#f7ebd4] text-[#462c49]'
+                className={`arcade-btn inline-flex items-center justify-center gap-1 px-1.5 py-1.5 text-[10px] font-extrabold ${
+                  playing ? 'arcade-btn-brass' : 'arcade-btn-plum'
                 }`}
               >
-                {playing ? '⏹ ' : '🎵 '}台{track.tableNumber}
+                <GameIcon name={playing ? 'stop' : 'music'} size={11} />
+                <span>台{track.tableNumber}</span>
               </button>
             );
           })}
@@ -82,34 +91,38 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
           <button
             type="button"
             onClick={() => audioEngine.playBumperPop()}
-            className="sticker-btn bg-[#ffe0d6] px-1 py-1.5 text-[11px] font-extrabold text-[#462c49]"
+            className="arcade-btn arcade-btn-plum inline-flex items-center justify-center gap-1 px-1 py-1.5 text-[10.5px] font-extrabold"
           >
-            🍄 {zhCN.m0.btnBumper}
+            <GameIcon name="mushroom" size={12} />
+            <span>{zhCN.m0.btnBumper}</span>
           </button>
           <button
             type="button"
             onClick={() => audioEngine.playFlipperClick()}
-            className="sticker-btn bg-[#e9ddff] px-1 py-1.5 text-[11px] font-extrabold text-[#462c49]"
+            className="arcade-btn arcade-btn-plum inline-flex items-center justify-center gap-1 px-1 py-1.5 text-[10.5px] font-extrabold"
           >
-            🏓 {zhCN.m0.btnFlipper}
+            <GameIcon name="joystick" size={12} />
+            <span>{zhCN.m0.btnFlipper}</span>
           </button>
           <button
             type="button"
             onClick={() => audioEngine.playCoinChime()}
-            className="sticker-btn bg-[#fff0b8] px-1 py-1.5 text-[11px] font-extrabold text-[#462c49]"
+            className="arcade-btn arcade-btn-plum inline-flex items-center justify-center gap-1 px-1 py-1.5 text-[10.5px] font-extrabold"
           >
-            ⭐ {zhCN.m0.btnCoin}
+            <GameIcon name="starCoin" size={12} />
+            <span>{zhCN.m0.btnCoin}</span>
           </button>
           <button
             type="button"
             onClick={() => audioEngine.playCaptureHeart()}
-            className="sticker-btn bg-[#ffd9ec] px-1 py-1.5 text-[11px] font-extrabold text-[#462c49]"
+            className="arcade-btn arcade-btn-plum inline-flex items-center justify-center gap-1 px-1 py-1.5 text-[10.5px] font-extrabold"
           >
-            💖 {zhCN.m0.btnCapture}
+            <GameIcon name="captureHeart" size={12} />
+            <span>{zhCN.m0.btnCapture}</span>
           </button>
         </div>
 
-        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[#462c49]/75">
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[#e8d8be]/70">
           <span>audioSession: {audioStatus.audioSessionType}</span>
           <span>采样率: {audioStatus.sampleRate ? `${audioStatus.sampleRate}Hz` : '--'}</span>
           <span>最近事件: {audioStatus.lastEvent}</span>
@@ -117,39 +130,44 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
       </section>
 
       {/* PWA, Safe Area & Incremental Update Diagnostics Card */}
-      <section className="sticker-card p-3">
+      <section className="cabinet-panel p-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-extrabold">🛡️ {zhCN.m0.envSectionTitle}</h2>
+          <h2 className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#ffe5a3]">
+            <GameIcon name="shield" size={14} />
+            <span>{zhCN.m0.envSectionTitle}</span>
+          </h2>
           <button
             type="button"
             disabled={updateState.checking}
             onClick={() => void updateManager.checkForUpdate(true)}
-            className="sticker-btn bg-[#f7ebd4] px-2 py-1 text-[10px] font-extrabold text-[#462c49] disabled:opacity-60"
+            className="arcade-btn arcade-btn-plum px-2.5 py-1 text-[10px] font-extrabold disabled:opacity-60"
           >
             {updateState.checking ? zhCN.update.checking : zhCN.update.checkNow}
           </button>
         </div>
 
-        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-          <div className="flex justify-between rounded-lg bg-[#f7ebd4]/80 px-2 py-1">
-            <dt className="opacity-75">运行模式</dt>
-            <dd className="font-extrabold">{metrics.standalone ? '主屏幕全屏' : '浏览器模式'}</dd>
+        <dl className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-[11px]">
+          <div className="cabinet-well flex justify-between px-2 py-1.5">
+            <dt className="text-[#e8d8be]/70">运行模式</dt>
+            <dd className="font-extrabold text-[#fff5e4]">
+              {metrics.standalone ? '主屏幕全屏' : '浏览器模式'}
+            </dd>
           </div>
-          <div className="flex justify-between rounded-lg bg-[#f7ebd4]/80 px-2 py-1">
-            <dt className="opacity-75">视口 / DPR</dt>
-            <dd className="font-extrabold">
+          <div className="cabinet-well flex justify-between px-2 py-1.5">
+            <dt className="text-[#e8d8be]/70">视口 / DPR</dt>
+            <dd className="font-extrabold text-[#fff5e4]">
               {metrics.width}×{metrics.height} @{metrics.dpr}x
             </dd>
           </div>
-          <div className="flex justify-between rounded-lg bg-[#f7ebd4]/80 px-2 py-1">
-            <dt className="opacity-75">顶部/底部安全区</dt>
-            <dd className="font-extrabold">
+          <div className="cabinet-well flex justify-between px-2 py-1.5">
+            <dt className="text-[#e8d8be]/70">安全区</dt>
+            <dd className="font-extrabold text-[#fff5e4]">
               {metrics.safeTop}px / {metrics.safeBottom}px
             </dd>
           </div>
-          <div className="flex justify-between rounded-lg bg-[#f7ebd4]/80 px-2 py-1">
-            <dt className="opacity-75">持久化存储</dt>
-            <dd className="font-extrabold">
+          <div className="cabinet-well flex justify-between px-2 py-1.5">
+            <dt className="text-[#e8d8be]/70">持久化存储</dt>
+            <dd className="font-extrabold text-[#fff5e4]">
               {updateState.storagePersisted === null
                 ? '检测中'
                 : updateState.storagePersisted
@@ -157,9 +175,9 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
                   : '默认配额'}
             </dd>
           </div>
-          <div className="flex justify-between rounded-lg bg-[#f7ebd4]/80 px-2 py-1">
-            <dt className="opacity-75">SW 状态</dt>
-            <dd className="font-extrabold">
+          <div className="cabinet-well flex justify-between px-2 py-1.5">
+            <dt className="text-[#e8d8be]/70">SW 状态</dt>
+            <dd className="font-extrabold text-[#fff5e4]">
               {updateState.swControlling
                 ? '控制中'
                 : updateState.swRegistered
@@ -167,16 +185,16 @@ export function M0ChecklistView({ metrics, audioStatus, updateState }: M0Checkli
                   : '未启用'}
             </dd>
           </div>
-          <div className="flex justify-between rounded-lg bg-[#f7ebd4]/80 px-2 py-1">
-            <dt className="opacity-75">Build ID</dt>
-            <dd className="truncate font-mono text-[10px] font-bold">
+          <div className="cabinet-well flex justify-between px-2 py-1.5">
+            <dt className="text-[#e8d8be]/70">Build ID</dt>
+            <dd className="truncate font-mono text-[10px] font-bold text-[#ffe394]">
               {updateState.currentBuildId ?? 'dev'}
             </dd>
           </div>
         </dl>
 
         {(updateState.lastPruneSummary || updateState.lastCheckedAt) && (
-          <p className="mt-2 text-[10px] text-[#462c49]/75">
+          <p className="mt-2 text-[10px] text-[#e8d8be]/70">
             {updateState.lastCheckedAt ? `上次检查 ${updateState.lastCheckedAt}` : ''}
             {updateState.lastPruneSummary ? ` · ${updateState.lastPruneSummary}` : ''}
           </p>

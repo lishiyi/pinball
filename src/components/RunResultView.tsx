@@ -4,6 +4,7 @@ import type { ActiveRunState } from '../game/saveMigrations';
 import { zhCN } from '../locales/zh-CN';
 import { audioEngine } from '../platform/audio';
 import { CreatureBadge } from './CreatureBadge';
+import { GameIcon, type GameIconName } from './GameIcon';
 
 export interface RunSummaryInfo {
   readonly victory: boolean;
@@ -39,13 +40,11 @@ export function RunResultView({
   const halfFloor = secretChoiceRun ? getSecretBossHalfHpFloor(secretChoiceRun.maxHp) : 0;
   const needsHalfHeal = secretChoiceRun ? secretChoiceRun.hp < halfFloor : false;
 
-  const headingIcon = summary.trueClear
-    ? '🕰️'
-    : summary.victory
-      ? '🏆'
-      : summary.standardClearedFallback
-        ? '🏆'
-        : '💫';
+  const headingIcon: GameIconName = summary.trueClear
+    ? 'clocktower'
+    : summary.victory || summary.standardClearedFallback
+      ? 'trophy'
+      : 'sparkle';
 
   const headingTitle = showSecretChoice
     ? '四台通关 · 隐藏终局抉择'
@@ -64,45 +63,55 @@ export function RunResultView({
       data-testid="run-result-view"
       className="touch-scroll mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-4 py-4"
     >
-      <div className="sticker-card w-full max-w-[356px] p-4 text-center">
-        <div className="text-4xl">{headingIcon}</div>
-        <h2 className="mt-1.5 text-lg font-extrabold text-[#462c49]">{headingTitle}</h2>
+      <div className="cabinet-panel-gold w-full max-w-[366px] p-4 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-[#f5d07a]/70 bg-gradient-to-b from-[#49305e] to-[#21142d] shadow-[0_0_20px_rgba(255,198,92,0.28)]">
+          <GameIcon name={headingIcon} size={34} />
+        </div>
+        <h2 className="mt-2 text-lg font-black tracking-wide text-[#ffe5a3]">{headingTitle}</h2>
 
         {showSecretChoice && (
-          <p className="mt-1 rounded-lg bg-[#5bd1a4]/20 px-2.5 py-1 text-[11px] font-extrabold text-[#1d543e]">
-            🎉 四大主题弹珠台全通胜利！常规奖励已全额落袋。
+          <p className="mt-1.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#5bd1a4]/45 bg-[#5bd1a4]/15 px-2.5 py-1 text-[11px] font-extrabold text-[#9ff0d1]">
+            <GameIcon name="trophy" size={12} />
+            <span>四大主题弹珠台全通胜利！常规奖励已全额落袋。</span>
           </p>
         )}
         {summary.trueClear && (
-          <p className="mt-1 rounded-lg bg-[#a879e6]/25 px-2.5 py-1 text-[11px] font-extrabold text-[#3c1f63]">
-            ✨ 已点亮「🕰️ 幽影钟楼征服者」徽章 · 额外发放 +50% 终局赏金（星币/糖果）！
+          <p className="mt-1.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#b58cff]/55 bg-[#a879e6]/20 px-2.5 py-1 text-[11px] font-extrabold text-[#e7d6ff]">
+            <GameIcon name="clocktower" size={12} />
+            <span>已点亮「幽影钟楼征服者」徽章 · 额外发放 +50% 终局赏金！</span>
           </p>
         )}
         {!summary.victory && summary.standardClearedFallback && (
-          <p className="mt-1 rounded-lg bg-[#5bd1a4]/25 px-2.5 py-1 text-[11px] font-extrabold text-[#1d543e]">
-            ✅ 前 4 台通关记录、首通与常规星币/糖果已全额保留，零进度惩罚！
+          <p className="mt-1.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#5bd1a4]/45 bg-[#5bd1a4]/18 px-2.5 py-1 text-[11px] font-extrabold text-[#9ff0d1]">
+            <GameIcon name="check" size={12} />
+            <span>前 4 台通关记录、首通与常规星币/糖果已全额保留，零进度惩罚！</span>
           </p>
         )}
 
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold">
-          <div className="rounded-xl bg-[#f7ebd4] p-2.5 text-[#462c49]">
-            <div className="text-[11px] opacity-75">完成波次</div>
-            <div className="mt-0.5 text-base">{summary.stagesCleared} 波</div>
+          <div className="cabinet-well p-2.5 text-[#fff5e4]">
+            <div className="text-[11px] text-[#e8d8be]/75">完成波次</div>
+            <div className="mt-0.5 text-base font-black tabular-nums">
+              {summary.stagesCleared} 波
+            </div>
           </div>
-          <div className="rounded-xl bg-[#f7ebd4] p-2.5 text-[#462c49]">
-            <div className="text-[11px] opacity-75">获得星币</div>
-            <div className="mt-0.5 text-base">⭐ +{summary.coinsEarned}</div>
+          <div className="cabinet-well p-2.5 text-[#ffe394]">
+            <div className="text-[11px] text-[#e8d8be]/75">获得星币</div>
+            <div className="mt-0.5 inline-flex items-center justify-center gap-1 text-base font-black tabular-nums">
+              <GameIcon name="starCoin" size={15} />
+              <span>+{summary.coinsEarned}</span>
+            </div>
           </div>
         </div>
 
         {(summary.capturedIds.length > 0 || summary.bossBabiesUnlocked.length > 0) && (
-          <div className="mt-3 rounded-xl bg-[#f7ebd4] p-2.5 text-left">
-            <div className="text-[11px] font-extrabold text-[#462c49]">本局收获萌宠：</div>
+          <div className="cabinet-well mt-3 p-2.5 text-left">
+            <div className="text-[11px] font-extrabold text-[#ffe5a3]">本局收获萌宠</div>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {summary.bossBabiesUnlocked.map((babyId) => (
                 <span
                   key={`boss-baby-${babyId}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#ffbe55]/40 px-2 py-0.5 text-[11px] font-extrabold text-[#462c49]"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#ffbe55]/55 bg-[#ffbe55]/18 px-2 py-0.5 text-[11px] font-extrabold text-[#ffe5a3]"
                 >
                   <CreatureBadge creatureId={babyId} size={20} />
                   {getCreature(babyId).name}
@@ -111,7 +120,7 @@ export function RunResultView({
               {summary.capturedIds.map((id, idx) => (
                 <span
                   key={`${id}-${idx}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#fff8ec] px-2 py-0.5 text-[11px] font-extrabold text-[#462c49]"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#2d1d3c] px-2 py-0.5 text-[11px] font-extrabold text-[#fff5e4]"
                 >
                   <CreatureBadge creatureId={id} size={20} />
                   {getCreature(id).name}
@@ -124,13 +133,14 @@ export function RunResultView({
         {showSecretChoice && secretChoiceRun ? (
           <div
             data-testid="secret-boss-choice-panel"
-            className="mt-3 rounded-2xl border-2 border-[#a879e6]/70 bg-[#1a1829] p-3 text-left text-[#f2ecff]"
+            className="mt-3 rounded-2xl border-2 border-[#a879e6]/70 bg-[#151226] p-3 text-left text-[#f2ecff]"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-[#d6b26e]">
-                🕰️ 隐藏终局 · 幽影钟楼战前整备
+              <span className="inline-flex items-center gap-1 text-xs font-black text-[#e6c47e]">
+                <GameIcon name="clocktower" size={14} />
+                <span>隐藏终局 · 幽影钟楼战前整备</span>
               </span>
-              <span className="rounded-full bg-[#a879e6]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#e4d4ff]">
+              <span className="rounded-full border border-[#b58cff]/45 bg-[#a879e6]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#e4d4ff]">
                 高难真首领
               </span>
             </div>
@@ -160,11 +170,12 @@ export function RunResultView({
                     className={`flex flex-col items-center rounded-xl border px-1.5 py-1.5 text-center transition-colors ${
                       isLeader
                         ? 'border-[#d6b26e] bg-[#2f2848] text-[#fff2cc]'
-                        : 'border-white/20 bg-[#231f36] text-[#dcd6f0]'
+                        : 'border-white/15 bg-[#201c34] text-[#dcd6f0]'
                     }`}
                   >
-                    <span className="text-[9px] font-extrabold opacity-85">
-                      {isLeader ? '👑队长' : '点选换队长'}
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold opacity-85">
+                      {isLeader && <GameIcon name="crown" size={10} />}
+                      <span>{isLeader ? '队长' : '点选换队长'}</span>
                     </span>
                     <CreatureBadge creatureId={id} size={28} />
                     <span className="mt-0.5 w-full truncate text-[10px] font-extrabold">
@@ -178,11 +189,14 @@ export function RunResultView({
             {/* Half-HP Floor Indicator */}
             <div
               data-testid="secret-prep-hp-note"
-              className="mt-2 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-[#ffe4b5]"
+              className="mt-2 flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/8 px-2.5 py-1.5 text-[11px] font-extrabold text-[#ffe4b5]"
             >
-              {needsHalfHeal
-                ? `❤️ 战前保底：进台自动恢复至 ${formatHeartsText(halfFloor)}（当前 ${formatHeartsText(secretChoiceRun.hp)}）`
-                : `❤️ 当前血量 ${formatHeartsText(secretChoiceRun.hp)}/${formatHeartsText(secretChoiceRun.maxHp)}（原样保留进入）`}
+              <GameIcon name="heart" size={12} />
+              <span>
+                {needsHalfHeal
+                  ? `战前保底：进台自动恢复至 ${formatHeartsText(halfFloor)}（当前 ${formatHeartsText(secretChoiceRun.hp)}）`
+                  : `当前血量 ${formatHeartsText(secretChoiceRun.hp)}/${formatHeartsText(secretChoiceRun.maxHp)}（原样保留进入）`}
+              </span>
             </div>
 
             <div className="mt-3 flex flex-col gap-2">
@@ -194,9 +208,10 @@ export function RunResultView({
                   audioEngine.playCaptureHeart();
                   onEnterSecretBoss?.();
                 }}
-                className="sticker-btn min-h-[44px] w-full bg-[#a879e6] py-2.5 text-sm font-extrabold text-[#160f24]"
+                className="arcade-btn arcade-btn-amethyst inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 py-2.5 text-sm font-black"
               >
-                🕰️ 挑战隐藏终局 · 幽影钟楼
+                <GameIcon name="clocktower" size={16} />
+                <span>挑战隐藏终局 · 幽影钟楼</span>
               </button>
               <button
                 type="button"
@@ -206,9 +221,10 @@ export function RunResultView({
                   audioEngine.playCoinChime();
                   onFinishStandardVictory?.();
                 }}
-                className="sticker-btn min-h-[42px] w-full bg-[#ffbe55] py-2 text-sm font-extrabold text-[#23152a]"
+                className="arcade-btn arcade-btn-brass inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 py-2 text-sm font-black"
               >
-                🏆 凯旋结算
+                <GameIcon name="trophy" size={15} />
+                <span>凯旋结算</span>
               </button>
             </div>
           </div>
@@ -217,9 +233,10 @@ export function RunResultView({
             type="button"
             data-testid="result-return-home-btn"
             onClick={onReturnHome}
-            className="sticker-btn mt-4 min-h-[44px] w-full bg-[#ffbe55] py-2.5 text-sm font-extrabold text-[#23152a]"
+            className="arcade-btn arcade-btn-brass mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-1.5 py-2.5 text-sm font-black"
           >
-            🏕️ {zhCN.m2.resultReturnHome}
+            <GameIcon name="camp" size={16} />
+            <span>{zhCN.m2.resultReturnHome}</span>
           </button>
         )}
       </div>
