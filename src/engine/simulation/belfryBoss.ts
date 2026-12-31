@@ -4,13 +4,16 @@ import {
   TABLE5_P1_ANCHOR_LEFT_POS,
   TABLE5_P1_ANCHOR_RADIUS,
   TABLE5_P1_ANCHOR_RIGHT_POS,
-  TABLE5_P2_GUARD_HP,
-  TABLE5_P2_GUARD_RADIUS,
   TABLE5_PHASE_MAX_HP,
 } from '../../data/encounters';
 import type { CircleCollider } from '../mechanics/types';
-import { type BallState, grantBottomShield, MAX_BALL_SPEED, spawnExtraBall } from '../physics';
+import { type BallState, grantBottomShield, spawnExtraBall } from '../physics';
 import { MAX_TABLE_BOND_STACKS } from '../rankSystem';
+import {
+  BELFRY_P2_SAWTOOTH_CYCLE_SECONDS,
+  stepBelfryPhaseArenaFrame,
+  syncBelfryPhaseArena,
+} from './belfryPhaseArena';
 import { applyEnemyDamage } from './combatSkills';
 import {
   addSimCoins,
@@ -35,12 +38,12 @@ export const BELFRY_P1_ONE_ANCHOR_DR = 0.18;
 export const BELFRY_P1_RESONANCE_SECONDS = 10.0;
 export const BELFRY_P1_RESONANCE_DIRECT_BONUS = 0.25;
 
-export const BELFRY_P2_CHARGE_SECONDS = 9.6;
+export const BELFRY_P2_CHARGE_SECONDS = 8.4;
 export const BELFRY_P2_CURSE_DISPEL_STAGGER = 0.25;
 export const BELFRY_P2_GUARD_INITIAL_DELAY = 6.0;
 export const BELFRY_P2_GUARD_RESPAWN_SECONDS = 18.0;
 
-export const BELFRY_P3_CHARGE_SECONDS = 8.8;
+export const BELFRY_P3_CHARGE_SECONDS = 6.0;
 export const BELFRY_P3_ATTACK_DAMAGE = 15;
 export const BELFRY_P3_WEAKPOINT_SECONDS = 5.0;
 export const BELFRY_P3_WEAKPOINT_CRIT_MULT = 3.2;
@@ -95,6 +98,12 @@ export function createInitialBelfryBossState(): BelfryBossState {
     phaseRefillProgress: 1,
     phaseBreakFlashTimer: 0,
     phaseInvulnTimer: 0,
+    phaseCutsceneTimer: 0,
+    phaseCutsceneDuration: 0,
+    phaseCutsceneFromPhase: 1,
+    phaseCutsceneToPhase: 2,
+    phaseCutsceneFastForwarded: false,
+    phaseResumeSlowMoTimer: 0,
     armorBreakResonanceTimer: 0,
     weakpointTimer: 0,
     weakpointMaxDuration: BELFRY_P3_WEAKPOINT_SECONDS,
@@ -114,6 +123,13 @@ export function createInitialBelfryBossState(): BelfryBossState {
     chestRespawnTimer: BELFRY_CHEST_INITIAL_DELAY,
     p2GuardSpawnTimer: BELFRY_P2_GUARD_INITIAL_DELAY,
     p2GuardSideToggle: 0,
+    phaseFixtures: [],
+    destroyedFixtures: [],
+    p2SawtoothCycleTimer: BELFRY_P2_SAWTOOTH_CYCLE_SECONDS,
+    p2SawtoothOverchargeCount: 0,
+    p2SawtoothInterruptCount: 0,
+    p3EclipseSqueezeIntensity: 0,
+    p3AltarOvercharged: false,
     dropBankClears: 0,
     standupBankClears: 0,
     chestUnseals: 0,
@@ -367,7 +383,10 @@ export function handleBelfryBumperHit(sim: RoomSimulation, bx: number, by: numbe
 
   const boss = findBelfryBoss(sim);
   if (boss?.alive) {
-    boss.chargeProgress = Math.max(0, boss.chargeProgress - BELFRY_BUMPER_RESONANCE_BOSS_STAGGER);
+    const staggerAmt = isP3
+      ? BELFRY_BUMPER_RESONANCE_BOSS_STAGGER * 0.5
+      : BELFRY_BUMPER_RESONANCE_BOSS_STAGGER;
+    boss.chargeProgress = Math.max(0, boss.chargeProgress - staggerAmt);
     if (hitCount === 0) {
       hitCount = 1;
       spawnArcProjectile(sim, bx, by, boss.x, boss.y, 'belfry-chime', 0.24);
@@ -440,6 +459,7 @@ export function applyBelfryBossPhaseTransitions(sim: RoomSimulation, boss: SimEn
     clearCurseTiles(sim);
     closeBelfryWeakpoint(sim);
     clearBelfryEnemiesByPredicate(sim, (e) => !e.isBoss);
+    syncBelfryPhaseArena(sim, nextPhase, true);
 
     if (sim.tableBondStacks < MAX_TABLE_BOND_STACKS) {
       sim.tableBondStacks += 1;
@@ -728,55 +748,10 @@ function respawnP1Anchors(sim: RoomSimulation): void {
   pushBallsOutOfSpawnedEnemies(sim, spawned);
 }
 
-function trySpawnP2ShadowGuard(sim: RoomSimulation): boolean {
-  const state = sim.belfryBoss;
-  if (state?.phase !== 2 || sim.status !== 'playing') return false;
-  if (sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')) {
-    return false;
-  }
-
-  const candidates =
-    state.p2GuardSideToggle === 0
-      ? [TABLE5_P1_ANCHOR_LEFT_POS, TABLE5_P1_ANCHOR_RIGHT_POS]
-      : [TABLE5_P1_ANCHOR_RIGHT_POS, TABLE5_P1_ANCHOR_LEFT_POS];
-
-  for (let i = 0; i < candidates.length; i += 1) {
-    const pt = candidates[i]!;
-    const overlappingBall = sim.world.balls.some(
-      (b) =>
-        b.respawnTimer <= 0 &&
-        !b.inLaunchLane &&
-        Math.hypot(b.x - pt.x, b.y - pt.y) < b.radius + TABLE5_P2_GUARD_RADIUS + 10,
-    );
-    if (overlappingBall) continue;
-    const overlappingChest =
-      sim.dungeonChest !== null &&
-      Math.hypot(sim.dungeonChest.x - pt.x, sim.dungeonChest.y - pt.y) <
-        sim.dungeonChest.radius + TABLE5_P2_GUARD_RADIUS + 28;
-    if (overlappingChest) continue;
-
-    state.p2GuardSideToggle = state.p2GuardSideToggle === 0 ? 1 : 0;
-    const guard = spawnBelfryAdd(sim, {
-      creatureId: 'summon_belfry_guard',
-      x: pt.x,
-      y: pt.y,
-      radius: TABLE5_P2_GUARD_RADIUS,
-      maxHp: TABLE5_P2_GUARD_HP,
-      attackDamage: 5,
-      chargeDuration: 12.5,
-      customName: '发条暗影卫',
-    });
-    pushBallsOutOfSpawnedEnemies(sim, [guard]);
-    spawnResonanceWave(sim, guard.x, guard.y, 62, '#a879e6', '#d6b26e', 0.34);
-    return true;
-  }
-  return false;
-}
-
 /**
  * Advances Table 5 Shadow Belfry per-frame timers, 3-bar ghost HP / refill animations,
- * periodic Clockwork Chest & P2 Shadow Guard spawns, P1 anchor respawns,
- * P2 Dual Shadow Gear tangential vortices, and P3 Phantom Pendulum deflection.
+ * periodic Clockwork Chest spawns, P1 anchor respawns, and delegates P2/P3 arena fixtures
+ * & force fields to stepBelfryPhaseArenaFrame.
  */
 export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
   const state = sim.belfryBoss;
@@ -828,18 +803,12 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
 
   const boss = findBelfryBoss(sim);
 
-  // Advance dynamic visual/field phases
-  if (state.phase === 2) {
-    state.gearAngle += dt * 1.45;
-  }
+  // Advance pendulum visual phase (P2 gear rotation & P3 deflection live inside stepBelfryPhaseArenaFrame)
   state.pendulumPhase += dt * 2.15;
-  state.pendulumDeflectActive = Boolean(
-    boss && state.phase === 3 && !boss.broken && boss.chargeProgress >= 0.5,
-  );
 
-  // Phase-specific pure midfield force fields (zero hard colliders -> 0 Fuzz risk)
+  // Phase 1: subtle stabilizing damping across the central clock dial so upward shots stay crisp
   if (state.phase === 1) {
-    // P1: subtle stabilizing damping across the central clock dial so upward shots stay crisp
+    state.pendulumDeflectActive = false;
     const pendulum = sim.layout.phantomPendulum;
     if (pendulum) {
       const rSq = pendulum.radius * pendulum.radius;
@@ -867,93 +836,9 @@ export function stepBelfryBossFrame(sim: RoomSimulation, dt: number): void {
         }
       }
     }
-  } else if (state.phase === 2) {
-    // P2: Dual Interlocked Shadow Gears pure tangential vortex fields
-    const gears = sim.layout.belfryGears;
-    if (gears && gears.length > 0) {
-      for (let i = 0; i < sim.world.balls.length; i += 1) {
-        const b = sim.world.balls[i]!;
-        if (
-          b.respawnTimer > 0 ||
-          b.inLaunchLane ||
-          b.elevation !== 'playfield' ||
-          b.ballistaCaptured ||
-          b.saucerCaptured
-        ) {
-          continue;
-        }
-        for (let g = 0; g < gears.length; g += 1) {
-          const gear = gears[g]!;
-          const dx = b.x - gear.x;
-          const dy = b.y - gear.y;
-          const distSq = dx * dx + dy * dy;
-          const rSq = gear.radius * gear.radius;
-          if (distSq >= rSq || distSq < 4) continue;
-          const dist = Math.sqrt(distSq);
-          const falloff = 1 - dist / gear.radius;
-          const tx = (-dy / dist) * gear.dir;
-          const ty = (dx / dist) * gear.dir;
-          const impulse = gear.accel * (0.4 + 0.6 * falloff) * dt;
-          b.vx += tx * impulse;
-          b.vy += ty * impulse;
-          const speed = Math.hypot(b.vx, b.vy);
-          if (speed > MAX_BALL_SPEED) {
-            const s = MAX_BALL_SPEED / speed;
-            b.vx *= s;
-            b.vy *= s;
-          }
-        }
-      }
-    }
-
-    // P2: periodic Clockwork Shadow Guard flank summon (480 HP, max 1 alive)
-    if (
-      sim.mode === 'dungeon' &&
-      state.phaseInvulnTimer <= 0 &&
-      !sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')
-    ) {
-      if (state.p2GuardSpawnTimer > 0) {
-        state.p2GuardSpawnTimer = Math.max(0, state.p2GuardSpawnTimer - dt);
-      }
-      if (state.p2GuardSpawnTimer === 0 && trySpawnP2ShadowGuard(sim)) {
-        state.p2GuardSpawnTimer = BELFRY_P2_GUARD_RESPAWN_SECONDS;
-      }
-    }
-  } else if (state.phase === 3 && state.pendulumDeflectActive) {
-    // P3: Red-Moon Phantom Pendulum lateral deflection thrust while Boss charge >= 50%
-    const pendulum = sim.layout.phantomPendulum;
-    if (pendulum) {
-      const rSq = pendulum.radius * pendulum.radius;
-      const swingTangentX = Math.cos(state.pendulumPhase);
-      const swingTangentY = -0.2 * Math.sin(state.pendulumPhase);
-      for (let i = 0; i < sim.world.balls.length; i += 1) {
-        const b = sim.world.balls[i]!;
-        if (
-          b.respawnTimer > 0 ||
-          b.inLaunchLane ||
-          b.elevation !== 'playfield' ||
-          b.ballistaCaptured ||
-          b.saucerCaptured
-        ) {
-          continue;
-        }
-        const dx = b.x - pendulum.x;
-        const dy = b.y - pendulum.y;
-        const distSq = dx * dx + dy * dy;
-        if (distSq >= rSq) continue;
-        const falloff = 1 - Math.sqrt(distSq) / pendulum.radius;
-        const accel = pendulum.deflectAccel * (0.45 + 0.55 * falloff);
-        b.vx += swingTangentX * accel * dt;
-        b.vy += swingTangentY * accel * dt;
-        const speed = Math.hypot(b.vx, b.vy);
-        if (speed > MAX_BALL_SPEED) {
-          const s = MAX_BALL_SPEED / speed;
-          b.vx *= s;
-          b.vy *= s;
-        }
-      }
-    }
   }
+
+  stepBelfryPhaseArenaFrame(sim, boss, dt);
 
   // Phase 1: 10.0s Armor-Break Resonance countdown -> respawn dual shield towers if still in P1
   if (state.phase === 1 && state.armorBreakResonanceTimer > 0) {
@@ -1011,6 +896,7 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
     boss.breakTimer = 0;
 
     setExecutionBallistaAwake(sim, true);
+    syncBelfryPhaseArena(sim, 1, false);
     respawnP1Anchors(sim);
     spawnResonanceWave(sim, boss.x, boss.y, 115, '#7cc7ff', '#d6b26e', 0.45);
     return true;
@@ -1054,6 +940,7 @@ export function setBelfryBossPhaseForDebug(sim: RoomSimulation, targetPhase: 1 |
   boss.broken = false;
   boss.breakTimer = 0;
   setExecutionBallistaAwake(sim, true);
+  syncBelfryPhaseArena(sim, 3, false);
   spawnResonanceWave(sim, boss.x, boss.y, 130, '#ff4d63', '#ffd87a', 0.5);
   return true;
 }

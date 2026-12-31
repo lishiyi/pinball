@@ -1477,16 +1477,47 @@ export class HudEffectsRenderer {
         break;
       }
       case 'belfry-interference': {
-        this.spawnBurst(event.x, event.y, 8, '#a879e6', 120);
-        this.spawnRing(event.x, event.y, 8, 34, '#a879e6', 0.3, 2.0);
+        this.spawnBurst(event.x, event.y, event.value === 3 ? 14 : 8, '#a879e6', 140);
+        this.spawnRing(event.x, event.y, 8, event.value === 3 ? 56 : 34, '#a879e6', 0.34, 2.2);
         this.spawnText(
           event.x,
           event.y - 14,
-          event.value === 2 ? '🕰️ 幽影侵蚀 -3s' : '🕰️ 幽影熄灯',
-          '#d8b4ff',
+          event.value === 3
+            ? '⚙️ 碎齿过载 · 蓄力+12%'
+            : event.value === 2
+              ? '🕰️ 幽影侵蚀 -3s'
+              : '🕰️ 幽影熄灯',
+          event.value === 3 ? '#ffd87a' : '#d8b4ff',
           0.86,
-          0.75,
+          0.8,
         );
+        break;
+      }
+      case 'belfry-fixture-shatter': {
+        const phase = Math.round(event.value);
+        this.spawnBurst(event.x, event.y, 16, phase === 3 ? '#ff5c72' : '#c58aff', 220);
+        this.spawnRing(event.x, event.y, 8, 52, '#ffd87a', 0.38, 2.8);
+        break;
+      }
+      case 'belfry-fixture-rise': {
+        const phase = Math.round(event.value);
+        this.spawnBurst(event.x, event.y, 12, phase === 3 ? '#ff5c72' : '#d6b26e', 160);
+        this.spawnRing(event.x, event.y, 6, 44, phase === 3 ? '#ff7a8a' : '#c58aff', 0.36, 2.4);
+        break;
+      }
+      case 'belfry-sawtooth-clash': {
+        const mode = Math.round(event.value);
+        this.spawnBurst(
+          event.x,
+          event.y,
+          mode === 1 ? 14 : 8,
+          mode === 2 ? '#ff5c72' : '#ffd87a',
+          170,
+        );
+        if (mode === 1) {
+          this.spawnRing(event.x, event.y, 10, 48, '#ffd87a', 0.32, 2.4);
+          this.spawnText(event.x, event.y - 16, '⚡ 打断锯齿过载!', '#ffe6a3', 0.92, 0.85);
+        }
         break;
       }
       case 'belfry-breach-open': {

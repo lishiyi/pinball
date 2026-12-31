@@ -25,7 +25,8 @@ export type ColliderTag =
   | 'prism-turret'
   | 'gravity-well-core'
   | 'forge-anvil'
-  | 'belfry-weakpoint';
+  | 'belfry-weakpoint'
+  | 'belfry-fixture';
 
 export interface CircleCollider {
   readonly kind: 'circle';
@@ -92,6 +93,7 @@ export interface MechanicVisualState {
   readonly radius: number;
   readonly pulse: number;
   readonly lit: boolean;
+  readonly active?: boolean;
   readonly golden?: boolean;
   readonly label?: string;
   readonly points?: readonly { x: number; y: number }[];

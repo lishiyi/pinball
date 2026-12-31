@@ -1281,6 +1281,19 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       ).not.toThrow();
     }
 
+    // Verify phase variant keying & that P3 static backdrop skips the 2 destroyed top dividers + 4 post caps
+    const p1Key = TableBackdropCache.buildKey(layout, 2, false, 1);
+    const p3Key = TableBackdropCache.buildKey(layout, 2, false, 3);
+    expect(p1Key).toContain('|v1');
+    expect(p3Key).toContain('|v3');
+    expect(p1Key).not.toBe(p3Key);
+
+    const p1WallsRec = createMock2dContext();
+    const p3WallsRec = createMock2dContext();
+    renderStaticTableBackdrop(p1WallsRec.ctx, layout, undefined, null, 1);
+    renderStaticTableBackdrop(p3WallsRec.ctx, layout, undefined, null, 3);
+    expect(p3WallsRec.calls.arc ?? 0).toBeLessThan(p1WallsRec.calls.arc ?? 0);
+
     // Evict and verify VRAM zeroing on cached offscreen canvases
     cache.clear();
     glowCache.clear();
@@ -1291,7 +1304,7 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     }
 
     // Zero setLineDash across all baked & runtime 2D contexts
-    for (const rec of [mainRec, ...ctxRecords]) {
+    for (const rec of [mainRec, p1WallsRec, p3WallsRec, ...ctxRecords]) {
       expect(rec.calls.setLineDash ?? 0).toBe(0);
     }
   });

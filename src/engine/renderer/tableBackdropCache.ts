@@ -1281,14 +1281,24 @@ function drawSculptedBevelHousings(
  * 3) Normal-aligned metallic linear-gradient core
  * 4) Top-left 1px specular highlight + 3D dome-head metallic post caps
  */
+function isBelfryDividerHidden(layout: TableLayout, variant: number, id: string): boolean {
+  return (
+    layout.tableNumber === 5 &&
+    variant === 3 &&
+    (id.startsWith('top-lane-divider-') || id.startsWith('top-lane-cap-'))
+  );
+}
+
 function drawFourLayerStaticWalls(
   ctx: CanvasRenderingContext2D,
   layout: TableLayout,
   theme: TableArtTheme,
+  variant = 0,
 ): void {
   const visibleWalls: SegmentCollider[] = [];
   for (const w of layout.walls) {
     if (w.id.includes('drain-guard')) continue;
+    if (isBelfryDividerHidden(layout, variant, w.id)) continue;
     visibleWalls.push(w);
   }
 
@@ -1361,6 +1371,7 @@ function drawFourLayerStaticWalls(
   // Layer 4b: 3D rubber-ringed metallic post caps & screw domes
   const rivet = getTableRivetColors(theme);
   for (const cap of layout.postCaps) {
+    if (isBelfryDividerHidden(layout, variant, cap.id)) continue;
     const r = cap.radius;
     // Contact shadow
     ctx.beginPath();
@@ -1400,6 +1411,7 @@ export function renderStaticTableBackdrop(
   layout: TableLayout,
   microTextures?: MicroTextureCache,
   backdropArtImage?: CanvasImageSource | null,
+  variant = 0,
 ): void {
   const theme = getTableArtTheme(layout.tableNumber);
 
@@ -1411,7 +1423,8 @@ export function renderStaticTableBackdrop(
   } else if (layout.tableNumber === 4) {
     drawTable4Surface(ctx, layout, theme);
   } else if (layout.tableNumber === 5) {
-    drawTable5Surface(ctx, layout, theme);
+    const belfryPhase: 1 | 2 | 3 = variant === 2 ? 2 : variant === 3 ? 3 : 1;
+    drawTable5Surface(ctx, layout, theme, belfryPhase);
   } else {
     drawTable1Surface(ctx, layout, theme);
   }
@@ -1507,11 +1520,11 @@ export function renderStaticTableBackdrop(
   }
 
   // 8. Four-layer 3D static walls & dome-head metallic post caps
-  drawFourLayerStaticWalls(ctx, layout, theme);
+  drawFourLayerStaticWalls(ctx, layout, theme, variant);
 }
 
 /**
- * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck, singleScreen, hasArt).
+ * Offscreen static table backdrop cache keyed by (tableNumber, width, worldHeight, dpr, isTwinDeck, singleScreen, hasArt, variant).
  * Accepts an injected CanvasFactory (browser: HTML canvas factory; engine default:
  * OffscreenCanvas if available, otherwise gracefully degrades to direct rendering).
  */
@@ -1546,9 +1559,10 @@ export class TableBackdropCache {
     this.microTextures = new MicroTextureCache(createPatternCanvas);
   }
 
-  static buildKey(layout: TableLayout, dpr: number, hasArt = false): string {
+  static buildKey(layout: TableLayout, dpr: number, hasArt = false, variant = 0): string {
     const qDpr = clampBackdropDpr(dpr);
-    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|ss${layout.singleScreen ? 1 : 0}|art${hasArt ? 1 : 0}`;
+    const variantSuffix = variant > 0 ? `|v${variant}` : '';
+    return `backdrop|t${layout.tableNumber}|${layout.width}x${layout.worldHeight}|d${qDpr.toFixed(2)}|td${layout.isTwinDeck ? 1 : 0}|ss${layout.singleScreen ? 1 : 0}|art${hasArt ? 1 : 0}${variantSuffix}`;
   }
 
   static buildRampKey(layout: TableLayout, dpr: number): string {
@@ -1561,10 +1575,11 @@ export class TableBackdropCache {
     layout: TableLayout,
     dpr: number,
     backdropArtImage?: CanvasImageSource | null,
+    variant = 0,
   ): OffscreenCanvasLike | null {
     const qDpr = clampBackdropDpr(dpr);
     const hasArt = Boolean(backdropArtImage);
-    const key = TableBackdropCache.buildKey(layout, qDpr, hasArt);
+    const key = TableBackdropCache.buildKey(layout, qDpr, hasArt, variant);
     this.lastKey = key;
     this.activeBackdropArtStatus = hasArt ? 'art' : 'procedural';
 
@@ -1588,7 +1603,7 @@ export class TableBackdropCache {
 
     offCtx.save();
     offCtx.setTransform(qDpr, 0, 0, qDpr, 0, 0);
-    renderStaticTableBackdrop(offCtx, layout, this.microTextures, backdropArtImage);
+    renderStaticTableBackdrop(offCtx, layout, this.microTextures, backdropArtImage, variant);
     offCtx.restore();
 
     if (this.cache.size >= MAX_BACKDROP_ENTRIES) {
@@ -1677,14 +1692,15 @@ export class TableBackdropCache {
     layout: TableLayout,
     dpr: number,
     backdropArtImage?: CanvasImageSource | null,
+    variant = 0,
   ): boolean {
-    const cached = this.getBackdrop(layout, dpr, backdropArtImage);
+    const cached = this.getBackdrop(layout, dpr, backdropArtImage, variant);
     if (cached) {
       ctx.drawImage(cached as CanvasImageSource, 0, 0, layout.width, layout.worldHeight);
       return true;
     }
     this.activeBackdropArtStatus = backdropArtImage ? 'art' : 'procedural';
-    renderStaticTableBackdrop(ctx, layout, this.microTextures, backdropArtImage);
+    renderStaticTableBackdrop(ctx, layout, this.microTextures, backdropArtImage, variant);
     return false;
   }
 

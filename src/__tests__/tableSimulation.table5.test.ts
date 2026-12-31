@@ -29,8 +29,19 @@ import {
   BELFRY_P1_RESONANCE_SECONDS,
   BELFRY_P1_TWO_ANCHOR_DR,
   BELFRY_P2_CURSE_DISPEL_STAGGER,
+  BELFRY_P2_OVERCHARGE_BOSS_BOOST,
+  BELFRY_P2_SAWTOOTH_CYCLE_SECONDS,
+  BELFRY_P2_SAWTOOTH_INTERRUPT_STAGGER,
+  BELFRY_P2_SAWTOOTH_POSITIONS,
+  BELFRY_P2_SAWTOOTH_RADIUS,
+  BELFRY_P2_SAWTOOTH_WARNING_SECONDS,
+  BELFRY_P3_ECLIPSE_MAX_Y,
+  BELFRY_P3_OBELISK_POSITIONS,
+  BELFRY_P3_OBELISK_RADIUS,
   BELFRY_P3_RED_MOON_BUFF_SECONDS,
   BELFRY_P3_RED_MOON_COINS,
+  BELFRY_P3_SAUCER_EJECT_ANGLES,
+  BELFRY_P3_SAUCER_HOLD_SECONDS,
   BELFRY_P3_WEAKPOINT_CRIT_MULT,
   BELFRY_P3_WEAKPOINT_SECONDS,
   BELFRY_PHASE_INVULN_SECONDS,
@@ -43,7 +54,9 @@ import {
   getRoomHudSnapshot,
   getTableEnchantKind,
   handleBelfryBumperHit,
+  handleBelfryPhaseFixtureHit,
   handleBelfryWeakpointSensorHit,
+  setBelfryBossPhaseForDebug,
   spawnSealedDungeonChest,
   stepRoomFrame,
   tryTriggerBelfryP3DualBall,
@@ -734,5 +747,133 @@ describe('Table 5 Shadow Belfry — Single-Screen 3-Bar Boss, High-Density Midfi
     expect(sim.combo - comboBefore).toBeGreaterThanOrEqual(3);
     expect(sim.coinBySource.mechanic - rollCoinsBefore).toBe(BELFRY_ROLLOVER_ALL_LIT_COINS);
     expect(sim.rollovers.every((r) => !r.isLit())).toBe(true);
+  });
+
+  it('destroys/raises phase fixtures with >=35u clearances, enforces P2 sawtooth overcharge & P3 eclipse/divider rules, and restores cleanly on P1 debug jump', () => {
+    const sim = makeTable5Sim(5110);
+    const boss = sim.enemies.find((e) => e.isBoss)!;
+    const centerBumper = sim.mechanics.find((m) => m.id === 'bumper-belfry-center')!;
+    const topDividers = sim.layout.walls.filter((w) => w.id.startsWith('top-lane-divider-'));
+    const topCaps = sim.layout.postCaps.filter((c) => c.id.startsWith('top-lane-cap-'));
+
+    // P1 baseline: all 3 bumpers & top dividers active, zero dynamic phase fixtures
+    expect(centerBumper.getVisualState().active).toBe(true);
+    expect(topDividers.every((w) => w.active !== false)).toBe(true);
+    expect(topCaps.every((c) => c.active !== false)).toBe(true);
+    expect(sim.belfryBoss!.phaseFixtures).toHaveLength(0);
+
+    // P1 -> P2: destroys center bumper, spawns 2 sawtooth posts at (70,968)/(262,968) with >=35u clearance
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    expect(sim.belfryBoss!.phase).toBe(2);
+    expect(centerBumper.getVisualState().active).toBe(false);
+    expect(sim.belfryBoss!.phaseFixtures).toHaveLength(2);
+    expect(sim.belfryBoss!.phaseFixtures.every((f) => f.kind === 'sawtooth_post')).toBe(true);
+    expect(sim.belfryBoss!.destroyedFixtures.some((d) => d.id === 'bumper-belfry-center')).toBe(
+      true,
+    );
+
+    // Verify >= 35u edge-to-edge clearance against side bumpers & chest slots
+    const sideBumpers = sim.layout.bumpers.filter((b) => b.id !== 'bumper-belfry-center');
+    for (const def of BELFRY_P2_SAWTOOTH_POSITIONS) {
+      for (const b of sideBumpers) {
+        const gap = Math.hypot(def.x - b.x, def.y - b.y) - BELFRY_P2_SAWTOOTH_RADIUS - b.radius;
+        expect(gap).toBeGreaterThanOrEqual(35);
+      }
+      for (const slot of sim.layout.chestSafeSlots ?? []) {
+        const gap = Math.hypot(def.x - slot.x, def.y - slot.y) - BELFRY_P2_SAWTOOTH_RADIUS - 15;
+        expect(gap).toBeGreaterThanOrEqual(35);
+      }
+    }
+
+    // P2 Sawtooth overcharge cycle -> uninterrupted spawns curse & boosts Boss charge +6%; no P2 Shadow Guard spawns
+    boss.chargeProgress = 0.2;
+    sim.belfryBoss!.p2SawtoothCycleTimer = 0.05;
+    for (let f = 0; f < Math.ceil((BELFRY_P2_SAWTOOTH_WARNING_SECONDS + 0.2) * 60); f += 1) {
+      stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    }
+    expect(sim.belfryBoss!.p2SawtoothOverchargeCount).toBe(1);
+    expect(sim.enemies.some((e) => e.alive && e.creatureId === 'summon_belfry_guard')).toBe(false);
+    expect(boss.chargeProgress).toBeCloseTo(0.2 + BELFRY_P2_OVERCHARGE_BOSS_BOOST, 2);
+
+    // P2 Sawtooth hit during overcharge interrupts pulse (-4% stagger, zero free direct damage)
+    sim.belfryBoss!.p2SawtoothCycleTimer = 0.01;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(sim.belfryBoss!.phaseFixtures[0]!.overchargeActive).toBe(true);
+    const bossHpBefore = boss.hp;
+    boss.chargeProgress = 0.5;
+    const hitOk = handleBelfryPhaseFixtureHit(
+      sim,
+      sim.belfryBoss!.phaseFixtures[0]!.id,
+      sim.world.ball,
+    );
+    expect(hitOk).toBe(true);
+    expect(boss.hp).toBe(bossHpBefore);
+    expect(boss.chargeProgress).toBeCloseTo(0.5 - BELFRY_P2_SAWTOOTH_INTERRUPT_STAGGER, 2);
+    expect(sim.belfryBoss!.phaseFixtures.every((f) => !f.overchargeActive)).toBe(true);
+    expect(sim.belfryBoss!.p2SawtoothCycleTimer).toBeCloseTo(BELFRY_P2_SAWTOOTH_CYCLE_SECONDS, 2);
+
+    // P2 -> P3: destroys sawtooth posts & top dividers/caps, mutates saucer (0.22s hold, midfield angles), raises 2 Astral Obelisks
+    applyEnemyDamage(sim, boss, 99999, true, 'ballDirect');
+    sim.belfryBoss!.phaseInvulnTimer = 0;
+    expect(sim.belfryBoss!.phase).toBe(3);
+    expect(topDividers.every((w) => w.active === false)).toBe(true);
+    expect(topCaps.every((c) => c.active === false)).toBe(true);
+    expect(sim.belfryBoss!.p3AltarOvercharged).toBe(true);
+    expect(sim.upperSaucer?.holdSecondsOverride).toBe(BELFRY_P3_SAUCER_HOLD_SECONDS);
+    expect(sim.upperSaucer?.ejectAnglesOverride).toEqual(BELFRY_P3_SAUCER_EJECT_ANGLES);
+    expect(sim.belfryBoss!.phaseFixtures).toHaveLength(2);
+    expect(sim.belfryBoss!.phaseFixtures.every((f) => f.kind === 'astral_obelisk')).toBe(true);
+    for (const def of BELFRY_P3_OBELISK_POSITIONS) {
+      const bossGap =
+        Math.hypot(def.x - TABLE5_BOSS_POS.x, def.y - TABLE5_BOSS_POS.y) -
+        BELFRY_P3_OBELISK_RADIUS -
+        TABLE5_BOSS_RADIUS;
+      expect(bossGap).toBeGreaterThanOrEqual(35);
+    }
+
+    // P3 Eclipse force: active only at y < 970 and strictly never adds downward vy toward flipper drain
+    boss.chargeProgress = 0.8;
+    sim.belfryBoss!.p3EclipseSqueezeIntensity = 1;
+    const ball = sim.world.ball;
+    ball.inLaunchLane = false;
+    ball.atPlungerRest = false;
+    ball.x = 120;
+    ball.y = 850;
+    ball.vx = 0;
+    ball.vy = 0;
+    stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+    expect(Math.abs(ball.vx)).toBeGreaterThan(0);
+
+    // Below y = BELFRY_P3_ECLIPSE_MAX_Y: eclipse applies zero swirl (ball at y=1020)
+    const lowerSim = makeTable5Sim(5111);
+    setBelfryBossPhaseForDebug(lowerSim, 3);
+    lowerSim.belfryBoss!.phaseInvulnTimer = 0;
+    lowerSim.belfryBoss!.p3EclipseSqueezeIntensity = 1;
+    const lowerBoss = lowerSim.enemies.find((e) => e.isBoss)!;
+    lowerBoss.chargeProgress = 0.8;
+    const lb = lowerSim.world.ball;
+    lb.inLaunchLane = false;
+    lb.atPlungerRest = false;
+    lb.x = 166;
+    lb.y = BELFRY_P3_ECLIPSE_MAX_Y + 40;
+    lb.vx = 0;
+    lb.vy = 0;
+    stepRoomFrame(lowerSim, 1 / 60, IDLE_INPUT);
+    // Only normal gravity acts on ball; eclipse never adds horizontal pull below y=970
+    expect(Math.abs(lb.vx)).toBeLessThan(1);
+
+    // Debug jump back to P1 restores center bumper, top dividers, post caps, saucer defaults, and clears dynamic fixtures
+    expect(setBelfryBossPhaseForDebug(sim, 1)).toBe(true);
+    expect(sim.belfryBoss!.phase).toBe(1);
+    expect(centerBumper.getVisualState().active).toBe(true);
+    expect(topDividers.every((w) => w.active === true)).toBe(true);
+    expect(topCaps.every((c) => c.active === true)).toBe(true);
+    expect(sim.belfryBoss!.p3AltarOvercharged).toBe(false);
+    expect(sim.upperSaucer?.holdSecondsOverride).toBeNull();
+    expect(sim.upperSaucer?.ejectAnglesOverride).toBeNull();
+    expect(sim.belfryBoss!.phaseFixtures).toHaveLength(0);
+    expect(sim.belfryBoss!.destroyedFixtures).toHaveLength(0);
   });
 });

@@ -94,6 +94,7 @@ export class MushroomBumperMechanic implements TableMechanic {
   readonly type = 'bumper';
   readonly isUpperCore: boolean;
   private readonly baseKickSpeed: number;
+  private kickSpeedOverride: number | null = null;
   private readonly collider: CircleCollider;
   private golden = false;
   private pulse = 0;
@@ -121,6 +122,32 @@ export class MushroomBumperMechanic implements TableMechanic {
     return [this.collider];
   }
 
+  isActive(): boolean {
+    return this.collider.active !== false;
+  }
+
+  setActive(active: boolean): void {
+    this.collider.active = active;
+    if (!active) {
+      this.pulse = 0;
+    }
+  }
+
+  setKickSpeedOverride(kickSpeed: number | null): void {
+    this.kickSpeedOverride = kickSpeed;
+    this.syncKickSpeed();
+  }
+
+  private syncKickSpeed(): void {
+    if (this.kickSpeedOverride !== null) {
+      this.collider.kickSpeed = this.kickSpeedOverride;
+      return;
+    }
+    this.collider.kickSpeed = this.golden
+      ? Math.round(this.baseKickSpeed * RANK_GOLDEN_BUMPER_KICK_MULT)
+      : this.baseKickSpeed;
+  }
+
   isGolden(): boolean {
     return this.golden;
   }
@@ -130,9 +157,7 @@ export class MushroomBumperMechanic implements TableMechanic {
     const nextGolden = rankLevel >= RANK_GOLDEN_BUMPER_LEVEL;
     if (nextGolden !== this.golden) {
       this.golden = nextGolden;
-      this.collider.kickSpeed = this.golden
-        ? Math.round(this.baseKickSpeed * RANK_GOLDEN_BUMPER_KICK_MULT)
-        : this.baseKickSpeed;
+      this.syncKickSpeed();
       if (this.golden) {
         this.pulse = 1;
       }
@@ -146,6 +171,7 @@ export class MushroomBumperMechanic implements TableMechanic {
   }
 
   onBallInteract(_ctx: BallInteractionContext): boolean {
+    if (this.collider.active === false) return false;
     this.pulse = 1;
     return true;
   }
@@ -159,6 +185,7 @@ export class MushroomBumperMechanic implements TableMechanic {
       radius: this.collider.radius,
       pulse: this.pulse,
       lit: this.pulse > 0.15,
+      active: this.collider.active !== false,
       golden: this.golden,
       label: this.label,
     };

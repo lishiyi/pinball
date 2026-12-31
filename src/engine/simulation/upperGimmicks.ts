@@ -226,28 +226,18 @@ export function handleUpperSaucerEject(
   clearSingleBallTrail(sim, ball);
 
   if (target) {
+    const isP3Altar = Boolean(sim.belfryBoss?.p3AltarOvercharged);
+    const arcCount = isP3Altar ? 1 : SAUCER_ARC_COUNT;
+    const staggerAmt = isP3Altar ? 0.06 : SAUCER_ENEMY_STAGGER;
     const perShotDmg = Math.max(1, Math.round(sim.baseAtk * SAUCER_ARC_DAMAGE_MULT));
     const arcStyle = getDefaultArcStyle(sim.tableNumber);
-    interruptOrStaggerEnemy(
-      sim,
-      target,
-      SAUCER_ENEMY_STAGGER,
-      !(target.isBoss && sim.belfryBoss),
-      false,
-    );
-    for (let s = 0; s < SAUCER_ARC_COUNT; s += 1) {
+    interruptOrStaggerEnemy(sim, target, staggerAmt, !(target.isBoss && sim.belfryBoss), false);
+    for (let s = 0; s < arcCount; s += 1) {
       if (!target.alive) break;
       spawnArcProjectile(sim, def.pos.x, def.pos.y, target.x, target.y, arcStyle, 0.22 + s * 0.05);
       applyEnemyDamage(sim, target, perShotDmg, false, DMG_TABLE);
     }
-    sim.eventBus.push(
-      'saucer-eject',
-      def.pos.x,
-      def.pos.y,
-      perShotDmg * SAUCER_ARC_COUNT,
-      1,
-      target.id,
-    );
+    sim.eventBus.push('saucer-eject', def.pos.x, def.pos.y, perShotDmg * arcCount, 1, target.id);
   } else {
     // Strictly forbidden to attack other deck: grant +1 extra coin & 3.0s Saucer Charge (+15% ballDirect)
     addSimCoins(sim, 1, 'mechanic');

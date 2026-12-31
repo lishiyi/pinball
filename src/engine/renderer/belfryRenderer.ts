@@ -193,6 +193,7 @@ export function drawTable5Surface(
   ctx: CanvasRenderingContext2D,
   layout: TableLayout,
   theme: TableArtTheme,
+  phase: 1 | 2 | 3 = 1,
 ): void {
   const { width, worldHeight } = layout;
   const cx = layout.playfieldCenterX;
@@ -205,27 +206,86 @@ export function drawTable5Surface(
   }
 
   const bgGrad = ctx.createLinearGradient(0, startY, 0, worldHeight);
-  bgGrad.addColorStop(0, '#0c0d14');
-  bgGrad.addColorStop(0.35, '#11131e');
-  bgGrad.addColorStop(0.72, '#141622');
-  bgGrad.addColorStop(1, '#161824');
+  if (phase === 2) {
+    bgGrad.addColorStop(0, '#0e0a1a');
+    bgGrad.addColorStop(0.35, '#17102a');
+    bgGrad.addColorStop(0.72, '#1d1430');
+    bgGrad.addColorStop(1, '#140f24');
+  } else if (phase === 3) {
+    bgGrad.addColorStop(0, '#140812');
+    bgGrad.addColorStop(0.35, '#1e0b1a');
+    bgGrad.addColorStop(0.72, '#170a18');
+    bgGrad.addColorStop(1, '#110814');
+  } else {
+    bgGrad.addColorStop(0, '#0c0d14');
+    bgGrad.addColorStop(0.35, '#11131e');
+    bgGrad.addColorStop(0.72, '#141622');
+    bgGrad.addColorStop(1, '#161824');
+  }
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, startY, width, worldHeight - startY);
 
-  // Recessed gothic flagstone seams
-  ctx.strokeStyle = 'rgba(140, 150, 178, 0.06)';
-  ctx.lineWidth = 1;
-  for (let y = startY + 72; y < worldHeight; y += 72) {
+  if (phase === 2) {
+    // Abyssal Clockwork Pit: iron grating beams over giant recessed glowing bronze/amethyst gears
+    drawClockworkGearShape(ctx, 116, 952, 56, 14, 0.25, 'rgba(168, 121, 230, 0.14)');
+    drawClockworkGearShape(ctx, 216, 952, 56, 14, -0.25, 'rgba(214, 178, 110, 0.14)');
+    drawClockworkGearShape(ctx, 166, 820, 44, 12, 0.1, 'rgba(168, 121, 230, 0.10)');
+    ctx.strokeStyle = 'rgba(214, 178, 110, 0.08)';
+    ctx.lineWidth = 1.2;
+    for (let y = startY + 56; y < worldHeight; y += 56) {
+      ctx.beginPath();
+      ctx.moveTo(layout.bounds.left + 6, y);
+      ctx.lineTo(layout.launchLane.dividerX - 6, y);
+      ctx.stroke();
+    }
+    for (let x = 52; x < layout.launchLane.dividerX; x += 56) {
+      ctx.beginPath();
+      ctx.moveTo(x, startY + 48);
+      ctx.lineTo(x, worldHeight - 88);
+      ctx.stroke();
+    }
+  } else if (phase === 3) {
+    // Blood-Moon Astral Eclipse: floating shattered floor slabs & fractured eclipse rings
+    ctx.strokeStyle = 'rgba(255, 77, 99, 0.13)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(layout.bounds.left + 6, y);
-    ctx.lineTo(layout.launchLane.dividerX - 6, y);
+    ctx.arc(cx, 796, 124, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 216, 122, 0.10)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, 952, 86, 0, Math.PI * 2);
+    ctx.stroke();
+    // Jagged void chasm fissures
+    ctx.strokeStyle = 'rgba(255, 92, 114, 0.12)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(32, 850);
+    ctx.lineTo(118, 892);
+    ctx.lineTo(166, 952);
+    ctx.lineTo(234, 1004);
+    ctx.lineTo(304, 1044);
+    ctx.moveTo(298, 840);
+    ctx.lineTo(212, 898);
+    ctx.lineTo(166, 952);
+    ctx.lineTo(94, 1020);
+    ctx.stroke();
+  } else {
+    // Recessed gothic flagstone seams
+    ctx.strokeStyle = 'rgba(140, 150, 178, 0.06)';
+    ctx.lineWidth = 1;
+    for (let y = startY + 72; y < worldHeight; y += 72) {
+      ctx.beginPath();
+      ctx.moveTo(layout.bounds.left + 6, y);
+      ctx.lineTo(layout.launchLane.dividerX - 6, y);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, startY + 60);
+    ctx.lineTo(cx, worldHeight - 96);
+    ctx.strokeStyle = 'rgba(140, 150, 178, 0.05)';
     ctx.stroke();
   }
-  ctx.beginPath();
-  ctx.moveTo(cx, startY + 60);
-  ctx.lineTo(cx, worldHeight - 96);
-  ctx.strokeStyle = 'rgba(140, 150, 178, 0.05)';
-  ctx.stroke();
 
   // Top gothic rosette tracery behind Boss arena
   drawGothicRoseArchTracery(ctx, cx, layout.bounds.top);
@@ -506,16 +566,33 @@ export function renderBelfryArenaMorph(
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Crimson-gold weighted pendulum bob
+  // Crimson-gold weighted Midnight Scythe Pendulum blade & bob
   drawAdditiveGlow(
     ctx,
     glowCache,
     bobX,
     bobY,
     deflecting ? '#ffd87a' : '#ff4d63',
-    24,
-    deflecting ? 0.38 : 0.24,
+    deflecting ? 30 : 24,
+    deflecting ? 0.42 : 0.24,
   );
+  ctx.save();
+  ctx.translate(bobX, bobY);
+  ctx.rotate(-swingAngle);
+  // Twin curved crescent scythe blades spanning across the bob
+  const bladeSpan = deflecting ? 24 : 18;
+  ctx.beginPath();
+  ctx.moveTo(-bladeSpan, -2);
+  ctx.quadraticCurveTo(0, 12, bladeSpan, -2);
+  ctx.quadraticCurveTo(0, 5.5, -bladeSpan, -2);
+  ctx.closePath();
+  ctx.fillStyle = deflecting ? '#ff5c72' : '#9c2440';
+  ctx.fill();
+  ctx.strokeStyle = deflecting ? '#fff2c2' : '#ffd87a';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+
   const bobGrad = ctx.createRadialGradient(bobX - 2.5, bobY - 2.5, 1.2, bobX, bobY, 10);
   bobGrad.addColorStop(0, '#fff2cf');
   bobGrad.addColorStop(0.45, deflecting ? '#ffd87a' : '#ff4d63');

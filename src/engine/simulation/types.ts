@@ -442,6 +442,33 @@ export interface LowerLaunchDiverterState {
 export type BallEnchantKind =
   'venom-fire' | 'frost-prism' | 'starfall' | 'molten-hammer' | 'chrono-stasis';
 
+export type BelfryPhaseFixtureKind = 'sawtooth_post' | 'astral_obelisk';
+
+export interface BelfryPhaseFixture {
+  readonly id: string;
+  readonly kind: BelfryPhaseFixtureKind;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly baseKickSpeed: number;
+  readonly collider: CircleCollider;
+  emergeProgress: number;
+  pulse: number;
+  hitCooldown: number;
+  overchargeActive: boolean;
+  overchargeTimer: number;
+}
+
+export interface BelfryDestroyedFixture {
+  readonly id: string;
+  readonly kind: 'bumper' | 'divider' | 'sawtooth_post' | 'saucer_shell';
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly destroyedInPhase: 2 | 3;
+  shatterAge: number;
+}
+
 export interface BelfryBossState {
   phase: 1 | 2 | 3;
   phaseHp: number;
@@ -451,6 +478,12 @@ export interface BelfryBossState {
   phaseRefillProgress: number;
   phaseBreakFlashTimer: number;
   phaseInvulnTimer: number;
+  phaseCutsceneTimer: number;
+  phaseCutsceneDuration: number;
+  phaseCutsceneFromPhase: 1 | 2;
+  phaseCutsceneToPhase: 2 | 3;
+  phaseCutsceneFastForwarded: boolean;
+  phaseResumeSlowMoTimer: number;
   armorBreakResonanceTimer: number;
   weakpointTimer: number;
   readonly weakpointMaxDuration: number;
@@ -470,6 +503,13 @@ export interface BelfryBossState {
   chestRespawnTimer: number;
   p2GuardSpawnTimer: number;
   p2GuardSideToggle: 0 | 1;
+  phaseFixtures: BelfryPhaseFixture[];
+  destroyedFixtures: BelfryDestroyedFixture[];
+  p2SawtoothCycleTimer: number;
+  p2SawtoothOverchargeCount: number;
+  p2SawtoothInterruptCount: number;
+  p3EclipseSqueezeIntensity: number;
+  p3AltarOvercharged: boolean;
   dropBankClears: number;
   standupBankClears: number;
   chestUnseals: number;

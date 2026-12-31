@@ -2065,7 +2065,8 @@ export function stepPhysics(
     // Upper Kickout Saucer 0.40s magnetic hold (smoothly centers ball in scoop)
     if (ball.saucerCaptured) {
       if (upperSaucer && upperSaucerState && upperSaucerState.capturedBallId === ball.id) {
-        const elapsedHold = Math.max(0, upperSaucer.holdSeconds - upperSaucerState.holdTimer);
+        const effectiveHold = upperSaucerState.holdSecondsOverride ?? upperSaucer.holdSeconds;
+        const elapsedHold = Math.max(0, effectiveHold - upperSaucerState.holdTimer);
         const centerProg = clamp(elapsedHold / 0.14, 0, 1);
         const easeOut = 1 - (1 - centerProg) * (1 - centerProg);
         ball.x =
@@ -2587,9 +2588,10 @@ export function stepPhysics(
         upperSaucerState.capturedBallId = ball.id;
         upperSaucerState.captureStartX = ball.x;
         upperSaucerState.captureStartY = ball.y;
+        const baseHold = upperSaucerState.holdSecondsOverride ?? upperSaucer.holdSeconds;
         upperSaucerState.holdTimer = upperSaucerState.fastDropMode
           ? SAUCER_FAST_DROP_HOLD_SECONDS
-          : upperSaucer.holdSeconds;
+          : baseHold;
         ball.saucerCaptured = true;
         ball.vx = 0;
         ball.vy = 0;
@@ -3201,9 +3203,10 @@ export function stepPhysics(
         }
         upperSaucerState.holdTimer = Math.max(0, upperSaucerState.holdTimer - dt);
         if (upperSaucerState.holdTimer === 0) {
+          const angles = upperSaucerState.ejectAnglesOverride ?? upperSaucer.ejectAngles;
           const ejectAngle = upperSaucerState.fastDropMode
             ? SAUCER_FAST_DROP_EJECT_ANGLES[upperSaucerState.ejectToggle]
-            : upperSaucer.ejectAngles[upperSaucerState.ejectToggle];
+            : angles[upperSaucerState.ejectToggle];
           upperSaucerState.ejectToggle = upperSaucerState.ejectToggle === 0 ? 1 : 0;
           upperSaucerState.lastEjectAngle = ejectAngle;
           upperSaucerState.kickAnim = 1.0;

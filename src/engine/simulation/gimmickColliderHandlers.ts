@@ -28,6 +28,7 @@ import {
   handleBelfryWeakpointSensorHit,
   openBelfryP3WeakpointIfEligible,
 } from './belfryBoss';
+import { handleBelfryPhaseFixtureHit } from './belfryPhaseArena';
 import { applyEnemyDamage, interruptOrStaggerEnemy } from './combatSkills';
 import {
   addCombo,
@@ -70,6 +71,10 @@ export function handleGimmickOrEnemyHit(ctx: ColliderHitContext): void {
   const { enemyById } = sim;
   if (collider.tag === 'belfry-weakpoint' && collider.kind === 'circle') {
     handleBelfryWeakpointSensorHit(sim, hitBall);
+    return;
+  }
+  if (collider.tag === 'belfry-fixture' && collider.kind === 'circle') {
+    handleBelfryPhaseFixtureHit(sim, collider.id, hitBall);
     return;
   }
   if (collider.tag === 'echo-bumper' && collider.kind === 'circle') {

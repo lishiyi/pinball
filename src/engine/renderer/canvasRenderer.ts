@@ -5,6 +5,7 @@ import {
   getActiveBallDecks,
   type RoomSimulation,
 } from '../tableSimulation';
+import { renderBelfryPhaseFixturesAndCraters } from './belfryArenaVisuals';
 import {
   renderBelfryArenaMorph,
   renderBelfryTopBossBar,
@@ -325,11 +326,16 @@ export function renderPinballFrame(
   // 1. Static baked offscreen backdrop (Route B hand-painted under-art + readability scrim or procedural fallback,
   //    clearcoat wear, cabinet frame + 2.5D inner side blades, sculpted divider eaves, wireform rails,
   //    beveled apron, launch lane, and 4-layer 3D walls)
-  const backdropArtImage = backdropArtLookup?.(layout.tableNumber) ?? null;
+  const belfryPhase = sim.tableNumber === 5 ? (sim.belfryBoss?.phase ?? 1) : 0;
+  // Note: in PR 1, P2/P3 use distinct procedural surfaces until PR 3 hand-painted P2/P3 art lands
+  const backdropArtImage =
+    sim.tableNumber === 5 && belfryPhase > 1
+      ? null
+      : (backdropArtLookup?.(layout.tableNumber) ?? null);
   if (backdropCache) {
-    backdropCache.drawBackdrop(ctx, layout, clampedDpr, backdropArtImage);
+    backdropCache.drawBackdrop(ctx, layout, clampedDpr, backdropArtImage, belfryPhase);
   } else {
-    renderStaticTableBackdrop(ctx, layout, undefined, backdropArtImage);
+    renderStaticTableBackdrop(ctx, layout, undefined, backdropArtImage, belfryPhase);
   }
 
   // Subtle ambient themed offscreen glows & twinkles (fixed 6 sprites, restrained alpha for high combat contrast)
@@ -509,6 +515,7 @@ export function renderPinballFrame(
   for (const mech of sim.mechanics) {
     const vis = mech.getVisualState();
     if (vis.type === 'bumper') {
+      if (vis.active === false) continue;
       const smoothedPulse = realism.sampleIncandescent(vis.id, vis.pulse);
       const belfryPhase = sim.belfryBoss?.phase ?? 1;
       if (smoothedPulse > 0.06 || vis.golden) {
@@ -719,6 +726,9 @@ export function renderPinballFrame(
   }
   if (layout.phantomPendulum) {
     renderBelfryArenaMorph(ctx, layout, sim.belfryBoss, sim.enemies, sim.elapsedSeconds, glowCache);
+  }
+  if (sim.belfryBoss && sim.tableNumber === 5) {
+    renderBelfryPhaseFixturesAndCraters(ctx, sim.belfryBoss, sim.elapsedSeconds, glowCache);
   }
   if (sim.belfryBoss && sim.belfryBoss.weakpointTimer > 0) {
     renderBelfryWeakpointBreach(ctx, sim.belfryBoss, sim.elapsedSeconds, glowCache);
