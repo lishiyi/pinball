@@ -1229,7 +1229,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#a879e6',
     accentColor: '#d6b26e',
     shape: 'boss_dragon',
-    spritePath: 'assets/creatures/boss_star_dragon.webp',
+    spritePath: 'assets/creatures/boss_clockwork_lord.webp',
     tagline: '幽影钟楼的三阶段隐藏真首领，掌控铜钟封印与午夜破晓',
     skill: {
       id: 'boss_clockwork_noop',
@@ -1263,7 +1263,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#8c96b2',
     accentColor: '#d6b26e',
     shape: 'mite',
-    spritePath: 'assets/creatures/summon_crystal_mite.webp',
+    spritePath: 'assets/creatures/summon_belfry_anchor.webp',
     tagline: '维系一阶段铜钟减伤护甲的下层晶柱（不可捕获）',
     skill: {
       id: 'summon_belfry_anchor_noop',
@@ -1297,7 +1297,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#6b5b95',
     accentColor: '#d6b26e',
     shape: 'dragon',
-    spritePath: 'assets/creatures/summon_ember_golem.webp',
+    spritePath: 'assets/creatures/summon_belfry_guard.webp',
     tagline: '二阶段下层护卫，守护钟楼底层防线（不可捕获）',
     skill: {
       id: 'summon_belfry_guard_noop',
@@ -1331,7 +1331,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#8c96b2',
     accentColor: '#a879e6',
     shape: 'dragon',
-    spritePath: 'assets/creatures/summon_ember_golem.webp',
+    spritePath: 'assets/creatures/summon_clockwork_doll.webp',
     tagline: '二阶段周期补刷的发条齿轮偶（不可捕获）',
     skill: {
       id: 'summon_clockwork_doll_noop',
@@ -1366,7 +1366,7 @@ export const CREATURES: Record<string, CreatureConfig> = {
     color: '#9b72cf',
     accentColor: '#e0d2ff',
     shape: 'wisp',
-    spritePath: 'assets/creatures/summon_star_wisp.webp',
+    spritePath: 'assets/creatures/summon_shadow_shard.webp',
     tagline: '三阶段周期游荡在下层的低血幽影残片（不可捕获）',
     skill: {
       id: 'summon_shadow_shard_noop',

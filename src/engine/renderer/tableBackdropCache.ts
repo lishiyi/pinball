@@ -993,13 +993,21 @@ function drawApronAndLaunchLane(
               mid: '#1b1429',
               bot: '#0e0a17',
             }
-          : {
-              laneMid: '#201918',
-              laneEdge: '#0e0a0a',
-              top: '#30282a',
-              mid: '#1e191b',
-              bot: '#100d0e',
-            };
+          : layout.tableNumber === 5
+            ? {
+                laneMid: '#181a2c',
+                laneEdge: '#0a0b14',
+                top: '#262940',
+                mid: '#161828',
+                bot: '#0a0b14',
+              }
+            : {
+                laneMid: '#201918',
+                laneEdge: '#0e0a0a',
+                top: '#30282a',
+                mid: '#1e191b',
+                bot: '#100d0e',
+              };
 
   // --- Launch Lane recessed grooved track ---
   const laneGrad = ctx.createLinearGradient(ll.dividerX, 0, ll.rightX, 0);

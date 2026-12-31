@@ -323,13 +323,28 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
     renderEnemy(withoutSprite.ctx, boss, true, false, 1.5, noDomGlowCache, null, 4, false);
     expect(withoutSprite.calls.drawImage ?? 0).toBe(0);
     expect(withoutSprite.calls.save).toBe(withoutSprite.calls.restore);
+
+    const t5Spawns = buildTableStageEncounter(5, 3, 0);
+    const t5Boss = buildEnemyFromStageSpawn(t5Spawns.find((s) => s.isBoss)!, 0);
+    for (const phase of [1, 2, 3] as const) {
+      const t5Ctx = createMock2dContext();
+      renderEnemy(t5Ctx.ctx, t5Boss, true, false, 2.2, noDomGlowCache, mockSprite, 5, false, phase);
+      expect(t5Ctx.calls.drawImage ?? 0).toBeGreaterThanOrEqual(1);
+      expect(t5Ctx.calls.save).toBe(t5Ctx.calls.restore);
+      expect(t5Ctx.calls.setLineDash ?? 0).toBe(0);
+    }
   });
 
-  it('renders CreatureBadge with a visible WebP <img> by default (including Table 4 boss & summon)', () => {
+  it('renders CreatureBadge with a visible WebP <img> by default (including Table 4 & Table 5 bosses & summons)', () => {
     for (const [id, expectedFile] of [
       ['ember_fox', 'assets/creatures/ember_fox.webp'],
       ['boss_magma_smith', 'assets/creatures/boss_magma_smith.webp'],
       ['summon_ember_golem', 'assets/creatures/summon_ember_golem.webp'],
+      ['boss_clockwork_lord', 'assets/creatures/boss_clockwork_lord.webp'],
+      ['summon_belfry_anchor', 'assets/creatures/summon_belfry_anchor.webp'],
+      ['summon_belfry_guard', 'assets/creatures/summon_belfry_guard.webp'],
+      ['summon_clockwork_doll', 'assets/creatures/summon_clockwork_doll.webp'],
+      ['summon_shadow_shard', 'assets/creatures/summon_shadow_shard.webp'],
     ] as const) {
       const html = renderToStaticMarkup(createElement(CreatureBadge, { creatureId: id, size: 48 }));
       expect(html).toContain('<img ');

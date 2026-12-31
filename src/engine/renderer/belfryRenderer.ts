@@ -601,7 +601,113 @@ export function renderBelfryWeakpointBreach(
 }
 
 /**
- * Renders Table 5 True Boss 「时骸钟楼领主」 (r=32) with 3-phase damage evolution:
+ * Renders the live rotating 12-tooth clockwork gear halo behind the Table 5 True Boss
+ * (shared by both the HD WebP storybook sticker and the procedural sculpture fallback).
+ */
+export function renderBelfryBossRearGearHalo(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  elapsedSeconds: number,
+  belfryPhase?: 1 | 2 | 3,
+): void {
+  const phase: 1 | 2 | 3 = belfryPhase ?? 1;
+  const isPhase2 = phase === 2;
+  const isPhase3 = phase === 3;
+  const gearSpin = elapsedSeconds * (isPhase3 ? 2.6 : isPhase2 ? 1.7 : 0.75);
+
+  ctx.save();
+  ctx.rotate(gearSpin);
+  const teeth = 12;
+  ctx.beginPath();
+  for (let i = 0; i < teeth; i += 1) {
+    const a0 = (i / teeth) * Math.PI * 2;
+    const a1 = ((i + 0.42) / teeth) * Math.PI * 2;
+    const rIn = r * 0.96;
+    const rOut = r * 1.18;
+    if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+    else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+    ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
+  }
+  ctx.closePath();
+  ctx.fillStyle = isPhase3 ? '#4c182a' : isPhase2 ? '#34224f' : '#2b3449';
+  ctx.fill();
+  ctx.strokeStyle = isPhase3 ? '#ff6b80' : isPhase2 ? '#d6b26e' : '#96b4d8';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Renders live 3-phase foreground emblems over the Table 5 True Boss HD WebP sticker:
+ * - Phase 1 (铜钟封印): Silver-blue protective bell-seal shield ring with 4 cardinal clasps
+ * - Phase 2 (齿轮暴走): Orbiting antique-gold & amethyst arcane clockwork pips
+ * - Phase 3 (午夜破晓): Pulsing crimson blood-moon eclipse corona arcs
+ */
+export function renderBelfryBossFrontPhaseOverlay(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  elapsedSeconds: number,
+  belfryPhase?: 1 | 2 | 3,
+): void {
+  const phase: 1 | 2 | 3 = belfryPhase ?? 1;
+  ctx.save();
+  if (phase === 1) {
+    const pulse = 0.68 + 0.32 * Math.sin(elapsedSeconds * 4.5);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.04, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(176, 218, 255, ${(0.55 + 0.25 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i * Math.PI) / 2 + elapsedSeconds * 0.4;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * r * 1.04, Math.sin(a) * r * 1.04, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#e0f2ff';
+      ctx.fill();
+      ctx.strokeStyle = '#3a5d8a';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+  } else if (phase === 2) {
+    const pulse = 0.65 + 0.35 * Math.sin(elapsedSeconds * 7.5);
+    for (let i = 0; i < 2; i += 1) {
+      const a = elapsedSeconds * 2.1 + i * Math.PI;
+      const gx = Math.cos(a) * r * 1.08;
+      const gy = Math.sin(a) * r * 1.08;
+      drawClockworkGearShape(
+        ctx,
+        gx,
+        gy,
+        5.8,
+        6,
+        (i === 0 ? 1 : -1) * elapsedSeconds * 3.8,
+        hexToRgba(i === 0 ? '#d6b26e' : '#c58aff', 0.85 * pulse),
+        'rgba(32, 20, 52, 0.72)',
+        1.1,
+      );
+    }
+  } else {
+    const pulse = 0.7 + 0.3 * Math.sin(elapsedSeconds * 13);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i += 1) {
+      const a0 = -elapsedSeconds * 2.4 + (i * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.06, a0, a0 + 0.92);
+      ctx.strokeStyle = `rgba(255, 92, 114, ${(0.88 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.06, a0 + 0.16, a0 + 0.76);
+      ctx.strokeStyle = `rgba(255, 224, 150, ${(0.78 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders Table 5 True Boss 「时骸钟楼领主」 (r=28) procedural fallback with 3-phase damage evolution:
  * - Phase 1: Silver-plated armor shield ring & bronze-silver belfry helm
  * - Phase 2: Shattered armor exposing meshing dark-moon purple-gold gears
  * - Phase 3: Crimson blood-moon furious core & radiant golden spire crown
@@ -623,27 +729,7 @@ export function renderBelfryBossSculpture(
   const sway = Math.sin(elapsedSeconds * 3.1 + phaseOffset) * 0.08;
 
   // Rear rotating twin clockwork gear halo
-  const gearSpin = elapsedSeconds * (isPhase3 ? 2.6 : isPhase2 ? 1.7 : 0.75);
-  ctx.save();
-  ctx.rotate(gearSpin);
-  const teeth = 12;
-  ctx.beginPath();
-  for (let i = 0; i < teeth; i += 1) {
-    const a0 = (i / teeth) * Math.PI * 2;
-    const a1 = ((i + 0.42) / teeth) * Math.PI * 2;
-    const rIn = r * 0.92;
-    const rOut = r * 1.12;
-    if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
-    else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
-    ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
-  }
-  ctx.closePath();
-  ctx.fillStyle = isPhase3 ? '#4c182a' : isPhase2 ? '#34224f' : '#2b3449';
-  ctx.fill();
-  ctx.strokeStyle = isPhase3 ? '#ff6b80' : isPhase2 ? '#d6b26e' : '#96b4d8';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
+  renderBelfryBossRearGearHalo(ctx, r, elapsedSeconds, phase);
 
   // Main obsidian-silver sculpted torso
   drawSculptedBody(ctx, {

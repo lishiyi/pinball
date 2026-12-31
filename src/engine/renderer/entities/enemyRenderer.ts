@@ -2,6 +2,7 @@ import type { StageEnemySpawn, TableNumber } from '../../../data/biomes';
 import { ELEMENT_META } from '../../../data/creatures';
 import type { CaptureRingMechanic } from '../../mechanics/builtInMechanics';
 import type { ActiveCaptureProjectile, SimEnemy } from '../../tableSimulation';
+import { renderBelfryBossFrontPhaseOverlay, renderBelfryBossRearGearHalo } from '../belfryRenderer';
 import {
   drawContrastArcGauge,
   drawMiniaturePedestal,
@@ -567,10 +568,14 @@ export function renderEnemy(
   }
 
   // 6. Storybook sticker WebP sprite (primary) with sculpted miniature figurine fallback
-  // Table 5 True Boss uses its custom 3-phase procedural clockwork sculpture
-  const useSprite = Boolean(sprite) && enemy.creatureId !== 'boss_clockwork_lord';
+  // Table 5 True Boss wraps its HD WebP sticker with live 3-phase clockwork gear halo & phase emblems
+  const isBelfryBoss = enemy.creatureId === 'boss_clockwork_lord';
+  const useSprite = Boolean(sprite);
   if (useSprite && sprite) {
-    const drawSize = r * (enemy.isBoss ? 2.7 : 2.55);
+    if (isBelfryBoss) {
+      renderBelfryBossRearGearHalo(ctx, r, elapsedSeconds, belfryPhase);
+    }
+    const drawSize = r * (enemy.isBoss ? (isBelfryBoss ? 2.75 : 2.7) : 2.55);
     ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
     if (enemy.broken) {
       ctx.beginPath();
@@ -578,8 +583,15 @@ export function renderEnemy(
       ctx.fillStyle = 'rgba(110, 200, 255, 0.24)';
       ctx.fill();
     }
-    // 3-stage low-HP micro-cracks overlaid cleanly on WebP Boss & low-HP Elite sprites
-    if (enemy.isBoss && hpRatio <= 0.66) {
+    if (isBelfryBoss) {
+      renderBelfryBossFrontPhaseOverlay(ctx, r, elapsedSeconds, belfryPhase);
+      if (belfryPhase === 2) {
+        renderBossDamageCracks(ctx, r * 0.88, Math.min(hpRatio, 0.55), '#c58aff', elapsedSeconds);
+      } else if (belfryPhase === 3) {
+        renderBossDamageCracks(ctx, r * 0.92, Math.min(hpRatio, 0.28), '#ff5c72', elapsedSeconds);
+      }
+    } else if (enemy.isBoss && hpRatio <= 0.66) {
+      // 3-stage low-HP micro-cracks overlaid cleanly on WebP Boss & low-HP Elite sprites
       const crackCore =
         tableNumber === 2
           ? '#82e6ff'
@@ -587,9 +599,7 @@ export function renderEnemy(
             ? '#ffe082'
             : tableNumber === 4
               ? '#ff6b2e'
-              : tableNumber === 5
-                ? '#a879e6'
-                : '#7df7c8';
+              : '#7df7c8';
       renderBossDamageCracks(ctx, r * 0.92, hpRatio, crackCore, elapsedSeconds);
     } else if (enemy.isElite && hpRatio <= 0.35) {
       renderBossDamageCracks(ctx, r * 0.72, hpRatio, theme.accent, elapsedSeconds);
@@ -756,7 +766,9 @@ export function renderWaveSummonIndicator(
           ? '#c490ff'
           : tableNumber === 4
             ? '#ff8c2e'
-            : '#5bd1a4';
+            : tableNumber === 5
+              ? '#a879e6'
+              : '#5bd1a4';
 
   const baseR = spawn.radius + 4;
   const convergingR = baseR * (1.72 - progress * 0.72);

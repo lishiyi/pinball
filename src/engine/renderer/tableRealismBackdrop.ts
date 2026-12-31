@@ -338,63 +338,72 @@ export function drawInnerCabinetSideBlades(
               mid: 'rgba(12, 8, 22, 0.68)',
               bot: 'rgba(5, 3, 12, 0.84)',
             }
-          : {
-              top: 'rgba(24, 18, 18, 0.62)',
-              mid: 'rgba(14, 10, 11, 0.74)',
-              bot: 'rgba(6, 4, 5, 0.88)',
-            };
+          : theme.tableNumber === 5
+            ? {
+                top: 'rgba(18, 20, 34, 0.62)',
+                mid: 'rgba(11, 13, 24, 0.74)',
+                bot: 'rgba(5, 6, 12, 0.88)',
+              }
+            : {
+                top: 'rgba(24, 18, 18, 0.62)',
+                mid: 'rgba(14, 10, 11, 0.74)',
+                bot: 'rgba(6, 4, 5, 0.88)',
+              };
+
+  const bladeTopY = layout.singleScreen ? layout.bounds.top + 32 : 108;
+  const rimHighlightBoost = theme.tableNumber === 4 || theme.tableNumber === 5;
 
   // Left inner cabinet side blade (angled inward recessed box wall)
-  const leftBladeGrad = ctx.createLinearGradient(left, 110, left + bladeW, h);
+  const leftBladeGrad = ctx.createLinearGradient(left, bladeTopY, left + bladeW, h);
   leftBladeGrad.addColorStop(0, bladeTint.top);
   leftBladeGrad.addColorStop(0.5, bladeTint.mid);
   leftBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = leftBladeGrad;
   ctx.beginPath();
-  ctx.moveTo(left, 108);
-  ctx.lineTo(left + bladeW, 114);
+  ctx.moveTo(left, bladeTopY);
+  ctx.lineTo(left + bladeW, bladeTopY + 6);
   ctx.lineTo(left + bladeW, h - 4);
   ctx.lineTo(left, h);
   ctx.closePath();
   ctx.fill();
 
   // Fine inner cabinet top-rim catch-light along left side blade
-  ctx.strokeStyle = hexToRgba(theme.metalHighlight, theme.tableNumber === 4 ? 0.34 : 0.24);
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, rimHighlightBoost ? 0.34 : 0.24);
   ctx.lineWidth = 0.85;
   ctx.beginPath();
-  ctx.moveTo(left + 0.5, 110);
+  ctx.moveTo(left + 0.5, bladeTopY + 2);
   ctx.lineTo(left + 0.5, h - 8);
   ctx.stroke();
 
   // Right outer cabinet inner side blade (inside right launch lane wall)
-  const rightBladeGrad = ctx.createLinearGradient(right - bladeW, 110, right, h);
+  const rightBladeGrad = ctx.createLinearGradient(right - bladeW, bladeTopY, right, h);
   rightBladeGrad.addColorStop(0, bladeTint.top);
   rightBladeGrad.addColorStop(0.55, bladeTint.mid);
   rightBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = rightBladeGrad;
   ctx.beginPath();
-  ctx.moveTo(right, 108);
-  ctx.lineTo(right - bladeW, 114);
+  ctx.moveTo(right, bladeTopY);
+  ctx.lineTo(right - bladeW, bladeTopY + 6);
   ctx.lineTo(right - bladeW, h - 4);
   ctx.lineTo(right, h);
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = hexToRgba(theme.metalHighlight, theme.tableNumber === 4 ? 0.28 : 0.2);
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, rimHighlightBoost ? 0.28 : 0.2);
   ctx.lineWidth = 0.8;
   ctx.beginPath();
-  ctx.moveTo(right - 0.5, 110);
+  ctx.moveTo(right - 0.5, bladeTopY + 2);
   ctx.lineTo(right - 0.5, h - 8);
   ctx.stroke();
 
   // Launch divider inner cheek blade (gives box depth on right side of main playfield)
-  const divBladeGrad = ctx.createLinearGradient(divX - 3.6, 150, divX, h);
+  const divBladeGrad = ctx.createLinearGradient(divX - 3.6, layout.launchLane.gateBottomY, divX, h);
   divBladeGrad.addColorStop(0, bladeTint.top);
   divBladeGrad.addColorStop(1, bladeTint.bot);
   ctx.fillStyle = divBladeGrad;
   ctx.fillRect(divX - 3.6, layout.launchLane.gateBottomY, 3.6, h - layout.launchLane.gateBottomY);
 
-  ctx.strokeStyle = hexToRgba(theme.metalHighlight, theme.tableNumber === 4 ? 0.24 : 0.16);
+  ctx.strokeStyle = hexToRgba(theme.metalHighlight, rimHighlightBoost ? 0.24 : 0.16);
   ctx.lineWidth = 0.75;
   ctx.beginPath();
   ctx.moveTo(divX - 3.5, layout.launchLane.gateBottomY + 2);

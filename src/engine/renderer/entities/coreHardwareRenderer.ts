@@ -681,7 +681,13 @@ export function renderFlipper(
   ctx.lineTo(len - 0.5, 0);
   ctx.lineWidth = tipR * 1.15;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = flipper.pressed ? (tableNumber === 4 ? '#ffd166' : '#ff7b6b') : theme.accent;
+  ctx.strokeStyle = flipper.pressed
+    ? tableNumber === 4
+      ? '#ffd166'
+      : tableNumber === 5
+        ? '#f0d8a8'
+        : '#ff7b6b'
+    : theme.accent;
   ctx.stroke();
 
   // Layer 4: Thin crisp top-left specular bevel edge

@@ -331,9 +331,9 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
     }
   });
 
-  it('ships 4 table-themed sealed dungeon chest WebP sticker sprites under 85 KB combined', () => {
+  it('ships 5 table-themed sealed dungeon chest WebP sticker sprites under 105 KB combined', () => {
     let totalBytes = 0;
-    for (const tableNumber of [1, 2, 3, 4] as readonly TableNumber[]) {
+    for (const tableNumber of [1, 2, 3, 4, 5] as readonly TableNumber[]) {
       const spritePath = join(
         resolve(process.cwd()),
         'public',
@@ -347,7 +347,7 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       expect(size).toBeLessThan(25 * 1024);
       totalBytes += size;
     }
-    expect(totalBytes).toBeLessThan(85 * 1024);
+    expect(totalBytes).toBeLessThan(105 * 1024);
   });
 
   it('keeps src/engine/renderer/ completely free of shadowBlur, ctx.filter, and setLineDash calls', () => {
@@ -1162,11 +1162,12 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
 
   it('validates Route B tableArtManifest, exported public/tables/*.webp budgets, and procedural->art cache transitions', () => {
     const publicDir = resolve(process.cwd(), 'public');
-    for (const tbl of [1, 2, 3, 4] as const) {
+    for (const tbl of [1, 2, 3, 4, 5] as const) {
       const cfg = getTableArtConfig(tbl);
       expect(cfg).toBe(TABLE_ART_MANIFEST[tbl]);
       expect(cfg.artPath).toBe(`tables/table${tbl}.webp`);
-      expect(cfg.naturalWidth / cfg.naturalHeight).toBeCloseTo(360 / 1280, 4);
+      const expectedRatio = tbl === 5 ? 360 / 640 : 360 / 1280;
+      expect(cfg.naturalWidth / cfg.naturalHeight).toBeCloseTo(expectedRatio, 4);
       expect(cfg.artOpacity).toBeGreaterThan(0.5);
       expect(cfg.artOpacity).toBeLessThanOrEqual(1);
       expect(cfg.readabilityScrim).toBeGreaterThanOrEqual(0);
@@ -1176,7 +1177,7 @@ describe('TableBackdropCache & 3-table canvas renderer', () => {
       expect(existsSync(webpPath)).toBe(true);
       const sizeKb = statSync(webpPath).size / 1024;
       expect(sizeKb).toBeGreaterThan(80);
-      expect(sizeKb).toBeLessThanOrEqual(260);
+      expect(sizeKb).toBeLessThanOrEqual(tbl === 5 ? 220 : 260);
     }
 
     const drawCallsByKey = new Map<string, number>();

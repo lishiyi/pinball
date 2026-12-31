@@ -417,6 +417,13 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           }
         }
       }
+      if (sim.tableNumber === 5) {
+        preloadIds.add('boss_clockwork_lord');
+        preloadIds.add('summon_belfry_anchor');
+        preloadIds.add('summon_belfry_guard');
+        preloadIds.add('summon_clockwork_doll');
+        preloadIds.add('summon_shadow_shard');
+      }
       preloadCreatureSprites(Array.from(preloadIds));
       preloadTableBackdropArt(sim.tableNumber);
 

@@ -11,6 +11,7 @@ and renders an alignment inspection contact sheet to `/tmp/pinball-art/tables-co
 
 from __future__ import annotations
 
+import argparse
 import colorsys
 import math
 from pathlib import Path
@@ -20,12 +21,13 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = Path("/tmp/pinball-art")
 OUT_DIR = ROOT / "public" / "tables"
 CONTACT_SHEET_PATH = RAW_DIR / "tables-contact-sheet.png"
+TABLE5_QA_PATH = RAW_DIR / "table5-qa.png"
 
 # Exact logical playfield dimensions from src/engine/tableBuilder.ts & tablePresets.ts
 TABLE_WIDTH = 360
 TABLE_HEIGHT = 1280
 DECK_SPLIT_Y = 640
-PIXEL_SCALE = 2.0  # 720 x 2560 exported WebP (native 2x Retina DPR matching 360x1280)
+PIXEL_SCALE = 2.0  # 720 x 2560 twin-deck (T1-T4), 720 x 1280 single-screen (T5)
 
 OUT_W = int(round(TABLE_WIDTH * PIXEL_SCALE))  # 720
 OUT_H = int(round(TABLE_HEIGHT * PIXEL_SCALE))  # 2560
@@ -34,12 +36,15 @@ FEATHER_HALF_PX = int(round(32 * PIXEL_SCALE))  # 64px half-band (128px total sm
 
 MIN_KB = 150.0
 MAX_KB = 260.0
+T5_MIN_KB = 95.0
+T5_MAX_KB = 220.0
 
 TABLE_NAMES = {
     1: "T1 Mushroom Mycelium",
     2: "T2 Crystal Prism",
     3: "T3 Starlight Rune",
     4: "T4 Magma Forge",
+    5: "T5 Shadow Belfry",
 }
 
 # Subtle per-table tonal calibration so every table stays calm & dark in the play zone
@@ -48,6 +53,7 @@ TABLE_GRADE = {
     2: {"center_darken": 0.16, "highlight_cap": 176, "sat": 0.92, "seam_darken": 0.22},
     3: {"center_darken": 0.14, "highlight_cap": 178, "sat": 0.94, "seam_darken": 0.22},
     4: {"center_darken": 0.18, "highlight_cap": 166, "sat": 0.88, "seam_darken": 0.26},
+    5: {"center_darken": 0.16, "highlight_cap": 164, "sat": 0.90, "seam_darken": 0.0},
 }
 
 # Micro-alignment shifts in logical table units (dx, dy) measured from landmark wireframe QA:
@@ -57,6 +63,7 @@ PANEL_ALIGN: dict[int, dict[str, tuple[float, float]]] = {
     2: {"upper": (0.0, -16.0), "lower": (12.0, 6.0)},
     3: {"upper": (0.0, 0.0), "lower": (0.0, 42.0)},
     4: {"upper": (0.0, 0.0), "lower": (0.0, 62.0)},
+    5: {"single": (-10.0, 10.0)},
 }
 
 
@@ -181,13 +188,15 @@ def apply_readability_guard(img: Image.Image, table_num: int) -> tuple[Image.Ima
     """
     Applies gentle center-playfield luminance taming and highlight peak clamping
     so steel pinballs, creature stickers, enemy charge red bars, and curse tiles
-    pop cleanly on 375x667 screens. Also enforces Table 4 red-hue collision safety.
+    pop cleanly on 375x667 screens. Also enforces Table 4/5 red-hue collision safety.
     """
     cfg = TABLE_GRADE[table_num]
     work = ImageEnhance.Color(img).enhance(cfg["sat"])
     px = work.load()
+    img_w, img_h = work.size
+    is_single = table_num == 5
 
-    cx = 166.0 * PIXEL_SCALE  # Playfield center x = 249px
+    cx = 166.0 * PIXEL_SCALE
     half_play_w = 135.0 * PIXEL_SCALE  # Keep rich border art on far left/right untouched
     center_darken = cfg["center_darken"]
     highlight_cap = float(cfg["highlight_cap"])
@@ -196,18 +205,19 @@ def apply_readability_guard(img: Image.Image, table_num: int) -> tuple[Image.Ima
     max_red_sat_after = 0.0
     luma_sum = 0.0
 
-    for y in range(OUT_H):
-        # Stronger calm pocket around lower-deck Master Matrix & flipper lane (y = 1030..1240 logical)
-        ly = y / PIXEL_SCALE
+    for y in range(img_h):
+        # Logical y coordinate (single-screen T5 maps directly to y = 640..1280)
+        ly = (y / PIXEL_SCALE) + (DECK_SPLIT_Y if is_single else 0.0)
         matrix_calm = 0.0
         if 1015.0 <= ly <= 1255.0:
             norm_my = (ly - 1135.0) / 120.0
-            matrix_calm = 0.10 * max(0.0, 1.0 - norm_my * norm_my)
+            matrix_calm = (0.12 if is_single else 0.10) * max(0.0, 1.0 - norm_my * norm_my)
 
         # Avoid darkening the very top arch border so decorative arches read clearly
-        top_fade = min(1.0, max(0.0, (ly - 42.0) / 90.0))
+        top_ref = DECK_SPLIT_Y + 42.0 if is_single else 42.0
+        top_fade = min(1.0, max(0.0, (ly - top_ref) / 90.0))
 
-        for x in range(OUT_W):
+        for x in range(img_w):
             r, g, b = px[x, y]
 
             # Horizontal bell centered on playfieldCenterX (166u), fading to 0 at edges
@@ -234,16 +244,15 @@ def apply_readability_guard(img: Image.Image, table_num: int) -> tuple[Image.Ima
                 gf *= knee
                 bf *= knee
 
-            # Table 4 red-collision guard: suppress vivid crimson/red peaks toward smoky amber/charcoal
-            if table_num == 4:
+            # Table 4/5 red-collision guard: suppress vivid crimson/red peaks so charge bars & P3 crimson pop
+            if table_num in (4, 5):
                 h, s, v = colorsys.rgb_to_hsv(rf / 255.0, gf / 255.0, bf / 255.0)
                 deg = h * 360.0
                 is_red_hue = deg < 22.0 or deg > 342.0
                 if is_red_hue and s > 0.36 and v > 0.24:
                     red_clamped_pixels += 1
-                    # Shift hue slightly toward warm bronze-amber (26 deg) and cap saturation
-                    new_h = 26.0 / 360.0
-                    new_s = min(s, 0.42)
+                    new_h = (26.0 if table_num == 4 else 245.0) / 360.0
+                    new_s = min(s, 0.42 if table_num == 4 else 0.25)
                     new_v = min(v, 0.52)
                     nr, ng, nb = colorsys.hsv_to_rgb(new_h, new_s, new_v)
                     rf, gf, bf = nr * 255.0, ng * 255.0, nb * 255.0
@@ -259,7 +268,7 @@ def apply_readability_guard(img: Image.Image, table_num: int) -> tuple[Image.Ima
             px[x, y] = (ir, ig, ib)
             luma_sum += 0.2126 * ir + 0.7152 * ig + 0.0722 * ib
 
-    mean_luma = luma_sum / (OUT_W * OUT_H)
+    mean_luma = luma_sum / (img_w * img_h)
     stats = {
         "mean_luma": round(mean_luma, 1),
         "red_clamped_pixels": red_clamped_pixels,
@@ -268,8 +277,10 @@ def apply_readability_guard(img: Image.Image, table_num: int) -> tuple[Image.Ima
     return work, stats
 
 
-def export_webp_with_budget(img: Image.Image, out_path: Path) -> tuple[int, float]:
-    """Exports WebP targeting 150-260 KB, tuning quality cleanly if > 260 KB."""
+def export_webp_with_budget(
+    img: Image.Image, out_path: Path, min_kb: float = MIN_KB, max_kb: float = MAX_KB
+) -> tuple[int, float]:
+    """Exports WebP targeting [min_kb, max_kb], tuning quality cleanly."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     qualities = [82, 80, 78, 76, 74]
     chosen_q = qualities[0]
@@ -279,17 +290,16 @@ def export_webp_with_budget(img: Image.Image, out_path: Path) -> tuple[int, floa
         size_kb = out_path.stat().st_size / 1024.0
         chosen_q = q
         chosen_kb = size_kb
-        if size_kb <= MAX_KB:
+        if size_kb <= max_kb:
             break
-    # If very clean/dark board is slightly below 150 KB, bump up to quality 84 for crisp detail
-    if chosen_kb < MIN_KB:
-        for q in (84, 86):
+    if chosen_kb < min_kb:
+        for q in (84, 86, 88):
             img.save(out_path, format="WEBP", quality=q, method=6)
             size_kb = out_path.stat().st_size / 1024.0
-            if size_kb <= MAX_KB:
+            if size_kb <= max_kb:
                 chosen_q = q
                 chosen_kb = size_kb
-                if size_kb >= MIN_KB:
+                if size_kb >= min_kb:
                     break
             else:
                 img.save(out_path, format="WEBP", quality=chosen_q, method=6)
@@ -367,6 +377,80 @@ def draw_landmark_overlay(img: Image.Image) -> Image.Image:
     return Image.alpha_composite(rgba, overlay).convert("RGB")
 
 
+def draw_table5_landmark_overlay(img: Image.Image) -> Image.Image:
+    """Draws exact Table 5 Shadow Belfry single-screen landmarks (y = 640..1280) for alignment QA."""
+    rgba = img.convert("RGBA")
+    overlay = Image.new("RGBA", rgba.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    s = PIXEL_SCALE
+
+    def pt(x: float, world_y: float) -> tuple[float, float]:
+        return (x * s, (world_y - DECK_SPLIT_Y) * s)
+
+    def circle(x: float, world_y: float, r: float, color: tuple[int, int, int, int], width: int = 2):
+        ly = world_y - DECK_SPLIT_Y
+        draw.ellipse(
+            [(x - r) * s, (ly - r) * s, (x + r) * s, (ly + r) * s],
+            outline=color,
+            width=width,
+        )
+
+    # Top reserved Boss 3-bar HUD header strip (y = 640..676)
+    draw.rectangle([0, 0, 360 * s, 36 * s], outline=(168, 121, 230, 180), width=2)
+    # Outer walls & launch lane divider
+    draw.line([pt(14, 758), pt(14, 1172)], fill=(255, 255, 255, 140), width=2)
+    draw.line([pt(318, 758), pt(318, 1266)], fill=(255, 220, 100, 190), width=2)
+    draw.line([pt(348, 758), pt(348, 1266)], fill=(255, 255, 255, 140), width=2)
+    # Gothic top arch (cx=181, cy=758, rx=167, ry=82 -> top=676)
+    draw.arc([14 * s, 36 * s, 348 * s, 200 * s], start=180, end=360, fill=(255, 255, 255, 160), width=2)
+    # Top 3 rollovers (130/166/202, 721)
+    for rx in (130, 166, 202):
+        circle(rx, 721, 10, (255, 240, 120, 210), 2)
+    # Boss sanctuary (166, 796 r=28) & P1 shield anchors (94/238, 852 r=17)
+    circle(166, 796, 28, (255, 120, 210, 230), 3)
+    circle(166, 796, 56, (255, 120, 210, 120), 2)
+    circle(94, 852, 17, (130, 210, 255, 210), 2)
+    circle(238, 852, 17, (130, 210, 255, 210), 2)
+    # Left Ballista (32, 796) & Right Saucer (270, 790)
+    circle(32, 796, 15, (255, 185, 95, 210), 2)
+    circle(270, 790, 20, (255, 185, 95, 210), 2)
+    # Center Clock Dial (166, 952 r=58) & P2 dual gears (116/216, 952 r=44)
+    circle(166, 952, 58, (214, 178, 110, 230), 3)
+    circle(116, 952, 44, (168, 121, 230, 160), 2)
+    circle(216, 952, 44, (168, 121, 230, 160), 2)
+    # 3 Midfield Clockwork Bumpers
+    circle(108, 920, 14, (120, 255, 210, 220), 2)
+    circle(224, 920, 14, (120, 255, 210, 220), 2)
+    circle(166, 986, 13, (120, 255, 210, 220), 2)
+    # Pressure Plate (166, 1048 r=13)
+    circle(166, 1048, 13, (255, 220, 120, 220), 2)
+    # Lower Flippers
+    draw.line([pt(92, 1218), pt(142, 1243)], fill=(120, 255, 180, 220), width=5)
+    draw.line([pt(240, 1218), pt(190, 1243)], fill=(120, 255, 180, 220), width=5)
+    return Image.alpha_composite(rgba, overlay).convert("RGB")
+
+
+def build_table5_qa_sheet(board: Image.Image) -> None:
+    """Renders side-by-side Table 5 QA sheet: clean board vs landmark wireframe overlay."""
+    thumb_w = 360
+    thumb_h = 640
+    pad = 16
+    header_h = 30
+    sheet = Image.new("RGB", (pad * 3 + thumb_w * 2, pad * 2 + header_h + thumb_h), (14, 15, 20))
+    draw = ImageDraw.Draw(sheet)
+
+    draw.text((pad + 6, pad + 6), "T5 Shadow Belfry (Clean 720x1280)", fill=(235, 240, 248))
+    sheet.paste(board.resize((thumb_w, thumb_h), Image.Resampling.LANCZOS), (pad, pad + header_h))
+
+    x1 = pad * 2 + thumb_w
+    draw.text((x1 + 6, pad + 6), "T5 Shadow Belfry (Landmark Alignment)", fill=(160, 230, 255))
+    sheet.paste(
+        draw_table5_landmark_overlay(board).resize((thumb_w, thumb_h), Image.Resampling.LANCZOS),
+        (x1, pad + header_h),
+    )
+    sheet.save(TABLE5_QA_PATH, format="PNG", optimize=True)
+
+
 def build_contact_sheet(boards: dict[int, Image.Image]) -> None:
     """Renders 2-row contact sheet: top row clean boards, bottom row with landmark wireframes."""
     thumb_w = 270
@@ -399,7 +483,34 @@ def build_contact_sheet(boards: dict[int, Image.Image]) -> None:
     sheet.save(CONTACT_SHEET_PATH, format="PNG", optimize=True)
 
 
+def build_table5() -> None:
+    raw_path = find_raw_image(5, "single")
+    raw_img = Image.open(raw_path).convert("RGB")
+    dx_u, dy_u = PANEL_ALIGN[5]["single"]
+    aligned = cover_resize_aligned(raw_img, OUT_W, HALF_H, dx_u, dy_u)
+    graded, stats = apply_readability_guard(aligned, 5)
+    out_path = OUT_DIR / "table5.webp"
+    quality, size_kb = export_webp_with_budget(graded, out_path, min_kb=T5_MIN_KB, max_kb=T5_MAX_KB)
+    print(
+        f"[table5] {OUT_W}x{HALF_H} q={quality} size={size_kb:.1f}KB meanLuma={stats['mean_luma']} redClamped={stats['red_clamped_pixels']} -> {out_path.relative_to(ROOT)}"
+    )
+    build_table5_qa_sheet(graded)
+    print(f"[table5-qa] saved {TABLE5_QA_PATH}")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--only-table5",
+        action="store_true",
+        help="Build only Table 5 single-screen (720x1280) Shadow Belfry playfield under-art",
+    )
+    args = parser.parse_args()
+
+    if args.only_table5:
+        build_table5()
+        return
+
     boards: dict[int, Image.Image] = {}
     for t in (1, 2, 3, 4):
         upper_path = find_raw_image(t, "upper")
@@ -424,6 +535,12 @@ def main() -> None:
 
     build_contact_sheet(boards)
     print(f"[contact-sheet] saved {CONTACT_SHEET_PATH}")
+
+    try:
+        find_raw_image(5, "single")
+        build_table5()
+    except FileNotFoundError:
+        pass
 
 
 if __name__ == "__main__":

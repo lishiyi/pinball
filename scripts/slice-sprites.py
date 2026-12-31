@@ -78,6 +78,15 @@ TABLE4_SPECS: list[tuple[str, str, str, int, int]] = [
     ("m4_magma_beetle", "creatures", "magma_beetle", 256, 80),
 ]
 
+TABLE5_SPECS: list[tuple[str, str, str, int, int]] = [
+    ("m5_boss_clockwork_lord", "creatures", "boss_clockwork_lord", 320, 82),
+    ("m5_summon_belfry_anchor", "creatures", "summon_belfry_anchor", 256, 80),
+    ("m5_summon_belfry_guard", "creatures", "summon_belfry_guard", 256, 80),
+    ("m5_summon_clockwork_doll", "creatures", "summon_clockwork_doll", 256, 80),
+    ("m5_summon_shadow_shard", "creatures", "summon_shadow_shard", 256, 80),
+    ("m5_sealed_chest_t5", "props", "sealed_chest_t5", 256, 80),
+]
+
 
 def find_source_file(src_dir: Path, prefix: str) -> Path:
     matches = sorted(
@@ -351,13 +360,18 @@ def main() -> None:
         action="store_true",
         help="Export available Table-4 sprites (boss, summon, sealed chest, wild pets) and stitch contact sheet",
     )
+    parser.add_argument(
+        "--only-table5",
+        action="store_true",
+        help="Export available Table-5 Shadow Belfry sprites (boss, 4 summons, sealed chest) and stitch contact sheet",
+    )
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     args.props_out.mkdir(parents=True, exist_ok=True)
     exported: list[tuple[str, Path]] = []
 
-    if not args.only_chests and not args.only_table4:
+    if not args.only_chests and not args.only_table4 and not args.only_table5:
         for prefix, cells in GRID_SPECS:
             src_path = find_source_file(args.src, prefix)
             sheet = Image.open(src_path).convert("RGB")
@@ -385,7 +399,7 @@ def main() -> None:
             final_img.save(out_file, "WEBP", quality=82, method=6)
             exported.append((boss_id, out_file))
 
-    if not args.only_table4:
+    if not args.only_table4 and not args.only_table5:
         for prefix, chest_id in CHEST_SPECS:
             src_path = find_source_file(args.src, prefix)
             chest_img = Image.open(src_path).convert("RGB")
@@ -398,7 +412,7 @@ def main() -> None:
             final_img.save(out_file, "WEBP", quality=80, method=6)
             exported.append((chest_id, out_file))
 
-    if args.only_table4 or not args.only_chests:
+    if args.only_table4 or (not args.only_chests and not args.only_table5):
         for prefix, category, sprite_id, target_size, quality in TABLE4_SPECS:
             target_dir = args.props_out if category == "props" else args.out
             out_file = target_dir / f"{sprite_id}.webp"
@@ -406,6 +420,26 @@ def main() -> None:
                 src_path = find_source_file(args.src, prefix)
             except FileNotFoundError:
                 if args.only_table4 and out_file.is_file():
+                    print(f"Skipping {sprite_id}.webp (already present, no raw source in {args.src})")
+                    continue
+                raise
+            raw_img = Image.open(src_path).convert("RGB")
+            keyed = remove_small_islands(
+                clean_outer_magenta_glow(chroma_alpha_and_despill(raw_img)),
+                min_ratio=0.008,
+            )
+            final_img = trim_and_center(keyed, target_size=target_size, pad_ratio=0.04)
+            final_img.save(out_file, "WEBP", quality=quality, method=6)
+            exported.append((sprite_id, out_file))
+
+    if args.only_table5 or (not args.only_chests and not args.only_table4):
+        for prefix, category, sprite_id, target_size, quality in TABLE5_SPECS:
+            target_dir = args.props_out if category == "props" else args.out
+            out_file = target_dir / f"{sprite_id}.webp"
+            try:
+                src_path = find_source_file(args.src, prefix)
+            except FileNotFoundError:
+                if out_file.is_file():
                     print(f"Skipping {sprite_id}.webp (already present, no raw source in {args.src})")
                     continue
                 raise
@@ -429,8 +463,8 @@ def main() -> None:
     print(
         f"Exported {len(exported)} WebP sprites ({len(all_creature_webps)} creatures, {len(all_prop_webps)} props)"
     )
-    print(f"Total creature bundle size: {creature_bytes / 1024:.1f} KB (budget < 480 KB)")
-    print(f"Total sealed-chest props size: {prop_bytes / 1024:.1f} KB (budget < 85 KB)")
+    print(f"Total creature bundle size: {creature_bytes / 1024:.1f} KB (budget < 580 KB)")
+    print(f"Total sealed-chest props size: {prop_bytes / 1024:.1f} KB (budget < 105 KB)")
     for name, path in exported:
         print(f"  - {name}.webp: {path.stat().st_size / 1024:.1f} KB")
     print(f"Contact sheet written to {args.contact_sheet}")

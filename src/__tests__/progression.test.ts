@@ -369,23 +369,23 @@ describe('M2.5b v2 saves, 3-table expedition, unified stage rest, and checkpoint
     expect(save.activeRun!.carryMultiball).toBe(true);
   });
 
-  it('supports 23 collectible creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 34 unique WebP sprite budget', () => {
+  it('supports 23 collectible creatures, 18 relics, evolution (5 candies), 1-5 star upgrades, 5 camp upgrades, and 39 unique WebP sprite budget', () => {
     expect(COLLECTIBLE_CREATURE_IDS).toHaveLength(23);
     const uniqueSpritePaths = new Set(
       ALL_SPRITE_CREATURE_IDS.map((id) => getCreature(id).spritePath),
     );
-    expect(uniqueSpritePaths.size).toBe(34);
+    expect(uniqueSpritePaths.size).toBe(39);
     expect(ALL_RELICS).toHaveLength(18);
     expect(CAMP_UPGRADES).toHaveLength(5);
 
-    // Verify all 34 unique WebP sprites exist on disk and stay strictly < 480 KB combined
+    // Verify all 39 unique WebP sprites exist on disk and stay strictly < 580 KB combined
     let totalBytes = 0;
     for (const relPath of uniqueSpritePaths) {
       const spritePath = join(process.cwd(), 'public', relPath);
       expect(existsSync(spritePath), `Missing WebP sprite ${spritePath}`).toBe(true);
       totalBytes += statSync(spritePath).size;
     }
-    expect(totalBytes).toBeLessThan(480 * 1024);
+    expect(totalBytes).toBeLessThan(580 * 1024);
 
     // Evolution (5 candies) + 1★->5★ star-up (5+8+12+16 = 41 candies) using shared line candies
     let save = createInitialSaveWithStarter('ember_fox');
