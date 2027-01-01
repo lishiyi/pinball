@@ -67,7 +67,7 @@ export interface CreaturePassive {
    * Lv.1 base value:
    * - break_power: direct ball hit damage bonus (+0.20 / +0.25 / +0.30 / +0.35)
    * - ult_charge_boost: leader ult charge efficiency bonus (+0.15 / +0.20 / +0.25 / +0.30)
-   * - combo_bolt: homing bolt damage multiplier on squad baseAtk (0.55..0.75)
+   * - combo_bolt: homing bolt damage multiplier on squad baseAtk (0.48..0.65)
    * - heart_sustain: full-table-clear heal HP (5 / 10 / 15 / 20 HP, strictly multiple of 5)
    */
   readonly baseValue: number;
@@ -158,8 +158,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.55,
-      perLevelValue: 0.06,
+      baseValue: 0.48,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -194,8 +194,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.59,
-      perLevelValue: 0.05,
+      baseValue: 0.52,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -230,8 +230,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.56,
-      perLevelValue: 0.05,
+      baseValue: 0.49,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -266,8 +266,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.6,
-      perLevelValue: 0.05,
+      baseValue: 0.53,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -301,8 +301,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.58,
-      perLevelValue: 0.05,
+      baseValue: 0.51,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -336,8 +336,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.58,
-      perLevelValue: 0.05,
+      baseValue: 0.51,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -688,8 +688,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.56,
-      perLevelValue: 0.05,
+      baseValue: 0.49,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -724,8 +724,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.6,
-      perLevelValue: 0.05,
+      baseValue: 0.53,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -969,8 +969,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.58,
-      perLevelValue: 0.05,
+      baseValue: 0.51,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -1210,8 +1210,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.55,
-      perLevelValue: 0.05,
+      baseValue: 0.48,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -1349,8 +1349,8 @@ export const CREATURES: Record<string, CreatureConfig> = {
       shortLabel: '追击',
       description: '每12连击射1枚追踪弹',
       kind: 'combo_bolt',
-      baseValue: 0.55,
-      perLevelValue: 0.05,
+      baseValue: 0.48,
+      perLevelValue: 0.04,
       triggerEvery: 12,
     },
   },
@@ -1677,6 +1677,8 @@ export function getPassiveEffectiveValue(passive: CreaturePassive, skillLevel: n
   return Number(raw.toFixed(3));
 }
 
+export const COMBO_BOLT_MIN_MULT = 0.48;
+export const COMBO_BOLT_MAX_MULT = 0.65;
 export const COMBO_BOLT_THRESHOLD_OFFSETS = [0, 1, 2, 3] as const;
 
 /**

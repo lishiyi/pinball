@@ -100,4 +100,25 @@ describe('Floating text merge & vertical staggering + TopBannerQueue single-slot
     expect(queue.getActive()).toBeNull();
     expect(queue.getPendingCount()).toBe(0);
   });
+
+  it('does not spawn world-space floating texts for diverter-open or dungeon-chest-spawn (routed via single-slot top banner queue)', () => {
+    const hud = new HudEffectsRenderer();
+    hud.onCombatEvent({
+      kind: 'diverter-open',
+      x: 112,
+      y: 42,
+      value: 1,
+      secondaryValue: 2,
+      targetId: 'diverter',
+    });
+    hud.onCombatEvent({
+      kind: 'dungeon-chest-spawn',
+      x: 166,
+      y: 896,
+      value: 3,
+      secondaryValue: 0,
+      targetId: 'chest',
+    });
+    expect(hud.getActiveFloatingTexts()).toHaveLength(0);
+  });
 });

@@ -402,4 +402,70 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     expect(sim.world.balls.length).toBe(1);
     expect(sim.upperBallista!.capturedBallId).toBe(b.id);
   });
+
+  it('never stalls balls in the upper flipper pivot V-pocket during upper fast-drop across Tables 1-4', () => {
+    const tables: readonly (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
+    const leftDropXs = [50, 64, 78, 86, 91] as const;
+
+    for (const tableNumber of tables) {
+      const sim = createRoomSimulation(640, 9200 + tableNumber, {
+        mode: 'dungeon',
+        tableNumber,
+        stage: 1,
+        disableBreezeNudge: true,
+      });
+      // Clear upper enemies while leaving lower enemies alive so upperFastDropActive engages
+      for (const e of sim.enemies) {
+        if (e.deck === 'upper') {
+          e.alive = false;
+          e.hp = 0;
+          e.collider.active = false;
+        }
+      }
+      // Step briefly so upper flippers fully retract into drooped fast-drop posture
+      for (let f = 0; f < 30; f += 1) {
+        stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
+      }
+      expect(sim.world.upperFastDropActive).toBe(true);
+
+      const leftPivot = sim.world.flippers.upperLeft!.pivot;
+      const rightPivot = sim.world.flippers.upperRight!.pivot;
+      const centerX = sim.layout.playfieldCenterX;
+      const pivotCrestY =
+        leftPivot.y - sim.world.flippers.upperLeft!.radius - sim.world.ball.radius;
+
+      const testDrops: Array<{ label: string; x: number; y: number }> = [
+        { label: 'left-pivot-crest', x: leftPivot.x, y: pivotCrestY },
+        { label: 'right-pivot-crest', x: rightPivot.x, y: pivotCrestY },
+      ];
+      for (const lx of leftDropXs) {
+        const rx = centerX * 2 - lx;
+        testDrops.push(
+          { label: `left-x${lx}`, x: lx, y: 500 },
+          { label: `right-x${rx}`, x: rx, y: 500 },
+        );
+      }
+
+      for (const drop of testDrops) {
+        placePrimaryPlayfieldBall(sim, drop.x, drop.y, 0, 0);
+        let reachedLower = false;
+        for (let f = 0; f < 180; f += 1) {
+          stepRoomFrame(sim, 1 / 60, {
+            leftPressed: f % 10 < 4,
+            rightPressed: f % 10 < 4,
+            plungerHeld: false,
+          });
+          if (sim.world.ball.y > 640) {
+            reachedLower = true;
+            break;
+          }
+        }
+        expect(
+          reachedLower,
+          `T${tableNumber} ${drop.label} stalled at (${sim.world.ball.x.toFixed(1)}, ${sim.world.ball.y.toFixed(1)})`,
+        ).toBe(true);
+        expect(sim.world.breezeCount).toBe(0);
+      }
+    }
+  });
 });

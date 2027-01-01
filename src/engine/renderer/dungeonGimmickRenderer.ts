@@ -79,48 +79,51 @@ export function drawGimmickTag(
   tone: GimmickTagTone,
   accentColor?: string,
 ): void {
-  let estWidth = 8;
+  let estWidth = 10;
   for (let i = 0; i < label.length; i += 1) {
-    estWidth += label.charCodeAt(i) > 255 ? 8.6 : 5.4;
+    estWidth += label.charCodeAt(i) > 255 ? 10.2 : 6.4;
   }
-  const pillW = Math.max(24, Math.ceil(estWidth));
-  const pillH = 12;
+  const pillW = Math.max(30, Math.ceil(estWidth));
+  const pillH = 14.5;
 
-  let bg = 'rgba(18, 12, 28, 0.86)';
+  let bg = 'rgba(14, 9, 24, 0.92)';
   let border = accentColor ?? '#5bd1a4';
-  let textColor = '#f5fff8';
+  let textColor = '#f8fffb';
 
   if (tone === 'trap-urgent') {
-    bg = 'rgba(92, 12, 32, 0.94)';
+    bg = 'rgba(92, 12, 32, 0.95)';
     border = '#ff5c7c';
-    textColor = '#ffe4ea';
+    textColor = '#ffebf0';
   } else if (tone === 'trap') {
-    bg = 'rgba(58, 14, 72, 0.92)';
+    bg = 'rgba(58, 14, 72, 0.94)';
     border = '#ff6ea8';
-    textColor = '#ffdff0';
+    textColor = '#ffe6f3';
   } else if (tone === 'loot') {
-    bg = 'rgba(42, 24, 14, 0.9)';
+    bg = 'rgba(38, 20, 12, 0.94)';
     border = accentColor ?? '#ffbe55';
-    textColor = '#fff2cc';
+    textColor = '#fff6d8';
   } else if (tone === 'muted') {
-    bg = 'rgba(18, 14, 28, 0.72)';
-    border = 'rgba(220, 210, 232, 0.34)';
-    textColor = 'rgba(247, 235, 212, 0.74)';
+    bg = 'rgba(16, 11, 26, 0.88)';
+    border = 'rgba(235, 224, 245, 0.58)';
+    textColor = '#f4ead8';
   }
 
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
-  ctx.roundRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH, 4.5);
+  ctx.roundRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH, 5.5);
   ctx.fillStyle = bg;
   ctx.fill();
-  ctx.lineWidth = tone === 'trap-urgent' || tone === 'trap' ? 1.2 : 0.95;
+  ctx.lineWidth = tone === 'trap-urgent' || tone === 'trap' ? 1.3 : 1.05;
   ctx.strokeStyle = border;
   ctx.stroke();
 
-  ctx.font = 'bold 8.5px sans-serif';
+  ctx.font = '800 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(10, 6, 18, 0.85)';
+  ctx.strokeText(label, 0, 0.5);
   ctx.fillStyle = textColor;
   ctx.fillText(label, 0, 0.5);
   ctx.restore();
@@ -725,10 +728,11 @@ export function renderBrazier(
 
   ctx.restore();
 
+  const tagX = y > 640 && x < 90 ? x + 8 : x;
   drawGimmickTag(
     ctx,
-    x,
-    y + r + 8.5,
+    tagX,
+    y + r + 9,
     tableNumber === 5 ? '时停' : '附魔',
     lit ? 'buff' : 'loot',
     lit ? flameOuter : tableNumber === 5 ? '#c6a2ff' : '#ffbe55',

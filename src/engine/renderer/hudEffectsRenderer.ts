@@ -1157,14 +1157,6 @@ export class HudEffectsRenderer {
                 : '#ffbe55';
         this.spawnBurst(event.x, event.y, 12, color, 175);
         this.spawnRing(event.x, event.y, 8, 42, color, 0.32, 2.6);
-        this.spawnText(
-          Math.max(96, event.x + 48),
-          Math.max(44, event.y - 8),
-          '分流闸开 · 冲上轨破招！',
-          color,
-          1.0,
-          1.05,
-        );
         break;
       }
       case 'diverter-deflect': {
@@ -1173,8 +1165,8 @@ export class HudEffectsRenderer {
         this.spawnBurst(event.x, event.y, isFull ? 18 : 13, color, isFull ? 220 : 185);
         this.spawnRing(event.x, event.y, 8, isFull ? 54 : 42, color, 0.34, isFull ? 3.0 : 2.5);
         this.spawnText(
-          Math.max(96, event.x + 42),
-          Math.max(54, event.y + 8),
+          Math.max(108, event.x + 42),
+          Math.max(82, event.y + 18),
           '切轨破甲俯冲！',
           color,
           isFull ? 1.12 : 1.02,
@@ -1534,7 +1526,6 @@ export class HudEffectsRenderer {
       }
       case 'dungeon-chest-spawn': {
         this.spawnRing(event.x, event.y, 10, 42, '#ffbe55', 0.36, 2.6);
-        this.spawnText(event.x, event.y - 20, '封印宝箱出现!', '#ffd56b', 0.96, 0.9);
         break;
       }
       case 'dungeon-chest-hit': {
@@ -1997,7 +1988,11 @@ export class HudEffectsRenderer {
    * Renders viewport-anchored red damage flashes, non-blocking wave transition banners,
    * and offscreen attack/drain callouts in screen space (after world camera translation is restored).
    */
-  renderScreenOverlay(ctx: CanvasRenderingContext2D, sim: RoomSimulation): void {
+  renderScreenOverlay(
+    ctx: CanvasRenderingContext2D,
+    sim: RoomSimulation,
+    suppressTopCue = false,
+  ): void {
     const w = sim.layout.width;
     const h = sim.camera.viewportHeight;
 
@@ -2041,7 +2036,7 @@ export class HudEffectsRenderer {
         !sim.enemies.some((e) => e.alive && e.y >= DECK_SPLIT_Y)) ||
         (sim.camera.mode === 'continuous' &&
           sim.enemies.some((e) => e.alive && e.y + e.radius < sim.camera.cameraY + 12)));
-    const hasTopCue = showWaveBanner || hasCaptureHint || hasUpperGuide;
+    const hasTopCue = showWaveBanner || hasCaptureHint || hasUpperGuide || suppressTopCue;
     const topPlaqueY = sim.singleScreen ? 40 : hasTopCue ? 38 : 9;
 
     // Beveled arcade-gold Wizard Mode countdown capsule (zero shadowBlur / zero setLineDash)

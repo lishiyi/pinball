@@ -11,7 +11,7 @@
 - `docs/M2.5-spec.md` — Twin-deck numeric targets and balance spec.
 - `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css` — iOS 16.4+ Standalone PWA shell, safe-area layout, `React.lazy` routes/modals (`<= 15 KB` gzip each).
 - `src/engine/` — Pure 480Hz deterministic physics (`MAX_BALL_SPEED = 1300`), modular simulation (`simulation/*`, barrel `tableSimulation.ts`), pluggable mechanics (`mechanics/*`), and offscreen-cached Canvas renderer (`renderer/entities/*`, barrel `entityRenderer.ts`).
-- `src/platform/` & `src/game/` — Web Audio / lazy 4-table synth BGM (`audio.ts`, `bgmManifest.ts`, `bgmSynth.ts`, `bgmTracks.ts`), split PRNG, `PKP1.` save codec/migrations, SW delta manager, `?debug=1` probe (`window.__PINBALL_DEBUG__`).
+- `src/platform/` & `src/game/` — Web Audio / lazy 5-table synth BGM (`audio.ts`, `bgmManifest.ts`, `bgmSynth.ts`, `bgmTracks.ts`), split PRNG, `PKP1.` save codec/migrations, SW delta manager, `?debug=1` probe (`window.__PINBALL_DEBUG__`).
 - `src/data/` & `src/locales/zh-CN.ts` — Tunable data tables & Simplified Chinese UI copy.
 - `public/sw.js`, `scripts/generate-version.mjs`, `e2e/` — 3-tier delta SW (`pokopinball-` prefix), SHA-256 `version.json` + 50 KB entry cap, headless Playwright mobile/PWA E2E (`:4173`).
 - **Project skills (load on demand)**:

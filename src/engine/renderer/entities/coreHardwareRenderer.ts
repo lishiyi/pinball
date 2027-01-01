@@ -170,8 +170,8 @@ export function renderMushroomBumper(
     visual.x,
     visual.y,
     baseGlow,
-    r * (isGolden ? 2.5 : isBelfry ? 2.3 : 2.2),
-    Math.min(0.68, (isGolden ? 0.36 : isForge ? 0.24 : 0.26) + lampPulse * 0.42),
+    r * (isGolden ? 2.5 : isForge ? 2.4 : isBelfry ? 2.3 : 2.2),
+    Math.min(0.72, (isGolden ? 0.36 : isForge ? 0.36 : 0.26) + lampPulse * 0.42),
   );
   if (lampPulse > 0.08 || isGolden) {
     const ringR = r + 2 + lampPulse * 9;
@@ -201,10 +201,10 @@ export function renderMushroomBumper(
 
   // 2. Translucent backlit lower bumper skirt (segmented molten lava fissure skirt on Table 4)
   const skirtGrad = ctx.createRadialGradient(0, 0, r * 0.52, 0, 0, r + 2.0);
-  skirtGrad.addColorStop(0, hexToRgba(isForge ? '#ffd166' : baseGlow, 0.34));
+  skirtGrad.addColorStop(0, hexToRgba(isForge ? '#ffe49e' : baseGlow, isForge ? 0.52 : 0.34));
   skirtGrad.addColorStop(
     0.68,
-    hexToRgba(isForge ? '#ff7b24' : baseGlow, (isForge ? 0.7 : 0.55) + lampPulse * 0.3),
+    hexToRgba(isForge ? '#ff9632' : baseGlow, (isForge ? 0.84 : 0.55) + lampPulse * 0.25),
   );
   skirtGrad.addColorStop(1, 'rgba(18, 10, 26, 0.9)');
   ctx.beginPath();
@@ -213,13 +213,20 @@ export function renderMushroomBumper(
   ctx.fill();
 
   if (isForge) {
+    // High-contrast glowing amber collar ring so Table 4 bumpers separate cleanly from dark basalt floors
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 1.1, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba('#ffbe55', 0.82 + lampPulse * 0.18);
+    ctx.lineWidth = 1.45;
+    ctx.stroke();
+
     // Segmented dark basalt crust ribs around the skirt leaving glowing molten lava fissures between them
-    ctx.strokeStyle = 'rgba(16, 13, 16, 0.86)';
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(16, 13, 16, 0.78)';
+    ctx.lineWidth = 2.0;
     for (let i = 0; i < 6; i += 1) {
-      const a0 = (i * Math.PI) / 3 + 0.14;
+      const a0 = (i * Math.PI) / 3 + 0.18;
       ctx.beginPath();
-      ctx.arc(0, 0, r + 0.65, a0, a0 + 0.68);
+      ctx.arc(0, 0, r + 0.55, a0, a0 + 0.52);
       ctx.stroke();
     }
   }
@@ -228,13 +235,16 @@ export function renderMushroomBumper(
   const ringGrad = ctx.createLinearGradient(-r, -r, r, r);
   ringGrad.addColorStop(
     0,
-    isGolden ? '#fff4c4' : isForge ? '#8b92a0' : isBelfry ? '#cfd6e6' : theme.metalHighlight,
+    isGolden ? '#fff4c4' : isForge ? '#ffe6b0' : isBelfry ? '#cfd6e6' : theme.metalHighlight,
   );
   ringGrad.addColorStop(
     0.45,
-    isGolden ? '#e8b648' : isForge ? '#4a4e57' : isBelfry ? '#626c84' : theme.metalLight,
+    isGolden ? '#e8b648' : isForge ? '#d98f46' : isBelfry ? '#626c84' : theme.metalLight,
   );
-  ringGrad.addColorStop(1, isGolden ? '#7d520b' : isBelfry ? '#1d202e' : theme.metalDark);
+  ringGrad.addColorStop(
+    1,
+    isGolden ? '#7d520b' : isForge ? '#592e14' : isBelfry ? '#1d202e' : theme.metalDark,
+  );
   ctx.beginPath();
   ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2);
   ctx.fillStyle = ringGrad;
@@ -262,11 +272,11 @@ export function renderMushroomBumper(
     capGrad.addColorStop(0.78, '#4a298a');
     capGrad.addColorStop(1, '#22114a');
   } else if (isForge) {
-    // Deep carbon-steel furnace lid cap (heats softly at crown on impact)
-    capGrad.addColorStop(0, lampPulse > 0.25 ? '#ffb469' : '#7a808e');
-    capGrad.addColorStop(0.38, lampPulse > 0.25 ? '#6d4b3a' : '#4a4e57');
-    capGrad.addColorStop(0.8, '#282b33');
-    capGrad.addColorStop(1, '#14161b');
+    // High-contrast burnished copper-brass furnace cap with incandescent crown highlight
+    capGrad.addColorStop(0, lampPulse > 0.25 ? '#fff6d6' : '#ffe0a3');
+    capGrad.addColorStop(0.36, lampPulse > 0.25 ? '#ffa940' : '#d67e36');
+    capGrad.addColorStop(0.78, '#7a361a');
+    capGrad.addColorStop(1, '#361812');
   } else if (isBelfry) {
     // Table 5 Clockwork Bell cap: moonlit dark-silver + antique purple-gold core
     capGrad.addColorStop(0, lampPulse > 0.2 ? '#fff4d8' : '#b8c4de');
@@ -347,15 +357,15 @@ export function renderMushroomBumper(
     ctx.textBaseline = 'middle';
     ctx.fillText('✦', 0, 0.6);
   } else if (isForge) {
-    // Forged carbon-steel furnace lid: bronze retaining ring + 4 bronze rivets + molten ember core
+    // Forged copper-brass furnace lid: bright retaining ring + 4 bronze rivets + incandescent ember core
     ctx.beginPath();
-    ctx.arc(0, 0, capR * 0.72, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(217, 119, 54, 0.62)';
-    ctx.lineWidth = 1.15;
+    ctx.arc(0, 0, capR * 0.74, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 224, 152, 0.86)';
+    ctx.lineWidth = 1.25;
     ctx.stroke();
 
-    // Crossed forged vent grooves with molten furnace glow shining through on impact
-    ctx.strokeStyle = 'rgba(12, 10, 14, 0.82)';
+    // Crossed forged vent grooves with bright molten furnace glow
+    ctx.strokeStyle = 'rgba(22, 12, 10, 0.78)';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(-capR * 0.56, 0);
@@ -364,8 +374,8 @@ export function renderMushroomBumper(
     ctx.lineTo(0, capR * 0.56);
     ctx.stroke();
 
-    ctx.strokeStyle = hexToRgba('#ff8c2e', 0.32 + lampPulse * 0.64);
-    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = hexToRgba('#ffd166', 0.62 + lampPulse * 0.38);
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
     ctx.moveTo(-capR * 0.5, 0);
     ctx.lineTo(capR * 0.5, 0);
@@ -390,16 +400,16 @@ export function renderMushroomBumper(
     }
 
     // Glowing recessed molten-gold hearth center jewel
-    const coreR = Math.max(2.6, capR * 0.34);
+    const coreR = Math.max(3.0, capR * 0.42);
     const coreGrad = ctx.createRadialGradient(-0.8, -0.8, 0.3, 0, 0, coreR);
-    coreGrad.addColorStop(0, '#fff7dc');
-    coreGrad.addColorStop(0.45, lampPulse > 0.18 ? '#ffd166' : '#ff8c2e');
-    coreGrad.addColorStop(1, '#7a240e');
+    coreGrad.addColorStop(0, '#fffdf2');
+    coreGrad.addColorStop(0.45, lampPulse > 0.18 ? '#ffe89a' : '#ffbd4a');
+    coreGrad.addColorStop(1, '#a63812');
     ctx.beginPath();
     ctx.arc(0, 0, coreR, 0, Math.PI * 2);
     ctx.fillStyle = coreGrad;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(18, 12, 10, 0.75)';
+    ctx.strokeStyle = 'rgba(28, 14, 10, 0.8)';
     ctx.lineWidth = 0.85;
     ctx.stroke();
   } else if (isBelfry) {

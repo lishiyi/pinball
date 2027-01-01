@@ -511,6 +511,9 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
           case 'diverter-switch':
             audioEngine.playDiverterSwitch(event.value > 0);
             break;
+          case 'diverter-open':
+            enqueueBannerToast.current('diverter-open', '分流闸开 · 冲上轨破招！', 'normal', 2000);
+            break;
           case 'diverter-deflect':
             audioEngine.playDiverterDeflect();
             break;
@@ -540,7 +543,16 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             showToastOnce.current('curse-tile', zhCN.m25b.toastCurseTile);
             break;
           case 'dungeon-chest-spawn':
-            showToastOnce.current('dungeon-chest', zhCN.m25b.toastDungeonChest);
+            if (enableToastsRef.current && !shownToastsRef.current.has('dungeon-chest')) {
+              showToastOnce.current('dungeon-chest', zhCN.m25b.toastDungeonChest);
+            } else {
+              enqueueBannerToast.current(
+                'dungeon-chest-spawn',
+                '封印宝箱出现！撞碎 3 把锁',
+                'normal',
+                2000,
+              );
+            }
             break;
           case 'dungeon-chest-hit':
             audioEngine.playChestLockBreak(false);
@@ -1104,7 +1116,8 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
             getCreatureSpriteImage,
             backdropCacheRef.current ?? undefined,
             getTableBackdropArtImage,
-            bannerQueueRef.current.getActive() !== null,
+            (bannerQueueRef.current.getActive() !== null && !sim.world.ball.atPlungerRest) ||
+              (sim.lockedCaptureTargetId !== null && !sim.world.ball.inLaunchLane),
           );
         }
 
@@ -1826,7 +1839,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                       ? 'top-12 left-2'
                       : localHud.singleScreen
                         ? 'top-10 left-2'
-                        : 'top-2 left-12'
+                        : 'top-2 left-[68px]'
                   }`}
                 >
                   <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-[#ff99c8]/80 bg-[#1f1228]/94 px-2.5 py-0.5 text-[10px] font-extrabold text-[#ffb5d6] shadow">
@@ -1842,7 +1855,7 @@ export const PinballCanvas = forwardRef<PinballCanvasHandle, PinballCanvasProps>
                       ? 'top-12 left-2'
                       : localHud.singleScreen
                         ? 'top-10 left-2'
-                        : 'top-2 left-12'
+                        : 'top-2 left-[68px]'
                   }`}
                 >
                   <span className="max-w-full truncate rounded-full border border-[#ffbe55]/85 bg-[#23152a]/92 px-3 py-0.5 text-center text-[10px] font-extrabold text-[#fff8ec] shadow">

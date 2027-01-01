@@ -115,11 +115,11 @@ export function RewardModal({
       data-testid="reward-modal"
       className="mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col overflow-hidden"
     >
-      <div className="touch-scroll no-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-3 pt-2 pb-2">
+      <div className="touch-scroll no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto px-3 pt-1.5 pb-1.5">
         {/* Table Clear / Rest Summary Plaque */}
-        <div className="cabinet-panel-gold px-3 py-2.5 text-center">
-          <h2 className="flex items-center justify-center gap-1.5 text-[15px] font-black leading-tight text-[#ffe5a3]">
-            <GameIcon name={reward.isTableBoss ? 'crown' : 'trophy'} size={16} />
+        <div className="cabinet-panel-gold px-2.5 py-1.5 text-center">
+          <h2 className="flex items-center justify-center gap-1 text-[13.5px] font-black leading-tight text-[#ffe5a3]">
+            <GameIcon name={reward.isTableBoss ? 'crown' : 'trophy'} size={14} />
             <span>
               {reward.isTableBoss
                 ? `${tableCfg.bossName}击败！第 ${reward.tableNumber} 台通关！`
@@ -127,58 +127,58 @@ export function RewardModal({
             </span>
           </h2>
 
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-1 text-[10.5px] font-extrabold">
-            <span className="score-counter px-2 py-0.5 text-[#ffe394]">
-              <GameIcon name="starCoin" size={12} />
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-1 text-[10px] font-extrabold">
+            <span className="score-counter px-1.5 py-0.5 text-[#ffe394]">
+              <GameIcon name="starCoin" size={11} />
               <span>+{reward.coinsEarned} 星币</span>
             </span>
             {reward.chestBonusCoins > 0 && (
-              <span className="score-counter px-2 py-0.5 text-[#e8d8be]">
+              <span className="score-counter px-1.5 py-0.5 text-[#e8d8be]">
                 宝箱 +{reward.chestBonusCoins}
               </span>
             )}
             {(reward.rankBonusCoins ?? 0) > 0 && (
-              <span className="score-counter px-2 py-0.5 text-[#ffe394]">
+              <span className="score-counter px-1.5 py-0.5 text-[#ffe394]">
                 ★Lv.{reward.rankLevel ?? run.rankLevel} +{reward.rankBonusCoins}
               </span>
             )}
             {(reward.relicBonusCoins ?? 0) > 0 && (
-              <span className="score-counter px-2 py-0.5 text-[#e8d8be]">
+              <span className="score-counter px-1.5 py-0.5 text-[#e8d8be]">
                 遗物 +{reward.relicBonusCoins}
               </span>
             )}
             {(reward.supportBonusCoins ?? 0) > 0 && (
-              <span className="score-counter px-2 py-0.5 text-[#e8d8be]">
+              <span className="score-counter px-1.5 py-0.5 text-[#e8d8be]">
                 助战 +{reward.supportBonusCoins}
               </span>
             )}
             {(reward.sustainOverflowCoins ?? 0) > 0 && (
               <span
                 data-testid="reward-sustain-overflow"
-                className="score-counter border-[#ffbe55]/45 px-2 py-0.5 text-[#ffe394]"
+                className="score-counter border-[#ffbe55]/45 px-1.5 py-0.5 text-[#ffe394]"
               >
-                <GameIcon name="heart" size={11} />
+                <GameIcon name="heart" size={10} />
                 <span>回心溢出转 +{reward.sustainOverflowCoins} 星币</span>
               </span>
             )}
             {reward.hpHealed > 0 && (
-              <span className="score-counter border-[#5bd1a4]/45 px-2 py-0.5 text-[#9ff0d1]">
-                <GameIcon name="heart" size={11} />
-                <span>战后回血 +{formatHeartsText(reward.hpHealed)}</span>
+              <span className="score-counter border-[#5bd1a4]/45 px-1.5 py-0.5 text-[#9ff0d1]">
+                <GameIcon name="heart" size={10} />
+                <span>回血 +{formatHeartsText(reward.hpHealed)}</span>
               </span>
             )}
             {!reward.isTableBoss && run.tableBondStacks > 0 && (
-              <span className="score-counter border-[#ff82bc]/45 px-2 py-0.5 text-[#ffc2df]">
-                <GameIcon name="captureHeart" size={11} />
+              <span className="score-counter border-[#ff82bc]/45 px-1.5 py-0.5 text-[#ffc2df]">
+                <GameIcon name="captureHeart" size={10} />
                 <span>
-                  本台羁绊 +{run.tableBondStacks * 8}%（{run.tableBondStacks}/3）
+                  羁绊 +{run.tableBondStacks * 8}%（{run.tableBondStacks}/3）
                 </span>
               </span>
             )}
             {!reward.isTableBoss && run.carryMultiball && (
-              <span className="score-counter border-[#6ec8ff]/45 px-2 py-0.5 text-[#bfe8ff]">
-                <GameIcon name="sparkle" size={11} />
-                <span>双球将带入下一波！</span>
+              <span className="score-counter border-[#6ec8ff]/45 px-1.5 py-0.5 text-[#bfe8ff]">
+                <GameIcon name="sparkle" size={10} />
+                <span>双球带入下一波</span>
               </span>
             )}
           </div>
@@ -187,54 +187,53 @@ export function RewardModal({
             candyEntries.length > 0 ||
             reward.bossFirstClearBabyId ||
             reward.bossRepeatCandyId) && (
-            <div className="cabinet-well mt-2 px-2.5 py-2 text-left">
+            <div className="cabinet-well mt-1 flex flex-wrap items-center gap-1 px-2 py-1 text-left text-[10px]">
               {reward.bossFirstClearBabyId && (
-                <div className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-[#ffbe55]/45 bg-[#ffbe55]/15 px-2 py-1 text-[11px] font-extrabold text-[#ffe5a3]">
-                  <CreatureBadge creatureId={reward.bossFirstClearBabyId} size={24} />
+                <span className="inline-flex items-center gap-1 rounded-md border border-[#ffbe55]/45 bg-[#ffbe55]/15 px-1.5 py-0.5 font-extrabold text-[#ffe5a3]">
+                  <CreatureBadge creatureId={reward.bossFirstClearBabyId} size={16} />
                   <span>
-                    {zhCN.m2.rewardBossBabyGift}「{getCreature(reward.bossFirstClearBabyId).name}
-                    」！
+                    {zhCN.m2.rewardBossBabyGift}「{getCreature(reward.bossFirstClearBabyId).name}」
                   </span>
-                </div>
+                </span>
               )}
               {reward.bossRepeatCandyId && (
-                <div className="mb-1 flex items-center gap-1 text-[11px] font-extrabold text-[#ffd4ea]">
-                  <GameIcon name="candy" size={12} />
-                  <span>重复击败奖励：{getCreature(reward.bossRepeatCandyId).name}糖果 +3</span>
-                </div>
+                <span className="inline-flex items-center gap-1 font-extrabold text-[#ffd4ea]">
+                  <GameIcon name="candy" size={11} />
+                  <span>{getCreature(reward.bossRepeatCandyId).name}糖果 +3</span>
+                </span>
               )}
               {reward.newUnlocks.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#ff9ec8]">
-                    <GameIcon name="captureHeart" size={12} />
-                    <span>新收录萌宠：</span>
+                <>
+                  <span className="inline-flex items-center gap-0.5 font-extrabold text-[#ff9ec8]">
+                    <GameIcon name="captureHeart" size={11} />
+                    <span>新宠:</span>
                   </span>
                   {reward.newUnlocks.map((id) => (
                     <span
                       key={id}
-                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#2d1d3c] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#fff5e4]"
+                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#2d1d3c] px-1.5 py-0.5 font-extrabold text-[#fff5e4]"
                     >
-                      <CreatureBadge creatureId={id} size={16} />
+                      <CreatureBadge creatureId={id} size={14} />
                       {getCreature(id).name}
                     </span>
                   ))}
-                </div>
+                </>
               )}
               {candyEntries.length > 0 && (
-                <div className="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] font-bold text-[#e8d8be]">
-                  <span className="inline-flex items-center gap-1">
-                    <GameIcon name="candy" size={12} />
-                    <span>糖果：</span>
+                <>
+                  <span className="inline-flex items-center gap-0.5 font-bold text-[#e8d8be]">
+                    <GameIcon name="candy" size={11} />
+                    <span>糖果:</span>
                   </span>
                   {candyEntries.map(([id, count]) => (
                     <span
                       key={id}
-                      className="rounded-full border border-white/12 bg-[#2a1a38] px-1.5 py-0.5 text-[#fff5e4]"
+                      className="rounded-full border border-white/12 bg-[#2a1a38] px-1.5 py-0.5 font-bold text-[#fff5e4]"
                     >
                       {getCreature(id).name} +{count}
                     </span>
                   ))}
-                </div>
+                </>
               )}
             </div>
           )}
@@ -242,16 +241,16 @@ export function RewardModal({
 
         {/* Squad Lineup & Quick Leader Swap */}
         {showRestChoices && run.squad.length > 0 && (
-          <section data-testid="rest-squad-section" className="cabinet-panel px-2.5 py-2">
+          <section data-testid="rest-squad-section" className="cabinet-panel px-2 py-1.5">
             <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
-              <h3 className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#ffe5a3]">
-                <GameIcon name="paw" size={13} />
+              <h3 className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#ffe5a3]">
+                <GameIcon name="paw" size={12} />
                 <span>出战阵容（1队长必杀 · 2助战被动）</span>
               </h3>
               {squadSynergy && (
                 <span
                   data-testid="rest-squad-synergy"
-                  className="inline-flex items-center gap-1 rounded-full border border-[#ffbe55]/40 bg-[#ffbe55]/15 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#ffe394]"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#ffbe55]/40 bg-[#ffbe55]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#ffe394]"
                 >
                   <GameIcon name={resolveGameIconName(squadSynergy.icon)} size={10} />
                   <span>
@@ -261,7 +260,7 @@ export function RewardModal({
               )}
             </div>
             <div
-              className={`mt-1.5 grid gap-1.5 ${
+              className={`mt-1 grid gap-1 ${
                 run.squad.length <= 1
                   ? 'grid-cols-1'
                   : run.squad.length === 2
@@ -277,42 +276,48 @@ export function RewardModal({
                   <div
                     key={id}
                     data-testid={`rest-squad-slot-${idx}`}
-                    className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl border px-1 py-1.5 text-center ${
+                    className={`flex min-w-0 flex-col gap-0.5 rounded-lg border px-1.5 py-1 ${
                       isLeader
                         ? 'border-[#ffbe55]/80 bg-[#3d284f] text-[#fff5e4]'
                         : 'border-white/12 bg-[#1a1024] text-[#e8d8be]'
                     }`}
                   >
-                    <span
-                      className={`inline-flex max-w-full items-center gap-0.5 truncate rounded-full px-1.5 py-[2px] text-[9px] font-extrabold leading-none ${
-                        isLeader ? 'bg-[#ffbe55] text-[#221206]' : 'bg-white/10 text-[#e8d8be]/85'
-                      }`}
-                    >
-                      <GameIcon name={isLeader ? 'crown' : 'sparkle'} size={9} />
-                      <span>{isLeader ? '1号 队长' : `${idx + 1}号 助战`}</span>
-                    </span>
-                    <CreatureBadge creatureId={id} size={24} />
-                    <span className="w-full truncate text-[10.5px] font-extrabold leading-tight">
-                      {creature.name}
-                    </span>
-                    <span className="w-full truncate text-[9.5px] font-bold leading-tight opacity-80">
-                      {isLeader ? `必杀 Lv.${lv}` : `${creature.passive.shortLabel} Lv.${lv}`}
-                    </span>
-                    {run.squad.length > 1 && !isLeader && onSwapLeader && (
-                      <button
-                        type="button"
-                        data-testid={`rest-set-leader-${idx}`}
-                        onClick={() => {
-                          void audioEngine.unlock();
-                          audioEngine.playFlipperClick();
-                          onSwapLeader(idx);
-                        }}
-                        className="mt-0.5 inline-flex items-center gap-0.5 rounded-full border border-[#ffbe55]/55 bg-[#ffbe55]/20 px-2 py-[2px] text-[9.5px] font-extrabold text-[#ffe394] active:scale-95"
+                    <div className="flex items-center justify-between gap-0.5">
+                      <span
+                        className={`inline-flex max-w-full items-center gap-0.5 truncate rounded-full px-1 py-[1px] text-[8.5px] font-extrabold leading-none ${
+                          isLeader ? 'bg-[#ffbe55] text-[#221206]' : 'bg-white/10 text-[#e8d8be]/85'
+                        }`}
                       >
-                        <GameIcon name="crown" size={9} />
-                        <span>换队长</span>
-                      </button>
-                    )}
+                        <GameIcon name={isLeader ? 'crown' : 'sparkle'} size={8} />
+                        <span>{isLeader ? '队长' : `${idx + 1}号`}</span>
+                      </span>
+                      {run.squad.length > 1 && !isLeader && onSwapLeader && (
+                        <button
+                          type="button"
+                          data-testid={`rest-set-leader-${idx}`}
+                          onClick={() => {
+                            void audioEngine.unlock();
+                            audioEngine.playFlipperClick();
+                            onSwapLeader(idx);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#ffbe55]/55 bg-[#ffbe55]/20 px-1.5 py-[1px] text-[8.5px] font-extrabold leading-none text-[#ffe394] active:scale-95"
+                        >
+                          <GameIcon name="crown" size={8} />
+                          <span>换队长</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1">
+                      <CreatureBadge creatureId={id} size={20} />
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="truncate text-[10px] font-extrabold leading-tight">
+                          {creature.name}
+                        </div>
+                        <div className="truncate text-[9px] font-bold leading-tight opacity-80">
+                          {isLeader ? `必杀 Lv.${lv}` : `${creature.passive.shortLabel} Lv.${lv}`}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
@@ -333,10 +338,10 @@ export function RewardModal({
 
         {/* Part 2: Camp Supply 3-Choice */}
         {showRestChoices && (
-          <section className="flex flex-col gap-1.5 pb-0.5">
+          <section className="flex flex-col gap-1 pb-0.5">
             <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
-              <h3 className="inline-flex items-center gap-1 text-[11.5px] font-extrabold text-[#7fe6bf]">
-                <GameIcon name="campfire" size={14} />
+              <h3 className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#7fe6bf]">
+                <GameIcon name="campfire" size={13} />
                 <span>② {reward.isTableBoss ? '跨台营地整备三选一' : '营地补给三选一'}</span>
               </h3>
               <HeartBar hp={run.hp} maxHp={run.maxHp} compact />
@@ -350,7 +355,7 @@ export function RewardModal({
                 onClick={() => {
                   if (!isFullHp) setCampKind('heal');
                 }}
-                className={`min-w-0 rounded-xl border-2 px-1.5 py-2 text-center transition-all ${
+                className={`min-w-0 rounded-xl border-2 px-1 py-1.5 text-center transition-all ${
                   isFullHp
                     ? 'cursor-not-allowed border-white/10 bg-[#21152c]/55 text-[#e8d8be]/40 opacity-65'
                     : campKind === 'heal'
@@ -359,12 +364,12 @@ export function RewardModal({
                 }`}
               >
                 <div className="flex justify-center">
-                  <GameIcon name="marshmallow" size={24} />
+                  <GameIcon name="marshmallow" size={20} />
                 </div>
-                <div className="mt-1 truncate text-[10.5px] font-extrabold leading-tight">
+                <div className="mt-0.5 truncate text-[10px] font-extrabold leading-tight">
                   烤棉花糖 {healPctLabel}%
                 </div>
-                <div className="text-[9.5px] font-bold leading-tight opacity-85">
+                <div className="text-[9px] font-bold leading-tight opacity-85">
                   {isFullHp ? '已满血' : `+${formatHeartsText(healPreview)}`}
                 </div>
               </button>
@@ -373,19 +378,19 @@ export function RewardModal({
                 type="button"
                 data-testid="rest-camp-egg"
                 onClick={() => setCampKind('egg')}
-                className={`min-w-0 rounded-xl border-2 px-1.5 py-2 text-center transition-all ${
+                className={`min-w-0 rounded-xl border-2 px-1 py-1.5 text-center transition-all ${
                   campKind === 'egg'
                     ? 'arcade-btn arcade-btn-brass ring-2 ring-[#fff5d6]'
                     : 'arcade-btn arcade-btn-plum'
                 }`}
               >
                 <div className="flex justify-center">
-                  <GameIcon name="egg" size={24} />
+                  <GameIcon name="egg" size={20} />
                 </div>
-                <div className="mt-1 truncate text-[10.5px] font-extrabold leading-tight">
+                <div className="mt-0.5 truncate text-[10px] font-extrabold leading-tight">
                   营地孵蛋
                 </div>
-                <div className="text-[9.5px] font-bold leading-tight opacity-85">新宠/糖果+4</div>
+                <div className="text-[9px] font-bold leading-tight opacity-85">新宠/糖果+4</div>
               </button>
 
               <button
@@ -393,7 +398,7 @@ export function RewardModal({
                 data-testid="rest-camp-skill"
                 disabled={allSkillsMaxed}
                 onClick={() => setCampKind('upgrade_skill')}
-                className={`min-w-0 rounded-xl border-2 px-1.5 py-2 text-center transition-all ${
+                className={`min-w-0 rounded-xl border-2 px-1 py-1.5 text-center transition-all ${
                   allSkillsMaxed
                     ? 'cursor-not-allowed border-white/10 bg-[#21152c]/55 text-[#e8d8be]/40'
                     : campKind === 'upgrade_skill'
@@ -402,12 +407,12 @@ export function RewardModal({
                 }`}
               >
                 <div className="flex justify-center">
-                  <GameIcon name="bolt" size={24} />
+                  <GameIcon name="bolt" size={20} />
                 </div>
-                <div className="mt-1 truncate text-[10.5px] font-extrabold leading-tight">
+                <div className="mt-0.5 truncate text-[10px] font-extrabold leading-tight">
                   强化技能 +1
                 </div>
-                <div className="text-[9.5px] font-bold leading-tight opacity-85">
+                <div className="text-[9px] font-bold leading-tight opacity-85">
                   {allSkillsMaxed ? '全队已满级' : '必杀/被动成长'}
                 </div>
               </button>
@@ -542,12 +547,12 @@ export function RewardModal({
       </div>
 
       {/* Pinned Solid Brass Primary Action Footer */}
-      <div className="relative z-10 shrink-0 border-t border-[#d4a85c]/22 bg-[#1c1226] px-3 pt-2 pb-2.5">
+      <div className="relative z-10 shrink-0 border-t border-[#d4a85c]/22 bg-[#1c1226] px-3 pt-1.5 pb-2">
         <button
           type="button"
           data-testid="reward-continue-btn"
           onClick={handleConfirm}
-          className="arcade-btn arcade-btn-emerald inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 py-2 text-[13px] font-black tracking-wide"
+          className="arcade-btn arcade-btn-emerald inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 py-1.5 text-[12.5px] font-black tracking-wide"
         >
           <GameIcon name={reward.isTableBoss && !nextTableCfg ? 'trophy' : 'play'} size={15} />
           <span>

@@ -1122,7 +1122,7 @@ export function renderPinballFrame(
     renderBelfryCutsceneOverlay(ctx, sim, cutsceneBossSprite, glowCache);
     renderBelfryTopBossBar(ctx, sim, glowCache);
   }
-  effects.renderScreenOverlay(ctx, sim);
+  effects.renderScreenOverlay(ctx, sim, suppressTopCue);
 
   ctx.restore();
 }

@@ -846,16 +846,27 @@ function drawTwinDeckBridgeAndEaves(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Engraved deck divider caption above the inlay with restrained low-noise contrast
-  ctx.font = 'bold 9.5px sans-serif';
+  // High-legibility deck divider caption above the inlay
+  const captionW = 196;
+  const captionH = 16;
+  const captionY = y - 13;
+  ctx.beginPath();
+  ctx.roundRect(cx - captionW * 0.5, captionY - captionH * 0.5, captionW, captionH, 8);
+  ctx.fillStyle = 'rgba(16, 10, 24, 0.78)';
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = hexToRgba(theme.metalLight, 0.52);
+  ctx.stroke();
+
+  ctx.font = '800 10.5px sans-serif';
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
+  ctx.textBaseline = 'middle';
   ctx.lineWidth = 2.4;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(18, 10, 26, 0.42)';
-  ctx.strokeText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
-  ctx.fillStyle = 'rgba(255, 248, 236, 0.44)';
-  ctx.fillText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, y - 7);
+  ctx.strokeStyle = 'rgba(14, 8, 22, 0.9)';
+  ctx.strokeText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, captionY + 0.5);
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.94)';
+  ctx.fillText('▲ 上层秘境 · 漏球安全跌回下层 ▼', cx, captionY + 0.5);
 
   ctx.restore();
 }
@@ -1385,7 +1396,7 @@ function drawFourLayerStaticWalls(
     ctx.fillStyle = '#251a2e';
     ctx.fill();
 
-    // Metallic dome cap (antique bronze on Table 4)
+    // Metallic dome cap (antique bronze with bright brass highlight rim on Table 4)
     drawMetalRivet(
       ctx,
       cap.x,
@@ -1396,6 +1407,13 @@ function drawFourLayerStaticWalls(
       rivet.highlight,
       r >= 5.5,
     );
+    if (layout.tableNumber === 4) {
+      ctx.beginPath();
+      ctx.arc(cap.x, cap.y, r + 0.3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 214, 130, 0.72)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
   }
 
   ctx.restore();

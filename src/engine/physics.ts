@@ -2778,11 +2778,39 @@ export function stepPhysics(
       eventBus?.push('bubble-saved', ball.x, ball.y, 1);
     }
 
+    // Upper fast-drop pivot slide-off: when upper flippers droop downward during fast-drop,
+    // prevent balls from wedging in the V-pocket between the upper inlane wall and pivot cap.
+    if (world.upperFastDropActive && !ball.inLaunchLane) {
+      for (let f = 0; f < world.allFlippers.length; f += 1) {
+        const fl = world.allFlippers[f]!;
+        if (fl.deck !== 'upper') continue;
+        const dx = ball.x - fl.pivot.x;
+        const dy = ball.y - fl.pivot.y;
+        const pocketRadius = fl.radius + ball.radius + 14;
+        if (dy <= 8 && dx * dx + dy * dy <= pocketRadius * pocketRadius) {
+          const curSpeed = Math.hypot(ball.vx, ball.vy);
+          if (curSpeed < 120) {
+            const inwardDir = fl.side === 'left' ? 1 : -1;
+            if (ball.vx * inwardDir < 95) {
+              ball.vx += inwardDir * 680 * dt;
+            }
+            if (curSpeed < 45) {
+              ball.vx = inwardDir * Math.max(Math.abs(ball.vx), 95);
+              ball.vy = Math.min(ball.vy, -24);
+            }
+            clampBallSpeed(ball);
+          }
+        }
+      }
+    }
+
     // Flipper-zone exemption (100% exempt from breeze nudge during sliding or cradling)
     let isActivelyCradling = false;
     let inFlipperZone = false;
     for (let f = 0; f < world.allFlippers.length; f += 1) {
       const fl = world.allFlippers[f]!;
+      // Drooped upper flippers ignore player input during fast-drop and must never suppress anti-stuck rescue
+      if (world.upperFastDropActive && fl.deck === 'upper') continue;
       const restTipY = fl.pivot.y + Math.sin(fl.restAngle) * fl.length;
       const activeTipY = fl.pivot.y + Math.sin(fl.activeAngle) * fl.length;
       const minX = fl.side === 'left' ? fl.pivot.x - 28 : fl.pivot.x - fl.length - 20;

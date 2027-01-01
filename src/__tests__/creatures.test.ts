@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getExpeditionTable, HP_PER_HALF_HEART, pickTableWildCapture } from '../data/biomes';
 import {
   COLLECTIBLE_CREATURE_IDS,
+  COMBO_BOLT_MAX_MULT,
+  COMBO_BOLT_MIN_MULT,
   CREATURES,
   type CreaturePassiveKind,
   type CreatureSkillKind,
@@ -119,8 +121,12 @@ describe('Pokedex creature skills & support passives (src/data/creatures.ts)', (
         ]);
         for (let lv = 1; lv <= MAX_SKILL_LEVEL; lv += 1) {
           const mult = getPassiveEffectiveValue(c.passive, lv);
-          expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeGreaterThanOrEqual(0.55);
-          expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeLessThanOrEqual(0.7501);
+          expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeGreaterThanOrEqual(
+            COMBO_BOLT_MIN_MULT,
+          );
+          expect(mult, `${c.id} Lv.${lv} combo_bolt mult=${mult}`).toBeLessThanOrEqual(
+            COMBO_BOLT_MAX_MULT + 0.0001,
+          );
         }
       } else if (c.passive.kind === 'heart_sustain') {
         const heals = [1, 2, 3, 4].map((lv) => getPassiveEffectiveValue(c.passive, lv));

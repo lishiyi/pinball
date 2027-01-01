@@ -5,7 +5,7 @@ import {
   WAVE_CLEAR_HEAL_HP,
   WAVE_TRANSITION_DURATION,
 } from '../data/biomes';
-import { FREEZE_CONTROL_DURATIONS } from '../data/creatures';
+import { FREEZE_CONTROL_DURATIONS, getCreature, getPassiveEffectiveValue } from '../data/creatures';
 import {
   createTableSimulation,
   stepRoomFrame,
@@ -204,7 +204,10 @@ describe('TableSimulation: damage attribution, 3 ultimate archetypes, and 4 supp
     const bolt = sim.supportPassives[0]!;
     expect(bolt.kind).toBe('combo_bolt');
     expect(bolt.triggerEvery).toBe(12);
-    expect(bolt.effectiveValue).toBeCloseTo(0.55, 5);
+    expect(bolt.effectiveValue).toBeCloseTo(
+      getPassiveEffectiveValue(getCreature('ember_fox').passive, 1),
+      5,
+    );
 
     const boss = sim.enemies.find((e) => e.isBoss)!;
     boss.hp = 5000;
