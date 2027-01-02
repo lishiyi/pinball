@@ -28,7 +28,7 @@ export interface UpperBallistaState {
 }
 
 export const BALLISTA_LOAD_SECONDS = 0.15;
-export const BALLISTA_MAX_AIM_SECONDS = 1.8;
+export const BALLISTA_MAX_AIM_SECONDS = 3.6;
 export const BALLISTA_INPUT_GRACE_SECONDS = 0.18;
 export const BALLISTA_BALL_COOLDOWN_SECONDS = 0.65;
 export const BALLISTA_GLOBAL_COOLDOWN_SECONDS = 10.0;

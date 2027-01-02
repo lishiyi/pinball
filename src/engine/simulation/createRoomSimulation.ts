@@ -452,7 +452,7 @@ export function createRoomSimulation(
 
   const singleScreen = Boolean(layout.singleScreen);
   if (isSecretFinal && world.upperBallistaState) {
-    // Table 5 Execution Ballista stays active across all 3 phases (1.8s timeout & 10s cooldown)
+    // Table 5 Execution Ballista stays active across all 3 phases (3.6s timeout & 10s cooldown)
     world.upperBallistaState.sleeping = false;
   }
 

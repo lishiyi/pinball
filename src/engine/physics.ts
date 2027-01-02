@@ -3110,7 +3110,7 @@ export function stepPhysics(
     }
   }
 
-  // Advance Upper Sweeping Ballista state machine (sweep, manual flipper launch, 1.8s auto fallback, 10s global CD)
+  // Advance Upper Sweeping Ballista state machine (sweep, manual flipper launch, 3.6s auto fallback, 10s global CD)
   if (upperBallista && upperBallistaState) {
     if (upperBallistaState.recoilAnim > 0) {
       upperBallistaState.recoilAnim = Math.max(0, upperBallistaState.recoilAnim - dt * 4.8);

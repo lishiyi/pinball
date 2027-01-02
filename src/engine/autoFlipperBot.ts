@@ -350,7 +350,7 @@ export function computeAutoFlipperInput(
     }
   }
 
-  // Sweeping Ballista aiming (adapted to 1.8s max aim timeout):
+  // Sweeping Ballista aiming (adapted to BALLISTA_MAX_AIM_SECONDS timeout):
   // - Single-screen Table 5 targets any alive enemy (Boss heart priority); twin-deck targets upper deck
   // - Near timeout (>= BALLISTA_MAX_AIM_SECONDS - 0.35), widen tolerance so bot releases cleanly without stalling
   const ballista = layout.upperBallista;

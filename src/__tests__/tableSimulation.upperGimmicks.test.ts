@@ -119,8 +119,9 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     }
   });
 
-  it('auto-fires Upper Ballista within <= 2.0s max aim timeout, ignores balls during 10s global cooldown, and sleeps when upper deck has no alive enemies', () => {
-    expect(BALLISTA_MAX_AIM_SECONDS).toBeLessThanOrEqual(2.0);
+  it('auto-fires Upper Ballista at BALLISTA_MAX_AIM_SECONDS (3.0s–4.0s window), ignores balls during 10s global cooldown, and sleeps when upper deck has no alive enemies', () => {
+    expect(BALLISTA_MAX_AIM_SECONDS).toBeGreaterThanOrEqual(3.0);
+    expect(BALLISTA_MAX_AIM_SECONDS).toBeLessThanOrEqual(4.0);
 
     const sim = createRoomSimulation(640, 9102, { mode: 'dungeon', tableNumber: 2, stage: 1 });
     const def = sim.layout.upperBallista!;
@@ -138,6 +139,7 @@ describe('Upper Sweeping Ballista & Kickout Saucer (Tables 1-4)', () => {
     for (let f = 0; f < totalFrames; f += 1) {
       stepRoomFrame(sim, 1 / 60, IDLE_INPUT);
       sim.eventBus.flush();
+      if (autoFired) break;
     }
 
     expect(st.capturedBallId).toBeNull();
