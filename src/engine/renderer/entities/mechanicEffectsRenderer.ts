@@ -709,8 +709,32 @@ export function renderArcProjectile(
       ctx.strokeStyle = coreColor;
       ctx.lineWidth = 1.1;
       ctx.stroke();
+    } else if (proj.style === 'curse-counter') {
+      // Sculpted counter-strike spearhead with golden-magenta seal core
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(9.2, 0);
+      ctx.lineTo(1.2, -4.6);
+      ctx.lineTo(-5.8, 0);
+      ctx.lineTo(1.2, 4.6);
+      ctx.closePath();
+      ctx.fillStyle = mainColor;
+      ctx.fill();
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Inner magenta counter-rune diamond
+      ctx.beginPath();
+      ctx.moveTo(4.6, 0);
+      ctx.lineTo(0.8, -2.0);
+      ctx.lineTo(-2.6, 0);
+      ctx.lineTo(0.8, 2.0);
+      ctx.closePath();
+      ctx.fillStyle = '#ff5ea8';
+      ctx.fill();
     } else {
-      // Glowing emerald spore orb / golden curse-counter orb
+      // Glowing emerald spore orb / themed orb
       ctx.beginPath();
       ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
       ctx.fillStyle = mainColor;

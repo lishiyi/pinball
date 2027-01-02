@@ -821,7 +821,7 @@ export function renderPinballFrame(
 
   // 3b. Dynamic dungeon Curse Tiles, Sealed Chest, Pickup Motes & Echo Bumpers
   for (let i = 0; i < sim.curseTiles.length; i += 1) {
-    renderCurseTile(ctx, sim.curseTiles[i]!, sim.elapsedSeconds, glowCache);
+    renderCurseTile(ctx, sim.curseTiles[i]!, sim.elapsedSeconds, glowCache, sim.tableNumber);
   }
   if (sim.dungeonChest) {
     renderDungeonChest(

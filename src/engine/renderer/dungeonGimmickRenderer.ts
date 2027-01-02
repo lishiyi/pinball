@@ -79,25 +79,26 @@ export function drawGimmickTag(
   tone: GimmickTagTone,
   accentColor?: string,
 ): void {
-  let estWidth = 10;
+  const isTrap = tone === 'trap' || tone === 'trap-urgent';
+  let estWidth = isTrap ? 26 : 10;
   for (let i = 0; i < label.length; i += 1) {
     estWidth += label.charCodeAt(i) > 255 ? 10.2 : 6.4;
   }
-  const pillW = Math.max(30, Math.ceil(estWidth));
-  const pillH = 14.5;
+  const pillW = Math.max(isTrap ? 44 : 30, Math.ceil(estWidth));
+  const pillH = isTrap ? 15.5 : 14.5;
 
   let bg = 'rgba(14, 9, 24, 0.92)';
   let border = accentColor ?? '#5bd1a4';
   let textColor = '#f8fffb';
 
   if (tone === 'trap-urgent') {
-    bg = 'rgba(92, 12, 32, 0.95)';
-    border = '#ff5c7c';
-    textColor = '#ffebf0';
+    bg = 'rgba(98, 12, 34, 0.96)';
+    border = '#ff5478';
+    textColor = '#fff0f4';
   } else if (tone === 'trap') {
-    bg = 'rgba(58, 14, 72, 0.94)';
-    border = '#ff6ea8';
-    textColor = '#ffe6f3';
+    bg = 'rgba(54, 12, 68, 0.95)';
+    border = '#f062b0';
+    textColor = '#ffebf6';
   } else if (tone === 'loot') {
     bg = 'rgba(38, 20, 12, 0.94)';
     border = accentColor ?? '#ffbe55';
@@ -110,22 +111,63 @@ export function drawGimmickTag(
 
   ctx.save();
   ctx.translate(x, y);
+
+  if (isTrap) {
+    // Contact shadow for lifted micro-badge feel
+    ctx.beginPath();
+    ctx.roundRect(-pillW * 0.5, -pillH * 0.5 + 1.4, pillW, pillH, 5.5);
+    ctx.fillStyle = 'rgba(4, 2, 8, 0.72)';
+    ctx.fill();
+  }
+
   ctx.beginPath();
   ctx.roundRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH, 5.5);
   ctx.fillStyle = bg;
   ctx.fill();
-  ctx.lineWidth = tone === 'trap-urgent' || tone === 'trap' ? 1.3 : 1.05;
+
+  if (isTrap) {
+    // Subtle top specular bevel inside badge
+    ctx.beginPath();
+    ctx.roundRect(-pillW * 0.5 + 2, -pillH * 0.5 + 1.2, pillW - 4, pillH * 0.36, 3.5);
+    ctx.fillStyle =
+      tone === 'trap-urgent' ? 'rgba(255, 168, 188, 0.16)' : 'rgba(248, 184, 255, 0.12)';
+    ctx.fill();
+  }
+
+  ctx.lineWidth = isTrap ? 1.35 : 1.05;
   ctx.strokeStyle = border;
   ctx.stroke();
 
+  if (isTrap) {
+    // Crisp diamond warning emblem on the left side of the badge
+    const iconX = -pillW * 0.5 + 8.5;
+    ctx.beginPath();
+    ctx.moveTo(iconX, -4.0);
+    ctx.lineTo(iconX + 3.8, 0);
+    ctx.lineTo(iconX, 4.0);
+    ctx.lineTo(iconX - 3.8, 0);
+    ctx.closePath();
+    ctx.fillStyle = tone === 'trap-urgent' ? '#ffd166' : '#ff7ab8';
+    ctx.fill();
+    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = 'rgba(20, 4, 14, 0.85)';
+    ctx.stroke();
+
+    // Inner exclamation vertical bar
+    ctx.fillStyle = '#240412';
+    ctx.fillRect(iconX - 0.65, -2.0, 1.3, 2.35);
+    ctx.fillRect(iconX - 0.65, 1.05, 1.3, 1.05);
+  }
+
+  const textOffsetX = isTrap ? 5.8 : 0;
   ctx.font = '800 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = 'rgba(10, 6, 18, 0.85)';
-  ctx.strokeText(label, 0, 0.5);
+  ctx.strokeText(label, textOffsetX, 0.5);
   ctx.fillStyle = textColor;
-  ctx.fillText(label, 0, 0.5);
+  ctx.fillText(label, textOffsetX, 0.5);
   ctx.restore();
 }
 
@@ -366,10 +408,577 @@ export function renderPressurePlate(
   drawGimmickTag(ctx, x, y + r + 8.5, '压板', lit ? 'buff' : 'muted', readyColor);
 }
 
+function drawCurseSocketFrame(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  tableNumber: TableNumber,
+  urgent: boolean,
+  pulse: number,
+): void {
+  const rivet = getTableRivetColors(getTableArtTheme(tableNumber));
+  const rimOuter = r + 2.5;
+  const rimInner = r - 2.2;
+
+  if (tableNumber === 2) {
+    // T2: Cold-silver hexagonal machined mining socket + 6 corner rivets
+    const hexGrad = ctx.createLinearGradient(-rimOuter, -rimOuter, rimOuter, rimOuter);
+    hexGrad.addColorStop(0, urgent ? '#f3b7c8' : '#d2e2f2');
+    hexGrad.addColorStop(0.45, urgent ? '#7a455a' : '#6b7f9c');
+    hexGrad.addColorStop(1, '#232c3d');
+    traceRegularPolygon(ctx, 6, rimOuter + 1.1, Math.PI / 6);
+    ctx.fillStyle = hexGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = urgent ? '#ff5478' : 'rgba(218, 236, 255, 0.72)';
+    ctx.stroke();
+
+    // Inner bevel chamfer
+    traceRegularPolygon(ctx, 6, rimInner + 0.8, Math.PI / 6);
+    ctx.strokeStyle = 'rgba(10, 14, 24, 0.78)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3 + Math.PI / 6;
+      const rx = Math.cos(a) * (r + 0.3);
+      const ry = Math.sin(a) * (r + 0.3);
+      drawMetalRivet(ctx, rx, ry, 1.45, rivet.light, rivet.dark);
+    }
+  } else if (tableNumber === 3) {
+    // T3: Antique bronze-gold astrolabe ring + 4 cardinal compass prongs + 12 zodiac ticks
+    const bronzeGrad = ctx.createLinearGradient(-rimOuter, -rimOuter, rimOuter, rimOuter);
+    bronzeGrad.addColorStop(0, urgent ? '#f7b49e' : '#e6ca8a');
+    bronzeGrad.addColorStop(0.48, urgent ? '#8f3f48' : '#7a5d34');
+    bronzeGrad.addColorStop(1, '#2a1d10');
+    ctx.beginPath();
+    ctx.arc(0, 0, rimOuter, 0, Math.PI * 2);
+    ctx.fillStyle = bronzeGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = urgent ? '#ff5478' : 'rgba(246, 222, 166, 0.72)';
+    ctx.stroke();
+
+    // 4 cardinal astrolabe compass prongs
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i * Math.PI) / 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(rimOuter - 1.5, -2.2);
+      ctx.lineTo(rimOuter + 2.8, 0);
+      ctx.lineTo(rimOuter - 1.5, 2.2);
+      ctx.closePath();
+      ctx.fillStyle = urgent ? '#ff758f' : '#e8cb88';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(24, 14, 8, 0.8)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 12 engraved bezel zodiac ticks
+    ctx.strokeStyle = urgent ? 'rgba(255, 198, 210, 0.75)' : 'rgba(255, 232, 178, 0.55)';
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i * Math.PI) / 6;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      ctx.beginPath();
+      ctx.moveTo(c * (rimInner + 0.5), s * (rimInner + 0.5));
+      ctx.lineTo(c * (rimOuter - 0.8), s * (rimOuter - 0.8));
+      ctx.stroke();
+    }
+  } else if (tableNumber === 4) {
+    // T4: Heavy octagonal forged-iron bezel + 8 steel rivets
+    const ironGrad = ctx.createLinearGradient(-rimOuter, -rimOuter, rimOuter, rimOuter);
+    ironGrad.addColorStop(0, urgent ? '#b86875' : '#8a93a3');
+    ironGrad.addColorStop(0.5, urgent ? '#542a32' : '#404754');
+    ironGrad.addColorStop(1, '#191d24');
+    traceRegularPolygon(ctx, 8, rimOuter + 1.0, Math.PI / 8);
+    ctx.fillStyle = ironGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = urgent ? '#ff4d6d' : 'rgba(220, 204, 184, 0.58)';
+    ctx.stroke();
+
+    // Inner bevel ridge
+    traceRegularPolygon(ctx, 8, rimInner + 0.6, Math.PI / 8);
+    ctx.strokeStyle = 'rgba(12, 8, 10, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8;
+      drawMetalRivet(
+        ctx,
+        Math.cos(a) * (r + 0.35),
+        Math.sin(a) * (r + 0.35),
+        1.35,
+        rivet.light,
+        rivet.dark,
+      );
+    }
+  } else if (tableNumber === 5) {
+    // T5: Gothic brass 12-tooth chamfered clockwork gear rim + 4 clamp rivets
+    const gearTeeth = 12;
+    const gearGrad = ctx.createLinearGradient(-rimOuter, -rimOuter, rimOuter, rimOuter);
+    gearGrad.addColorStop(0, urgent ? '#f2a49c' : '#dbb874');
+    gearGrad.addColorStop(0.48, urgent ? '#7d343e' : '#6c5028');
+    gearGrad.addColorStop(1, '#241a0d');
+    ctx.beginPath();
+    for (let i = 0; i < gearTeeth; i += 1) {
+      const baseA = (i * Math.PI * 2) / gearTeeth;
+      const step = (Math.PI * 2) / gearTeeth;
+      const a0 = baseA;
+      const a1 = baseA + step * 0.16;
+      const a2 = baseA + step * 0.44;
+      const a3 = baseA + step * 0.6;
+      const rLow = rimOuter - 0.8;
+      const rHigh = rimOuter + 2.3;
+      const p0x = Math.cos(a0) * rLow;
+      const p0y = Math.sin(a0) * rLow;
+      if (i === 0) ctx.moveTo(p0x, p0y);
+      else ctx.lineTo(p0x, p0y);
+      ctx.lineTo(Math.cos(a1) * rHigh, Math.sin(a1) * rHigh);
+      ctx.lineTo(Math.cos(a2) * rHigh, Math.sin(a2) * rHigh);
+      ctx.lineTo(Math.cos(a3) * rLow, Math.sin(a3) * rLow);
+    }
+    ctx.closePath();
+    ctx.fillStyle = gearGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.05;
+    ctx.strokeStyle = urgent ? '#ff4d6d' : 'rgba(242, 214, 152, 0.72)';
+    ctx.stroke();
+
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      drawMetalRivet(
+        ctx,
+        Math.cos(a) * (r + 0.1),
+        Math.sin(a) * (r + 0.1),
+        1.5,
+        rivet.light,
+        rivet.dark,
+      );
+    }
+  } else {
+    // T1: Mossy dark-bark stone circular socket + 4 lichen patches + 4 crimson thorn studs
+    const barkGrad = ctx.createLinearGradient(-rimOuter, -rimOuter, rimOuter, rimOuter);
+    barkGrad.addColorStop(0, urgent ? '#96475a' : '#634f44');
+    barkGrad.addColorStop(0.5, urgent ? '#4a212e' : '#332620');
+    barkGrad.addColorStop(1, '#18110e');
+    ctx.beginPath();
+    ctx.arc(0, 0, rimOuter, 0, Math.PI * 2);
+    ctx.fillStyle = barkGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = urgent ? '#ff5478' : 'rgba(196, 152, 218, 0.56)';
+    ctx.stroke();
+
+    // Organic dark moss/lichen accents along bezel
+    for (let i = 0; i < 4; i += 1) {
+      const a = i * (Math.PI / 2) + 0.42;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.ellipse(r + 0.3, 0, 2.2, 4.4, 0, 0, Math.PI * 2);
+      ctx.fillStyle = urgent ? 'rgba(154, 34, 68, 0.72)' : 'rgba(62, 118, 84, 0.68)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 4 crimson-tipped thorn studs
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i * Math.PI) / 2 - Math.PI / 4;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(r - 1.2, -1.9);
+      ctx.lineTo(rimOuter + 2.3, 0);
+      ctx.lineTo(r - 1.2, 1.9);
+      ctx.closePath();
+      ctx.fillStyle = urgent ? '#ff5c7c' : '#d966c8';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(22, 8, 28, 0.85)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Unified recessed socket inner bevel highlight (top-left light source)
+  ctx.beginPath();
+  ctx.arc(0, 0, rimInner + 0.6, Math.PI * 0.82, Math.PI * 1.68);
+  ctx.strokeStyle = urgent
+    ? hexToRgba('#ff8da3', 0.45 + pulse * 0.35)
+    : 'rgba(255, 240, 255, 0.24)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+}
+
+function drawCurseLivingCore(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  tableNumber: TableNumber,
+  urgent: boolean,
+  pulse: number,
+  elapsedSeconds: number,
+  runeColor: string,
+  highlightCol: string,
+): void {
+  const innerR = r - 2.3;
+  const rot = elapsedSeconds * (urgent ? 2.1 : 0.78);
+  const coreScale = urgent ? 1.04 + pulse * 0.14 : 0.96 + pulse * 0.06;
+
+  // Deep recessed cavity basin (table-tinted obsidian well)
+  const basinGrad = ctx.createRadialGradient(-innerR * 0.22, -innerR * 0.22, 1.5, 0, 0, innerR);
+  if (tableNumber === 2) {
+    basinGrad.addColorStop(0, urgent ? 'rgba(128, 18, 52, 0.94)' : 'rgba(66, 22, 108, 0.92)');
+    basinGrad.addColorStop(0.68, 'rgba(20, 12, 46, 0.94)');
+    basinGrad.addColorStop(1, 'rgba(8, 6, 20, 0.96)');
+  } else if (tableNumber === 3) {
+    basinGrad.addColorStop(0, urgent ? 'rgba(122, 16, 48, 0.94)' : 'rgba(54, 18, 92, 0.92)');
+    basinGrad.addColorStop(0.68, 'rgba(16, 8, 36, 0.94)');
+    basinGrad.addColorStop(1, 'rgba(7, 4, 16, 0.96)');
+  } else if (tableNumber === 4) {
+    basinGrad.addColorStop(0, urgent ? 'rgba(164, 24, 38, 0.96)' : 'rgba(104, 18, 34, 0.92)');
+    basinGrad.addColorStop(0.65, 'rgba(32, 10, 18, 0.95)');
+    basinGrad.addColorStop(1, 'rgba(10, 5, 8, 0.97)');
+  } else if (tableNumber === 5) {
+    basinGrad.addColorStop(0, urgent ? 'rgba(132, 14, 38, 0.95)' : 'rgba(64, 14, 48, 0.92)');
+    basinGrad.addColorStop(0.68, 'rgba(22, 7, 22, 0.95)');
+    basinGrad.addColorStop(1, 'rgba(8, 4, 10, 0.97)');
+  } else {
+    basinGrad.addColorStop(0, urgent ? 'rgba(124, 16, 44, 0.94)' : 'rgba(68, 16, 78, 0.92)');
+    basinGrad.addColorStop(0.68, 'rgba(22, 8, 32, 0.94)');
+    basinGrad.addColorStop(1, 'rgba(9, 4, 14, 0.96)');
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+  ctx.fillStyle = basinGrad;
+  ctx.fill();
+
+  // Inner wall drop-shadow crescent (top-left shadow proves recessed depth)
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR - 0.6, Math.PI * 0.75, Math.PI * 1.75);
+  ctx.strokeStyle = 'rgba(4, 2, 8, 0.72)';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  if (tableNumber === 1) {
+    // T1: Toxic Spore Cyst — mycelial veins + 4 glowing toxic mushroom fronds + breathing spore sac
+    ctx.save();
+    ctx.rotate(rot * 0.45);
+    ctx.strokeStyle = hexToRgba(runeColor, 0.34 + pulse * 0.22);
+    ctx.lineWidth = 1.05;
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(
+        Math.cos(a + 0.25) * (innerR * 0.55),
+        Math.sin(a + 0.25) * (innerR * 0.55),
+        Math.cos(a) * (innerR - 1.5),
+        Math.sin(a) * (innerR - 1.5),
+      );
+      ctx.stroke();
+    }
+
+    // 4 sculpted toxic mushroom caps/fronds pointing outward
+    for (let i = 0; i < 4; i += 1) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 2);
+      ctx.beginPath();
+      ctx.moveTo(4.2, -2.5);
+      ctx.quadraticCurveTo(innerR - 2.0, -5.2, innerR - 2.6, 0);
+      ctx.quadraticCurveTo(innerR - 2.0, 5.2, 4.2, 2.5);
+      ctx.closePath();
+      ctx.fillStyle = urgent ? 'rgba(255, 62, 102, 0.78)' : 'rgba(196, 62, 212, 0.72)';
+      ctx.fill();
+      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = highlightCol;
+      ctx.stroke();
+
+      // Tiny glowing cap spot
+      ctx.beginPath();
+      ctx.arc(innerR - 6.8, 0, 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff0fb';
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Central plump breathing spore cyst
+    ctx.save();
+    ctx.scale(coreScale, coreScale);
+    const sacGrad = ctx.createRadialGradient(-2.2, -2.4, 1.0, 0, 0, 7.2);
+    sacGrad.addColorStop(0, '#fff4fa');
+    sacGrad.addColorStop(0.32, urgent ? '#ff4d79' : '#e46eff');
+    sacGrad.addColorStop(0.8, urgent ? '#8f1030' : '#6e1682');
+    sacGrad.addColorStop(1, '#260630');
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.9, 0, Math.PI * 2);
+    ctx.fillStyle = sacGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = highlightCol;
+    ctx.stroke();
+
+    // Glossy specular highlight + 3 orbiting micro-spores
+    ctx.beginPath();
+    ctx.ellipse(-2.2, -2.4, 2.1, 1.25, -Math.PI / 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fill();
+    ctx.restore();
+
+    for (let i = 0; i < 3; i += 1) {
+      const a = -rot * 1.4 + (i * Math.PI * 2) / 3;
+      const ox = Math.cos(a) * (innerR - 4.5);
+      const oy = Math.sin(a) * (innerR - 4.5);
+      ctx.beginPath();
+      ctx.arc(ox, oy, urgent ? 1.7 : 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = urgent ? '#ffd166' : '#f7c6ff';
+      ctx.fill();
+    }
+  } else if (tableNumber === 2) {
+    // T2: Dark Crystal Shard — 6 dual-facet dark-magenta spikes + rotating diamond prism core
+    ctx.save();
+    ctx.rotate(rot * 0.52);
+    for (let i = 0; i < 6; i += 1) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 3);
+      const tipR = innerR - 1.5;
+      // Upper lit crystal facet
+      ctx.beginPath();
+      ctx.moveTo(4.0, 0);
+      ctx.lineTo(tipR, 0);
+      ctx.lineTo(6.4, -3.5);
+      ctx.closePath();
+      ctx.fillStyle = urgent ? '#ff6388' : '#e684ff';
+      ctx.fill();
+      // Lower shadow crystal facet
+      ctx.beginPath();
+      ctx.moveTo(4.0, 0);
+      ctx.lineTo(tipR, 0);
+      ctx.lineTo(6.4, 3.5);
+      ctx.closePath();
+      ctx.fillStyle = urgent ? '#991638' : '#6c1e8c';
+      ctx.fill();
+      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = 'rgba(255, 240, 255, 0.55)';
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Central faceted diamond crystal prism
+    ctx.save();
+    ctx.scale(coreScale, coreScale);
+    ctx.rotate(-rot * 0.85);
+    const cr = 7.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -cr);
+    ctx.lineTo(cr * 0.74, 0);
+    ctx.lineTo(0, cr);
+    ctx.lineTo(-cr * 0.74, 0);
+    ctx.closePath();
+    const prismGrad = ctx.createLinearGradient(-cr * 0.6, -cr, cr * 0.6, cr);
+    prismGrad.addColorStop(0, '#ffffff');
+    prismGrad.addColorStop(0.32, urgent ? '#ff4d6d' : '#d66bff');
+    prismGrad.addColorStop(1, '#3b094e');
+    ctx.fillStyle = prismGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = highlightCol;
+    ctx.stroke();
+
+    // Inner prism facet ridge lines
+    ctx.beginPath();
+    ctx.moveTo(0, -cr);
+    ctx.lineTo(0, cr);
+    ctx.moveTo(-cr * 0.74, 0);
+    ctx.lineTo(cr * 0.74, 0);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.restore();
+  } else if (tableNumber === 3) {
+    // T3: Eclipse Eye Astrolabe — rotating eclipse crescent + slender star orbit + vertical-slit demon eye
+    ctx.save();
+    ctx.rotate(rot * 0.65);
+    // Slender orbital track
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR - 4.2, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(runeColor, 0.48 + pulse * 0.24);
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+
+    // Glowing eclipse crescent riding the orbit
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR - 2.6, -0.75, 0.75);
+    ctx.strokeStyle = urgent ? '#ff7092' : '#f4d28c';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Opposite tiny orbital star bead
+    ctx.beginPath();
+    ctx.arc(-(innerR - 4.2), 0, 2.0, 0, Math.PI * 2);
+    ctx.fillStyle = highlightCol;
+    ctx.fill();
+    ctx.restore();
+
+    // Central sculpted arcane demon eye (almond eyelid + iris + vertical slit)
+    ctx.save();
+    ctx.scale(coreScale, coreScale);
+    const eyeW = 10.6;
+    const eyeH = 6.2;
+    ctx.beginPath();
+    ctx.moveTo(-eyeW, 0);
+    ctx.quadraticCurveTo(0, -eyeH * 1.45, eyeW, 0);
+    ctx.quadraticCurveTo(0, eyeH * 1.45, -eyeW, 0);
+    ctx.closePath();
+    const scleraGrad = ctx.createRadialGradient(0, 0, 1.5, 0, 0, eyeW);
+    scleraGrad.addColorStop(0, urgent ? '#ffe8ee' : '#f8e6ff');
+    scleraGrad.addColorStop(0.55, urgent ? '#ff426b' : '#c95aff');
+    scleraGrad.addColorStop(1, '#36084a');
+    ctx.fillStyle = scleraGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = urgent ? '#ffd166' : '#e6ca8a';
+    ctx.stroke();
+
+    // Vertical slit pupil
+    const slitW = urgent ? 1.5 + pulse * 0.7 : 1.7;
+    ctx.beginPath();
+    ctx.moveTo(0, -eyeH * 0.78);
+    ctx.lineTo(slitW, 0);
+    ctx.lineTo(0, eyeH * 0.78);
+    ctx.lineTo(-slitW, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#18021c';
+    ctx.fill();
+
+    // Glossy corneal catchlight
+    ctx.beginPath();
+    ctx.arc(-2.4, -1.6, 1.35, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+  } else if (tableNumber === 4) {
+    // T4: Forged Iron Magma Core — glowing obsidian fissures + churning molten crucible + floating slag shards
+    ctx.save();
+    // 6 jagged glowing fissures radiating across the obsidian basin
+    ctx.strokeStyle = urgent ? '#ff6b4a' : '#ff3b6b';
+    ctx.lineWidth = urgent ? 1.65 : 1.3;
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3 + 0.2;
+      const midR = innerR * 0.56;
+      const jagA = a + (i % 2 === 0 ? 0.16 : -0.16);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 4.5, Math.sin(a) * 4.5);
+      ctx.lineTo(Math.cos(jagA) * midR, Math.sin(jagA) * midR);
+      ctx.lineTo(Math.cos(a) * (innerR - 1.2), Math.sin(a) * (innerR - 1.2));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Incandescent molten crucible core
+    ctx.save();
+    ctx.scale(coreScale, coreScale);
+    const magmaGrad = ctx.createRadialGradient(-1.5, -1.5, 1.0, 0, 0, 8.2);
+    magmaGrad.addColorStop(0, '#fff7d6');
+    magmaGrad.addColorStop(0.35, urgent ? '#ff7b3a' : '#ff4d6d');
+    magmaGrad.addColorStop(0.75, '#c9123a');
+    magmaGrad.addColorStop(1, '#3a0614');
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.0, 0, Math.PI * 2);
+    ctx.fillStyle = magmaGrad;
+    ctx.fill();
+
+    // 3 dark obsidian slag crust plates drifting around the molten heart
+    ctx.rotate(rot * 0.65);
+    ctx.fillStyle = '#1b141a';
+    ctx.strokeStyle = urgent ? '#ff9d5c' : '#ff5e84';
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 3; i += 1) {
+      ctx.save();
+      ctx.rotate((i * Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.moveTo(3.2, -2.1);
+      ctx.lineTo(7.4, -1.2);
+      ctx.lineTo(6.6, 2.3);
+      ctx.lineTo(3.0, 1.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else {
+    // T5: Crimson Clockwork — 12 etched dial ticks + counter-rotating crimson hands + cracked pendulum jewel
+    ctx.strokeStyle = urgent ? 'rgba(255, 128, 148, 0.72)' : 'rgba(218, 184, 122, 0.56)';
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i * Math.PI) / 6;
+      const major = i % 3 === 0;
+      const r0 = innerR - (major ? 4.6 : 2.9);
+      const r1 = innerR - 1.1;
+      ctx.lineWidth = major ? 1.4 : 0.85;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
+    }
+
+    // Counter-rotating crimson clock hands sweeping backward
+    ctx.save();
+    const fastHand = -elapsedSeconds * (urgent ? 6.4 : 2.6);
+    const slowHand = -elapsedSeconds * (urgent ? 2.1 : 0.8);
+    ctx.lineCap = 'round';
+    // Long minute hand
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(fastHand) * (innerR - 4.2), Math.sin(fastHand) * (innerR - 4.2));
+    ctx.strokeStyle = urgent ? '#ff4d6d' : '#f25ca2';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    // Short hour hand
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(slowHand) * (innerR - 7.8), Math.sin(slowHand) * (innerR - 7.8));
+    ctx.strokeStyle = '#f2d394';
+    ctx.lineWidth = 2.3;
+    ctx.stroke();
+    ctx.restore();
+
+    // Central cracked gilded pendulum jewel core
+    ctx.save();
+    ctx.scale(coreScale, coreScale);
+    drawPlayfieldInsert(ctx, {
+      x: 0,
+      y: 0,
+      radius: 5.8,
+      color: urgent ? '#ff3b5c' : '#d65aff',
+      lit: true,
+      intensity: 0.7 + pulse * 0.28,
+      shape: 'diamond',
+    });
+    // Crisp dark crack hairline across the jewel
+    ctx.beginPath();
+    ctx.moveTo(-2.6, -2.2);
+    ctx.lineTo(0.4, 0.2);
+    ctx.lineTo(-0.8, 2.8);
+    ctx.strokeStyle = 'rgba(24, 4, 16, 0.85)';
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 /**
- * Renders an active enemy-cast Curse Tile (r=22 pure sensor) as a multi-layered engraved danger
- * magic seal with an anti-collision charcoal outer ring (crisp contrast even on Table 4 basalt),
- * rotating serrated rune teeth, crisp solid countdown arc (2s critical pulse), and core hazard crest.
+ * Renders an active enemy-cast Curse Tile (r=22 pure sensor) as a sculpted 3D recessed trap socket
+ * tailored to each of the 5 tables while preserving a unified danger-crimson/magenta anchor,
+ * 0.25s spawn unfurl animation, recessed solid countdown arc, and 2s urgent surge with micro-jitter.
  * Zero shadowBlur, zero ctx.filter, zero setLineDash.
  */
 export function renderCurseTile(
@@ -377,145 +986,118 @@ export function renderCurseTile(
   tile: SimCurseTile,
   elapsedSeconds: number,
   glowCache: OffscreenGlowCache,
+  tableNumber: TableNumber = 1,
 ): void {
   if (tile.dispelled) return;
   const { x, y, radius: r } = tile;
   const frac = Math.max(0, Math.min(1, tile.ttl / Math.max(0.001, tile.maxTtl)));
+  const age = Math.max(0, tile.maxTtl - tile.ttl);
+  const spawnT = Math.min(1, age / 0.25);
+  const emergeScale =
+    spawnT < 1 ? 0.36 + 0.64 * (1 - (1 - spawnT) ** 3) + Math.sin(spawnT * Math.PI) * 0.1 : 1;
   const urgent = tile.ttl <= 2.0 || frac < 0.28;
-  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (urgent ? 15.5 : 5.2));
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSeconds * (urgent ? 16.0 : 5.2));
   const dangerRed = '#ff3b5c';
-  const runeColor = urgent ? '#ff4d6d' : '#d268ff';
-  const highlightCol = urgent ? '#ffd6df' : '#f2d4ff';
+  const runeColor = urgent ? '#ff4d6d' : '#d866ff';
+  const highlightCol = urgent ? '#ffd9e2' : '#f4d9ff';
 
-  // Restrained additive danger-red bloom (never muddies nearby crimson/orange elements)
+  // Deterministic high-frequency micro-jitter during final 2s urgent surge
+  const jitterAmp = urgent ? 1.15 * (0.45 + 0.55 * pulse) : 0;
+  const drawX = x + (urgent ? Math.sin(elapsedSeconds * 58) * jitterAmp : 0);
+  const drawY = y + (urgent ? Math.cos(elapsedSeconds * 67) * jitterAmp : 0);
+
+  // Restrained additive danger-red/magenta bloom (unified cross-table danger anchor)
   drawAdditiveGlow(
     ctx,
     glowCache,
-    x,
-    y,
+    drawX,
+    drawY,
     dangerRed,
-    r * (urgent ? 1.85 : 1.55),
-    urgent ? 0.24 + pulse * 0.22 : 0.14 + pulse * 0.1,
+    r * (urgent ? 1.92 : 1.58) * emergeScale,
+    urgent ? 0.26 + pulse * 0.22 : 0.15 + pulse * 0.1,
   );
 
-  ctx.save();
-  ctx.translate(x, y);
-
-  // 1. Anti-collision deep charcoal outer backing ring (guarantees instant pop on Table 4 molten floor)
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 4.4, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(8, 6, 12, 0.88)';
-  ctx.fill();
-
-  // Deep obsidian recessed seal basin
-  const poolGrad = ctx.createRadialGradient(-r * 0.18, -r * 0.18, 2, 0, 0, r);
-  poolGrad.addColorStop(0, urgent ? 'rgba(104, 12, 34, 0.86)' : 'rgba(58, 14, 84, 0.82)');
-  poolGrad.addColorStop(0.66, 'rgba(24, 8, 36, 0.82)');
-  poolGrad.addColorStop(1, 'rgba(10, 6, 16, 0.72)');
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 0.8, 0, Math.PI * 2);
-  ctx.fillStyle = poolGrad;
-  ctx.fill();
-
-  // 2. Rotating mid-layer continuous geometric serrated sawtooth rune ring (pure solid path, zero setLineDash)
-  const rot = elapsedSeconds * (urgent ? 2.2 : 0.85);
-  ctx.save();
-  ctx.rotate(rot);
-  const toothCount = 12;
-  const innerToothR = r - 6.8;
-  const outerToothR = r - 3.6;
-  ctx.beginPath();
-  for (let i = 0; i < toothCount; i += 1) {
-    const a0 = (i * Math.PI * 2) / toothCount;
-    const aMid = a0 + Math.PI / toothCount;
-    const ix = Math.cos(a0) * innerToothR;
-    const iy = Math.sin(a0) * innerToothR;
-    if (i === 0) ctx.moveTo(ix, iy);
-    else ctx.lineTo(ix, iy);
-    ctx.lineTo(Math.cos(aMid) * outerToothR, Math.sin(aMid) * outerToothR);
+  // Inward-snapping convergence ring during 0.25s spawn unfurl
+  if (spawnT < 1) {
+    const convR = r * (1.82 - spawnT * 0.72);
+    drawPulseShockRing(ctx, x, y, convR, '#e07dff', (1 - spawnT) * 0.82, 2.2);
   }
-  ctx.closePath();
-  ctx.strokeStyle = hexToRgba(runeColor, 0.58 + pulse * 0.26);
-  ctx.lineWidth = 1.3;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
 
-  // Inner carved arcane hexagram
-  ctx.strokeStyle = hexToRgba(runeColor, 0.36 + pulse * 0.2);
-  ctx.lineWidth = 1.05;
-  traceRegularPolygon(ctx, 3, r - 7.4, -Math.PI / 2);
-  ctx.stroke();
-  traceRegularPolygon(ctx, 3, r - 7.4, Math.PI / 2);
-  ctx.stroke();
-  ctx.restore();
+  ctx.save();
+  ctx.translate(drawX, drawY);
+  if (spawnT < 1) {
+    ctx.scale(emergeScale, emergeScale);
+  }
 
-  // Counter-rotating 6-segment solid rune arc rim + rune beads
+  // 1. Deep obsidian anti-collision outer shadow collar (ensures crisp contrast on T4 lava & T5 crimson)
+  ctx.beginPath();
+  ctx.arc(SHADOW_OFFSET_X * 0.65, SHADOW_OFFSET_Y * 0.65, r + 5.2, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(5, 3, 9, 0.76)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 4.6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 6, 14, 0.9)';
+  ctx.fill();
+
+  // 2. Table-specific sculpted 3D recessed socket outer frame
+  drawCurseSocketFrame(ctx, r, tableNumber, urgent, pulse);
+
+  // 3. Table-specific recessed basin + living trap core
+  drawCurseLivingCore(ctx, r, tableNumber, urgent, pulse, elapsedSeconds, runeColor, highlightCol);
+
+  // 4. Unified subtle rotating danger rune ticks inside rim
   drawRotatingRuneSegments(
     ctx,
     0,
     0,
-    r - 2.6,
+    r - 2.9,
     6,
-    -rot * 0.72,
-    0.58,
-    hexToRgba(runeColor, 0.74 + pulse * 0.22),
-    1.75,
+    -elapsedSeconds * (urgent ? 1.85 : 0.62),
+    0.42,
+    hexToRgba(runeColor, urgent ? 0.82 + pulse * 0.18 : 0.54 + pulse * 0.2),
+    1.35,
     highlightCol,
-    urgent ? 1.8 : 1.35,
+    urgent ? 1.55 : 1.1,
   );
 
-  // 3. Smooth solid outer countdown arc (micro-pulses in final 2s)
+  // 5. Recessed solid outer countdown arc (seated inside outer silhouettes so hex/gears/prongs pop)
   drawSolidProgressArc(
     ctx,
     0,
     0,
-    r + 1.4,
+    r + 1.0,
     frac,
-    urgent ? '#ff4d6d' : highlightCol,
-    urgent ? 2.4 + pulse * 0.55 : 2.2,
-    'rgba(10, 5, 16, 0.85)',
-    3.6,
+    urgent ? '#ff4268' : highlightCol,
+    urgent ? 2.3 + pulse * 0.45 : 2.0,
+    'rgba(10, 5, 16, 0.82)',
+    3.1,
   );
 
-  // 4. Core sharp diamond hazard emblem + arcane eye crest
-  const coreScale = urgent ? 1 + pulse * 0.1 : 1;
-  ctx.save();
-  ctx.scale(coreScale, coreScale);
-  drawPlayfieldInsert(ctx, {
-    x: 0,
-    y: 0,
-    radius: 7.2,
-    color: urgent ? dangerRed : runeColor,
-    lit: true,
-    intensity: 0.62 + pulse * 0.34,
-    shape: 'diamond',
-  });
-
-  // Sharp inner hazard diamond / vertical slit sigil
-  ctx.fillStyle = urgent ? '#2c0410' : '#1f0633';
-  ctx.beginPath();
-  ctx.moveTo(0, -4.4);
-  ctx.lineTo(2.1, 0);
-  ctx.lineTo(0, 4.4);
-  ctx.lineTo(-2.1, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#fff9f2';
-  ctx.beginPath();
-  ctx.arc(-0.85, -1.35, 1.0, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 
-  ctx.restore();
-
-  if (urgent && pulse > 0.52) {
-    const sx = x + Math.cos(elapsedSeconds * 5.6) * (r - 1.5);
-    const sy = y + Math.sin(elapsedSeconds * 5.6) * (r - 1.5);
-    drawCachedSparkle(ctx, glowCache, sx, sy, '#ffd166', 7, (pulse - 0.52) * 2.0);
+  // 6. Final-2s urgent warning sparks orbiting the rim
+  if (urgent) {
+    for (let i = 0; i < 3; i += 1) {
+      const sa = elapsedSeconds * 5.8 + (i * Math.PI * 2) / 3;
+      const sx = drawX + Math.cos(sa) * (r + 1.2);
+      const sy = drawY + Math.sin(sa) * (r + 1.2);
+      const sparkAlpha = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(elapsedSeconds * 14 + i * 2.1));
+      drawCachedSparkle(ctx, glowCache, sx, sy, i === 0 ? '#ffd166' : '#ff7597', 6.8, sparkAlpha);
+    }
   }
 
-  drawGimmickTag(ctx, x, y + r + 9, '踩灭', urgent ? 'trap-urgent' : 'trap');
+  // 7. Upgraded beveled danger micro-badge with diamond warning emblem
+  ctx.save();
+  if (urgent) {
+    const tagScale = 1 + pulse * 0.055;
+    ctx.translate(x, y + r + 11);
+    ctx.scale(tagScale, tagScale);
+    drawGimmickTag(ctx, 0, 0, '踩灭', 'trap-urgent');
+  } else {
+    drawGimmickTag(ctx, x, y + r + 11, '踩灭', 'trap');
+  }
+  ctx.restore();
 }
 
 /**

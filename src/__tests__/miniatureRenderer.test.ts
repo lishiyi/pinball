@@ -505,32 +505,35 @@ describe('Miniature Figurine, Boss 3-Stage Evolution & Status Renderer', () => {
         noDomGlowCache,
         table,
       );
-      renderCurseTile(
-        ctx,
-        {
-          id: 'curse-1',
-          x: 166,
-          y: 960,
-          radius: 22,
-          deck: 'lower',
-          casterId: 'e1',
-          ttl: 1.4,
-          maxTtl: 6,
-          dispelled: false,
-          collider: {
-            kind: 'circle',
+      for (const ttl of [5.9, 4.2, 1.4]) {
+        renderCurseTile(
+          ctx,
+          {
             id: 'curse-1',
-            tag: 'curse-tile',
             x: 166,
             y: 960,
             radius: 22,
-            restitution: 0,
-            isSensor: true,
+            deck: 'lower',
+            casterId: 'e1',
+            ttl,
+            maxTtl: 6,
+            dispelled: false,
+            collider: {
+              kind: 'circle',
+              id: 'curse-1',
+              tag: 'curse-tile',
+              x: 166,
+              y: 960,
+              radius: 22,
+              restitution: 0,
+              isSensor: true,
+            },
           },
-        },
-        1.4,
-        noDomGlowCache,
-      );
+          1.4,
+          noDomGlowCache,
+          table,
+        );
+      }
 
       // Stacked multi-buff ball rendering (Ballista piercing + Wizard + Enchant + CampPrep + BubbleShield)
       sim.world.ball.ballistaShotTimer = 2.0;

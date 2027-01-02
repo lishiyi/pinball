@@ -1304,30 +1304,55 @@ export class HudEffectsRenderer {
         break;
       }
       case 'curse-tile-spawn': {
-        this.spawnRing(event.x, event.y, 12, 36, '#c066ff', 0.36, 2.4);
-        this.spawnText(event.x, event.y - 18, '诅咒阵! 踩灭反制', '#e0aaff', 0.9, 0.85);
+        const debrisColor =
+          tableNumber === 2
+            ? '#d68fff'
+            : tableNumber === 3
+              ? '#e6ca8a'
+              : tableNumber === 4
+                ? '#ff6b4a'
+                : tableNumber === 5
+                  ? '#d9a462'
+                  : '#c866ff';
+        this.spawnBurst(event.x, event.y, 10, debrisColor, 125);
+        this.spawnRing(event.x, event.y, 10, 40, '#d866ff', 0.34, 2.5, 'rune');
+        this.spawnRing(event.x, event.y, 26, 12, '#ff4d6d', 0.24, 1.8, 'ring');
+        this.spawnText(event.x, event.y - 20, '诅咒阵! 踩灭反制', '#f0b8ff', 0.92, 0.85);
         break;
       }
       case 'curse-tile-dispel': {
         const theme = getTableArtTheme(tableNumber);
         const dmg = Math.round(event.value);
-        this.spawnBurst(event.x, event.y, 16, theme.accent, 210);
-        this.spawnRing(event.x, event.y, 12, 56, theme.accent, 0.38, 2.8, 'rune');
-        this.spawnRing(event.x, event.y, 8, 42, theme.accentBright, 0.3, 2.0, 'ring');
+        const shardColor =
+          tableNumber === 2
+            ? '#8cd8ff'
+            : tableNumber === 3
+              ? '#f4d28c'
+              : tableNumber === 4
+                ? '#ff9d5c'
+                : tableNumber === 5
+                  ? '#e6c27a'
+                  : '#70f0a8';
+        this.spawnBurst(event.x, event.y, 14, shardColor, 225);
+        this.spawnBurst(event.x, event.y, 10, '#ff75b5', 165);
+        this.spawnRing(event.x, event.y, 10, 58, theme.accent, 0.38, 3.0, 'rune');
+        this.spawnRing(event.x, event.y, 8, 44, '#ffd97a', 0.28, 2.2, 'ring');
         this.spawnText(
           event.x,
-          event.y - 18,
+          event.y - 20,
           dmg > 0 ? `陷阱反噬 -${dmg}` : '诅咒解除 +10能',
           theme.accentBright,
-          1.08,
+          1.1,
           0.95,
         );
         break;
       }
       case 'curse-tile-explode': {
-        this.spawnBurst(event.x, event.y, 14, '#ff4d6d', 180);
-        this.spawnRing(event.x, event.y, 12, 52, '#ff4d6d', 0.38, 3.0);
-        this.spawnText(event.x, event.y - 18, '诅咒爆发 +25%蓄力', '#ff8fa3', 0.96, 0.95);
+        this.spawnBurst(event.x, event.y, 18, '#ff3b5c', 220);
+        this.spawnBurst(event.x, event.y, 10, '#ffd166', 150);
+        this.spawnRing(event.x, event.y, 10, 58, '#ff3b5c', 0.4, 3.4, 'rune');
+        this.spawnRing(event.x, event.y, 6, 42, '#ff8fa3', 0.28, 2.2, 'ring');
+        this.spawnText(event.x, event.y - 20, '诅咒爆发 +25%蓄力', '#ff8fa3', 0.98, 0.95);
         break;
       }
       case 'brazier-lit': {
